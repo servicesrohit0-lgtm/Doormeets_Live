@@ -6,7 +6,7 @@ import Modal from "../components/Modal";
 import ToggleSwitch from "../components/ToggleSwitch"; // Import ToggleSwitch
 import { ensureIds, saveCatalog, slugify, toAssetUrl } from "../utils";
 
-import { homeContentService, serviceService, categoryService, publicCatalogService } from "../../../../../services/catalogService";
+import { homeContentService, serviceService, categoryService, publicCatalogService, zoneService } from "../../../../../services/catalogService";
 import adminBannerService from "../../../../../services/adminBannerService";
 
 const RedirectionSelector = ({
@@ -138,20 +138,30 @@ const RedirectionSelector = ({
   );
 };
 
-const HomePage = ({ catalog, setCatalog, selectedCity }) => {
-  const [selectedZone, setSelectedZone] = useState("");
+const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
+  // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
+  // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used
+  // to shadow it with its own dead local state that nothing ever set, so home content (banners,
+  // bottomSection, promos, ...) always read/wrote the global document no matter which zone was
+  // selected in the toolbar above it.
   const [zonesList, setZonesList] = useState([]);
 
   useEffect(() => {
     const fetchZones = async () => {
       try {
-        const res = await publicCatalogService.getZones ? await publicCatalogService.getZones() : null;
-      } catch (err) {}
+        const res = await zoneService.getAll();
+        if (res.success) {
+          setZonesList(res.zones || res.data || []);
+        }
+      } catch (err) {
+        console.error('Failed to fetch zones:', err);
+      }
     };
+    fetchZones();
   }, []);
 
   const [isBannerModalOpen, setIsBannerModalOpen] = useState(false);
-  const [bannerForm, setBannerForm] = useState({ imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "" });
+  const [bannerForm, setBannerForm] = useState({ imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "", allZones: true, zoneIds: [] });
   const [editingBannerId, setEditingBannerId] = useState(null);
 
   const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
@@ -301,6 +311,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
       try {
         const params = {};
         if (selectedCity) params.cityId = selectedCity;
+        if (selectedZone) params.zoneId = selectedZone;
 
         const [homeRes, catRes, bannerRes] = await Promise.all([
           homeContentService.get(params),
@@ -341,7 +352,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
               targetCategoryId: b.targetCategoryId || b.categoryId || null,
               slug: b.slug || null,
               priority: b.priority || 0,
-              isActive: b.isActive !== false
+              isActive: b.isActive !== false,
+              zoneIds: (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)))
             })) : [],
             promoCarousel: addIds(hc.promos || []), // API returns 'promos', component expects 'promoCarousel'
             curatedServices: addIds(hc.curated || []), // API returns 'curated', component expects 'curatedServices'
@@ -403,7 +415,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
       }
     };
     fetchHomeData();
-  }, [selectedCity]); // Re-fetch on city change
+  }, [selectedCity, selectedZone]); // Re-fetch on city or zone change
 
   const handleStatusChange = async (categoryId, newStatus) => {
     try {
@@ -668,7 +680,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
         sectionHeaders: homeData.sectionHeaders || {},
         sectionOrder: homeData.sectionOrder || []
       };
-      await homeContentService.update(payload, { cityId: selectedCity });
+      await homeContentService.update(payload, { cityId: selectedCity, zoneId: selectedZone });
       publicCatalogService.invalidateCache();
       toast.success('Home page updated successfully!');
     } catch (error) {
@@ -722,7 +734,11 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
   // Banner handlers
   const resetBannerForm = () => {
     setEditingBannerId(null);
-    setBannerForm({ imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "" });
+    setBannerForm({
+      imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "",
+      allZones: !selectedZone,
+      zoneIds: selectedZone ? [selectedZone] : []
+    });
     setIsBannerModalOpen(false);
   };
 
@@ -746,7 +762,10 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
         targetCategoryId: bannerForm.targetCategoryId || null,
         slug: bannerForm.slug || null,
         priority: bannerForm.priority || 0,
-        image: bannerForm.imageUrl
+        image: bannerForm.imageUrl,
+        // Empty = global (shown in every zone), same "All Zones vs specific zones" convention
+        // used for categories — see OfferBanner.zoneIds.
+        zoneIds: bannerForm.allZones ? [] : (bannerForm.zoneIds || [])
       };
 
       if (editingBannerId) {
@@ -769,7 +788,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
             targetCategoryId: b.targetCategoryId || b.categoryId || null,
             slug: b.slug || null,
             priority: b.priority || 0,
-            isActive: b.isActive !== false
+            isActive: b.isActive !== false,
+            zoneIds: (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)))
           }));
           setCatalog(next);
           saveCatalog(next);
@@ -956,7 +976,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
             <button
               type="button"
               onClick={() => {
-                setBannerForm({ imageUrl: "", text: "", targetCategoryId: "", scrollToSection: "" });
+                setEditingBannerId(null);
+                setBannerForm({
+                  imageUrl: "", text: "", targetCategoryId: "", scrollToSection: "",
+                  allZones: !selectedZone,
+                  zoneIds: selectedZone ? [selectedZone] : []
+                });
                 setIsBannerModalOpen(true);
               }}
               className="px-4 py-2 rounded-xl text-white transition-all flex items-center gap-2 text-sm font-semibold shadow-md hover:shadow-lg relative z-10"
@@ -985,6 +1010,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
                     <th className="text-left py-2 px-3 text-sm font-bold text-gray-700 w-24">Image</th>
                     <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Text</th>
                     <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Redirect</th>
+                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Zone</th>
                     <th className="text-center py-2 px-3 text-sm font-bold text-gray-700 w-32">Actions</th>
                   </tr>
                 </thead>
@@ -1016,6 +1042,19 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
                           })()}
                         </div>
                       </td>
+                      <td className="py-2.5 px-3">
+                        {(!b.zoneIds || b.zoneIds.length === 0)
+                          ? <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-700 border border-green-200">Global</span>
+                          : b.zoneIds.map((zid) => {
+                              const zoneObj = zonesList.find(z => String(z._id || z.id) === String(zid));
+                              return (
+                                <span key={zid} className="inline-block mr-1 mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                                  {zoneObj ? zoneObj.name : 'Zone'}
+                                </span>
+                              );
+                            })
+                        }
+                      </td>
 
                       <td className="py-2.5 px-3">
                         <div className="flex items-center justify-center gap-1.5">
@@ -1023,7 +1062,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
                             type="button"
                             onClick={() => {
                               setEditingBannerId(b.id);
-                              setBannerForm({ ...b });
+                              const existingZoneIds = (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
+                              setBannerForm({ ...b, allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds });
                               setIsBannerModalOpen(true);
                             }}
                             className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
@@ -2182,6 +2222,44 @@ const HomePage = ({ catalog, setCatalog, selectedCity }) => {
             onChange={(patch) => setBannerForm((p) => ({ ...p, ...patch }))}
             label="Redirect to..."
           />
+
+          <div>
+            <label className="flex items-center gap-2 mb-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!!bannerForm.allZones}
+                onChange={(e) => setBannerForm((p) => ({ ...p, allZones: e.target.checked, zoneIds: e.target.checked ? [] : p.zoneIds }))}
+                className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              <span className="text-sm font-bold text-gray-800">All Zones (Global Banner)</span>
+            </label>
+            {!bannerForm.allZones && (
+              <div className="flex flex-wrap gap-2 border border-gray-200 rounded-xl p-3 bg-gray-50">
+                {zonesList.length === 0 && (
+                  <span className="text-xs text-gray-500">No zones configured yet.</span>
+                )}
+                {zonesList.map((z) => {
+                  const zId = z._id || z.id;
+                  const isChecked = (bannerForm.zoneIds || []).includes(zId);
+                  return (
+                    <label key={zId} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer text-xs font-semibold transition-colors ${isChecked ? 'bg-primary-50 border-primary-400 text-primary-700' : 'bg-white border-gray-200 text-gray-600'}`}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => {
+                          const current = bannerForm.zoneIds || [];
+                          const updated = isChecked ? current.filter((id) => id !== zId) : [...current, zId];
+                          setBannerForm((p) => ({ ...p, zoneIds: updated }));
+                        }}
+                        className="w-3.5 h-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+                      />
+                      {z.name}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div className="flex gap-3 pt-4">
             <button

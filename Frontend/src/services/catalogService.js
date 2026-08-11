@@ -274,6 +274,7 @@ export const homeContentService = {
   get: async (params = {}) => {
     const queryParams = new URLSearchParams();
     if (params.cityId) queryParams.append('cityId', params.cityId);
+    if (params.zoneId) queryParams.append('zoneId', params.zoneId);
 
     const response = await api.get(`/admin/home-content${queryParams.toString() ? `?${queryParams.toString()}` : ''}`);
     return response.data;
@@ -283,6 +284,7 @@ export const homeContentService = {
   update: async (data, params = {}) => {
     const queryParams = new URLSearchParams();
     if (params.cityId) queryParams.append('cityId', params.cityId);
+    if (params.zoneId) queryParams.append('zoneId', params.zoneId);
 
     const response = await api.put(`/admin/home-content${queryParams.toString() ? `?${queryParams.toString()}` : ''}`, data);
     return response.data;
@@ -346,7 +348,13 @@ export const publicCatalogService = {
     if (params.categorySlug) queryParams.append('categorySlug', params.categorySlug);
     if (params.search) queryParams.append('search', params.search);
     if (params.cityId) queryParams.append('cityId', params.cityId);
-    
+
+    // Zone: prefer an explicit param, otherwise fall back to the zone the user already
+    // resolved into (same convention as getHomeData/getServices) — without this, callers
+    // that only pass categoryId (e.g. CategoryPage) never send the zone at all.
+    const zoneId = params.zoneId || localStorage.getItem('user_zone_id');
+    if (zoneId) queryParams.append('zoneId', zoneId);
+
     // Add user location if available for proximity-based filtering
     const lat = localStorage.getItem('user_lat');
     const lng = localStorage.getItem('user_lng');
@@ -375,8 +383,16 @@ export const publicCatalogService = {
     if (params.categoryId) queryParams.append('categoryId', params.categoryId);
     if (params.subCategoryId) queryParams.append('subCategoryId', params.subCategoryId);
     if (params.cityId) queryParams.append('cityId', params.cityId);
-    if (params.zoneId) queryParams.append('zoneId', params.zoneId);
-    
+
+    // Zone: prefer an explicit param, otherwise fall back to the zone the user already
+    // resolved into. This is what actually drives price resolution in getPublicServices —
+    // without it, resolvedZoneId stays null, no PricingConfig row can match, and every
+    // price on the category page silently shows as 0/hidden even though a zone-specific
+    // price is configured. CategoryPage's fetchServices() never passed zoneId explicitly,
+    // so it was relying entirely on lat/lng being present, which isn't guaranteed.
+    const zoneId = params.zoneId || localStorage.getItem('user_zone_id');
+    if (zoneId) queryParams.append('zoneId', zoneId);
+
     // Add user location if available for proximity-based filtering
     const lat = localStorage.getItem('user_lat');
     const lng = localStorage.getItem('user_lng');

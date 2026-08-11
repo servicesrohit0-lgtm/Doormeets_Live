@@ -287,22 +287,66 @@ const Home = () => {
           
           setAddress(formatted);
           localStorage.setItem('currentAddress', formatted);
-          
+
           if (defaultAddr.lat && defaultAddr.lng) {
             localStorage.setItem('user_lat', defaultAddr.lat);
             localStorage.setItem('user_lng', defaultAddr.lng);
+
+            // Re-resolve the zone for this address too — this used to be the one place that
+            // updated user_lat/user_lng without also refreshing user_zone_id, so the category
+            // list stayed pinned to whatever zone was last resolved (e.g. from an earlier GPS
+            // fix or manually-picked address) even after the profile's default address moved
+            // the displayed location to a completely different zone (or city). Mirrors the same
+            // resolve+store logic already used by handleAddressSave/the GPS auto-detect effect.
+            try {
+              const { zoneService, publicCatalogService: pcs } = await import('../../../../services/catalogService');
+              const zRes = await zoneService.resolveByCoordinates(defaultAddr.lat, defaultAddr.lng);
+              const oldZoneId = localStorage.getItem('user_zone_id');
+              if (zRes.success && zRes.zone && zRes.zone.id) {
+                localStorage.setItem('user_zone_id', zRes.zone.id);
+                localStorage.setItem('user_zone_name', zRes.zone.name);
+                localStorage.removeItem('nearest_zone_info');
+              } else {
+                localStorage.removeItem('user_zone_id');
+                localStorage.removeItem('user_zone_name');
+                if (zRes.nearestZone) {
+                  localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
+                }
+              }
+              const newZoneId = zRes.success && zRes.zone ? zRes.zone.id : null;
+              if (oldZoneId !== newZoneId) {
+                pcs.invalidateCache();
+                setCategories([]);
+              }
+            } catch (zErr) {
+              console.error('Profile address zone resolve error:', zErr);
+            }
           }
-          
+
           if (defaultAddr.city) {
             setDetectedCityName(defaultAddr.city);
             localStorage.setItem('currentCity', defaultAddr.city);
+
+            // Also update the City context (not just the display label) so the categories/home
+            // content effect — which keys off currentCity, not off this raw string — actually
+            // re-fetches with the newly-resolved zone instead of silently keeping stale data.
+            if (cities && cities.length > 0) {
+              const matchedCity = cities.find(c =>
+                c.name.toLowerCase() === defaultAddr.city.toLowerCase() ||
+                c.name.toLowerCase().includes(defaultAddr.city.toLowerCase()) ||
+                defaultAddr.city.toLowerCase().includes(c.name.toLowerCase())
+              );
+              if (matchedCity && matchedCity._id !== (currentCity?._id || currentCity?.id)) {
+                selectCity(matchedCity);
+              }
+            }
           }
         }
       } catch (err) {
         console.error('Failed to sync profile address on home:', err);
       }
     };
-    
+
     syncProfileAddress();
   }, [cities]);
 

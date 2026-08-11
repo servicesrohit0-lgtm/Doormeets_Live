@@ -1009,7 +1009,12 @@ const Checkout = () => {
     } catch (error) {
       toast.dismiss();
       console.error('Search vendors error:', error);
-      toast.error('Failed to search for vendors. Please try again.');
+      // bookingService.create() uses axios, which throws (rather than resolving) on a non-2xx
+      // response — so a real, specific 400 from the backend (e.g. "This service is not priced
+      // for your zone yet", "This service category is not available in your zone") never hit
+      // the `!bookingResponse.success` branch above and always showed this generic fallback
+      // instead, masking the actual reason from the user.
+      toast.error(error.response?.data?.message || 'Failed to search for vendors. Please try again.');
       setCurrentStep('details');
       setSearchingVendors(false);
       setShowVendorModal(false);

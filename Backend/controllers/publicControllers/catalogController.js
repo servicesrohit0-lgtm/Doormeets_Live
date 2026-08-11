@@ -1230,8 +1230,11 @@ const getPublicServices = async (req, res) => {
  */
 const getPublicHomeContent = async (req, res) => {
   try {
-    const { cityId } = req.query;
-    const homeContent = await HomeContent.getHomeContent(cityId);
+    const { cityId, zoneId } = req.query;
+    // Same "resolve the caller's zone, then fetch the zone-specific document" pattern as
+    // getPublicHomeData below — without this, every zone saw the same global/city-level
+    // banners, promos, bottomSection, etc. regardless of admin-configured per-zone content.
+    const homeContent = await HomeContent.getHomeContent(cityId, zoneId);
 
     if (!homeContent) {
       return res.status(200).json({
@@ -1462,7 +1465,12 @@ const getPublicHomeData = async (req, res) => {
         .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
         .sort({ homeOrder: 1 })
         .lean(),
-      HomeContent.getHomeContent(cityId)
+      // targetZoneId was already resolved above (query param or lat/lng point-in-polygon) and
+      // used to filter categories — it must also drive which HomeContent document (banners,
+      // promos, bottomSection, ...) gets returned. Without this, admin-configured per-zone
+      // home content was silently ignored and every zone fell back to the same global/city
+      // document, which is why zone-specific banners/bottomSection never showed up.
+      HomeContent.getHomeContent(cityId, targetZoneId)
     ]);
 
     // Check optional authentication for isInterested flag

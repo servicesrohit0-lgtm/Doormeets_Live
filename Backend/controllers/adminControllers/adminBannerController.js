@@ -92,9 +92,23 @@ const addOfferBanner = async (req, res) => {
 const updateOfferBanner = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, link, targetCategoryId, slug, priority, isActive, image, mobileImage, mediaType } = req.body;
+    const { title, link, targetCategoryId, slug, priority, isActive, image, mobileImage, mediaType, zoneIds } = req.body;
 
     let updateData = { title, link, targetCategoryId: targetCategoryId || null, slug: slug || null, priority, isActive, mediaType };
+
+    // Same zone-scoping guard as addOfferBanner — a Zone Admin can only (re)assign a banner to
+    // their own zone(s), never someone else's or leave it global. Only touch zoneIds when the
+    // caller actually sent something, so a plain isActive/priority toggle doesn't accidentally
+    // wipe an existing zone assignment.
+    if (zoneIds !== undefined) {
+      const zoneScope = req.zoneScope;
+      let finalZoneIds = Array.isArray(zoneIds) ? zoneIds : [];
+      if (zoneScope && !zoneScope.isSuperAdmin) {
+        finalZoneIds = finalZoneIds.filter(z => zoneScope.zoneIds.includes(z.toString()));
+        if (finalZoneIds.length === 0) finalZoneIds = zoneScope.zoneIds;
+      }
+      updateData.zoneIds = finalZoneIds;
+    }
 
     if (image) {
       if (image.startsWith('data:')) {

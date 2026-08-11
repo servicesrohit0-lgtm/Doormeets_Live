@@ -12,13 +12,49 @@ const submitBid = async (req, res) => {
     const { bookingId, price, note } = req.body;
     const vendorId = req.user.id;
 
-    const booking = await Booking.findById(bookingId);
+    const booking = await Booking.findById(bookingId).select('status zoneId categoryId serviceCategory userId');
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
     if (booking.status !== BOOKING_STATUS.BIDDING) {
       return res.status(400).json({ success: false, message: 'Booking is not open for bidding' });
+    }
+
+    // Zone + category guard — mirrors the direct-booking check in userBookingController.
+    // Bidding has no wave/notifiedVendors gate like normal dispatch (a bidding booking's
+    // notifiedVendors are informational only), so without this, any authenticated vendor
+    // could submit a bid on any booking in the system just by knowing/guessing its ID —
+    // including one from a zone or category they don't serve.
+    const Vendor = require('../../models/Vendor');
+    const vendor = await Vendor.findById(vendorId).select('zoneId zoneIds categories service');
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    const vendorHasZoneScope = !!vendor.zoneId || (Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0);
+    if (vendorHasZoneScope && booking.zoneId) {
+      const vendorZoneIds = new Set([
+        ...(vendor.zoneId ? [vendor.zoneId.toString()] : []),
+        ...((vendor.zoneIds || []).map(z => z.toString()))
+      ]);
+      if (!vendorZoneIds.has(booking.zoneId.toString())) {
+        return res.status(403).json({ success: false, message: 'This booking is not in your service zone.' });
+      }
+    }
+
+    const vendorCategoryValues = [
+      ...(Array.isArray(vendor.categories) ? vendor.categories : []),
+      ...(Array.isArray(vendor.service) ? vendor.service : [])
+    ].filter(Boolean).map(c => c.toString().toLowerCase().trim());
+
+    if (vendorCategoryValues.length > 0 && (booking.categoryId || booking.serviceCategory)) {
+      const categoryMatches =
+        (booking.categoryId && vendorCategoryValues.includes(booking.categoryId.toString().toLowerCase())) ||
+        (booking.serviceCategory && vendorCategoryValues.includes(booking.serviceCategory.toLowerCase().trim()));
+      if (!categoryMatches) {
+        return res.status(403).json({ success: false, message: 'You do not offer this service category.' });
+      }
     }
 
     // Check if already bid

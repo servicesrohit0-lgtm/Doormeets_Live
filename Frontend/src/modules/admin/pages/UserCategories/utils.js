@@ -68,6 +68,7 @@ export const ensureIds = (catalog) => {
       ...(catalog?.home || {}),
       banners: Array.isArray(catalog?.home?.banners)
         ? catalog.home.banners.map((b) => ({
+          ...b,
           id: b.id || `hbnr-${Date.now()}-${Math.random().toString(16).slice(2)}`,
           imageUrl: b.imageUrl || "",
           text: b.text || "",
@@ -75,6 +76,7 @@ export const ensureIds = (catalog) => {
           slug: b.slug || "",
           targetServiceId: b.targetServiceId || null,
           scrollToSection: b.scrollToSection || "",
+          zoneIds: b.zoneIds || [],
         }))
         : [],
       promoCarousel: Array.isArray(catalog?.home?.promoCarousel)

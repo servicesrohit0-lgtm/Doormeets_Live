@@ -8,9 +8,16 @@ const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
  */
 const getOfferBanners = async (req, res) => {
   try {
-    // Zone Admins see banners scoped to their zone + global ones (empty zoneIds), same
-    // "empty = global" convention as Category.zoneIds.
-    const query = await getZoneMatchFilter(req.user, 'zoneIds', { includeGlobal: true });
+    const { zoneId } = req.query;
+    const baseQuery = await getZoneMatchFilter(req.user, 'zoneIds', { includeGlobal: true });
+    const query = { ...baseQuery };
+    if (zoneId) {
+      query.$or = [
+        { zoneIds: zoneId },
+        { zoneIds: { $exists: false } },
+        { zoneIds: { $size: 0 } }
+      ];
+    }
     const banners = await OfferBanner.find(query).sort({ priority: 1, createdAt: -1 });
     res.status(200).json({
       success: true,

@@ -473,6 +473,7 @@ const Home = () => {
     const fetchData = async () => {
       try {
         const zoneId = localStorage.getItem('user_zone_id');
+        const cityId = currentCity?._id || currentCity?.id || localStorage.getItem('selectedCityId');
         const lat = localStorage.getItem('user_lat');
         const lng = localStorage.getItem('user_lng');
         const cacheKey = `public:homeData:${zoneId || 'default'}:${lat || '0'}:${lng || '0'}`;
@@ -482,16 +483,16 @@ const Home = () => {
           setLoading(true);
         }
 
-        const response = await publicCatalogService.getCategories(zoneId);
+        const [response, homeContentRes] = await Promise.all([
+          publicCatalogService.getCategories(zoneId),
+          publicCatalogService.getHomeContent(cityId, zoneId).catch(() => ({ success: false }))
+        ]);
 
         if (response.success) {
           // Check if user is outside all zones
           if (response.outsideZone) {
             setOutsideZone(true);
             setCategories([]);
-            // Prefer the distance the server just computed from this exact request's lat/lng —
-            // avoids a race with the separate GPS->geocode->zone-resolve chain that populates
-            // localStorage, which may not have finished (or run at all) by the time we get here.
             if (response.nearestZone) {
               setNearestZoneInfo(response.nearestZone);
               localStorage.setItem('nearest_zone_info', JSON.stringify(response.nearestZone));
@@ -528,10 +529,10 @@ const Home = () => {
             }));
             setCategories(mappedCategories);
           }
+        }
 
-          if (response.homeContent) {
-            setHomeContent(response.homeContent);
-          }
+        if (homeContentRes && homeContentRes.success && homeContentRes.homeContent) {
+          setHomeContent(homeContentRes.homeContent);
         }
 
         // Fetch all product brands directly to show on home

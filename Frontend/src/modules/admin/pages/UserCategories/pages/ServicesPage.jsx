@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { FiPlus, FiEdit2, FiTrash2, FiSliders, FiSave, FiX, FiChevronRight, FiChevronLeft, FiArrowUp, FiArrowDown, FiEye, FiEyeOff, FiUpload, FiCamera } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiSliders, FiSave, FiX, FiChevronRight, FiChevronLeft, FiArrowUp, FiArrowDown, FiEye, FiEyeOff, FiUpload, FiCamera, FiFolder, FiLayers, FiSearch, FiGrid } from 'react-icons/fi';
 import { MdTimer, MdInventory, MdPhotoCamera, MdRepeat, MdDragHandle } from 'react-icons/md';
 import api from '../../../../../services/api';
 import { publicCatalogService } from '../../../../../services/catalogService';
@@ -1660,40 +1660,179 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     };
   };
 
+  const [selectedCatFilter, setSelectedCatFilter] = useState('all');
+  const [selectedSubCatFilter, setSelectedSubCatFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredSubCategoriesForFilter = useMemo(() => {
+    if (selectedCatFilter === 'all') return subCategories;
+    return subCategories.filter(sub => String(sub.categoryId?._id || sub.categoryId || '') === String(selectedCatFilter));
+  }, [subCategories, selectedCatFilter]);
+
+  const displayedServices = useMemo(() => {
+    let result = finalFilteredServices;
+
+    if (selectedCatFilter !== 'all') {
+      result = result.filter(srv => {
+        const catId = String(srv.categoryId?._id || srv.categoryId || '');
+        return catId === String(selectedCatFilter);
+      });
+    }
+
+    if (selectedSubCatFilter !== 'all') {
+      result = result.filter(srv => {
+        const subId = String(srv.subCategoryId?._id || srv.subCategoryId || '');
+        return subId === String(selectedSubCatFilter);
+      });
+    }
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      result = result.filter(srv => srv.title?.toLowerCase().includes(q));
+    }
+
+    return result;
+  }, [finalFilteredServices, selectedCatFilter, selectedSubCatFilter, searchQuery]);
+
   return (
-    <div className="p-6 bg-white rounded-xl shadow-sm">
-      <div className="flex justify-between items-center mb-6">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800">Services</h2>
-          <p className="text-sm text-gray-500">Manage services — packages, pricing and page design</p>
+    <div className="p-6 bg-white rounded-2xl shadow-sm border border-slate-100 space-y-4">
+      {/* HEADER BAR */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 shadow-xs">
+            <FiGrid className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">Services Catalog</h2>
+            <p className="text-xs text-slate-500 font-medium">Manage services — packages, pricing and page design</p>
+          </div>
         </div>
-        <button onClick={() => handleOpenWizard(null)} className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 font-semibold transition-colors">
-          <FiPlus /> Add Service
-        </button>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+            <FiGrid className="w-3.5 h-3.5" />
+            Showing {displayedServices.length} of {services.length} services
+          </span>
+          <button onClick={() => handleOpenWizard(null)} className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95">
+            <FiPlus className="w-4 h-4" /> Add Service
+          </button>
+        </div>
+      </div>
+
+      {/* FILTER & SEARCH TOOLBAR */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+          {/* Category Filter */}
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-blue-600">
+              <FiFolder className="w-4 h-4" />
+            </div>
+            <select
+              value={selectedCatFilter}
+              onChange={(e) => {
+                setSelectedCatFilter(e.target.value);
+                setSelectedSubCatFilter('all');
+              }}
+              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
+            >
+              <option value="all">All Categories ({categories.length})</option>
+              {filteredCategoriesForForm.map(cat => {
+                const catId = String(cat._id || cat.id);
+                const srvCount = services.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
+                return (
+                  <option key={catId} value={catId}>
+                    {cat.title} ({srvCount} services)
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          {/* SubCategory Filter */}
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-purple-600">
+              <FiLayers className="w-4 h-4" />
+            </div>
+            <select
+              value={selectedSubCatFilter}
+              onChange={(e) => setSelectedSubCatFilter(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
+            >
+              <option value="all">All SubCategories ({filteredSubCategoriesForFilter.length})</option>
+              {filteredSubCategoriesForFilter.map(sub => {
+                const subId = String(sub._id || sub.id);
+                const srvCount = services.filter(s => String(s.subCategoryId?._id || s.subCategoryId || '') === subId).length;
+                return (
+                  <option key={subId} value={subId}>
+                    {sub.title} ({srvCount} services)
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          {/* Search Box */}
+          <div className="relative">
+            <FiSearch className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search service title..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
+            />
+          </div>
+        </div>
+
+        {/* Clear Filters Button */}
+        {(selectedCatFilter !== 'all' || selectedSubCatFilter !== 'all' || searchQuery.trim() !== '') && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCatFilter('all');
+              setSelectedSubCatFilter('all');
+              setSearchQuery('');
+            }}
+            className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-red-800 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 transition-colors self-end md:self-auto"
+          >
+            <FiX className="w-3.5 h-3.5" /> Clear Filters
+          </button>
+        )}
       </div>
 
       {loading ? (
-        <div className="text-center py-10 text-gray-500">Loading...</div>
+        <div className="text-center py-10 text-slate-500">Loading...</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-gray-50 border-b border-gray-150">
-                <th className="p-4 font-semibold text-gray-600 text-sm">Title</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm">Category &gt; SubCategory</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm">Type</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm">Price</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm">Status</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm text-right">Actions</th>
+              <tr className="bg-slate-50 border-b border-slate-150">
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider">Title</th>
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider">Category &gt; SubCategory</th>
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider">Type</th>
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider">Price</th>
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider">Status</th>
+                <th className="p-4 font-extrabold text-slate-600 text-xs uppercase tracking-wider text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {finalFilteredServices.map((srv) => {
+              {displayedServices.map((srv) => {
                 const typeInfo = getServiceTypeInfo(srv);
                 return (
-                  <tr key={srv._id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                    <td className="p-4 font-bold text-gray-800">{srv.title}</td>
-                    <td className="p-4 text-gray-600 text-sm">{srv.categoryId?.title || 'Unknown'} &gt; {srv.subCategoryId?.title || '—'}</td>
+                  <tr key={srv._id} className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors">
+                    <td className="p-4 font-bold text-slate-900">{srv.title}</td>
+                    <td className="p-4">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200">
+                          <FiFolder className="w-3 h-3 text-blue-500" />
+                          {srv.categoryId?.title || 'Unknown'}
+                        </span>
+                        <span className="text-slate-400 font-bold">›</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-xs font-semibold border border-purple-200">
+                          <FiLayers className="w-3 h-3 text-purple-500" />
+                          {srv.subCategoryId?.title || '—'}
+                        </span>
+                      </div>
+                    </td>
                     <td className="p-4">
                       <span
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border shadow-xs"
@@ -1727,8 +1866,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                   </tr>
                 );
               })}
-              {finalFilteredServices.length === 0 && (
-                <tr><td colSpan="6" className="p-8 text-center text-gray-500">No services found.</td></tr>
+              {displayedServices.length === 0 && (
+                <tr><td colSpan="6" className="p-8 text-center text-gray-500">No services found for the selected category/subcategory filter.</td></tr>
               )}
             </tbody>
           </table>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiPlus, FiEdit2, FiTrash2 } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiFolder, FiSearch, FiLayers, FiX } from 'react-icons/fi';
 import api from '../../../../../services/api';
 import { serviceService } from '../../../../../services/catalogService';
 import DynamicIcon from '../../../../../components/DynamicIcon';
@@ -91,10 +91,10 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
     filteredSubCategories = filteredSubCategories.filter(sub => {
       const parentCatId = sub.categoryId?._id || sub.categoryId;
       const parentCategory = categories.find(c => String(c._id) === String(parentCatId) || String(c.id) === String(parentCatId));
-      if (!parentCategory) return false; // Hide if parent category not found
+      if (!parentCategory) return false;
       
       const catCityIds = parentCategory.cityIds || [];
-      if (catCityIds.length === 0) return true; // Show if parent is "All Cities"
+      if (catCityIds.length === 0) return true;
       
       return catCityIds.some(id => String(id) === String(selectedCity) || (id._id && String(id._id) === String(selectedCity)));
     });
@@ -118,16 +118,97 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
     return true;
   });
 
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  let displayedSubCategories = filteredSubCategories;
+  if (selectedCategoryFilter !== 'all') {
+    displayedSubCategories = displayedSubCategories.filter(sub => {
+      const parentCatId = String(sub.categoryId?._id || sub.categoryId || '');
+      return parentCatId === String(selectedCategoryFilter);
+    });
+  }
+  if (searchQuery.trim()) {
+    const q = searchQuery.toLowerCase().trim();
+    displayedSubCategories = displayedSubCategories.filter(sub => sub.title?.toLowerCase().includes(q));
+  }
+
   return (
-    <div className="p-6 bg-white rounded-xl shadow-sm">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-bold text-gray-800">SubCategories</h2>
-        <button 
-          onClick={() => handleOpenModal()} 
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700"
-        >
-          <FiPlus /> Add SubCategory
-        </button>
+    <div className="p-6 bg-white rounded-2xl shadow-sm border border-slate-100 space-y-4">
+      {/* HEADER BAR */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-slate-100">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 border border-blue-100 shadow-xs">
+            <FiLayers className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">SubCategories Management</h2>
+            <p className="text-xs text-slate-500 font-medium">Filter subcategories by parent category or search by title</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
+            <FiLayers className="w-3.5 h-3.5" />
+            Showing {displayedSubCategories.length} of {subCategories.length}
+          </span>
+          <button 
+            onClick={() => handleOpenModal()} 
+            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95"
+          >
+            <FiPlus className="w-4 h-4" /> Add SubCategory
+          </button>
+        </div>
+      </div>
+
+      {/* FILTER AND SEARCH TOOLBAR */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+          {/* Category Filter */}
+          <div className="flex items-center gap-2 min-w-[260px]">
+            <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-blue-600">
+              <FiFolder className="w-4 h-4" />
+            </div>
+            <select
+              value={selectedCategoryFilter}
+              onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
+            >
+              <option value="all">All Categories ({filteredSubCategories.length} subcategories)</option>
+              {filteredCategoriesForForm.map(cat => {
+                const catId = String(cat._id || cat.id);
+                const subCount = subCategories.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
+                return (
+                  <option key={catId} value={catId}>
+                    {cat.title} ({subCount} subcategories)
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          {/* Search Box */}
+          <div className="relative flex-1 min-w-[220px]">
+            <FiSearch className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search subcategory title..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-3.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs"
+            />
+          </div>
+        </div>
+
+        {/* Clear Filters Button */}
+        {(selectedCategoryFilter !== 'all' || searchQuery.trim() !== '') && (
+          <button
+            type="button"
+            onClick={() => { setSelectedCategoryFilter('all'); setSearchQuery(''); }}
+            className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-red-800 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 transition-colors self-end sm:self-auto"
+          >
+            <FiX className="w-3.5 h-3.5" /> Clear Filters
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -145,13 +226,18 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
               </tr>
             </thead>
             <tbody>
-              {filteredSubCategories.map((sub) => (
+              {displayedSubCategories.map((sub) => (
                 <tr key={sub._id} className="border-b border-gray-50 hover:bg-gray-50">
                   <td className="p-4">{sub.title}</td>
                   <td className="p-4 text-gray-600">
                     {sub.iconUrl ? <DynamicIcon icon={sub.iconUrl} className="w-8 h-8 object-contain rounded bg-gray-50 p-1 border" /> : <div className="w-8 h-8 rounded bg-gray-100 flex items-center justify-center text-[10px] text-gray-400">No</div>}
                   </td>
-                  <td className="p-4 text-gray-600">{sub.categoryId?.title || 'Unknown'}</td>
+                  <td className="p-4">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                      <FiFolder className="w-3.5 h-3.5 text-blue-600" />
+                      {sub.categoryId?.title || 'Unknown'}
+                    </span>
+                  </td>
                   <td className="p-4">
                     <div className="flex flex-col gap-1">
                       <span className={`px-2 py-1 rounded-full text-xs w-fit ${sub.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>

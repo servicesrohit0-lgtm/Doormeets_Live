@@ -396,25 +396,50 @@ const homeContentSchema = new mongoose.Schema({
 });
 
 homeContentSchema.statics.getHomeContent = async function (cityId = null, zoneId = null) {
-  let homeContent = null;
+  const defaultContent = await this.findOne({ cityId: null, zoneId: null });
 
+  let specificContent = null;
   if (zoneId) {
-    homeContent = await this.findOne({ zoneId });
+    specificContent = await this.findOne({ zoneId });
+  } else if (cityId) {
+    specificContent = await this.findOne({ cityId, zoneId: null });
   }
 
-  if (!homeContent && cityId) {
-    homeContent = await this.findOne({ cityId, zoneId: null });
+  if (!specificContent) {
+    if (defaultContent) {
+      return defaultContent;
+    } else {
+      return await this.create({ cityId: cityId || null, zoneId: zoneId || null });
+    }
   }
 
-  if (!homeContent) {
-    homeContent = await this.findOne({ zoneId: null, cityId: null });
+  if (defaultContent && specificContent._id.toString() !== defaultContent._id.toString()) {
+    const sectionsToMerge = [
+      'promos', 'curated', 'noteworthy', 'booked', 'categorySections',
+      'trustItems', 'popularServices', 'featuredSections', 'howItWorks'
+    ];
+
+    sectionsToMerge.forEach(key => {
+      if (!specificContent[key] || specificContent[key].length === 0) {
+        specificContent[key] = defaultContent[key] || [];
+      }
+    });
+
+    if (!specificContent.ctaBanner || !specificContent.ctaBanner.title) {
+      specificContent.ctaBanner = defaultContent.ctaBanner || {};
+    }
+    if (!specificContent.bottomSection || !specificContent.bottomSection.title) {
+      specificContent.bottomSection = defaultContent.bottomSection || {};
+    }
+    if (!specificContent.sectionHeaders || !specificContent.sectionHeaders.curatedTitle) {
+      specificContent.sectionHeaders = defaultContent.sectionHeaders || {};
+    }
+    if (!specificContent.sectionOrder || specificContent.sectionOrder.length === 0) {
+      specificContent.sectionOrder = defaultContent.sectionOrder || [];
+    }
   }
 
-  if (!homeContent) {
-    homeContent = await this.create({ cityId: cityId || null, zoneId: zoneId || null });
-  }
-
-  return homeContent;
+  return specificContent;
 };
 
 module.exports = mongoose.model('HomeContent', homeContentSchema);

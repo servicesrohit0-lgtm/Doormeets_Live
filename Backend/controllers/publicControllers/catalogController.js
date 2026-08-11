@@ -202,16 +202,17 @@ const getPublicCategories = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return targetZoneId && mcZones.some(z => z.toString() === targetZoneId);
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
         });
 
         const ownZones = cat.zoneIds || [];
-        const explicitlyZoned = !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const isGlobal = ownZones.length === 0;
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
         // A group/bundle card (e.g. "Electrician / Plumber / Carpenter") that carries no
         // zoneIds of its own is visible only if at least one of its real mapped
-        // sub-categories is explicitly zoned here — never as a blanket "show everywhere".
+        // sub-categories is explicitly zoned or global here.
         const visibleViaChildren = !!cat.isGroupCategory && filteredMapped.length > 0;
-        const isVisible = explicitlyZoned || visibleViaChildren;
+        const isVisible = cat.isGroupCategory ? (explicitlyZoned && filteredMapped.length > 0) || visibleViaChildren : explicitlyZoned;
 
         return {
           id: cat._id.toString(),
@@ -1494,13 +1495,14 @@ const getPublicHomeData = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return targetZoneId && mcZones.some(z => z.toString() === targetZoneId);
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
         });
 
         const ownZones = cat.zoneIds || [];
-        const explicitlyZoned = !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const isGlobal = ownZones.length === 0;
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
         const visibleViaChildren = !!cat.isGroupCategory && filteredMapped.length > 0;
-        const isVisible = explicitlyZoned || visibleViaChildren;
+        const isVisible = cat.isGroupCategory ? (explicitlyZoned && filteredMapped.length > 0) || visibleViaChildren : explicitlyZoned;
 
         return {
           id: cat._id.toString(),

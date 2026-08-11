@@ -429,16 +429,28 @@ export const publicCatalogService = {
     return response.data;
   },
 
-  // Get home content (cached for 2 minutes)
-  getHomeContent: async (cityId) => {
-    const cacheKey = `public:homeContent:${cityId || 'default'}`;
+  // Get home content (cached for 60 seconds)
+  getHomeContent: async (cityId, zoneId) => {
+    const userZoneId = zoneId || localStorage.getItem('user_zone_id');
+    const lat = localStorage.getItem('user_lat');
+    const lng = localStorage.getItem('user_lng');
+
+    const queryParams = new URLSearchParams();
+    if (cityId) queryParams.append('cityId', cityId);
+    if (userZoneId) queryParams.append('zoneId', userZoneId);
+    if (lat && lng) {
+      queryParams.append('lat', lat);
+      queryParams.append('lng', lng);
+    }
+
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+    const cacheKey = `public:homeContent:${userZoneId || cityId || 'default'}:${lat || '0'}:${lng || '0'}`;
     const cached = apiCache.get(cacheKey);
     if (cached) return cached;
 
-    const query = cityId ? `?cityId=${cityId}` : '';
-    const response = await api.get(`/public/home-content${query}`);
+    const response = await api.get(`/public/home-content${queryString}`);
     if (response.data.success) {
-      apiCache.set(cacheKey, response.data, 120); // Enable cache for 120 seconds to prevent navigation refetches
+      apiCache.set(cacheKey, response.data, 60);
     }
     return response.data;
   },

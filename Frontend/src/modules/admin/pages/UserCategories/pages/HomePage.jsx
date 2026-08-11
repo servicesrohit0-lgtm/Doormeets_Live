@@ -163,6 +163,13 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   const [isBannerModalOpen, setIsBannerModalOpen] = useState(false);
   const [bannerForm, setBannerForm] = useState({ imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "", allZones: true, zoneIds: [] });
   const [editingBannerId, setEditingBannerId] = useState(null);
+  const [bannerZoneFilter, setBannerZoneFilter] = useState(() => selectedZone || "all");
+
+  useEffect(() => {
+    if (selectedZone) {
+      setBannerZoneFilter(selectedZone);
+    }
+  }, [selectedZone]);
 
   const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
   const [promoForm, setPromoForm] = useState({ title: "", subtitle: "", buttonText: "Explore", gradientClass: "from-blue-600 to-blue-800", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "" });
@@ -304,6 +311,27 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   }, [catalog]);
 
   const home = ensureIds(catalog).home;
+
+  const allBannersList = useMemo(() => home?.banners || [], [home?.banners]);
+
+  const globalBannersCount = useMemo(() => {
+    return allBannersList.filter(b => !b.zoneIds || b.zoneIds.length === 0).length;
+  }, [allBannersList]);
+
+  const zoneSpecificBannersCount = useMemo(() => {
+    return allBannersList.filter(b => b.zoneIds && b.zoneIds.length > 0).length;
+  }, [allBannersList]);
+
+  const displayedBanners = useMemo(() => {
+    if (bannerZoneFilter === "all") return allBannersList;
+    if (bannerZoneFilter === "global") {
+      return allBannersList.filter(b => !b.zoneIds || b.zoneIds.length === 0);
+    }
+    return allBannersList.filter(b => {
+      if (!b.zoneIds || b.zoneIds.length === 0) return true;
+      return b.zoneIds.some(zid => String(zid) === String(bannerZoneFilter));
+    });
+  }, [allBannersList, bannerZoneFilter]);
 
   // Fetch home content and categories from API on mount or city change
   useEffect(() => {
@@ -719,7 +747,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           targetCategoryId: b.targetCategoryId || b.categoryId || null,
           slug: b.slug || null,
           priority: b.priority || 0,
-          isActive: b.isActive !== false
+          isActive: b.isActive !== false,
+          zoneIds: (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)))
         }));
         setCatalog(next);
         saveCatalog(next);
@@ -960,47 +989,115 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
     <div className="space-y-4">
       <CardShell icon={FiGrid}>
         <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-3">
-            <div className="text-lg font-bold text-gray-900 flex items-center gap-3">
+          <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 pb-3 gap-3">
+            <div className="flex items-center gap-3">
               <div className="w-1.5 h-6 bg-gradient-to-b from-primary-500 to-primary-600 rounded-full"></div>
-              <span>Home Banners</span>
+              <div>
+                <span className="text-lg font-bold text-gray-900">Home Banners</span>
+                <p className="text-xs text-gray-500 font-medium">Manage zone-wise and global marketing banners</p>
+              </div>
             </div>
-            {renderArrangementControls('banners')}
-          </div>
-          <div className="flex items-center justify-end mb-3 gap-4">
-            <ToggleSwitch
-              label="Show Banners"
-              checked={home?.isBannersVisible !== false}
-              onChange={() => patchHome({ isBannersVisible: !home?.isBannersVisible })}
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setEditingBannerId(null);
-                setBannerForm({
-                  imageUrl: "", text: "", targetCategoryId: "", scrollToSection: "",
-                  allZones: !selectedZone,
-                  zoneIds: selectedZone ? [selectedZone] : []
-                });
-                setIsBannerModalOpen(true);
-              }}
-              className="px-4 py-2 rounded-xl text-white transition-all flex items-center gap-2 text-sm font-semibold shadow-md hover:shadow-lg relative z-10"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: 'linear-gradient(to right, #2874F0, #1e5fd4)',
-                border: 'none',
-                cursor: 'pointer'
-              }}
-            >
-              <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
-              <span>Add Banner</span>
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700">
+                Total: {allBannersList.length}
+              </span>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
+                🌐 Global: {globalBannersCount}
+              </span>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
+                📍 Zone Specific: {zoneSpecificBannersCount}
+              </span>
+              {renderArrangementControls('banners')}
+            </div>
           </div>
 
-          {(home?.banners || []).length === 0 ? (
-            <div className="text-base text-gray-500">No home banners added</div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+            <div className="flex items-center gap-2 flex-1">
+              <label className="text-xs font-bold text-gray-700 uppercase tracking-wider whitespace-nowrap">
+                Filter Banners By Zone:
+              </label>
+              <select
+                value={bannerZoneFilter}
+                onChange={(e) => setBannerZoneFilter(e.target.value)}
+                className="px-3 py-1.5 border border-gray-300 rounded-xl bg-white text-xs font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all shadow-sm"
+              >
+                <option value="all">🌐 All Banners ({allBannersList.length})</option>
+                <option value="global">✨ Global Banners Only ({globalBannersCount})</option>
+                {zonesList.map((z) => {
+                  const zId = z._id || z.id;
+                  const countForZone = allBannersList.filter(b => (!b.zoneIds || b.zoneIds.length === 0) || (b.zoneIds || []).map(String).includes(String(zId))).length;
+                  return (
+                    <option key={zId} value={String(zId)}>
+                      📍 {z.name} ({countForZone} active)
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-3 self-end sm:self-auto">
+              <ToggleSwitch
+                label="Show Banners"
+                checked={home?.isBannersVisible !== false}
+                onChange={() => patchHome({ isBannersVisible: !home?.isBannersVisible })}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBannerId(null);
+                  const activeZoneToUse = (bannerZoneFilter !== 'all' && bannerZoneFilter !== 'global') ? bannerZoneFilter : (selectedZone || null);
+                  const hasSpecificZone = !!activeZoneToUse;
+                  setBannerForm({
+                    imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "",
+                    allZones: !hasSpecificZone,
+                    zoneIds: hasSpecificZone ? [activeZoneToUse] : []
+                  });
+                  setIsBannerModalOpen(true);
+                }}
+                className="px-4 py-2 rounded-xl text-white transition-all flex items-center gap-2 text-sm font-semibold shadow-md hover:shadow-lg relative z-10"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background: 'linear-gradient(to right, #2874F0, #1e5fd4)',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
+                <span>Add Banner</span>
+              </button>
+            </div>
+          </div>
+
+          {displayedBanners.length === 0 ? (
+            <div className="text-center py-8 bg-gray-50 rounded-xl border border-dashed border-gray-300">
+              <p className="text-sm font-medium text-gray-500">
+                {bannerZoneFilter === 'all'
+                  ? "No home banners added yet."
+                  : bannerZoneFilter === 'global'
+                  ? "No global banners found."
+                  : "No banners configured for the selected zone."}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBannerId(null);
+                  const activeZoneToUse = (bannerZoneFilter !== 'all' && bannerZoneFilter !== 'global') ? bannerZoneFilter : (selectedZone || null);
+                  const hasSpecificZone = !!activeZoneToUse;
+                  setBannerForm({
+                    imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "",
+                    allZones: !hasSpecificZone,
+                    zoneIds: hasSpecificZone ? [activeZoneToUse] : []
+                  });
+                  setIsBannerModalOpen(true);
+                }}
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:text-blue-800"
+              >
+                <FiPlus className="w-3.5 h-3.5" />
+                <span>Create Banner for this Zone</span>
+              </button>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -1008,81 +1105,91 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                   <tr className="border-b-2 border-gray-200">
                     <th className="text-left py-2 px-3 text-sm font-bold text-gray-700 w-12">#</th>
                     <th className="text-left py-2 px-3 text-sm font-bold text-gray-700 w-24">Image</th>
-                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Text</th>
-                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Redirect</th>
-                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Zone</th>
+                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Text / Title</th>
+                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Redirect Target</th>
+                    <th className="text-left py-2 px-3 text-sm font-bold text-gray-700">Target Zone(s)</th>
                     <th className="text-center py-2 px-3 text-sm font-bold text-gray-700 w-32">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {(home.banners || []).map((b, idx) => (
-                    <tr key={b.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                      <td className="py-2.5 px-3 text-sm font-semibold text-gray-600">{idx + 1}</td>
-                      <td className="py-2.5 px-3">
-                        {b.imageUrl ? (
-                          <img src={b.imageUrl} alt="Banner" className="h-14 w-14 object-cover rounded-lg border border-gray-200" />
-                        ) : (
-                          <div className="h-14 w-14 bg-gray-100 rounded-lg border border-gray-200 flex items-center justify-center">
-                            <span className="text-[10px] text-gray-400">No img</span>
+                  {displayedBanners.map((b, idx) => {
+                    const isGlobal = !b.zoneIds || b.zoneIds.length === 0;
+                    return (
+                      <tr key={b.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
+                        <td className="py-2.5 px-3 text-sm font-semibold text-gray-600">{idx + 1}</td>
+                        <td className="py-2.5 px-3">
+                          {b.imageUrl ? (
+                            <img src={b.imageUrl} alt="Banner" className="h-14 w-20 object-cover rounded-lg border border-gray-200 shadow-sm" />
+                          ) : (
+                            <div className="h-14 w-20 bg-gray-100 rounded-lg border border-gray-200 flex items-center justify-center">
+                              <span className="text-[10px] text-gray-400">No img</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-sm font-semibold text-gray-900">{b.text || "Offer Banner"}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="text-xs text-gray-600 font-medium">
+                            {(() => {
+                              if (b.slug) return <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Service: {b.slug}</span>;
+                              if (b.targetCategoryId) {
+                                const found = (categories || []).find(c => String(c.id || c._id) === String(b.targetCategoryId));
+                                return found
+                                  ? <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">Category: {found.title}</span>
+                                  : <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700">Cat ID: {b.targetCategoryId}</span>;
+                              }
+                              return b.link ? <span className="text-gray-500 underline">{b.link}</span> : "—";
+                            })()}
                           </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="text-sm text-gray-900">{b.text || "—"}</div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="text-sm text-gray-600">
-                          {(() => {
-                            if (b.slug) return `Service: ${b.slug}`;
-                            if (b.targetCategoryId) {
-                              const found = (categories || []).find(c => String(c.id || c._id) === String(b.targetCategoryId));
-                              return found ? `Category: ${found.title}` : `Category ID: ${b.targetCategoryId}`;
-                            }
-                            return b.link || "—";
-                          })()}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        {(!b.zoneIds || b.zoneIds.length === 0)
-                          ? <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-700 border border-green-200">Global</span>
-                          : b.zoneIds.map((zid) => {
-                              const zoneObj = zonesList.find(z => String(z._id || z.id) === String(zid));
-                              return (
-                                <span key={zid} className="inline-block mr-1 mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-                                  {zoneObj ? zoneObj.name : 'Zone'}
-                                </span>
-                              );
-                            })
-                        }
-                      </td>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {isGlobal ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              🌐 Global (All Zones)
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {b.zoneIds.map((zid) => {
+                                const zoneObj = zonesList.find(z => String(z._id || z.id) === String(zid));
+                                return (
+                                  <span key={zid} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800 border border-purple-300 shadow-sm">
+                                    📍 {zoneObj ? zoneObj.name : 'Zone'}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
 
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingBannerId(b.id);
-                              const existingZoneIds = (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
-                              setBannerForm({ ...b, allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds });
-                              setIsBannerModalOpen(true);
-                            }}
-                            className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-                            title="Edit"
-                          >
-                            <FiEdit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setHomeBanners((home.banners || []).filter((x) => x.id !== b.id))}
-                            className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                            title="Delete"
-                          >
-                            <FiTrash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBannerId(b.id);
+                                const existingZoneIds = (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
+                                setBannerForm({ ...b, allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds });
+                                setIsBannerModalOpen(true);
+                              }}
+                              className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                              title="Edit Banner"
+                            >
+                              <FiEdit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setHomeBanners((home.banners || []).filter((x) => x.id !== b.id))}
+                              className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                              title="Delete Banner"
+                            >
+                              <FiTrash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

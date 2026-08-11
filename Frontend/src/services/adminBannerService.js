@@ -1,9 +1,12 @@
 import API from './api';
 
 const adminBannerService = {
-  getBanners: async () => {
+  getBanners: async (params = {}) => {
     try {
-      const response = await API.get('/admin/banners');
+      const queryParams = new URLSearchParams();
+      if (params.zoneId) queryParams.append('zoneId', params.zoneId);
+      const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+      const response = await API.get(`/admin/banners${queryString}`);
       return response.data;
     } catch (error) {
       throw error;

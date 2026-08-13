@@ -1530,6 +1530,10 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
   const selectedTemplate = selectedCat ? templates.find(t => (t._id === selectedCat.templateId || t.id === selectedCat.templateId || t.code === selectedCat.template)) : null;
   const isNormalService = selectedTemplate ? selectedTemplate.code === 'NORMAL_SERVICE' : true; // default to true if template not loaded
   const isPricingMatrixEnabled = selectedTemplate ? (selectedTemplate.code !== 'IMAGE_CONSULTANT' && selectedTemplate.code !== 'SERVICE_PAGE') : true;
+  // Any service that defines variants prices them per-variant in the Pricing Matrix — not just
+  // NORMAL_SERVICE. MULTI_VISIT is built entirely on variants, and previously got the
+  // Subcategory selector instead, leaving no way to price its variants at all.
+  const hasVariants = Array.isArray(variants) && variants.some(v => v && v.title && v.title.trim());
 
   const getSteps = () => {
     const baseSteps = [
@@ -2790,123 +2794,22 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                 </button>
                               </div>
                             </div>
-                            {(() => {
-                              const selectedCatForVar = categories.find(cat => (cat.id || cat._id) === formData.categoryId);
-                              const selectedTemplateForVar = selectedCatForVar ? templates.find(t => (t._id === selectedCatForVar.templateId || t.id === selectedCatForVar.templateId || t.code === selectedCatForVar.template)) : null;
-                              const isNormalServiceVar = selectedTemplateForVar?.code === 'NORMAL_SERVICE';
-
-                              return (
-                                <>
-                                  <div className={`grid gap-2 ${isNormalServiceVar ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                                    <div>
-                                      <label className="block text-[10px] font-bold text-gray-600 mb-1">Variant Title *</label>
-                                      <input
-                                        type="text"
-                                        placeholder="e.g. Front Glass Replacement"
-                                        className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400"
-                                        value={variant.title}
-                                        onChange={e => updateVariant(idx, 'title', e.target.value)}
-                                      />
-                                    </div>
-                                    {!isNormalServiceVar && (
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-600 mb-1">Customer Price (₹) *</label>
-                                        <input
-                                          type="number"
-                                          min={0}
-                                          placeholder="0"
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400 font-bold text-gray-800"
-                                          value={variant.extraPrice}
-                                          onChange={e => updateVariant(idx, 'extraPrice', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  {!isNormalServiceVar && (
-                                    <>
-                                      <div className="grid grid-cols-4 gap-2">
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">GST %</label>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.gstPercentage ?? 18}
-                                            onChange={e => updateVariant(idx, 'gstPercentage', parseFloat(e.target.value) || 0)}
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">GST Type</label>
-                                          <select
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.gstIncluded !== false ? 'true' : 'false'}
-                                            onChange={e => updateVariant(idx, 'gstIncluded', e.target.value === 'true')}
-                                          >
-                                            <option value="true">Included</option>
-                                            <option value="false">Excluded</option>
-                                          </select>
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">Platform Comm %</label>
-                                          <input
-                                            type="number"
-                                            min={0} max={100}
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.platformCommission ?? 20}
-                                            onChange={e => updateVariant(idx, 'platformCommission', parseFloat(e.target.value) || 0)}
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-emerald-600 mb-1">Vendor Payout (₹)</label>
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            className="w-full p-2 border border-emerald-300 rounded-lg text-[10px] bg-white outline-none font-bold text-emerald-700 focus:ring-1 focus:ring-emerald-400"
-                                            value={variant.vendorPayout ?? 0}
-                                            onChange={e => updateVariant(idx, 'vendorPayout', parseFloat(e.target.value) || 0)}
-                                            placeholder="0"
-                                          />
-                                        </div>
-                                      </div>
-
-                                      <div className="grid grid-cols-3 gap-2">
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">L1 Comm %</label>
-                                          <input
-                                            type="number"
-                                            min={0} max={100}
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.l1Commission ?? 10}
-                                            onChange={e => updateVariant(idx, 'l1Commission', parseFloat(e.target.value) || 0)}
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">L2 Comm %</label>
-                                          <input
-                                            type="number"
-                                            min={0} max={100}
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.l2Commission ?? 15}
-                                            onChange={e => updateVariant(idx, 'l2Commission', parseFloat(e.target.value) || 0)}
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-gray-500 mb-1">L3 Comm %</label>
-                                          <input
-                                            type="number"
-                                            min={0} max={100}
-                                            className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                            value={variant.l3Commission ?? 20}
-                                            onChange={e => updateVariant(idx, 'l3Commission', parseFloat(e.target.value) || 0)}
-                                          />
-                                        </div>
-                                      </div>
-                                    </>
-                                  )}
-                                </>
-                              );
-                            })()}
+                            {/* Variants carry identity only — title, description, icon. Every price,
+                                GST and commission for a variant is set per zone in the Pricing Matrix
+                                step, so there is exactly one place a price can come from. */}
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-600 mb-1">Variant Title *</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Kitchen Only"
+                                className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400"
+                                value={variant.title}
+                                onChange={e => updateVariant(idx, 'title', e.target.value)}
+                              />
+                              <p className="text-[10px] text-gray-400 mt-1">
+                                Set this variant&apos;s price, GST and commissions in <span className="font-semibold text-violet-600">Pricing Matrix</span>.
+                              </p>
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <div>
                                 <label className="block text-[10px] font-bold text-gray-600 mb-1">Description (optional)</label>
@@ -3236,6 +3139,44 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                           </tbody>
                         </table>
                       </div>
+
+                      {/* Variants are priced ONLY here, so a variant with no row has no price to
+                          show the customer and no payout basis for the vendor. Surfaced up front
+                          rather than discovered after a booking. */}
+                      {(() => {
+                        const namedVariants = variants.filter(v => v && v.title && v.title.trim());
+                        if (namedVariants.length === 0) return null;
+
+                        const pricedVariantIds = new Set(
+                          pricingConfigs
+                            .map(c => c.variantId?._id || c.variantId)
+                            .filter(Boolean)
+                            .map(String)
+                        );
+                        const missing = namedVariants.filter(
+                          v => !pricedVariantIds.has(String(v._id || v.id))
+                        );
+                        if (missing.length === 0) return null;
+
+                        return (
+                          <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50">
+                            <p className="text-[11px] font-bold text-amber-800 mb-1">
+                              ⚠️ {missing.length} variant{missing.length > 1 ? 's have' : ' has'} no pricing configuration
+                            </p>
+                            <p className="text-[10px] text-amber-700 mb-2">
+                              Add a pricing row for each variant (per zone). Until then these variants
+                              have no price for customers and no payout basis for vendors.
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {missing.map((v, i) => (
+                                <span key={v._id || i} className="text-[10px] font-semibold bg-white border border-amber-300 text-amber-800 rounded px-2 py-0.5">
+                                  {v.title}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {isPricingModalOpen && (
@@ -3346,21 +3287,26 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             })()}
                           </div>
 
-                          {isNormalService ? (
+                          {(isNormalService || hasVariants) ? (
                             <div>
-                              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Variant (Addon)</label>
+                              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                                Variant (Addon)
+                              </label>
                               <select
                                 className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none font-semibold text-violet-700"
                                 value={pricingForm.variantId}
                                 onChange={e => setPricingForm({ ...pricingForm, variantId: e.target.value })}
                               >
                                 <option value="">-- Apply to Base Service --</option>
-                                {variants.map((v, vIdx) => (
+                                {variants.filter(v => v && v.title && v.title.trim()).map((v, vIdx) => (
                                   <option key={v._id || vIdx} value={v._id || v.title}>
                                     {v.title}
                                   </option>
                                 ))}
                               </select>
+                              <p className="text-[10px] text-gray-400 mt-1">
+                                Each variant needs its own pricing row per zone.
+                              </p>
                             </div>
                           ) : (
                             <div>

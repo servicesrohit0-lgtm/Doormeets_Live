@@ -34,7 +34,7 @@ const getCart = async (req, res) => {
 const addToCart = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { serviceId, title, category, price, unitPrice, serviceCount = 1, icon, description, categoryId, vendorId, sectionId, brandId, serviceType, workflow } = req.body;
+    const { serviceId, title, category, price, unitPrice, serviceCount = 1, icon, description, categoryId, vendorId, sectionId, brandId, serviceType, workflow, selectedVariants, dynamicFields } = req.body;
 
     if (!title || !category || !price) {
       return res.status(400).json({
@@ -73,7 +73,12 @@ const addToCart = async (req, res) => {
         serviceCount,
         vendorId: vendorId || null,
         serviceType: serviceType || 'package_base',
-        workflow: workflow || null
+        workflow: workflow || null,
+        // Variant identities + their display text. Both were previously dropped here because
+        // this handler whitelists fields, so the server had no record of which variants the
+        // customer picked — only the merged price.
+        selectedVariants: Array.isArray(selectedVariants) ? selectedVariants : [],
+        dynamicFields: Array.isArray(dynamicFields) ? dynamicFields : []
       });
     }
 

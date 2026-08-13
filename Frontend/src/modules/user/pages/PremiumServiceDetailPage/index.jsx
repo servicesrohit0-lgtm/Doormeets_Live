@@ -203,6 +203,12 @@ const PremiumServiceDetailPage = () => {
       await updateItem(existing._id || existing.id, (existing.serviceCount || 1) + 1);
     } else {
       const cartData = buildCartItemData({ service, category, brand });
+    // Variant identities + per-variant quantity. dynamicFieldsPayload above carries only the
+    // display text; the server needs these to price and pay out each variant from its own
+    // Pricing Matrix row.
+    cartData.selectedVariants = (selectedVariants || [])
+      .filter(v => v._id || v.id)
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
       cartData.title = subItem.title;
       cartData.price = subItem.price;
       cartData.unitPrice = subItem.price;

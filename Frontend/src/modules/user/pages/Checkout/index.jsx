@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders } from 'react-icons/fi';
@@ -73,6 +73,12 @@ const Checkout = () => {
 
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState(null);
+  // Server-reported slot availability for the selected date, keyed by slot start ("11:00").
+  const [slotAvailability, setSlotAvailability] = useState({});
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  // True when nobody serves this service in this zone at all — a different time won't help,
+  // so the UI says so instead of showing every slot as full.
+  const [noVendorsInArea, setNoVendorsInArea] = useState(false);
 
   const [selectedTime, setSelectedTime] = useState(null);
   const [visitedFee, setVisitedFee] = useState(0);
@@ -124,7 +130,8 @@ const Checkout = () => {
           promoCode.trim().toUpperCase(),
           serviceId,
           itemTotal,
-          quantity
+          quantity,
+          { lat: addressDetails?.lat, lng: addressDetails?.lng }
         );
 
         if (response.success) {
@@ -158,9 +165,9 @@ const Checkout = () => {
           setPromoCode('');
           setPromoError('');
         } else {
-          // Discount voucher applied! Tagged 'voucher' (not 'promo') so submit keeps sending its
-          // discount the existing way (merged into `discount`) — vouchers are a separate system
-          // from promo codes and this redesign doesn't change how they're charged.
+          // Discount voucher applied. Tagged 'voucher' (not 'promo') purely so submit sends the
+          // code in `voucherCode` rather than `promoCode`. Like a promo, the amount shown here is
+          // a preview — the server recomputes and enforces it when the booking is created.
           setAppliedPromo({
             code: response.data.code,
             discountType: response.data.discountType,
@@ -543,6 +550,9 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // Which Service.variants[] entries this line includes (with per-variant quantity), so
+        // the server pays out on the right Pricing Matrix row instead of guessing from the title.
+        selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
         card: {
           title: item.card?.title || item.title,
           subtitle: item.card?.subtitle || item.description || '',
@@ -601,11 +611,11 @@ const Checkout = () => {
 
         // Pass Full Breakdown to Backend
         basePrice: totalOriginalPrice,
-        // A real promo code's discount is recomputed and enforced server-side (see promoCode
-        // below) — it must NOT be folded into this generic `discount` number, or the server has
-        // no way to tell it apart from the promo it's about to independently apply. A gift
-        // voucher's discount still goes through this field exactly as before.
-        discount: savings + (appliedPromo?.source === 'voucher' ? promoDiscount : 0),
+        // Neither a promo code's nor a gift voucher's discount belongs in this generic number.
+        // Both are recomputed and enforced server-side from `promoCode` / `voucherCode` below,
+        // and folding either in here would double-apply it (and leave the server unable to tell
+        // it apart from the plan/service markdown this field actually represents).
+        discount: savings,
         tax: taxesAndFee,
         visitationFee: finalVisitedFee,
         promoCode: appliedPromo?.source === 'promo' ? appliedPromo.code : null,
@@ -660,7 +670,22 @@ const Checkout = () => {
         }
       }
     } catch (error) {
-      toast.error('Failed to initiate booking request. Please try again.');
+      // The chosen slot filled up between picking it and paying (or was never free).
+      // Send the customer straight back to the picker with fresh availability rather than
+      // leaving them on a dead end — createBooking refuses these instead of creating a
+      // booking nobody can service.
+      if (error.response?.status === 409 && error.response?.data?.code === 'SLOT_UNAVAILABLE') {
+        toast.error(error.response.data.message || 'That time slot is fully booked. Please choose another.');
+        setSearchingVendors(false);
+        setShowVendorModal(false);
+        setCurrentStep('details');
+        setSelectedTime(null);
+        if (selectedDate) refreshSlotAvailability(selectedDate);
+        setShowTimeSlotModal(true);
+        return;
+      }
+
+      toast.error(error.response?.data?.message || 'Failed to initiate booking request. Please try again.');
       setShowVendorModal(false);
       setSearchingVendors(false);
     }
@@ -886,6 +911,9 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // Which Service.variants[] entries this line includes (with per-variant quantity), so
+        // the server pays out on the right Pricing Matrix row instead of guessing from the title.
+        selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
         card: {
           title: item.card?.title || item.title || 'Unknown Service',
           subtitle: item.card?.subtitle || item.description || '',
@@ -936,11 +964,11 @@ const Checkout = () => {
 
         // Pass Full Breakdown to Backend
         basePrice: totalOriginalPrice,
-        // A real promo code's discount is recomputed and enforced server-side (see promoCode
-        // below) — it must NOT be folded into this generic `discount` number, or the server has
-        // no way to tell it apart from the promo it's about to independently apply. A gift
-        // voucher's discount still goes through this field exactly as before.
-        discount: savings + (appliedPromo?.source === 'voucher' ? promoDiscount : 0),
+        // Neither a promo code's nor a gift voucher's discount belongs in this generic number.
+        // Both are recomputed and enforced server-side from `promoCode` / `voucherCode` below,
+        // and folding either in here would double-apply it (and leave the server unable to tell
+        // it apart from the plan/service markdown this field actually represents).
+        discount: savings,
         tax: taxesAndFee,
         visitationFee: finalVisitedFee,
         promoCode: appliedPromo?.source === 'promo' ? appliedPromo.code : null,
@@ -1014,6 +1042,21 @@ const Checkout = () => {
       // for your zone yet", "This service category is not available in your zone") never hit
       // the `!bookingResponse.success` branch above and always showed this generic fallback
       // instead, masking the actual reason from the user.
+      // The chosen slot filled up between picking it and paying (or was never free).
+      // Send the customer straight back to the picker with fresh availability rather than
+      // leaving them on a dead end — createBooking refuses these instead of creating a
+      // booking nobody can service.
+      if (error.response?.status === 409 && error.response?.data?.code === 'SLOT_UNAVAILABLE') {
+        toast.error(error.response.data.message || 'That time slot is fully booked. Please choose another.');
+        setSearchingVendors(false);
+        setShowVendorModal(false);
+        setCurrentStep('details');
+        setSelectedTime(null);
+        if (selectedDate) refreshSlotAvailability(selectedDate);
+        setShowTimeSlotModal(true);
+        return;
+      }
+
       toast.error(error.response?.data?.message || 'Failed to search for vendors. Please try again.');
       setCurrentStep('details');
       setSearchingVendors(false);
@@ -1342,6 +1385,54 @@ const Checkout = () => {
     setShowTimeSlotModal(false);
   };
 
+  /**
+   * Ask the server which slots on `date` still have a free professional, for this service at
+   * this address. Runs whenever the picker opens or the date/address changes.
+   */
+  const refreshSlotAvailability = useCallback(async (date) => {
+    const firstItem = cartItems[0];
+    const serviceId = typeof firstItem?.serviceId === 'object'
+      ? firstItem.serviceId._id || firstItem.serviceId.id
+      : firstItem?.serviceId || firstItem?._id;
+
+    if (!date || !serviceId) return;
+
+    setLoadingSlots(true);
+    try {
+      const res = await bookingService.getSlotAvailability({
+        serviceId,
+        date: date.toISOString(),
+        lat: addressDetails?.lat,
+        lng: addressDetails?.lng,
+        brandName: firstItem?.brandName || firstItem?.sectionTitle || firstItem?.brand,
+        isConsultation: firstItem?.isConsultation
+      });
+
+      if (res?.success) {
+        const map = {};
+        (res.data?.slots || []).forEach(s => {
+          map[s.start] = { available: s.available, freeVendorCount: s.freeVendorCount };
+        });
+        setSlotAvailability(map);
+        setNoVendorsInArea(res.data?.zoneResolved === true && res.data?.hasEligibleVendors === false);
+      }
+    } catch (err) {
+      // Non-fatal: leave slots unmarked and let booking creation be the enforcement point.
+      console.error('[Checkout] Slot availability lookup failed:', err);
+      setSlotAvailability({});
+      setNoVendorsInArea(false);
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, [cartItems, addressDetails]);
+
+  // Refresh whenever the picker opens, or the chosen date / address changes underneath it.
+  useEffect(() => {
+    if (showTimeSlotModal && selectedDate) {
+      refreshSlotAvailability(selectedDate);
+    }
+  }, [showTimeSlotModal, selectedDate, refreshSlotAvailability]);
+
   const handleCartClick = () => {
     if (plan) return; // Disable cart click for plan
     navigate('/user/cart');
@@ -1646,6 +1737,12 @@ const Checkout = () => {
     return dates;
   };
 
+  /**
+   * Slots the customer may actually book: the configured window, minus past times, minus any
+   * slot where every eligible professional is already occupied. `available` comes from the
+   * server (bookingService.getSlotAvailability), which runs the same check booking creation
+   * runs — so a slot shown as bookable here will not be refused at payment.
+   */
   const getTimeSlots = () => {
     const allSlots = generateDynamicSlots(slotsStartTime, slotsEndTime, slotIntervalGap);
 
@@ -1653,8 +1750,20 @@ const Checkout = () => {
     const now = new Date();
     const isToday = selectedDate && selectedDate.toDateString() === now.toDateString();
 
+    // Stamp each slot with what the server said about it. Unknown (availability not loaded
+    // yet, or the lookup failed) is treated as available — the booking path still enforces it,
+    // so a slow or failed check degrades to today's behaviour rather than blocking checkout.
+    const withAvailability = (list) => list.map(slot => {
+      const info = slotAvailability[slot.value];
+      return {
+        ...slot,
+        isUnavailable: info ? info.available === false : false,
+        freeVendorCount: info ? info.freeVendorCount : undefined
+      };
+    });
+
     if (!isToday) {
-      return allSlots;
+      return withAvailability(allSlots);
     }
 
     // Use instantBookingWindowHours from admin settings as the buffer window
@@ -1664,10 +1773,10 @@ const Checkout = () => {
     const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
     const minHour = currentHour + bufferHours;
 
-    return allSlots.filter(slot => {
+    return withAvailability(allSlots.filter(slot => {
       const slotHour = parseInt(slot.value.split(':')[0], 10);
       return slotHour >= minHour;
-    });
+    }));
   };
 
   const formatDate = (date) => {
@@ -2955,6 +3064,8 @@ const Checkout = () => {
         isDateSelected={isDateSelected}
         isTimeSelected={isTimeSelected}
         instantBookingWindowHours={instantBookingWindowHours}
+        loadingSlots={loadingSlots}
+        noVendorsInArea={noVendorsInArea}
       />
     </div>
   );

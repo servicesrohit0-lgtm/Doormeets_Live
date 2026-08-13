@@ -17,6 +17,130 @@ const splitMarginGst = (grossMargin, gstPct, gstIncluded) => {
   return { gst, net };
 };
 
+const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+
+/**
+ * The vendor-side deduction pipeline, in the order the platform applies it:
+ *
+ *   base
+ *     - SGST            (vendor's own tax liability)
+ *     - CGST            (vendor's own tax liability)
+ *     - platform commission
+ *     = level basis
+ *     - level commission (L1/L2/L3, charged on the post-tax basis)
+ *     = net payout to vendor
+ *
+ * Extracted into one function so it can be applied identically to the service payout base
+ * AND to the vendor's instant-booking share. Previously the instant share was added to
+ * vendorShare *after* this pipeline, so it escaped SGST/CGST/commission entirely while the
+ * service base paid all four — the two can no longer drift apart.
+ */
+const applyVendorDeductions = (base, rates) => {
+  const safeBase = Math.max(0, Number(base) || 0);
+  const sgst = safeBase * ((rates.sgstPct || 0) / 100);
+  const cgst = safeBase * ((rates.cgstPct || 0) / 100);
+  const platformCommission = safeBase * ((rates.platformCommPct || 0) / 100);
+  const levelBasis = Math.max(0, safeBase - sgst - cgst - platformCommission);
+  const levelCommission = levelBasis * ((rates.levelCommPct || 0) / 100);
+  const net = Math.max(0, levelBasis - levelCommission);
+
+  return {
+    base: r2(safeBase),
+    sgst: r2(sgst),
+    cgst: r2(cgst),
+    platformCommission: r2(platformCommission),
+    levelCommission: r2(levelCommission),
+    net: r2(net)
+  };
+};
+
+/** Sum two applyVendorDeductions results into one line-by-line total. */
+const sumDeductions = (a, b) => ({
+  base: r2(a.base + b.base),
+  sgst: r2(a.sgst + b.sgst),
+  cgst: r2(a.cgst + b.cgst),
+  platformCommission: r2(a.platformCommission + b.platformCommission),
+  levelCommission: r2(a.levelCommission + b.levelCommission),
+  net: r2(a.net + b.net)
+});
+
+/**
+ * Assemble the full, admin-facing money trail for a completed booking: every rate applied,
+ * every deduction taken, who bore which tax, and what each side ended up with.
+ *
+ * Persisted on the booking so the Admin panel can render the split without re-deriving it
+ * (and without drifting from the numbers actually paid out).
+ */
+const buildTaxBreakdown = ({
+  source, isInstant, rates, vendorLevel,
+  service, instant, partsPayout,
+  adminMarginGross, adminMarginGst, adminMarginNet,
+  instantMarkupTotal
+}) => {
+  const totals = sumDeductions(service, instant);
+
+  // Tax borne by the vendor: their own SGST + CGST liability, withheld by the platform.
+  const vendorTaxTotal = r2(totals.sgst + totals.cgst);
+  // Commission retained by the platform out of the vendor's gross base.
+  const vendorCommissionTotal = r2(totals.platformCommission + totals.levelCommission);
+  // Tax borne by the platform: GST on its own margin.
+  const adminTaxTotal = r2(adminMarginGst);
+
+  const vendorInstantGross = instant.base;
+  const adminInstantGross = r2(Math.max(0, (Number(instantMarkupTotal) || 0) - vendorInstantGross));
+
+  return {
+    source,
+    isInstant: Boolean(isInstant),
+    vendorLevel: vendorLevel || null,
+    calculatedAt: new Date(),
+
+    rates: {
+      sgstPercentage: rates.sgstPct || 0,
+      cgstPercentage: rates.cgstPct || 0,
+      platformCommissionPercentage: rates.platformCommPct || 0,
+      levelCommissionPercentage: rates.levelCommPct || 0,
+      gstPercentage: rates.gstPct || 0,
+      gstIncluded: rates.gstIncluded !== false
+    },
+
+    // Vendor side, split so admin can see the instant portion is now treated like the rest.
+    vendor: {
+      service,
+      instant,
+      partsPayout: r2(partsPayout),
+      totals,
+      taxPaid: vendorTaxTotal,
+      commissionPaid: vendorCommissionTotal,
+      netPayout: r2(totals.net + (Number(partsPayout) || 0))
+    },
+
+    // Platform side.
+    admin: {
+      marginGross: r2(adminMarginGross),
+      gstOnMargin: r2(adminMarginGst),
+      marginNet: r2(adminMarginNet),
+      taxPaid: adminTaxTotal,
+      commissionCollected: vendorCommissionTotal,
+      taxCollectedFromVendor: vendorTaxTotal
+    },
+
+    // Instant markup, isolated — this is the split the question was about.
+    instantMarkup: {
+      total: r2(instantMarkupTotal),
+      vendorGross: vendorInstantGross,
+      vendorSgst: instant.sgst,
+      vendorCgst: instant.cgst,
+      vendorPlatformCommission: instant.platformCommission,
+      vendorLevelCommission: instant.levelCommission,
+      vendorNet: instant.net,
+      adminGross: adminInstantGross
+    },
+
+    totalTax: r2(vendorTaxTotal + adminTaxTotal)
+  };
+};
+
 /**
  * Centrally processes booking completion, computes commission & records transaction ledger entries.
  * @param {string} bookingId - Mongoose Booking ID.
@@ -61,6 +185,9 @@ async function processBookingCompletion(bookingId) {
     let adminMarginGross = 0;
     let adminMarginGst = 0;
     let adminMarginNet = 0;
+    // Full admin-facing money trail; null when this booking took a path that has no
+    // per-line rates to report (e.g. a VendorBill that already computed its own split).
+    let taxBreakdown = null;
 
     const VendorBill = require('../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
@@ -143,21 +270,101 @@ async function processBookingCompletion(bookingId) {
       const PricingConfig = require('../models/PricingConfig');
       let pricing = null;
 
+      // Set once the per-variant sum below has produced a payout, so the single-row assignment
+      // at the end of this block doesn't overwrite it.
+      let variantPayoutResolved = false;
+
       if (basePayout === 0 && booking.serviceId) {
-        const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
+        const pricings = await PricingConfig.find({ serviceId: booking.serviceId, isActive: { $ne: false } }).lean();
+
         if (pricings.length > 0) {
-          if (booking.cityId) {
-            pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
+          // Which variants were actually booked. A variant-based service (MULTI_VISIT) carries
+          // one pricing row per variant per zone, so picking a row without matching the variant
+          // pays the vendor on some other variant's figures.
+          // Normalise every shape a booking line may carry into { variantId, quantity }:
+          //   selectedVariants[{variantId, quantity}]  - current
+          //   variantIds[]                             - earlier build, quantity 1 each
+          //   variantId                                - single legacy value
+          const lineVariants = (item) => {
+            if (Array.isArray(item.selectedVariants) && item.selectedVariants.length) {
+              return item.selectedVariants
+                .filter(v => v && v.variantId)
+                .map(v => ({ variantId: v.variantId, quantity: Number(v.quantity) || 1 }));
+            }
+            if (Array.isArray(item.variantIds) && item.variantIds.length) {
+              return item.variantIds.filter(Boolean).map(variantId => ({ variantId, quantity: 1 }));
+            }
+            return item.variantId ? [{ variantId: item.variantId, quantity: 1 }] : [];
+          };
+          const bookedVariantIds = (booking.bookedItems || [])
+            .flatMap(lineVariants)
+            .map(v => String(v.variantId));
+
+          const zoneId = booking.zoneId ? String(booking.zoneId) : null;
+          const brandId = booking.brandId ? String(booking.brandId) : null;
+
+          const matchesZone = p => zoneId && p.zoneId && String(p.zoneId) === zoneId;
+          const isGlobalZone = p => !p.zoneId;
+          const pickBy = (predicate) => pricings.find(predicate) || null;
+
+          // Resolve one variant's row: exact zone first, then a global row. Never fall back to
+          // another zone's row (that would leak one region's pricing into another), and never
+          // to a base-service row (they price different things).
+          const rowForVariant = (variantId) => {
+            const isThisVariant = p => p.variantId && String(p.variantId) === String(variantId);
+            return pickBy(p => isThisVariant(p) && matchesZone(p))
+              || pickBy(p => isThisVariant(p) && isGlobalZone(p));
+          };
+
+          if (bookedVariantIds.length > 0) {
+            // Sum across every booked variant × quantity — a booking may contain more than one.
+            let variantPayout = 0;
+            let matched = 0;
+            const unpriced = [];
+
+            for (const item of booking.bookedItems || []) {
+              const lineQty = Number(item.quantity) || 1;
+              for (const { variantId, quantity } of lineVariants(item)) {
+                const row = rowForVariant(variantId);
+                if (!row) {
+                  unpriced.push(String(variantId));
+                  continue;
+                }
+                matched += 1;
+                if (!pricing) pricing = row; // first matched row supplies rates + acceptance fee
+                // Per-variant quantity AND line quantity both count: 2 lines of "3x add-on".
+                variantPayout += (Number(row.vendorPayoutBase) || 0) * quantity * lineQty;
+              }
+            }
+
+            if (unpriced.length > 0) {
+              console.warn(`[CommissionService] Booking ${booking._id}: no pricing row for variant(s) ${unpriced.join(', ')} in zone ${zoneId || 'global'} — those lines contribute 0 to vendor payout.`);
+            }
+
+            if (matched > 0) {
+              basePayout = variantPayout;
+              variantPayoutResolved = true;
+            }
           }
-          if (!pricing && booking.brandId) {
-            pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-          }
+
+          // Base-service rows (variantId null) — zone-specific, then brand, then global.
           if (!pricing) {
-            pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
+            const isBaseRow = p => !p.variantId;
+            pricing =
+              pickBy(p => isBaseRow(p) && matchesZone(p)) ||
+              pickBy(p => isBaseRow(p) && brandId && p.brandId && String(p.brandId) === brandId) ||
+              pickBy(p => isBaseRow(p) && isGlobalZone(p) && !p.brandId) ||
+              pickBy(isBaseRow) ||
+              null;
           }
         }
+
         if (pricing) {
-          basePayout = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+          // `pricing` also supplies the commission/GST rates used further down. Only take its
+          // vendorPayoutBase when the per-variant sum above didn't already produce one.
+          if (!variantPayoutResolved) {
+            basePayout = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+          }
           acceptanceFee = pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
         }
       }
@@ -176,6 +383,15 @@ async function processBookingCompletion(bookingId) {
           console.error('Category acceptanceFee lookup failed:', err);
         }
       }
+
+      // Vendor level drives the level-commission rate. Resolved here, above the branch, so the
+      // Price Matrix path and the percentage-fallback path apply the same rate to the instant share.
+      const vendorDocForLevel = booking.vendorId ? await Vendor.findById(booking.vendorId) : null;
+      const currentLevel = vendorDocForLevel ? String(vendorDocForLevel.currentLevel || '').toUpperCase() : 'L3';
+      let levelCommPct = 20; // default L3
+      if (currentLevel === 'L1') levelCommPct = pricing ? (pricing.l1Commission ?? 10) : 10;
+      else if (currentLevel === 'L2') levelCommPct = pricing ? (pricing.l2Commission ?? 15) : 15;
+      else if (currentLevel === 'L3') levelCommPct = pricing ? (pricing.l3Commission ?? 20) : 20;
 
       // If we have a basePayout resolved, calculate the exact matrix requested by user
       if (basePayout > 0) {
@@ -230,44 +446,46 @@ async function processBookingCompletion(bookingId) {
           console.error('[CommissionService] Error aggregating addon prices:', err);
         }
 
-        // Retrieve vendor level
-        const vendorDoc = await Vendor.findById(booking.vendorId);
-        const currentLevel = vendorDoc ? String(vendorDoc.currentLevel || '').toUpperCase() : 'L3';
-
-        // Payout configuration
+        // Payout configuration (currentLevel / levelCommPct resolved above the branch)
         const platformCommPct = pricing ? (pricing.platformCommission ?? 0) : 0;
-        let levelCommPct = 20; // default L3
-        if (currentLevel === 'L1') levelCommPct = pricing ? (pricing.l1Commission ?? 10) : 10;
-        else if (currentLevel === 'L2') levelCommPct = pricing ? (pricing.l2Commission ?? 15) : 15;
-        else if (currentLevel === 'L3') levelCommPct = pricing ? (pricing.l3Commission ?? 20) : 20;
-
         const sgstPct = pricing ? (pricing.vendorSgstPercentage ?? 2.5) : 2.5;
         const cgstPct = pricing ? (pricing.vendorCgstPercentage ?? 2.5) : 2.5;
 
-        // Calculations on basePayout
-        const platformCommissionAmount = basePayout * (platformCommPct / 100);
-        const sgstAmount = basePayout * (sgstPct / 100);
-        const cgstAmount = basePayout * (cgstPct / 100);
+        const rates = { sgstPct, cgstPct, platformCommPct, levelCommPct };
 
-        // Level commission basis (after-tax base)
-        const levelCommissionBasis = Math.max(0, basePayout - sgstAmount - cgstAmount - platformCommissionAmount);
-        const levelCommissionAmount = levelCommissionBasis * (levelCommPct / 100);
+        // Identical pipeline for both bases — the instant share is taxed and commissioned
+        // exactly like the service payout base.
+        const serviceDeductions = applyVendorDeductions(basePayout, rates);
+        const instantDeductions = applyVendorDeductions(instantShare, rates);
+        const vendorTotals = sumDeductions(serviceDeductions, instantDeductions);
 
-        const baseVendorShare = Math.max(0, levelCommissionBasis - levelCommissionAmount);
-        vendorShare = parseFloat((baseVendorShare + instantShare + partsPayout).toFixed(2));
-        adminCommission = parseFloat((amount - vendorShare).toFixed(2));
+        // Parts are passed through at cost — no commission or tax is levied on them.
+        vendorShare = r2(vendorTotals.net + partsPayout);
+        adminCommission = r2(amount - vendorShare);
 
-        // Admin's own margin is customerPrice-equivalent minus the vendor's gross base payout
-        // — BEFORE any of the vendor-side sgst/cgst/commission deductions above, which are the
+        // Admin's own margin is customerPrice-equivalent minus the vendor's GROSS bases
+        // — before the vendor-side sgst/cgst/commission deductions above, which are the
         // vendor's own tax/commission obligations, not platform revenue subject to this GST.
-        // Also subtract `instantShare` — `amount` already includes the full instant markup, and
-        // vendorShare above already paid the vendor their `instantShare` cut of it; without this
-        // subtraction here too, that same money was being counted as admin's margin AND handed
-        // to the vendor at the same time (adminMarginGross + vendorShare exceeded `amount`).
+        // `instantShare` is subtracted for the same reason `basePayout` is: `amount` already
+        // includes the full instant markup, and the vendor was allocated their gross cut of it.
         const gstPctForMargin = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
         const gstIncludedForMargin = pricing ? (pricing.gstIncluded !== false) : true;
-        adminMarginGross = Math.max(0, parseFloat((amount - basePayout - instantShare).toFixed(2)));
+        adminMarginGross = Math.max(0, r2(amount - basePayout - instantShare));
         ({ gst: adminMarginGst, net: adminMarginNet } = splitMarginGst(adminMarginGross, gstPctForMargin, gstIncludedForMargin));
+
+        taxBreakdown = buildTaxBreakdown({
+          source: 'price_matrix',
+          isInstant: booking.bookingType === 'instant',
+          rates: { ...rates, gstPct: gstPctForMargin, gstIncluded: gstIncludedForMargin },
+          vendorLevel: currentLevel,
+          service: serviceDeductions,
+          instant: instantDeductions,
+          partsPayout,
+          adminMarginGross,
+          adminMarginGst,
+          adminMarginNet,
+          instantMarkupTotal: booking.bookingType === 'instant' ? Number(booking.instantMarkupCharged) || 0 : 0
+        });
       } else if (booking.bookingType === 'instant' && settings) {
         const markupFee = settings.instantBookingMarkup !== undefined ? settings.instantBookingMarkup : 99;
         const vendorMarkupShare = settings.instantBookingVendorShare !== undefined ? settings.instantBookingVendorShare : 50;
@@ -277,14 +495,49 @@ async function processBookingCompletion(bookingId) {
         const baseAdminCommission = parseFloat(((baseForCommission * commissionPct) / 100).toFixed(2));
         const baseVendorShare = parseFloat((baseForCommission - baseAdminCommission).toFixed(2));
 
-        adminCommission = parseFloat((baseAdminCommission + adminMarkupShare).toFixed(2));
-        vendorShare = parseFloat((baseVendorShare + vendorMarkupShare).toFixed(2));
+        // No Price Matrix row for this service, so there is no vendorPayoutBase to run the full
+        // pipeline on. The vendor's instant share is still taxed and level-commissioned here, so
+        // it is treated the same way as in the Price Matrix branch above.
+        const fbSgstPct = pricing ? (pricing.vendorSgstPercentage ?? 2.5) : 2.5;
+        const fbCgstPct = pricing ? (pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+        const fbRates = {
+          sgstPct: fbSgstPct,
+          cgstPct: fbCgstPct,
+          platformCommPct: 0,      // already taken as baseAdminCommission on the service portion
+          levelCommPct: levelCommPct
+        };
+        const instantDeductions = applyVendorDeductions(vendorMarkupShare, fbRates);
 
-        // No explicit vendorPayoutBase in this fallback — admin's whole commission is the margin.
+        vendorShare = r2(baseVendorShare + instantDeductions.net);
+        adminCommission = r2(amount - vendorShare);
+
         const instantGstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
         const instantGstIncluded = pricing ? (pricing.gstIncluded !== false) : true;
-        adminMarginGross = Math.max(0, adminCommission);
+        // Admin's margin excludes the vendor's gross instant share, matching the Price Matrix
+        // branch: what is withheld from that share is the vendor's liability, not platform margin.
+        adminMarginGross = Math.max(0, r2(baseAdminCommission + adminMarkupShare));
         ({ gst: adminMarginGst, net: adminMarginNet } = splitMarginGst(adminMarginGross, instantGstPct, instantGstIncluded));
+
+        taxBreakdown = buildTaxBreakdown({
+          source: 'percentage_fallback',
+          isInstant: true,
+          rates: { ...fbRates, gstPct: instantGstPct, gstIncluded: instantGstIncluded },
+          vendorLevel: currentLevel,
+          service: {
+            base: r2(baseForCommission),
+            sgst: 0,
+            cgst: 0,
+            platformCommission: baseAdminCommission,
+            levelCommission: 0,
+            net: baseVendorShare
+          },
+          instant: instantDeductions,
+          partsPayout: 0,
+          adminMarginGross,
+          adminMarginGst,
+          adminMarginNet,
+          instantMarkupTotal: markupFee
+        });
       } else {
         adminCommission = parseFloat(((amount * commissionPct) / 100).toFixed(2));
         vendorShare = parseFloat((amount - adminCommission).toFixed(2));
@@ -302,6 +555,9 @@ async function processBookingCompletion(bookingId) {
     booking.adminMarginGst = adminMarginGst;
     booking.adminMarginNet = adminMarginNet;
     booking.vendorShare = vendorShare;
+    if (taxBreakdown) {
+      booking.taxBreakdown = taxBreakdown;
+    }
 
     // Promo Discount and Loyalty Points Redemption are both Platform Marketing Expense. Applied
     // HERE, once, centrally — after vendorShare/adminMarginNet have already been computed above
@@ -311,8 +567,14 @@ async function processBookingCompletion(bookingId) {
     // never GST, never the commission calculation itself.
     const promoDiscountAmount = Number(booking.promoDiscountAmount) || 0;
     const loyaltyDiscountAmount = Number(booking.loyaltyDiscountAmount) || 0;
+    // Gift vouchers are a platform-funded giveaway exactly like promos, so they land here too.
+    // They are already excluded from `amount` via booking.originalAmount, so the vendor's payout
+    // never sees them — this line is what makes the platform, not the vendor, actually eat the cost.
+    const voucherDiscountAmount = Number(booking.voucherDiscountAmount) || 0;
     booking.platformCommission = adminMarginNet;
-    booking.platformProfit = parseFloat((adminMarginNet - promoDiscountAmount - loyaltyDiscountAmount).toFixed(2));
+    booking.platformProfit = parseFloat(
+      (adminMarginNet - promoDiscountAmount - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+    );
 
     // 4. Map paymentMethod and set status values
     const originalMethod = (booking.paymentMethod || '').toLowerCase();
@@ -350,7 +612,8 @@ async function processBookingCompletion(bookingId) {
         adminMarginGst,
         adminMarginNet,
         vendorShare,
-        commissionPercentage: commissionPct
+        commissionPercentage: commissionPct,
+        taxBreakdown: taxBreakdown || undefined
       }
     });
 
@@ -444,5 +707,10 @@ async function processBookingCompletion(bookingId) {
 }
 
 module.exports = {
-  processBookingCompletion
+  processBookingCompletion,
+  // Exported for unit testing — these are the functions that decide real money.
+  applyVendorDeductions,
+  sumDeductions,
+  splitMarginGst,
+  buildTaxBreakdown
 };

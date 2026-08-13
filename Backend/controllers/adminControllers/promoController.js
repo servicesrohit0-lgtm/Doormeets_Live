@@ -6,7 +6,7 @@ const { validateAndCalculatePromo, PromoValidationError } = require('../../utils
 // Create Promo Code (Admin Only)
 exports.createPromo = async (req, res) => {
   try {
-    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, maxDiscountAmount, maxDiscountQty, zoneIds } = req.body;
+    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, zoneIds } = req.body;
 
     if (!code || !discountType || !discountValue || !expiryDate) {
       return res.status(400).json({ success: false, message: 'Code, discount type, value and expiry date are required.' });
@@ -44,6 +44,10 @@ exports.createPromo = async (req, res) => {
       zoneIds: finalZoneIds,
       expiryDate: expDate,
       usageLimit: usageLimit ? Number(usageLimit) : null,
+      // null = unlimited per user (historical behaviour); set a number to cap redemptions per customer.
+      perUserLimit: perUserLimit ? Number(perUserLimit) : null,
+      // Welcome offer — implicitly one redemption per customer (see utils/promoValidator.js).
+      firstBookingOnly: Boolean(firstBookingOnly),
       maxDiscountAmount: maxDiscountAmount ? Number(maxDiscountAmount) : null,
       maxDiscountQty: maxDiscountQty ? Number(maxDiscountQty) : null
     });
@@ -79,7 +83,7 @@ exports.getAllPromos = async (req, res) => {
 // Update Promo Code (Admin Only)
 exports.updatePromo = async (req, res) => {
   try {
-    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, maxDiscountAmount, maxDiscountQty, isActive } = req.body;
+    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, isActive } = req.body;
 
     const promo = await PromoCode.findById(req.params.id);
     if (!promo) {
@@ -117,6 +121,8 @@ exports.updatePromo = async (req, res) => {
     }
     if (minOrderValue !== undefined) updateFields.minOrderValue = Number(minOrderValue);
     if (usageLimit !== undefined) updateFields.usageLimit = usageLimit ? Number(usageLimit) : null;
+    if (perUserLimit !== undefined) updateFields.perUserLimit = perUserLimit ? Number(perUserLimit) : null;
+    if (firstBookingOnly !== undefined) updateFields.firstBookingOnly = Boolean(firstBookingOnly);
     if (maxDiscountAmount !== undefined) updateFields.maxDiscountAmount = maxDiscountAmount ? Number(maxDiscountAmount) : null;
     if (maxDiscountQty !== undefined) updateFields.maxDiscountQty = maxDiscountQty ? Number(maxDiscountQty) : null;
 
@@ -153,8 +159,34 @@ exports.deletePromo = async (req, res) => {
 // gets charged when the booking is placed.
 exports.applyPromo = async (req, res) => {
   try {
-    const { code, serviceId, basePrice, quantity } = req.body;
-    const { discountAmount, promo } = await validateAndCalculatePromo({ code, basePrice, serviceId, quantity });
+    const { code, serviceId, basePrice, quantity, lat, lng } = req.body;
+
+    // Resolve the zone the same way createBooking does — from coordinates, server-side, never
+    // from a client-supplied zoneId. Keeping both call sites on findZoneByLocation is what stops
+    // the preview from offering a discount that the booking would then reject as out-of-area.
+    // When no usable coordinates are sent, zoneId stays null and the zone check is skipped here;
+    // the booking still enforces it against the address it resolves for itself.
+    let zoneId = null;
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      try {
+        const { findZoneByLocation } = require('../../services/zoneService');
+        const zone = await findZoneByLocation(lat, lng);
+        zoneId = zone?._id || null;
+      } catch (zoneErr) {
+        console.error('Apply promo: zone resolution failed, skipping zone check:', zoneErr);
+      }
+    }
+
+    // Preview runs the same validation the booking will, including the per-user limit and zone
+    // scope, so the customer is never shown a discount that will be rejected at checkout.
+    const { discountAmount, promo } = await validateAndCalculatePromo({
+      code,
+      basePrice,
+      serviceId,
+      quantity,
+      userId: req.user?.id || null,
+      zoneId
+    });
 
     res.status(200).json({
       success: true,

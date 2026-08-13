@@ -1,5 +1,6 @@
 const PromoCode = require('../models/PromoCode');
 const Service = require('../models/Service');
+const { BOOKING_STATUS } = require('./constants');
 
 /**
  * Typed error for promo validation failures — carries a user-facing `message` and keeps the
@@ -25,10 +26,12 @@ class PromoValidationError extends Error {
  * @param {number} params.basePrice - server-computed base price, never a client-supplied number
  * @param {string} [params.serviceId]
  * @param {number} [params.quantity]
+ * @param {string} [params.userId] - required to enforce perUserLimit
+ * @param {string} [params.zoneId] - booking's zone, checked against promo.zoneIds
  * @returns {Promise<{ promo: Object, discountAmount: number }>}
  * @throws {PromoValidationError} with a user-facing message on any validation failure
  */
-const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity }) => {
+const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity, userId, zoneId }) => {
   if (!code) {
     throw new PromoValidationError('Promo code is required.');
   }
@@ -47,6 +50,66 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity 
 
   if (promo.usageLimit !== null && promo.usageCount >= promo.usageLimit) {
     throw new PromoValidationError('Usage limit for this promo code has been reached.');
+  }
+
+  // Zone scoping. Empty zoneIds = global, matching the Category.zoneIds convention documented
+  // on the model. Previously this field was stored but never enforced, so a promo a Zone Admin
+  // scoped to their own zone was in fact redeemable everywhere.
+  if (Array.isArray(promo.zoneIds) && promo.zoneIds.length > 0) {
+    if (!zoneId) {
+      throw new PromoValidationError('This promo code is not available in your area.');
+    }
+    const inZone = promo.zoneIds.some((z) => String(z) === String(zoneId));
+    if (!inZone) {
+      throw new PromoValidationError('This promo code is not available in your area.');
+    }
+  }
+
+  // First-booking-only ("welcome offer"). A cancelled or rejected booking doesn't count as
+  // having booked, so a customer who cancels by mistake keeps their welcome offer.
+  if (promo.firstBookingOnly) {
+    if (!userId) {
+      throw new PromoValidationError('Please sign in to use this promo code.');
+    }
+    const Booking = require('../models/Booking');
+    const priorBookings = await Booking.countDocuments({
+      userId,
+      status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.REJECTED] }
+    });
+    if (priorBookings > 0) {
+      throw new PromoValidationError('This promo code is valid on your first booking only.');
+    }
+  }
+
+  // Per-user limit. Booking.promoCodeId/promoApplied IS the ledger (see promoController's
+  // analytics, which reads the same fields), so this counts the user's own prior redemptions
+  // rather than maintaining a second table that could drift.
+  //
+  // A first-booking promo is implicitly capped at 1 per user. Without this, the check above
+  // could be farmed: book → cancel (which un-counts the booking) → rebook with the same code.
+  // This ledger deliberately counts cancelled bookings, which closes that loop.
+  const effectivePerUserLimit =
+    promo.perUserLimit !== null && promo.perUserLimit !== undefined
+      ? promo.perUserLimit
+      : (promo.firstBookingOnly ? 1 : null);
+
+  if (effectivePerUserLimit !== null) {
+    if (!userId) {
+      throw new PromoValidationError('Please sign in to use this promo code.');
+    }
+    const Booking = require('../models/Booking');
+    const usedByUser = await Booking.countDocuments({
+      userId,
+      promoCodeId: promo._id,
+      promoApplied: true
+    });
+    if (usedByUser >= effectivePerUserLimit) {
+      throw new PromoValidationError(
+        effectivePerUserLimit === 1
+          ? 'You have already used this promo code.'
+          : `You have already used this promo code ${effectivePerUserLimit} times.`
+      );
+    }
   }
 
   const price = Number(basePrice) || 0;

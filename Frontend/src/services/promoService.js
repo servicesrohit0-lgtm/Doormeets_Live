@@ -1,13 +1,17 @@
 import api from './api';
 
 export const promoService = {
-  applyPromo: async (code, serviceId, basePrice, quantity) => {
+  // `coords` ({ lat, lng }) lets the server resolve the delivery zone exactly the way booking
+  // creation does, so a zone-scoped promo previews the same result it will get at checkout.
+  applyPromo: async (code, serviceId, basePrice, quantity, coords) => {
     try {
       const response = await api.post('/public/promos/apply', {
         code,
         serviceId,
         basePrice,
-        quantity
+        quantity,
+        lat: typeof coords?.lat === 'number' ? coords.lat : undefined,
+        lng: typeof coords?.lng === 'number' ? coords.lng : undefined
       });
       return response.data;
     } catch (error) {

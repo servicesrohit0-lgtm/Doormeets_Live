@@ -109,6 +109,14 @@ const cartItemSchema = new mongoose.Schema({
     label: String,
     value: mongoose.Schema.Types.Mixed
   }],
+  // Selected Service.variants[] for this line, with per-variant quantity. dynamicFields
+  // already carries the display text; these are the identities the server needs to price and
+  // pay out each variant from its own Pricing Matrix row.
+  selectedVariants: [{
+    variantId: { type: mongoose.Schema.Types.ObjectId },
+    title: { type: String, default: '' },
+    quantity: { type: Number, default: 1 }
+  }],
   serviceType: {
     type: String,
     enum: ['minute_base', 'package_base', 'image_base', 'multi_visit', 'dynamic_base'],

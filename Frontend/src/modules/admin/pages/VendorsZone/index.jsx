@@ -93,26 +93,49 @@ const VendorsZone = () => {
     }
   };
 
-  // Start Editing a Zone
+  /**
+   * A stored polygon ring is closed — its last point repeats the first. The editor works with
+   * the open list of vertices the admin actually placed, so the duplicate is stripped here and
+   * re-added on save.
+   */
+  const ringToDrawnPoints = (ring) => {
+    if (!Array.isArray(ring) || ring.length === 0) return [];
+
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    const isClosed =
+      ring.length > 1 &&
+      Array.isArray(first) && Array.isArray(last) &&
+      first[0] === last[0] && first[1] === last[1];
+
+    const vertices = isClosed ? ring.slice(0, -1) : ring;
+    return vertices.map((p) => ({ lng: p[0], lat: p[1] }));
+  };
+
+  // Start Editing a Zone — loads its existing shape and name into the drawing canvas.
   const handleStartEditZone = (zone, e) => {
     if (e) e.stopPropagation();
     setEditingZone(zone);
     setNewZoneName(zone.name);
-    
-    // Extract points from zone coordinates if present
-    if (zone.coordinates && zone.coordinates.coordinates && zone.coordinates.coordinates[0]) {
-      const pts = zone.coordinates.coordinates[0];
-      // Exclude last closed point if it equals first point
-      const formattedPoints = pts.slice(0, pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1] ? pts.length - 1 : pts)
-        .map(p => ({ lng: p[0], lat: p[1] }));
-      setDrawnPoints(formattedPoints);
-    } else {
-      setDrawnPoints([]);
-    }
+    setDrawnPoints(ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]));
     setIsDrawing(true);
     setSelectedZone(null);
   };
 
+  /**
+   * Enter drawing mode for a BRAND NEW zone. Clearing editingZone here is essential: without
+   * it, opening an edit and then starting a new zone left editingZone set, and saving would
+   * PUT over the previously edited zone instead of creating a new one.
+   */
+  const handleStartNewZone = () => {
+    setEditingZone(null);
+    setNewZoneName('');
+    setDrawnPoints([]);
+    setSelectedZone(null);
+    setIsDrawing(true);
+  };
+
+  // Leave drawing mode and discard whatever was in progress (edit or new).
   const handleCancelEditZone = () => {
     setEditingZone(null);
     setNewZoneName('');
@@ -482,7 +505,7 @@ const VendorsZone = () => {
           </div>
 
           <button
-            onClick={() => { setIsDrawing(true); setDrawnPoints([]); }}
+            onClick={handleStartNewZone}
             className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer"
           >
             <FiPlus className="w-4 h-4" />
@@ -500,7 +523,7 @@ const VendorsZone = () => {
                 <FiLayers className="text-blue-500" /> Geofence Creator
               </h3>
               <button 
-                onClick={() => { setIsDrawing(false); setDrawnPoints([]); }}
+                onClick={handleCancelEditZone}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <FiX />
@@ -625,7 +648,7 @@ const VendorsZone = () => {
               <h3 className="font-bold text-slate-700 text-lg">No Service Zones Configured</h3>
               <p className="text-slate-400 text-xs">Create polygon geofences to control category rendering across zones.</p>
               <button
-                onClick={() => { setIsDrawing(true); setDrawnPoints([]); }}
+                onClick={handleStartNewZone}
                 className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl"
               >
                 + Add First Zone
@@ -634,7 +657,7 @@ const VendorsZone = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {zones.map((zone) => {
-                const { path } = getZoneCenterAndPath(zone);
+                const vertexCount = ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]).length;
                 const zoneCatsCount = categories.filter(c => c.zoneIds && c.zoneIds.some(zid => (zid._id || zid) === zone._id)).length;
 
                 return (
@@ -662,7 +685,9 @@ const VendorsZone = () => {
                       <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
                         <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                           <span className="text-slate-400 block text-[10px]">Points</span>
-                          <span className="font-bold text-slate-700">{path.length} Points</span>
+                          {/* Count the vertices the admin actually placed, not the duplicated
+                              closing vertex — otherwise a 5-point zone reads as "6 Points". */}
+                          <span className="font-bold text-slate-700">{vertexCount} Points</span>
                         </div>
                         <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100">
                           <span className="text-slate-400 block text-[10px]">Exclusive Cats</span>

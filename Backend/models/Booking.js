@@ -125,6 +125,16 @@ const bookingSchema = new mongoose.Schema({
     brandName: { type: String, default: '' },
     brandIcon: { type: String, default: null },
     serviceName: { type: String, default: '' },
+    // Which Service.variants[] entries this line includes, and how many of each. Recorded so
+    // vendor payout can look up the right PricingConfig rows: a variant-based service
+    // (MULTI_VISIT) has one pricing row per variant per zone, and matching on card.title alone
+    // is not reliable. Quantity is per-variant because the detail page lets a customer take
+    // e.g. 2× one add-on and 1× another on the same line.
+    selectedVariants: [{
+      variantId: { type: mongoose.Schema.Types.ObjectId },
+      title: { type: String, default: '' },
+      quantity: { type: Number, default: 1 }
+    }],
     card: {
       title: { type: String },
       subtitle: { type: String },
@@ -215,9 +225,34 @@ const bookingSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
-  // What the customer would have paid with the promo removed but every other existing
-  // discount kept as-is (= finalAmount + promoDiscountAmount). Equals finalAmount whenever no
-  // promo was applied, so it's a safe, backward-compatible field for old bookings too.
+
+  // 3c. GIFT VOUCHER — same treatment as the promo block above, and for the same reasons.
+  // A voucher discount used to be folded into the generic `discount` field by the client,
+  // which made it (a) untrackable, (b) indistinguishable from a plan benefit, and (c) invisible
+  // to the vendor-payout protection that promo discounts already had.
+  voucherId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Voucher',
+    default: null
+  },
+  voucherCode: {
+    type: String,
+    default: null
+  },
+  voucherDiscountAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  voucherApplied: {
+    type: Boolean,
+    default: false
+  },
+
+  // What the customer would have paid with every platform-funded discount removed but each
+  // other existing discount kept as-is
+  // (= finalAmount + promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount).
+  // Equals finalAmount when none were applied, so it stays correct for old bookings too.
   originalAmount: {
     type: Number,
     default: 0
@@ -272,6 +307,15 @@ const bookingSchema = new mongoose.Schema({
   vendorShare: {
     type: Number,
     default: 0
+  },
+  // Full admin-facing money trail written at completion by services/commissionService.js:
+  // every rate applied, every deduction taken, which side bore which tax, and what each
+  // side netted. Stored as a snapshot so the Admin panel shows what was actually paid out
+  // rather than re-deriving it from rates that may have changed since.
+  // `strict: false` on the sub-schema keeps it forward-compatible as lines are added.
+  taxBreakdown: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null
   },
   commissionStatus: {
     type: String,

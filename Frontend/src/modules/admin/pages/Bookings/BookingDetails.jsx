@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
   FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle
+  FiAlertTriangle, FiPieChart
 } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
@@ -26,6 +26,193 @@ const statusBadgeClass = (status) => {
     PENDING_ADMIN: 'bg-amber-100 text-amber-700 border-amber-200',
   };
   return map[s] || 'bg-gray-100 text-gray-700 border-gray-200';
+};
+
+const money = (n) => formatCurrency(Number(n) || 0);
+const pct = (n) => `${Number(n) || 0}%`;
+
+/** One deduction line: label, the rate it came from, and the amount withheld. */
+const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
+  <div className="flex justify-between items-center gap-2">
+    <span className="text-gray-500 flex items-center gap-1.5 min-w-0">
+      <span className="truncate">{label}</span>
+      {rate !== undefined && rate !== null && (
+        <span className="text-[9px] font-bold text-gray-400 bg-gray-100 px-1 py-px rounded flex-shrink-0">{pct(rate)}</span>
+      )}
+    </span>
+    <span className={`font-semibold tabular-nums flex-shrink-0 ${tone === 'debit' ? 'text-red-500' : 'text-gray-800'}`}>
+      {tone === 'debit' ? '−' : ''}{money(amount)}
+    </span>
+  </div>
+);
+
+/**
+ * Full money trail for a completed booking, read straight from the persisted
+ * booking.taxBreakdown snapshot. Nothing here is recalculated client-side.
+ */
+const TaxBreakdownPanel = ({ breakdown }) => {
+  if (!breakdown || !breakdown.vendor || !breakdown.admin) return null;
+
+  const { rates = {}, vendor, admin, instantMarkup, isInstant, vendorLevel, totalTax, source } = breakdown;
+  const svc = vendor.service || {};
+  const inst = vendor.instant || {};
+  const tot = vendor.totals || {};
+
+  return (
+    <div className="border-t border-dashed border-gray-200 pt-3 mt-3 space-y-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h4 className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+          <FiPieChart className="w-3.5 h-3.5 text-indigo-500" />
+          Tax &amp; Commission Breakdown
+        </h4>
+        <div className="flex items-center gap-1.5">
+          {isInstant && (
+            <span className="text-[9px] font-bold uppercase text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded">
+              ⚡ Instant
+            </span>
+          )}
+          {vendorLevel && (
+            <span className="text-[9px] font-bold uppercase text-indigo-700 bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 rounded">
+              {vendorLevel}
+            </span>
+          )}
+          {source === 'percentage_fallback' && (
+            <span className="text-[9px] font-bold uppercase text-gray-500 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
+              No matrix row
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Who paid what — the headline answer */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="bg-red-50 border border-red-100 rounded-lg p-2">
+          <p className="text-[9px] uppercase font-bold text-red-400">Vendor Tax Paid</p>
+          <p className="text-sm font-bold text-red-700 tabular-nums mt-0.5">{money(vendor.taxPaid)}</p>
+          <p className="text-[9px] text-red-400 mt-px">SGST + CGST</p>
+        </div>
+        <div className="bg-orange-50 border border-orange-100 rounded-lg p-2">
+          <p className="text-[9px] uppercase font-bold text-orange-400">Admin Tax Paid</p>
+          <p className="text-sm font-bold text-orange-700 tabular-nums mt-0.5">{money(admin.taxPaid)}</p>
+          <p className="text-[9px] text-orange-400 mt-px">GST {pct(rates.gstPercentage)} on margin</p>
+        </div>
+        <div className="bg-slate-100 border border-slate-200 rounded-lg p-2">
+          <p className="text-[9px] uppercase font-bold text-slate-500">Total Tax</p>
+          <p className="text-sm font-bold text-slate-800 tabular-nums mt-0.5">{money(totalTax)}</p>
+          <p className="text-[9px] text-slate-400 mt-px">Both sides</p>
+        </div>
+      </div>
+
+      {/* Vendor side */}
+      <div className="bg-white border border-gray-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+        <p className="text-[9px] uppercase font-bold text-gray-400 tracking-wide">Vendor Side</p>
+
+        <div className="flex justify-between items-center">
+          <span className="text-gray-600 font-medium">Service payout base</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(svc.base)}</span>
+        </div>
+        {isInstant && (
+          <div className="flex justify-between items-center">
+            <span className="text-gray-600 font-medium">
+              Instant share base
+              <span className="ml-1 text-[9px] font-bold text-amber-700 bg-amber-100 px-1 rounded">TAXED</span>
+            </span>
+            <span className="font-bold text-gray-900 tabular-nums">{money(inst.base)}</span>
+          </div>
+        )}
+        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+          <span className="text-gray-700 font-semibold">Gross base</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(tot.base)}</span>
+        </div>
+
+        <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5 pt-0.5">
+          <DeductionRow label="SGST" rate={rates.sgstPercentage} amount={tot.sgst} />
+          <DeductionRow label="CGST" rate={rates.cgstPercentage} amount={tot.cgst} />
+          <DeductionRow label="Platform commission" rate={rates.platformCommissionPercentage} amount={tot.platformCommission} />
+          <DeductionRow label={`Level commission (${vendorLevel || 'L3'})`} rate={rates.levelCommissionPercentage} amount={tot.levelCommission} />
+        </div>
+
+        {vendor.partsPayout > 0 && (
+          <div className="flex justify-between items-center">
+            <span className="text-gray-500">+ Parts (at cost, untaxed)</span>
+            <span className="font-semibold text-gray-800 tabular-nums">{money(vendor.partsPayout)}</span>
+          </div>
+        )}
+
+        <div className="flex justify-between items-center border-t border-gray-200 pt-1.5">
+          <span className="font-bold text-gray-800">Net vendor payout</span>
+          <span className="font-bold text-green-700 tabular-nums text-xs">{money(vendor.netPayout)}</span>
+        </div>
+      </div>
+
+      {/* Admin side */}
+      <div className="bg-white border border-gray-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+        <p className="text-[9px] uppercase font-bold text-gray-400 tracking-wide">Admin Side</p>
+
+        <div className="flex justify-between items-center">
+          <span className="text-gray-600 font-medium">Platform margin (gross)</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginGross)}</span>
+        </div>
+        <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5">
+          <DeductionRow label="GST on own margin" rate={rates.gstPercentage} amount={admin.gstOnMargin} />
+        </div>
+        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+          <span className="font-bold text-gray-800">Net margin</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginNet)}</span>
+        </div>
+
+        <div className="border-t border-dashed border-gray-200 pt-1.5 space-y-1">
+          <div className="flex justify-between items-center">
+            <span className="text-gray-500">Commission collected from vendor</span>
+            <span className="font-semibold text-gray-800 tabular-nums">{money(admin.commissionCollected)}</span>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="text-gray-500">Tax withheld from vendor</span>
+            <span className="font-semibold text-gray-800 tabular-nums">{money(admin.taxCollectedFromVendor)}</span>
+          </div>
+          <p className="text-[9px] text-gray-400 leading-snug pt-0.5">
+            Withheld tax is the vendor&apos;s own liability, collected by the platform for remittance —
+            it is not platform profit.
+          </p>
+        </div>
+      </div>
+
+      {/* Instant markup, isolated */}
+      {isInstant && instantMarkup && instantMarkup.total > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
+          <div className="flex justify-between items-center">
+            <p className="text-[9px] uppercase font-bold text-amber-600 tracking-wide">
+              ⚡ Instant Fee Split
+            </p>
+            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.total)}</span>
+          </div>
+
+          <div className="flex justify-between items-center pt-0.5">
+            <span className="text-amber-800 font-medium">Vendor share (gross)</span>
+            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.vendorGross)}</span>
+          </div>
+          <div className="pl-2 space-y-1 border-l-2 border-amber-200 ml-0.5">
+            <DeductionRow label="SGST" rate={rates.sgstPercentage} amount={instantMarkup.vendorSgst} />
+            <DeductionRow label="CGST" rate={rates.cgstPercentage} amount={instantMarkup.vendorCgst} />
+            <DeductionRow label="Platform commission" rate={rates.platformCommissionPercentage} amount={instantMarkup.vendorPlatformCommission} />
+            <DeductionRow label="Level commission" rate={rates.levelCommissionPercentage} amount={instantMarkup.vendorLevelCommission} />
+          </div>
+          <div className="flex justify-between items-center border-t border-amber-200 pt-1.5">
+            <span className="font-bold text-amber-900">Vendor keeps</span>
+            <span className="font-bold text-green-700 tabular-nums">{money(instantMarkup.vendorNet)}</span>
+          </div>
+
+          <div className="flex justify-between items-center border-t border-dashed border-amber-200 pt-1.5">
+            <span className="text-amber-800 font-medium">Admin share (gross)</span>
+            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.adminGross)}</span>
+          </div>
+          <p className="text-[9px] text-amber-600 leading-snug">
+            Admin&apos;s share sits inside the platform margin above and carries GST {pct(rates.gstPercentage)} there.
+          </p>
+        </div>
+      )}
+    </div>
+  );
 };
 
 const BookingDetails = () => {
@@ -523,6 +710,12 @@ const BookingDetails = () => {
                   <span className="font-semibold">-{formatCurrency(booking.promoDiscountAmount || 0)}</span>
                 </div>
               )}
+              {booking.voucherApplied && booking.voucherDiscountAmount > 0 && (
+                <div className="flex justify-between text-xs text-red-500">
+                  <span>🎁 Gift Voucher ({booking.voucherCode}):</span>
+                  <span className="font-semibold">-{formatCurrency(booking.voucherDiscountAmount || 0)}</span>
+                </div>
+              )}
               {booking.loyaltyDiscountAmount > 0 && (
                 <div className="flex justify-between text-xs text-red-500">
                   <span>Loyalty Points Redeemed ({booking.loyaltyPointsRedeemed} pts{booking.loyaltyRedemptionRateApplied ? ` @ ₹${booking.loyaltyRedemptionRateApplied}` : ''}):</span>
@@ -543,7 +736,7 @@ const BookingDetails = () => {
 
             {/* Split Details */}
             {(() => {
-              const hasDiscount = booking.promoApplied || booking.loyaltyDiscountAmount > 0;
+              const hasDiscount = booking.promoApplied || booking.voucherApplied || booking.loyaltyDiscountAmount > 0;
               return (
                 <div className="border-t border-dashed border-gray-200 pt-3 space-y-2 bg-gray-50/70 p-3 rounded-xl text-xs">
                   {hasDiscount && (
@@ -580,6 +773,12 @@ const BookingDetails = () => {
                           <span className="font-semibold">-{formatCurrency(booking.promoDiscountAmount || 0)}</span>
                         </div>
                       )}
+                      {booking.voucherApplied && booking.voucherDiscountAmount > 0 && (
+                        <div className="flex justify-between text-red-500 items-center">
+                          <span>− Gift Voucher (Marketing Expense):</span>
+                          <span className="font-semibold">-{formatCurrency(booking.voucherDiscountAmount || 0)}</span>
+                        </div>
+                      )}
                       {booking.loyaltyDiscountAmount > 0 && (
                         <div className="flex justify-between text-red-500 items-center">
                           <span>− Loyalty Redemption (Marketing Expense):</span>
@@ -597,6 +796,11 @@ const BookingDetails = () => {
                 </div>
               );
             })()}
+
+            {/* Full tax & commission trail. Rendered from booking.taxBreakdown, the snapshot
+                commissionService.js writes at completion — never re-derived here, so what admin
+                sees is exactly what was paid out. */}
+            <TaxBreakdownPanel breakdown={booking.taxBreakdown} />
 
             {/* Payment Meta */}
             <div className="pt-2 grid grid-cols-2 gap-2 text-xs">

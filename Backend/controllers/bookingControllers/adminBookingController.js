@@ -338,6 +338,15 @@ const cancelBooking = async (req, res) => {
       }
     }
 
+    if (booking.voucherApplied && booking.voucherId) {
+      try {
+        const { releaseVoucherUsage } = require('../../utils/voucherValidator');
+        await releaseVoucherUsage(booking.voucherId, booking.userId);
+      } catch (voucherReleaseErr) {
+        console.error('[AdminCancel] Error releasing voucher usage:', voucherReleaseErr);
+      }
+    }
+
     // Notify user of the status change via socket
     try {
       const io = req.app.get('io');
@@ -770,6 +779,15 @@ const approveCancelBooking = async (req, res) => {
         await releasePromoUsage(booking.promoCodeId);
       } catch (promoReleaseErr) {
         console.error('[AdminApproveCancel] Error releasing promo usage:', promoReleaseErr);
+      }
+    }
+
+    if (booking.voucherApplied && booking.voucherId) {
+      try {
+        const { releaseVoucherUsage } = require('../../utils/voucherValidator');
+        await releaseVoucherUsage(booking.voucherId, booking.userId);
+      } catch (voucherReleaseErr) {
+        console.error('[AdminApproveCancel] Error releasing voucher usage:', voucherReleaseErr);
       }
     }
 

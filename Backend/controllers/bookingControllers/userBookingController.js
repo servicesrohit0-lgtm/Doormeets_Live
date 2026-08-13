@@ -119,6 +119,11 @@ const createBooking = async (req, res) => {
     const { findNearbyVendors, geocodeAddress } = require('../../services/locationService');
     const { findZoneByLocation } = require('../../services/zoneService');
     let nearbyVendors = [];
+    // Vendors eligible for this service/zone, before any time-based filtering. Kept at this
+    // scope so the slot-availability gate below can tell "nobody serves this" apart from
+    // "everybody who serves this is busy at the requested time".
+    let eligibleVendorIds = [];
+    let slotHadEligibleVendors = false;
 
     // Determine booking location (prioritize frontend coordinates)
     let bookingLocation;
@@ -232,89 +237,31 @@ const createBooking = async (req, res) => {
       // STEP 2: Zone-first auto-match. If the booking's zone couldn't be resolved at all,
       // there is nothing safe to search — skip straight to an empty result so the booking
       // is routed to admin below, rather than guessing via a city-wide vendor pool.
-      let qualifiedVendorIds = [];
+      // Eligibility (category / zone / sub-category / brand) is resolved by the shared
+      // vendorMatchService, so the slot-availability endpoint offers exactly the vendor set
+      // this path will look for.
+      const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
       const searchCategoryTitle = category ? category.title : (reqServiceCategory || service.category);
 
-      if (resolvedBookingZone && (category || searchCategoryTitle)) {
-        const searchArray = [];
-        if (searchCategoryTitle) {
-          searchArray.push(new RegExp(`^${searchCategoryTitle.trim()}$`, 'i'));
+      let targetBrandName = reqBrandName;
+      if (!targetBrandName && bookedItems && bookedItems.length > 0) {
+        const distinctBrands = [...new Set(bookedItems.map(item => item.brandName || item.sectionTitle || item.brand).filter(Boolean))];
+        if (distinctBrands.length > 0) {
+          targetBrandName = distinctBrands.join(', ');
         }
-        if (category) {
-          searchArray.push(category._id.toString());
-          // Include any Group Categories that map to this category
-          const groupCategories = await Category.find({
-            isGroupCategory: true,
-            mappedCategories: category._id
-          }).select('_id');
-          groupCategories.forEach(gc => {
-            searchArray.push(gc._id.toString());
-          });
-        }
-
-        const categoryMatchConditions = [
-          { categories: { $in: searchArray } },
-          { service: { $in: searchArray } }
-        ];
-
-        // Vendors must be assigned to the booking's resolved zone — not optional.
-        const zoneMatchConditions = [
-          { zoneId: resolvedBookingZone._id },
-          { zoneIds: resolvedBookingZone._id }
-        ];
-
-        const vendorQuery = {
-          isActive: true,
-          $and: [
-            { $or: categoryMatchConditions },
-            { $or: zoneMatchConditions }
-          ]
-        };
-
-        if (isConsultation) {
-          vendorQuery.isConsultant = true;
-        }
-
-        if (service.subCategoryId) {
-          const subCategoryIdStr = service.subCategoryId.toString();
-          const SubCategory = require('../../models/SubCategory');
-          const subCatDoc = await SubCategory.findById(service.subCategoryId).select('title').lean();
-          const subCatSearch = [subCategoryIdStr];
-          if (subCatDoc && subCatDoc.title) {
-            subCatSearch.push(subCatDoc.title);
-          }
-          vendorQuery.subCategories = { $in: subCatSearch };
-        }
-
-        // Filter by Brand if booking has brandName
-        let targetBrandName = reqBrandName;
-        if (!targetBrandName && bookedItems && bookedItems.length > 0) {
-          const distinctBrands = [...new Set(bookedItems.map(item => item.brandName || item.sectionTitle || item.brand).filter(Boolean))];
-          if (distinctBrands.length > 0) {
-            targetBrandName = distinctBrands.join(', ');
-          }
-        }
-
-        if (targetBrandName) {
-          const brandNames = targetBrandName.split(',').map(b => b.trim()).filter(Boolean);
-          if (brandNames.length > 0) {
-            const Brand = require('../../models/Brand');
-            const brandDocs = await Brand.find({ title: { $in: brandNames.map(b => new RegExp(`^${b}$`, 'i')) } }).select('_id title').lean();
-            const brandSearch = [];
-            brandDocs.forEach(b => {
-              brandSearch.push(b._id.toString());
-              brandSearch.push(b.title);
-            });
-            if (brandSearch.length > 0) {
-              vendorQuery.$and.push({ brands: { $in: brandSearch } });
-            }
-          }
-        }
-
-        const matchingVendors = await Vendor.find(vendorQuery).select('_id').lean();
-
-        qualifiedVendorIds = Array.from(new Set(matchingVendors.map(v => v._id.toString())));
       }
+
+      const qualifiedVendorIds = await findQualifiedVendorIds({
+        service,
+        category,
+        categoryTitle: searchCategoryTitle,
+        zone: resolvedBookingZone,
+        brandName: targetBrandName,
+        isConsultation
+      });
+
+      eligibleVendorIds = qualifiedVendorIds;
+      slotHadEligibleVendors = qualifiedVendorIds.length > 0;
 
       console.log(`[CreateBooking] Found ${qualifiedVendorIds.length} vendors offering category "${category ? category.title : 'Unknown'}" in zone "${resolvedBookingZone ? resolvedBookingZone.name : 'unresolved'}".`);
 
@@ -346,6 +293,39 @@ const createBooking = async (req, res) => {
     // (bookingStatus 'pending_admin' below) instead of matching a vendor from a different
     // zone. Admin can then manually reassign any vendor via the existing admin queue.
     // --- END VENDOR SEARCH BLOCK ---
+
+    // ─── Slot availability gate ───────────────────────────────────────────────────────
+    // Two different "no vendor" situations, which must NOT be treated the same way:
+    //
+    //   (a) nobody serves this category/zone at all  -> route to admin, as before. Picking a
+    //       different time would not help the customer.
+    //   (b) vendors DO serve it, but every one of them is already occupied at this slot ->
+    //       the booking must be refused so the customer can pick a time that actually works.
+    //       Previously this silently created a pending_admin booking and charged the customer
+    //       for a slot no one could work.
+    if (!vendorId && slotHadEligibleVendors && nearbyVendors.length === 0) {
+      const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
+      const { buildBookingSlots } = require('../../utils/slotUtils');
+
+      let alternativeSlots = [];
+      try {
+        const slots = await buildBookingSlots(scheduledDate);
+        const availability = await getDaySlotAvailability(eligibleVendorIds, scheduledDate, slots);
+        alternativeSlots = availability.filter(s => s.available);
+      } catch (availErr) {
+        console.error('[CreateBooking] Could not compute alternative slots:', availErr);
+      }
+
+      return res.status(409).json({
+        success: false,
+        code: 'SLOT_UNAVAILABLE',
+        message: 'All our professionals are booked for this time slot. Please choose another time.',
+        data: {
+          requestedSlot: { date: scheduledDate, start: timeSlot?.start, end: timeSlot?.end },
+          alternativeSlots
+        }
+      });
+    }
 
     // Calculate pricing - use amount from frontend if provided, otherwise calculate
     let basePrice, discount, tax, finalAmount;
@@ -470,6 +450,10 @@ const createBooking = async (req, res) => {
     // `voucherCode` below), so a validation failure at this point is a genuine error (expired /
     // limit hit in the few seconds since preview) worth surfacing directly rather than silently
     // dropping the discount the customer was shown.
+    const discountQuantity = bookedItems?.length
+      ? bookedItems.reduce((s, i) => s + (i.quantity || 1), 0)
+      : 1;
+
     let promoDiscountAmount = 0;
     let promoApplied = false;
     let appliedPromoDoc = null;
@@ -480,7 +464,9 @@ const createBooking = async (req, res) => {
           code: promoCode,
           basePrice,
           serviceId,
-          quantity: bookedItems?.length ? bookedItems.reduce((s, i) => s + (i.quantity || 1), 0) : 1
+          quantity: discountQuantity,
+          userId,
+          zoneId: resolvedBookingZone?._id || null
         });
         const reserved = await reservePromoUsage(promo._id);
         if (!reserved) {
@@ -496,6 +482,60 @@ const createBooking = async (req, res) => {
         }
         console.error('[CreateBooking] Promo validation error:', promoErr);
         return res.status(500).json({ success: false, message: 'Failed to validate promo code. Please try again.' });
+      }
+    }
+
+    // ─── Gift Voucher — same contract as the promo block above: re-validated and recomputed
+    // server-side from `basePrice`, never taken from the client. The discount used to arrive
+    // folded into the generic `discount` field, which meant the server charged whatever the
+    // client claimed and consumed the voucher afterwards without re-checking it was still valid.
+    // The usage slot is claimed atomically here (wallet vouchers are consumed at /redeem instead).
+    let voucherDiscountAmount = 0;
+    let voucherApplied = false;
+    let appliedVoucherDoc = null;
+    if (voucherCode && !usePlanBenefits) {
+      const { validateAndCalculateVoucher, reserveVoucherUsage, VoucherValidationError } = require('../../utils/voucherValidator');
+      try {
+        const { voucher, discountAmount } = await validateAndCalculateVoucher({
+          code: voucherCode,
+          basePrice,
+          serviceId,
+          quantity: discountQuantity,
+          userId
+        });
+
+        // A wallet gift card carries no checkout discount — it was already credited at /redeem.
+        if (voucher.type === 'wallet') {
+          return res.status(400).json({
+            success: false,
+            message: 'This is a wallet gift card. Its balance has already been added to your wallet and cannot be applied as a discount.'
+          });
+        }
+
+        const reserved = await reserveVoucherUsage(voucher._id, userId);
+        if (!reserved) {
+          return res.status(400).json({ success: false, message: 'This gift voucher has just been fully claimed. Please remove it and try again.' });
+        }
+
+        voucherDiscountAmount = discountAmount;
+        voucherApplied = true;
+        appliedVoucherDoc = voucher;
+        finalAmount = Math.max(0, parseFloat((finalAmount - voucherDiscountAmount).toFixed(2)));
+      } catch (voucherErr) {
+        // Roll the promo slot back so a voucher failure doesn't silently burn the user's promo.
+        if (appliedPromoDoc) {
+          try {
+            const { releasePromoUsage } = require('../../utils/promoValidator');
+            await releasePromoUsage(appliedPromoDoc._id);
+          } catch (releaseErr) {
+            console.error('[CreateBooking] Failed to release promo after voucher error:', releaseErr);
+          }
+        }
+        if (voucherErr instanceof VoucherValidationError) {
+          return res.status(400).json({ success: false, message: voucherErr.message });
+        }
+        console.error('[CreateBooking] Voucher validation error:', voucherErr);
+        return res.status(500).json({ success: false, message: 'Failed to validate gift voucher. Please try again.' });
       }
     }
 
@@ -539,12 +579,18 @@ const createBooking = async (req, res) => {
       }
     }
 
-    // What the customer would owe with the promo AND loyalty discount removed, but every other
-    // charge (instant markup, plan/service discount) kept exactly as computed above. Equals
-    // finalAmount whenever neither was applied — safe, backward-compatible default. This is the
-    // figure commissionService.js's fallback commission branches use, so vendor payout/GST stay
-    // blind to both discount types, same guarantee already in place for promo.
-    const originalAmount = parseFloat((finalAmount + promoDiscountAmount + loyaltyDiscountAmount).toFixed(2));
+    // What the customer would owe with every PLATFORM-FUNDED discount removed (promo, gift
+    // voucher, loyalty), but each other charge (instant markup, plan/service discount) kept
+    // exactly as computed above. Equals finalAmount when none were applied — safe, backward-
+    // compatible default. This is the figure commissionService.js's fallback commission branches
+    // use, so vendor payout/GST stay blind to all three.
+    //
+    // The voucher term is what keeps a gift voucher from being partly funded by the vendor: it
+    // used to reach the server inside the generic `discount` field, which lowered `amount` and
+    // therefore lowered vendorShare on any service without a Price Matrix row.
+    const originalAmount = parseFloat(
+      (finalAmount + promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount).toFixed(2)
+    );
 
     // Generate unique booking number
     const bookingNumber = `BK${Date.now()}${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
@@ -693,6 +739,11 @@ const createBooking = async (req, res) => {
       promoCode: appliedPromoDoc?.code || null,
       promoDiscountAmount,
       promoApplied,
+      // Gift voucher — same contract as the promo fields above.
+      voucherId: appliedVoucherDoc?._id || null,
+      voucherCode: appliedVoucherDoc?.code || null,
+      voucherDiscountAmount,
+      voucherApplied,
       originalAmount,
       address: {
         type: address.type || 'home',
@@ -835,20 +886,11 @@ const createBooking = async (req, res) => {
           console.error('[CreateBooking] Workflow visits scheduling failed:', schedErr);
         }
 
-        // 3. Process gift voucher redemption. PromoCode usage is NOT handled here anymore — it's
-        // reserved atomically and synchronously in the promo validation block above (see
-        // reservePromoUsage), so incrementing it again here would double-count every redemption.
-        if (voucherCode) {
-          const Voucher = require('../../models/Voucher');
-          const upperVoucherCode = voucherCode.trim().toUpperCase();
-          const voucher = await Voucher.findOne({ code: upperVoucherCode });
-          if (voucher) {
-            voucher.redeemedBy.push({ userId, redeemedAt: new Date() });
-            voucher.usageCount += 1;
-            await voucher.save();
-            console.log(`[CreateBooking][bg] Gift voucher redemption recorded for ${upperVoucherCode}`);
-          }
-        }
+        // 3. Neither PromoCode nor Voucher usage is handled here any more. Both are now
+        // reserved atomically and synchronously in their validation blocks above (see
+        // reservePromoUsage / reserveVoucherUsage), so incrementing either here would
+        // double-count every redemption. The old block also re-found the voucher by code with
+        // no validity checks at all, which recorded — and honoured — expired and inactive codes.
 
         // 4. If Plus membership was added, update user status
         if (isPlusAdded) {
@@ -1479,6 +1521,17 @@ const cancelBooking = async (req, res) => {
         await releasePromoUsage(booking.promoCodeId);
       } catch (promoReleaseErr) {
         console.error('[UserCancelBooking] Error releasing promo usage:', promoReleaseErr);
+      }
+    }
+
+    // Same for a gift voucher — and it matters more here, because a oneTimePerUser voucher
+    // would otherwise be permanently unusable after a single cancelled booking.
+    if (booking.voucherApplied && booking.voucherId) {
+      try {
+        const { releaseVoucherUsage } = require('../../utils/voucherValidator');
+        await releaseVoucherUsage(booking.voucherId, booking.userId);
+      } catch (voucherReleaseErr) {
+        console.error('[UserCancelBooking] Error releasing voucher usage:', voucherReleaseErr);
       }
     }
 
@@ -2248,6 +2301,81 @@ const getPastServices = async (req, res) => {
   }
 };
 
+/**
+ * Slot availability for a service on a given date at a given location.
+ *
+ * Powers the checkout slot picker: slots with no free professional are returned with
+ * `available: false` so the customer can't pick one, instead of discovering it only after
+ * paying. Uses the same vendorMatchService + slotAvailabilityService the booking path uses,
+ * so the answer here and the decision at booking time cannot disagree.
+ */
+const getSlotAvailability = async (req, res) => {
+  try {
+    const { serviceId, date, lat, lng, brandName, isConsultation } = req.body;
+
+    if (!serviceId || !date) {
+      return res.status(400).json({ success: false, message: 'Service and date are required.' });
+    }
+
+    const { buildBookingSlots } = require('../../utils/slotUtils');
+    const slots = await buildBookingSlots(date);
+
+    const service = await Service.findById(serviceId).select('categoryId subCategoryId category').lean();
+    if (!service) {
+      return res.status(404).json({ success: false, message: 'Service not found.' });
+    }
+
+    // Resolve the zone from coordinates, exactly as createBooking does.
+    let zone = null;
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      const { findZoneByLocation } = require('../../services/zoneService');
+      zone = await findZoneByLocation(lat, lng);
+    }
+
+    // Without a zone there is no safe vendor set to search — report every slot as unavailable
+    // rather than implying availability the booking path won't honour.
+    if (!zone) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          zoneResolved: false,
+          slots: slots.map(s => ({ ...s, available: false, freeVendorCount: 0 }))
+        }
+      });
+    }
+
+    const category = service.categoryId ? await Category.findById(service.categoryId).lean() : null;
+
+    const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
+    const eligibleVendorIds = await findQualifiedVendorIds({
+      service,
+      category,
+      categoryTitle: category ? category.title : service.category,
+      zone,
+      brandName: brandName || null,
+      isConsultation: Boolean(isConsultation)
+    });
+
+    const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
+    const availability = await getDaySlotAvailability(eligibleVendorIds, date, slots);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        zoneResolved: true,
+        // false here means nobody serves this service in this zone at all — a different time
+        // won't help, which is a different message than "this slot is full".
+        hasEligibleVendors: eligibleVendorIds.length > 0,
+        totalVendors: eligibleVendorIds.length,
+        slots: availability
+      }
+    });
+  } catch (error) {
+    console.error('Get slot availability error:', error);
+    res.status(500).json({ success: false, message: 'Failed to check slot availability.' });
+  }
+};
+
 module.exports = {
   createBooking,
   getUserBookings,
@@ -2258,7 +2386,8 @@ module.exports = {
   getUserRatings,
   approveInspectionEstimate,
   requestCancelBooking,
-  getPastServices
+  getPastServices,
+  getSlotAvailability
 };
 
 

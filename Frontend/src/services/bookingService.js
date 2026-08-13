@@ -7,6 +7,23 @@ import { apiCache } from '../utils/apiCache';
  */
 
 export const bookingService = {
+  /**
+   * Which slots on `date` still have a free professional for this service at this address.
+   * Returns { zoneResolved, hasEligibleVendors, totalVendors, slots: [{ start, end, available, freeVendorCount }] }.
+   * Used to grey out full slots before the customer commits, rather than failing at payment.
+   */
+  getSlotAvailability: async ({ serviceId, date, lat, lng, brandName, isConsultation }) => {
+    const response = await api.post('/users/bookings/slot-availability', {
+      serviceId,
+      date,
+      lat: typeof lat === 'number' ? lat : undefined,
+      lng: typeof lng === 'number' ? lng : undefined,
+      brandName: brandName || undefined,
+      isConsultation: Boolean(isConsultation)
+    });
+    return response.data;
+  },
+
   // Create a new booking
   create: async (bookingData) => {
     console.log('[BookingService] Creating booking with payload:', JSON.stringify(bookingData, null, 2));

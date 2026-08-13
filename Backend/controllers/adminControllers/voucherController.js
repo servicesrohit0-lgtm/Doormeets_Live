@@ -1,7 +1,12 @@
 const Voucher = require('../../models/Voucher');
 const User = require('../../models/User');
-const Service = require('../../models/Service');
 const Transaction = require('../../models/Transaction');
+const {
+  VoucherValidationError,
+  validateAndCalculateVoucher,
+  reserveVoucherUsage,
+  releaseVoucherUsage
+} = require('../../utils/voucherValidator');
 
 // Create Gift Card / Voucher (Admin Only)
 exports.createVoucher = async (req, res) => {
@@ -124,55 +129,62 @@ exports.deleteVoucher = async (req, res) => {
   }
 };
 
-// Redeem Voucher (User claim endpoint)
+/**
+ * Redeem / preview a gift voucher.
+ *
+ *  - `wallet` vouchers are TERMINAL here: the slot is claimed atomically and the balance is
+ *    credited immediately. This is the only place a wallet voucher is ever consumed.
+ *  - discount vouchers are a PREVIEW only: the discount shown here is recomputed server-side
+ *    at booking time (see createBooking), and the usage slot is claimed there, not here.
+ */
 exports.redeemVoucher = async (req, res) => {
   try {
     const { code, serviceId, basePrice, quantity } = req.body;
     const userId = req.user.id;
 
-    if (!code) {
-      return res.status(400).json({ success: false, message: 'Gift voucher code is required.' });
-    }
-
-    const voucher = await Voucher.findOne({ code: code.trim().toUpperCase(), isActive: true });
-    if (!voucher) {
-      return res.status(404).json({ success: false, message: 'Invalid or inactive gift voucher code.' });
-    }
-
-    // Check Expiry Date (valid until 11:59:59.999 PM of the expiry date)
-    const voucherExp = new Date(voucher.expiryDate);
-    voucherExp.setHours(23, 59, 59, 999);
-    if (voucherExp < new Date()) {
-      return res.status(400).json({ success: false, message: 'This gift voucher has expired.' });
-    }
-
-    // Check Global Usage Limit
-    if (voucher.usageLimit !== null && voucher.usageCount >= voucher.usageLimit) {
-      return res.status(400).json({ success: false, message: 'Usage limit for this gift voucher has been reached.' });
-    }
-
-    // Check if user has already redeemed this voucher (if oneTimePerUser is true)
-    if (voucher.oneTimePerUser) {
-      const alreadyRedeemed = voucher.redeemedBy.some(r => r.userId.toString() === userId.toString());
-      if (alreadyRedeemed) {
-        return res.status(400).json({ success: false, message: 'You have already claimed this gift voucher once.' });
+    let voucher, discountAmount;
+    try {
+      ({ voucher, discountAmount } = await validateAndCalculateVoucher({
+        code,
+        basePrice,
+        serviceId,
+        quantity,
+        userId
+      }));
+    } catch (err) {
+      if (err instanceof VoucherValidationError) {
+        return res.status(400).json({ success: false, message: err.message });
       }
+      throw err;
     }
 
-    // --- CASE A: WALLET TOPUP VOUCHER ---
+    // --- CASE A: WALLET TOP-UP VOUCHER (consumed here and now) ---
     if (voucher.type === 'wallet') {
-      const user = await User.findById(userId);
-      if (!user) {
+      // Claim the slot FIRST, atomically. If this returns null another request won the race
+      // and nothing has been credited yet, so there is no wallet change to unwind.
+      const reserved = await reserveVoucherUsage(voucher._id, userId);
+      if (!reserved) {
+        return res.status(400).json({
+          success: false,
+          message: 'This gift voucher has already been claimed.'
+        });
+      }
+
+      // Atomic balance increment — a read-modify-write here could lose a concurrent credit.
+      const updatedUser = await User.findByIdAndUpdate(
+        userId,
+        { $inc: { 'wallet.balance': voucher.value } },
+        { new: true }
+      );
+
+      if (!updatedUser) {
+        // Give the slot back rather than burning a voucher for a user that no longer exists.
+        await releaseVoucherUsage(voucher._id, userId);
         return res.status(404).json({ success: false, message: 'User not found' });
       }
 
-      // Add balance to user wallet
-      user.wallet.balance = (user.wallet.balance || 0) + voucher.value;
-      await user.save();
-
-      // Record System top-up transaction
       await Transaction.create({
-        userId: user._id,
+        userId: updatedUser._id,
         amount: voucher.value,
         type: 'credit',
         paymentMethod: 'system',
@@ -180,76 +192,30 @@ exports.redeemVoucher = async (req, res) => {
         description: `Redeemed Gift Card ${voucher.code}`
       });
 
-      // Track redemption in Voucher
-      voucher.redeemedBy.push({ userId: user._id, redeemedAt: new Date() });
-      voucher.usageCount += 1;
-      await voucher.save();
-
       return res.status(200).json({
         success: true,
         message: `Congratulations! ₹${voucher.value} has been instantly added to your wallet.`,
         data: {
           type: 'wallet',
           value: voucher.value,
-          newBalance: user.wallet.balance
+          newBalance: updatedUser.wallet?.balance ?? 0
         }
       });
     }
 
-    // --- CASE B: DISCOUNT VOUCHER (Applied at checkout) ---
-    // If user is just checking the voucher value without checking out:
+    // --- CASE B: DISCOUNT VOUCHER — preview only, nothing is consumed ---
+    // Bare validity check (user typed a code without a cart in front of them).
     if (basePrice === undefined) {
       return res.status(200).json({
         success: true,
         message: 'Gift voucher is valid!',
         data: {
+          code: voucher.code,
           type: voucher.type,
           discountType: voucher.discountType,
           discountValue: voucher.value
         }
       });
-    }
-
-    // Check Minimum Order Value
-    if (Number(basePrice) < voucher.minOrderValue) {
-      return res.status(400).json({ success: false, message: `Minimum order value of ₹${voucher.minOrderValue} is required to claim this voucher.` });
-    }
-
-    // Check specific service/category restrictions
-    if (voucher.type === 'service_discount') {
-      if (voucher.serviceId && (!serviceId || String(serviceId) !== String(voucher.serviceId))) {
-        return res.status(400).json({ success: false, message: 'This gift voucher is not applicable to the selected service.' });
-      }
-      if (voucher.categoryId) {
-        const service = await Service.findById(serviceId);
-        if (!service || String(service.categoryId) !== String(voucher.categoryId)) {
-          return res.status(400).json({ success: false, message: 'This gift voucher is not applicable to services in this category.' });
-        }
-      }
-    }
-
-    // Calculate Eligible Price & Quantity for Discount
-    const itemQty = Number(quantity || 1);
-    const eligibleQty = voucher.maxDiscountQty ? Math.min(itemQty, Number(voucher.maxDiscountQty)) : itemQty;
-    const unitPrice = Number(basePrice) / itemQty;
-    const eligiblePrice = unitPrice * eligibleQty;
-
-    // Calculate Discount Amount
-    let discountAmount = 0;
-    if (voucher.discountType === 'flat') {
-      discountAmount = voucher.value * eligibleQty;
-    } else {
-      discountAmount = (eligiblePrice * voucher.value) / 100;
-    }
-
-    // Guard against discount exceeding eligible price
-    if (discountAmount > eligiblePrice) {
-      discountAmount = eligiblePrice;
-    }
-
-    // Guard against discount exceeding overall basePrice
-    if (discountAmount > basePrice) {
-      discountAmount = basePrice;
     }
 
     res.status(200).json({
@@ -260,8 +226,8 @@ exports.redeemVoucher = async (req, res) => {
         type: voucher.type,
         discountType: voucher.discountType,
         discountValue: voucher.value,
-        discountAmount: Number(discountAmount.toFixed(2)),
-        finalPrice: Number((basePrice - discountAmount).toFixed(2))
+        discountAmount,
+        finalPrice: Number((Number(basePrice) - discountAmount).toFixed(2))
       }
     });
   } catch (error) {

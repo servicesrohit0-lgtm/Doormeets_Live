@@ -11,7 +11,8 @@ const {
   rescheduleBooking,
   addReview,
   getUserRatings,
-  getPastServices
+  getPastServices,
+  getSlotAvailability
 } = require('../../controllers/bookingControllers/userBookingController');
 
 // Validation rules
@@ -53,6 +54,8 @@ const addReviewValidation = [
 // Routes
 router.get('/ratings', authenticate, isUser, getUserRatings);
 router.get('/past-services', authenticate, isUser, getPastServices);
+// Which slots on a given date still have a free professional (checkout slot picker).
+router.post('/slot-availability', authenticate, isUser, getSlotAvailability);
 router.post('/', authenticate, isUser, createBookingValidation, createBooking);
 router.get('/', authenticate, isUser, getUserBookings);
 router.get('/:id', authenticate, isUser, getBookingById);

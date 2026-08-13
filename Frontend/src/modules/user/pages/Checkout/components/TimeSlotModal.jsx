@@ -15,7 +15,9 @@ const TimeSlotModal = ({
   formatDate,
   isDateSelected,
   isTimeSelected,
-  instantBookingWindowHours = 4
+  instantBookingWindowHours = 4,
+  loadingSlots = false,
+  noVendorsInArea = false
 }) => {
   const [isClosing, setIsClosing] = useState(false);
 
@@ -147,7 +149,28 @@ const TimeSlotModal = ({
 
             {/* Time Selection */}
             <div className="mb-4">
-              <h3 className="text-base font-normal mb-3" style={{ color: 'var(--text-primary)' }}>Select start time of service</h3>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base font-normal" style={{ color: 'var(--text-primary)' }}>Select start time of service</h3>
+                {loadingSlots && (
+                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Checking availability…</span>
+                )}
+              </div>
+
+              {/* Nobody covers this service here at all — a different time would not help. */}
+              {noVendorsInArea && (
+                <div className="mb-3 p-3 rounded-md border text-xs" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
+                  We don&apos;t have any professionals covering this service at your address yet.
+                  You can still book — our team will arrange someone and confirm with you.
+                </div>
+              )}
+
+              {/* Slots exist for this date, but every one of them is fully booked. */}
+              {!noVendorsInArea && getTimeSlots().length > 0 && getTimeSlots().every(s => s.isUnavailable) && (
+                <div className="mb-3 p-3 rounded-md border text-xs" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
+                  All time slots are fully booked on this date. Please pick another day.
+                </div>
+              )}
+
               {getTimeSlots().length === 0 ? (
                 <div className="text-center py-8 rounded-md border-2 border-dashed" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
                   <p className="font-normal mb-1" style={{ color: 'var(--text-secondary)' }}>No time slots available</p>
@@ -165,20 +188,40 @@ const TimeSlotModal = ({
                 >
                   {getTimeSlots().map((slot, index) => {
                     const isSelected = isTimeSelected(slot.value);
+                    // Every eligible professional is already booked for this slot. Disabled
+                    // here so the customer picks a workable time up front, rather than being
+                    // refused after entering payment details.
+                    const isFull = slot.isUnavailable === true;
+
                     return (
                       <button
                         key={index}
-                        onClick={() => onTimeSelect(slot.value)}
-                        className="px-3 py-2.5 rounded-md border-2 text-sm font-normal transition-all"
-                        style={isSelected ? {
-                          backgroundColor: `${themeColors.brand.teal}1A`,
-                          borderColor: themeColors.button,
-                          color: themeColors.button
-                        } : {
-                          backgroundColor: 'var(--card-bg)',
-                          borderColor: 'var(--border)',
-                          color: 'var(--text-primary)'
-                        }}
+                        onClick={() => !isFull && onTimeSelect(slot.value)}
+                        disabled={isFull}
+                        title={isFull ? 'Fully booked — please choose another time' : undefined}
+                        className={`px-3 py-2.5 rounded-md border-2 text-sm font-normal transition-all relative ${
+                          isFull ? 'cursor-not-allowed line-through' : ''
+                        }`}
+                        style={
+                          isFull
+                            ? {
+                                backgroundColor: 'var(--background)',
+                                borderColor: 'var(--border)',
+                                color: 'var(--text-muted)',
+                                opacity: 0.55
+                              }
+                            : isSelected
+                              ? {
+                                  backgroundColor: `${themeColors.brand.teal}1A`,
+                                  borderColor: themeColors.button,
+                                  color: themeColors.button
+                                }
+                              : {
+                                  backgroundColor: 'var(--card-bg)',
+                                  borderColor: 'var(--border)',
+                                  color: 'var(--text-primary)'
+                                }
+                        }
                       >
                         {slot.display}
                       </button>

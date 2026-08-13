@@ -210,6 +210,11 @@ const PremiumBrandPage = () => {
       cartData.card.originalPrice = cartData.originalPrice;
     }
     cartData.dynamicFields = dynamicFieldsPayload;
+    // Keep the variant identities, not just their display text. The server prices and pays out
+    // per variant from the Pricing Matrix, and cannot do that from a joined title string.
+    cartData.selectedVariants = selectedVariants
+      .filter(v => v._id || v.id)
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
 
     const response = await addToCart(cartData);
     if (response?.success) {

@@ -36,6 +36,8 @@ const PromoManagement = () => {
     categoryId: '',
     expiryDate: '',
     usageLimit: '',
+    perUserLimit: '',
+    firstBookingOnly: false,
     isActive: true
   });
 
@@ -128,6 +130,8 @@ const PromoManagement = () => {
         categoryId: promo.categoryId?._id || promo.categoryId || '',
         expiryDate: promo.expiryDate ? new Date(promo.expiryDate).toISOString().split('T')[0] : '',
         usageLimit: promo.usageLimit || '',
+        perUserLimit: promo.perUserLimit || '',
+        firstBookingOnly: Boolean(promo.firstBookingOnly),
         isActive: promo.isActive
       });
     } else {
@@ -143,6 +147,8 @@ const PromoManagement = () => {
         categoryId: '',
         expiryDate: '',
         usageLimit: '',
+    perUserLimit: '',
+    firstBookingOnly: false,
         isActive: true
       });
     }
@@ -181,6 +187,8 @@ const PromoManagement = () => {
         discountValue: Number(formData.discountValue),
         minOrderValue: Number(formData.minOrderValue || 0),
         usageLimit: formData.usageLimit ? Number(formData.usageLimit) : null,
+        perUserLimit: formData.perUserLimit ? Number(formData.perUserLimit) : null,
+        firstBookingOnly: Boolean(formData.firstBookingOnly),
         maxDiscountAmount: formData.maxDiscountAmount ? Number(formData.maxDiscountAmount) : null,
         maxDiscountQty: formData.maxDiscountQty ? Number(formData.maxDiscountQty) : null
       };
@@ -308,9 +316,19 @@ const PromoManagement = () => {
                           Cat: {promo.categoryId?.title || 'Unknown'}
                         </span>
                       )}
+                      {promo.firstBookingOnly && (
+                        <span className="ml-1 px-2 py-0.5 bg-amber-50 text-amber-700 rounded-full border border-amber-100 whitespace-nowrap">
+                          ✨ 1st booking
+                        </span>
+                      )}
                     </td>
                     <td className="p-4 text-xs text-gray-600 font-semibold">
-                      {promo.usageCount} {promo.usageLimit ? `/ ${promo.usageLimit}` : 'uses'}
+                      <div>{promo.usageCount} {promo.usageLimit ? `/ ${promo.usageLimit}` : 'uses'}</div>
+                      {(promo.perUserLimit || promo.firstBookingOnly) && (
+                        <div className="text-[10px] font-medium text-gray-400 mt-0.5">
+                          max {promo.firstBookingOnly ? 1 : promo.perUserLimit}/customer
+                        </div>
+                      )}
                     </td>
                     <td className="p-4 text-xs text-gray-600 font-semibold">
                       ₹{promo.minOrderValue}
@@ -583,6 +601,46 @@ const PromoManagement = () => {
                       placeholder="Total max uses overall"
                       min="1"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Per-User Limit (optional)</label>
+                    <input
+                      type="number"
+                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-gray-100 disabled:text-gray-400"
+                      value={formData.firstBookingOnly ? 1 : formData.perUserLimit}
+                      onChange={(e) => setFormData({...formData, perUserLimit: e.target.value})}
+                      placeholder="Max uses per customer"
+                      min="1"
+                      disabled={formData.firstBookingOnly}
+                    />
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      {formData.firstBookingOnly
+                        ? 'Fixed at 1 for a first-booking offer.'
+                        : 'Leave blank for unlimited uses per customer.'}
+                    </p>
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 w-4 h-4 rounded accent-blue-600"
+                        checked={formData.firstBookingOnly}
+                        onChange={(e) => setFormData({
+                          ...formData,
+                          firstBookingOnly: e.target.checked,
+                          perUserLimit: e.target.checked ? '' : formData.perUserLimit
+                        })}
+                      />
+                      <span>
+                        <span className="block text-xs font-semibold text-gray-700">First booking only (welcome offer)</span>
+                        <span className="block text-[10px] text-gray-500 mt-0.5">
+                          Only customers who have never booked can use this code. Cancelled bookings
+                          don&apos;t count against them, and each customer can redeem it once.
+                        </span>
+                      </span>
+                    </label>
                   </div>
 
                   <div>

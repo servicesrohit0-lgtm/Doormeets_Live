@@ -65,6 +65,25 @@ const promoCodeSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Max times a SINGLE user may redeem this code. null = unlimited per user (the historical
+  // behaviour, so existing promos are unaffected until an admin sets a value). Enforced in
+  // utils/promoValidator.js by counting this user's prior bookings that carry this promo —
+  // Booking.promoCodeId/promoApplied is the ledger, so there is no separate table to keep in sync.
+  perUserLimit: {
+    type: Number,
+    default: null,
+    min: [1, 'Per-user limit must be at least 1']
+  },
+  // Welcome offer: redeemable only by a customer who has never booked before.
+  // "Never booked" ignores bookings the customer cancelled or that were rejected, so an
+  // accidental cancellation doesn't burn their welcome offer. Re-use farming (book → cancel →
+  // rebook with the same code) is blocked separately: a first-booking promo is implicitly
+  // capped at one redemption per user, and that ledger counts cancelled bookings too.
+  // See utils/promoValidator.js.
+  firstBookingOnly: {
+    type: Boolean,
+    default: false
+  },
   isActive: {
     type: Boolean,
     default: true,

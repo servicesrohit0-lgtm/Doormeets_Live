@@ -42,11 +42,8 @@ const PricingMatrixPage = ({ selectedCity, filterTemplateId, filterTemplateCode 
     packageTitle: ''
   });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
 
-  const fetchData = async () => {
+  async function fetchData() {
     setLoading(true);
     try {
       const [prcRes, catRes, subRes, srvRes, brndRes, cityRes, zoneRes, settingsRes] = await Promise.all([
@@ -79,7 +76,10 @@ const PricingMatrixPage = ({ selectedCity, filterTemplateId, filterTemplateCode 
       console.error('Error fetching data:', error);
     }
     setLoading(false);
-  };
+  }
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const handleOpenModal = (pricing = null) => {
     setCurrentPricing(pricing);

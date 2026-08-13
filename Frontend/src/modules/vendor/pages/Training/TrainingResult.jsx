@@ -86,13 +86,10 @@ const TrainingResult = () => {
   const navigate = useNavigate();
   const result = location.state?.result;
 
-  if (!result) {
-    navigate('/vendor/training', { replace: true });
-    return null;
-  }
-
-  const { score, correctAnswers, totalQuestions, levelAssigned, passed, attemptNumber, nextAttemptAt, answerReview } = result;
+  // All hooks run unconditionally and in a fixed order. Anything below an early
+  // return would change the hook count between renders and make React throw.
   const [adminLevelConfig, setAdminLevelConfig] = useState(null);
+  const [showReview, setShowReview] = useState(false);
 
   useEffect(() => {
     configService.getSettings().then(res => {
@@ -102,6 +99,19 @@ const TrainingResult = () => {
     }).catch(() => {});
   }, []);
 
+  // Redirecting is a side effect, so it belongs in an effect rather than the render body.
+  useEffect(() => {
+    if (!result) {
+      navigate('/vendor/training', { replace: true });
+    }
+  }, [result, navigate]);
+
+  if (!result) {
+    return null;
+  }
+
+  const { score, correctAnswers, totalQuestions, levelAssigned, passed, attemptNumber, nextAttemptAt, answerReview } = result;
+
   const staticLevel = levelConfig[levelAssigned] || levelConfig.L3;
   const adminInfo = adminLevelConfig?.[levelAssigned];
   const level = {
@@ -110,7 +120,6 @@ const TrainingResult = () => {
     message: adminInfo?.desc || staticLevel.message,
     color: adminInfo?.color || staticLevel.color,
   };
-  const [showReview, setShowReview] = React.useState(false);
 
   return (
     <div className="min-h-screen pb-12" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>

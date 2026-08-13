@@ -180,16 +180,9 @@ const AddEditWorker = () => {
     }
   };
 
-  const handleAadharChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error('File size should be less than 5MB');
-        return;
-      }
-      setAadharFile(file);
-    }
-  };
+  // Aadhaar front/back are handled inline on their own file inputs below. The former
+  // shared handler here was unreachable and still called a single setAadharFile setter
+  // that was replaced by setAadharFrontFile / setAadharBackFile.
 
   const handleInputChange = (field, value) => {
     // 1. Full Name: letters & spaces only

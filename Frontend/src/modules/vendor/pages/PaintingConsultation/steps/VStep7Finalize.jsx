@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FiCheck } from 'react-icons/fi';
+import toast from 'react-hot-toast';
 
 const Counter = ({ value, onChange, min = 1 }) => (
   <div className="flex items-center gap-3">

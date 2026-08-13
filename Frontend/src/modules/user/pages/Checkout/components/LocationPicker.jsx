@@ -53,13 +53,6 @@ const LocationPicker = ({ onLocationSelect, initialPosition = null }) => {
     }
   }, [initialPosition, map]);
 
-  // Get user's current location on mount
-  useEffect(() => {
-    const validPos = getValidLatLng(initialPosition);
-    if (!validPos && isLoaded) {
-      handleCurrentLocation();
-    }
-  }, [isLoaded, initialPosition]);
 
   // Reverse geocode to get address from coordinates
   const reverseGeocode = async (position) => {
@@ -127,7 +120,7 @@ const LocationPicker = ({ onLocationSelect, initialPosition = null }) => {
   };
 
   // Handle current location button
-  const handleCurrentLocation = async () => {
+  async function handleCurrentLocation() {
     setLoading(true);
     loadingRef.current = true;
     
@@ -176,7 +169,15 @@ const LocationPicker = ({ onLocationSelect, initialPosition = null }) => {
 
       toast.error(`${errorMessage} Please select manually on the map.`);
     }
-  };
+  }
+
+  // Get user's current location on mount
+  useEffect(() => {
+    const validPos = getValidLatLng(initialPosition);
+    if (!validPos && isLoaded) {
+      handleCurrentLocation();
+    }
+  }, [isLoaded, initialPosition]);
 
   if (loadError) {
     return <div className="h-64 bg-gray-200 flex items-center justify-center">

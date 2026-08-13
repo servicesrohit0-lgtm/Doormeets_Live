@@ -26,4 +26,17 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // Service workers run in a ServiceWorkerGlobalScope, not a window. Without this,
+    // importScripts / clients / firebase are reported as undefined variables, which
+    // buries genuine no-undef findings in the app code.
+    files: ['public/**/*.js', '**/*sw.js', '**/service-worker.js'],
+    languageOptions: {
+      globals: {
+        ...globals.serviceworker,
+        firebase: 'readonly',
+        importScripts: 'readonly',
+      },
+    },
+  },
 ])

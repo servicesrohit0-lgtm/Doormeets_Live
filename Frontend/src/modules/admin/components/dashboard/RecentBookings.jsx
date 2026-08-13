@@ -72,7 +72,12 @@ const RecentBookings = ({ bookings = [], onViewBooking, itemsPerPage = 5 }) => {
                 </div>
                 <p className="text-sm text-gray-600 truncate">{b.user?.name || 'Customer'}</p>
                 <p className="text-xs text-gray-500 mt-1">
-                  {new Date(b.createdAt || b.acceptedAt || b.assignedAt || b.visitedAt || b.completedAt || Date.now()).toLocaleString()} •{' '}
+                  {(() => {
+                    // No Date.now() fallback: a booking with no timestamp would otherwise
+                    // render the current time and shift on every re-render.
+                    const ts = b.createdAt || b.acceptedAt || b.assignedAt || b.visitedAt || b.completedAt;
+                    return ts ? new Date(ts).toLocaleString() : 'Date unavailable';
+                  })()} •{' '}
                   {b.serviceType || 'Service'}
                 </p>
               </div>

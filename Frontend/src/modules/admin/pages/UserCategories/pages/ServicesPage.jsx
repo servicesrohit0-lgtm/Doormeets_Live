@@ -635,12 +635,17 @@ const BlockDataEditor = ({ block, onChange }) => {
 // ────────────────────────────────────────────────────────────────────
 // PAGE BUILDER COMPONENT
 // ────────────────────────────────────────────────────────────────────
+// Monotonic counter for client-side block keys. Preferred over Date.now()/Math.random()
+// so the value is deterministic and collision-free within a session.
+let tempBlockIdCounter = 0;
+const nextTempBlockId = () => `tmp_block_${++tempBlockIdCounter}`;
+
 const ServicePageBuilder = ({ blocks, setBlocks }) => {
   const [expandedBlockId, setExpandedBlockId] = useState(null);
 
   const addBlock = (blockType) => {
     const newBlock = {
-      _tempId: Date.now() + '_' + Math.random(),
+      _tempId: nextTempBlockId(),
       blockType,
       order: blocks.length,
       isVisible: true,

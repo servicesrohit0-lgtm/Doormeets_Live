@@ -32,28 +32,33 @@ const CustomerGrowthAreaChart = ({ timelineData = [], bookings = [], period = 'm
       byDate.get(dateKey).push(b);
     });
 
+    // Built with an explicit loop rather than accumulating inside a .map() callback,
+    // so the running total is never captured by a closure that outlives this render.
     const seen = new Set();
+    const rows = [];
     let cumulative = 0;
 
-    return filteredDays.map((d) => {
+    for (const d of filteredDays) {
       const dayBookings = byDate.get(d.date) || [];
       let newCustomers = 0;
-      dayBookings.forEach((b) => {
+      for (const b of dayBookings) {
         const k = getCustomerKey(b);
-        if (!k) return;
+        if (!k) continue;
         if (!seen.has(k)) {
           seen.add(k);
           newCustomers += 1;
         }
-      });
+      }
       cumulative += newCustomers;
-      return {
+      rows.push({
         date: d.date,
         dateLabel: formatDate(d.date, { month: 'short', day: 'numeric' }),
         customers: cumulative,
         newCustomers,
-      };
-    });
+      });
+    }
+
+    return rows;
   }, [timelineData, bookings, period]);
 
   const CustomTooltip = ({ active, payload, label }) => {

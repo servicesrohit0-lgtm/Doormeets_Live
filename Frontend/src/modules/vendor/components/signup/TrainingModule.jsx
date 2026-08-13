@@ -11,6 +11,9 @@ const TrainingModule = ({ formData, setFormData, onNext, onBack }) => {
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState({});
   const [showResults, setShowResults] = useState(false);
+  // Declared with the other hooks, above the loading/empty early returns below.
+  // A useState after those returns changes the hook count once data arrives.
+  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
 
   useEffect(() => {
     const fetchTrainingData = async () => {
@@ -123,7 +126,6 @@ const TrainingModule = ({ formData, setFormData, onNext, onBack }) => {
     return null;
   }
 
-  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const currentVideo = videos.length > 0 ? videos[currentVideoIndex] || videos[0] : null;
 
   return (
@@ -165,7 +167,7 @@ const TrainingModule = ({ formData, setFormData, onNext, onBack }) => {
               {currentVideo?.videoUrl ? (
                 (() => {
                   const url = currentVideo.videoUrl.trim();
-                  const ytMatch = /^[a-zA-Z0-9_-]{11}$/.test(url) ? url : url.match(/(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                  const ytMatch = /^[a-zA-Z0-9_-]{11}$/.test(url) ? url : url.match(/(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/)?.[1];
                   return ytMatch ? (
                     <iframe
                       key={ytMatch}

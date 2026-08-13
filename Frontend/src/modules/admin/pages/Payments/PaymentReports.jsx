@@ -15,6 +15,7 @@ import {
   FiX,
   FiCheck
 } from 'react-icons/fi';
+import toast from 'react-hot-toast';
 import api from '../../../../services/api';
 
 // Report Card Component

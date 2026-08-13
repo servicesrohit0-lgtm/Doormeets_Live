@@ -142,7 +142,7 @@ const extractYouTubeId = (url) => {
   if (!url || typeof url !== 'string') return null;
   const cleanUrl = url.trim();
   if (/^[a-zA-Z0-9_-]{11}$/.test(cleanUrl)) return cleanUrl;
-  const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
+  const regExp = /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
   const match = cleanUrl.match(regExp);
   return (match && match[1] && match[1].length === 11) ? match[1] : null;
 };

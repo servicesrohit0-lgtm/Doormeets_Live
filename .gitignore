@@ -1,3 +1,47 @@
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.example
+!env.example
+Backend/.env
+Frontend/.env
+
+# Service-account / API key files
+**/config/firebase-service-account.json
+**/config/*firebase-adminsdk*.json
+**/*serviceAccount*.json
+*.pem
+*.key
+*.p12
+
+# ---- Dependencies ----
+node_modules/
+**/node_modules/
+
+# ---- Build output ----
+dist/
+build/
+Frontend/dist/
+.vite/
+
+# ---- Logs ----
+*.log
+error.log
+Backend/error.log
+Frontend/build.log
+Frontend/build_err.txt
+Frontend/build_output.log
+npm-debug.log*
+yarn-error.log*
+
+# ---- Editor / OS ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ---- Local scratch ----
 branch_structure.json
 temp_auto_push.bat
 temp_interactive_push.bat
+scratch/

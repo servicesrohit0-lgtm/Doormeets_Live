@@ -1,6 +1,8 @@
 /**
  * Generate OTP and Token utilities
  */
+const crypto = require('crypto');
+const { DEFAULT_OTP, isDefaultOtpEnabled } = require('./otpMode');
 
 /**
  * Generate a random OTP of specified length
@@ -8,15 +10,14 @@
  * @returns {string} - Generated OTP
  */
 const generateOTP = (length = 6) => {
-  // In development mode, return default OTP for testing
-  if (process.env.NODE_ENV === 'development' || process.env.USE_DEFAULT_OTP === 'true') {
-    return '123456';
+  if (isDefaultOtpEnabled()) {
+    return DEFAULT_OTP;
   }
 
   const digits = '0123456789';
   let OTP = '';
   for (let i = 0; i < length; i++) {
-    OTP += digits[Math.floor(Math.random() * 10)];
+    OTP += digits[crypto.randomInt(0, 10)];
   }
   return OTP;
 };
@@ -30,7 +31,7 @@ const generateToken = (length = 32) => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   let token = '';
   for (let i = 0; i < length; i++) {
-    token += chars.charAt(Math.floor(Math.random() * chars.length));
+    token += chars.charAt(crypto.randomInt(0, chars.length));
   }
   return token;
 };

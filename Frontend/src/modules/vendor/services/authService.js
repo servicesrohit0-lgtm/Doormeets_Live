@@ -209,80 +209,6 @@ export const updateOnlineStatus = async (isOnline) => {
 };
 
 /**
- * Change password
- * @param {Object} passwordData - Current and new password
- * @returns {Promise<boolean>} Success status
- */
-export const changePassword = async (passwordData) => {
-  try {
-    // TODO: Replace with actual API call
-    // const response = await fetch(`${API_BASE_URL}/auth/change-password`, {
-    //   method: 'POST',
-    //   headers: {
-    //     'Content-Type': 'application/json',
-    //     'Authorization': `Bearer ${localStorage.getItem('vendorToken')}`,
-    //   },
-    //   body: JSON.stringify(passwordData),
-    // });
-    // return await response.json();
-
-    // Mock implementation
-    return { success: true };
-  } catch (error) {
-    console.error('Error changing password:', error);
-    throw error;
-  }
-};
-
-/**
- * Request password reset
- * @param {string} email - Vendor email
- * @returns {Promise<boolean>} Success status
- */
-export const requestPasswordReset = async (email) => {
-  try {
-    // TODO: Replace with actual API call
-    // const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
-    //   method: 'POST',
-    //   headers: { 'Content-Type': 'application/json' },
-    //   body: JSON.stringify({ email }),
-    // });
-    // return await response.json();
-
-    // Mock implementation
-    return { success: true, message: 'Password reset email sent' };
-  } catch (error) {
-    console.error('Error requesting password reset:', error);
-    throw error;
-  }
-};
-
-/**
- * Verify token validity
- * @returns {Promise<boolean>} Token validity
- */
-export const verifyToken = async () => {
-  try {
-    // TODO: Replace with actual API call
-    // const token = localStorage.getItem('vendorToken');
-    // if (!token) return false;
-    // 
-    // const response = await fetch(`${API_BASE_URL}/auth/verify`, {
-    //   headers: {
-    //     'Authorization': `Bearer ${token}`,
-    //   },
-    // });
-    // return response.ok;
-
-    // Mock implementation
-    return !!localStorage.getItem('vendorToken');
-  } catch (error) {
-    console.error('Error verifying token:', error);
-    return false;
-  }
-};
-
-/**
  * Get vendor registration status by ID
  */
 export const getRegistrationStatus = async (vendorId) => {
@@ -304,8 +230,8 @@ export default {
   getCurrentVendor,
   updateProfile,
   updateOnlineStatus,
-  changePassword,
-  requestPasswordReset,
-  verifyToken,
   getRegistrationStatus
 };
+
+// changePassword, requestPasswordReset and verifyToken were removed: all three were
+// unused mock stubs that returned a hardcoded success without calling the API.

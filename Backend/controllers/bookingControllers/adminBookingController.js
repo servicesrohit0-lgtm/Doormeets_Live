@@ -795,7 +795,10 @@ const approveCancelBooking = async (req, res) => {
             message: 'Booking cancellation request has been approved by admin.'
           });
         }
-      } catch (err) {}
+      } catch (err) {
+        // Socket delivery is best-effort; the cancellation itself already succeeded.
+        console.error('Failed to emit booking_cancelled to vendor:', err);
+      }
     }
 
     try {
@@ -806,7 +809,10 @@ const approveCancelBooking = async (req, res) => {
           bookingNumber: booking.bookingNumber
         });
       }
-    } catch (err) {}
+    } catch (err) {
+      // Socket delivery is best-effort; the cancellation itself already succeeded.
+      console.error('Failed to emit booking_cancelled to user:', err);
+    }
 
     res.status(200).json({
       success: true,
@@ -852,7 +858,10 @@ const rejectCancelBooking = async (req, res) => {
           });
         }
       }
-    } catch (err) {}
+    } catch (err) {
+      // Socket delivery is best-effort; the rejection itself already succeeded.
+      console.error('Failed to emit cancellation-rejected notification:', err);
+    }
 
     res.status(200).json({
       success: true,

@@ -170,7 +170,11 @@ async function processBookingCompletion(bookingId) {
           if (cat && cat.minWalletBalance > 0) {
             acceptanceFee = cat.minWalletBalance;
           }
-        } catch (err) {}
+        } catch (err) {
+          // Leave acceptanceFee at 0 and continue; a lookup failure here must not
+          // abort commission calculation, but it must not pass silently either.
+          console.error('Category acceptanceFee lookup failed:', err);
+        }
       }
 
       // If we have a basePayout resolved, calculate the exact matrix requested by user

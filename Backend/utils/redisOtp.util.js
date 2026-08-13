@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { getRedis, isRedisConnected } = require('../services/redisService');
 const Token = require('../models/Token'); // Fallback model
 const { TOKEN_TYPES } = require('./constants'); // Need to ensure constants file is reachable or define types here
+const { DEFAULT_OTP, isDefaultOtpEnabled } = require('./otpMode');
 // Note: imports might need adjustment based on directory structure. 
 // constants is in ../utils/constants.js usually, but this file is in utils/ so ./constants
 
@@ -15,10 +16,10 @@ const RATE_LIMIT_WINDOW = parseInt(process.env.OTP_RATE_WINDOW) || 600;
  * Generate 6-digit OTP
  */
 const generateOTP = () => {
-  if (process.env.USE_DEFAULT_OTP === 'true') {
-    return '123456';
+  if (isDefaultOtpEnabled()) {
+    return DEFAULT_OTP;
   }
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 };
 
 /**
@@ -101,11 +102,12 @@ const storeOTP = async (phone, otpHash) => {
  * Returns: { success: true/false, message: string }
  */
 const verifyOTP = async (phone, plainOtp) => {
-  console.log(`[OTP] Verifying OTP for phone: ${phone}, OTP: ${plainOtp}`);
+  console.log(`[OTP] Verifying OTP for phone: ${phone}`);
 
-  // Bypass for default OTP in development or test phone 7879363299
-  if (plainOtp === '123456' && (process.env.USE_DEFAULT_OTP === 'true' || phone === '7879363299')) {
-    console.log(`[OTP] ✅ Default OTP bypass for ${phone}`);
+  // Fixed development OTP. Never active in production, and never tied to a specific
+  // phone number -- a per-number exemption is an unauthenticated login for that account.
+  if (isDefaultOtpEnabled() && plainOtp === DEFAULT_OTP) {
+    console.log(`[OTP] Default OTP accepted (non-production) for ${phone}`);
     return { success: true };
   }
 

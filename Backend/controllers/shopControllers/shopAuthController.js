@@ -1,6 +1,8 @@
 const ShopOwner = require('../../models/ShopOwner');
 const { generateTokenPair } = require('../../utils/tokenService');
 const { USER_ROLES } = require('../../utils/constants');
+const { generateOTP, hashOTP, storeOTP, verifyOTP, checkRateLimit } = require('../../utils/redisOtp.util');
+const { sendOTP: sendSMSOTP } = require('../../services/smsService');
 
 /**
  * Register a new Shop Owner
@@ -135,6 +137,10 @@ const getProfile = async (req, res) => {
   }
 };
 
+// Both forgot-password endpoints answer identically for registered and unregistered
+// numbers. Distinguishing them turns this into an account-enumeration oracle.
+const GENERIC_OTP_SENT = 'If that number is registered, an OTP has been sent to it.';
+
 const forgotPasswordSendOtp = async (req, res) => {
   try {
     const { phone } = req.body;
@@ -145,13 +151,27 @@ const forgotPasswordSendOtp = async (req, res) => {
 
     const shopOwner = await ShopOwner.findOne({ phone: cleanPhone, isDeleted: { $ne: true } });
     if (!shopOwner) {
-      return res.status(404).json({ success: false, message: 'No registered account found with this phone number.' });
+      // Same response and status as the success path -- see GENERIC_OTP_SENT above.
+      return res.status(200).json({ success: true, message: GENERIC_OTP_SENT });
     }
 
-    res.status(200).json({
-      success: true,
-      message: 'OTP sent successfully. (Use default OTP 123456)'
-    });
+    const allowed = await checkRateLimit(cleanPhone);
+    if (!allowed) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many OTP requests. Please try again later.'
+      });
+    }
+
+    const otp = generateOTP();
+    await storeOTP(cleanPhone, hashOTP(otp));
+    await sendSMSOTP(cleanPhone, otp);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[DEV] Shop owner OTP for ${cleanPhone}: ${otp}`);
+    }
+
+    res.status(200).json({ success: true, message: GENERIC_OTP_SENT });
   } catch (error) {
     console.error('Forgot password send OTP error:', error);
     res.status(500).json({ success: false, message: 'Failed to send OTP.' });
@@ -162,13 +182,23 @@ const forgotPasswordReset = async (req, res) => {
   try {
     const { phone, otp, newPassword } = req.body;
     const cleanPhone = phone ? phone.replace(/\D/g, '').slice(-10) : '';
-    
-    if (otp !== '123456') {
-      return res.status(400).json({ success: false, message: 'Invalid OTP.' });
+
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Invalid phone number.' });
     }
 
     if (!newPassword || newPassword.length < 6) {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters long.' });
+    }
+
+    // Verify against the OTP actually issued to this number. verifyOTP enforces
+    // expiry and the per-number attempt limit.
+    const otpResult = await verifyOTP(cleanPhone, String(otp || ''));
+    if (!otpResult.success) {
+      return res.status(400).json({
+        success: false,
+        message: otpResult.message || 'Invalid OTP.'
+      });
     }
 
     const shopOwner = await ShopOwner.findOne({ phone: cleanPhone, isDeleted: { $ne: true } });

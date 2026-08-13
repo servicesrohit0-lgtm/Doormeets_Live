@@ -48,6 +48,29 @@ const GoogleMapPicker = ({ onLocationSelect, initialPosition = null }) => {
     }
   }, [initialPosition, map]);
 
+
+  // Reverse geocode to get address from coordinates
+  async function reverseGeocode(position) {
+    const validPos = getValidLatLng(position);
+    if (!window.google || !validPos) return;
+
+    setLoading(true);
+    const geocoder = new window.google.maps.Geocoder();
+
+    geocoder.geocode({ location: validPos }, (results, status) => {
+      setLoading(false);
+      if (status === 'OK' && results[0]) {
+        if (onLocationSelect) {
+          onLocationSelect({
+            lat: validPos.lat,
+            lng: validPos.lng,
+            address: results[0].formatted_address
+          });
+        }
+      }
+    });
+  }
+
   // Get user's current location on mount
   useEffect(() => {
     const validPos = getValidLatLng(initialPosition);
@@ -72,28 +95,6 @@ const GoogleMapPicker = ({ onLocationSelect, initialPosition = null }) => {
       );
     }
   }, [isLoaded, map, initialPosition]);
-
-  // Reverse geocode to get address from coordinates
-  const reverseGeocode = async (position) => {
-    const validPos = getValidLatLng(position);
-    if (!window.google || !validPos) return;
-
-    setLoading(true);
-    const geocoder = new window.google.maps.Geocoder();
-
-    geocoder.geocode({ location: validPos }, (results, status) => {
-      setLoading(false);
-      if (status === 'OK' && results[0]) {
-        if (onLocationSelect) {
-          onLocationSelect({
-            lat: validPos.lat,
-            lng: validPos.lng,
-            address: results[0].formatted_address
-          });
-        }
-      }
-    });
-  };
 
   // Handle map click
   const onMapClick = useCallback((e) => {

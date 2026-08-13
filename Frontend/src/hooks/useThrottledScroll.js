@@ -7,7 +7,9 @@ import { useEffect, useRef } from 'react';
  * @param {boolean} passive - Use passive event listener (default: true)
  */
 const useThrottledScroll = (callback, delay = 100, passive = true) => {
-  const lastRan = useRef(Date.now());
+  // 0 rather than Date.now(): reading the clock during render is impure, and the first
+  // scroll event should fire immediately anyway.
+  const lastRan = useRef(0);
   const timeoutRef = useRef(null);
 
   useEffect(() => {

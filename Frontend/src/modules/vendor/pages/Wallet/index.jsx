@@ -122,6 +122,8 @@ const Wallet = () => {
         });
       }
 
+      let finalChartData;
+
       if (analyticsRes?.success) {
         const rawChartData = analyticsRes.data.chartData || [];
         const maxCredits = Math.max(...rawChartData.map(d => d.amount / 10), 1);
@@ -149,7 +151,7 @@ const Wallet = () => {
           });
         }
         setBarChartData(last7Days);
-        var finalChartData = last7Days;
+        finalChartData = last7Days;
       } else {
         // Fallback empty week
         const emptyWeek = Array(7).fill(0).map((_, i) => {
@@ -162,7 +164,7 @@ const Wallet = () => {
           };
         });
         setBarChartData(emptyWeek);
-        var finalChartData = emptyWeek;
+        finalChartData = emptyWeek;
       }
       // Save to session cache for instant next visit
       sessionStorage.setItem('vendor_wallet_cache', JSON.stringify({

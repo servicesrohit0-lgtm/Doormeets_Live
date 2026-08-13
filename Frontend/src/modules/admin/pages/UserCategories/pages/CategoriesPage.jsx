@@ -586,9 +586,11 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       const category = categories.find(c => c.id === categoryId);
       if (!category) return;
 
+      // Status-only update. updateCityIds is deliberately omitted: the API overwrites
+      // category.cityIds whenever the field is present, so sending a fallback here
+      // would silently clear the category's city assignments.
       const response = await categoryService.update(categoryId, {
-        status: newStatus,
-        updateCityIds: category.cityIds || (selectedCity ? [selectedCity] : [])
+        status: newStatus
       });
 
       if (response.success) {

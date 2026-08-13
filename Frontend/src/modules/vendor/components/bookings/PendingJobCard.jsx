@@ -24,7 +24,9 @@ const CountdownTimer = ({ durationSeconds, createdAt, expiresAt, onExpire }) => 
     }
   };
 
-  const [timeLeft, setTimeLeft] = React.useState(calculateTimeLeft());
+  // Seeded from props alone -- calculateTimeLeft() reads the clock, which is impure
+  // during render. The mount effect below immediately corrects it to the real value.
+  const [timeLeft, setTimeLeft] = React.useState(() => Number(durationSeconds) || 300);
 
   React.useEffect(() => {
     // Recalculate once on mount to handle refresh correctly

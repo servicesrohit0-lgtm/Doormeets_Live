@@ -16,9 +16,7 @@ const ServiceCategories = React.memo(({
 
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 
-  if (!Array.isArray(categories) || categories.length === 0) {
-    return null;
-  }
+  const hasCategories = Array.isArray(categories) && categories.length > 0;
 
   const cardColors = isDark ? [
     { bg: 'rgba(253, 230, 0, 0.08)', text: '#FDE68A' },
@@ -42,11 +40,13 @@ const ServiceCategories = React.memo(({
     { bg: '#EFF6FF', text: '#1E40AF' },
   ];
 
-  const displayCategories = categories.map((cat, idx) => ({
-    ...cat,
-    icon: cat.icon || cat.image,
-    colorScheme: cardColors[idx % cardColors.length],
-  }));
+  const displayCategories = hasCategories
+    ? categories.map((cat, idx) => ({
+        ...cat,
+        icon: cat.icon || cat.image,
+        colorScheme: cardColors[idx % cardColors.length],
+      }))
+    : [];
 
   const handleScroll = () => {
     if (containerRef.current) {
@@ -85,6 +85,12 @@ const ServiceCategories = React.memo(({
       containerRef.current.scrollBy({ left: direction * (cardWidth + gap), behavior: 'smooth' });
     }
   };
+
+  // Bail out here, not before the hooks above -- categories arrive asynchronously, so an
+  // early return higher up changes the hook count between renders and React throws.
+  if (!hasCategories) {
+    return null;
+  }
 
   return (
     <div className="px-3 md:px-5 w-full my-2 md:my-6">

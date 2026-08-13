@@ -9,10 +9,17 @@ import { useEffect, useRef } from 'react';
  */
 const usePerformanceMonitor = (componentName, props = {}) => {
   const renderCount = useRef(0);
-  const lastRenderTime = useRef(Date.now());
-  const mountTime = useRef(Date.now());
+  // Seeded lazily inside the mount effect rather than in the useRef initializer:
+  // reading the clock during render is impure and runs on every render, not just the first.
+  const lastRenderTime = useRef(0);
+  const mountTime = useRef(0);
 
   useEffect(() => {
+    if (mountTime.current === 0) {
+      const now = Date.now();
+      mountTime.current = now;
+      lastRenderTime.current = now;
+    }
     // Only log in development
     if (import.meta.env.DEV) {
       renderCount.current += 1;
@@ -52,9 +59,12 @@ const usePerformanceMonitor = (componentName, props = {}) => {
     };
   }, [componentName]);
 
+  // Both values are returned as getters rather than read here. Reading a ref's .current
+  // during render yields a stale value and does not trigger a re-render when it changes;
+  // callers invoke these from effects or event handlers, where the read is valid.
   return {
-    renderCount: renderCount.current,
-    timeSinceMount: Date.now() - mountTime.current,
+    getRenderCount: () => renderCount.current,
+    getTimeSinceMount: () => (mountTime.current === 0 ? 0 : Date.now() - mountTime.current),
   };
 };
 

@@ -5,15 +5,35 @@ dns.setServers(['8.8.8.8', '8.8.4.4']);
 const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
+const path = require('path');
+const ERROR_LOG_PATH = path.join(__dirname, 'error.log');
+const ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024; // rotate at 5MB so the file cannot grow unbounded
+
+const rotateErrorLogIfNeeded = () => {
+  try {
+    const { size } = fs.statSync(ERROR_LOG_PATH);
+    if (size >= ERROR_LOG_MAX_BYTES) {
+      fs.renameSync(ERROR_LOG_PATH, `${ERROR_LOG_PATH}.1`); // keep one previous file
+    }
+  } catch {
+    // No log file yet, or it cannot be stat'ed. Nothing to rotate.
+  }
+};
+
 const originalConsoleError = console.error;
-console.error = function () {
-  try { fs.appendFileSync('error.log', Array.from(arguments).join(' ') + '\\n'); } catch (e) { }
-  originalConsoleError.apply(console, arguments);
+console.error = function (...args) {
+  try {
+    rotateErrorLogIfNeeded();
+    const line = `${new Date().toISOString()} ${args.map(String).join(' ')}\n`;
+    fs.appendFileSync(ERROR_LOG_PATH, line);
+  } catch {
+    // Logging must never take the process down.
+  }
+  originalConsoleError.apply(console, args);
 };
 const cookieParser = require('cookie-parser');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const path = require('path');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
 const rateLimiter = require('./middleware/rateLimiter');
@@ -62,13 +82,15 @@ if (process.env.FRONTEND_URL) {
   });
 }
 
+const { isOriginAllowed } = require('./utils/corsOrigin');
+
 app.use(cors({
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl requests)
-    if (!origin) return callback(null, true);
+    // Preview domains are permitted outside production only. See utils/corsOrigin.js
+    // for why this is a hostname-suffix test rather than a substring test.
+    const allowPreviews = process.env.NODE_ENV !== 'production';
 
-    // Allow allowedOrigins or any Vercel preview URL for this project
-    if (allowedOrigins.indexOf(origin) !== -1 || origin.includes('.vercel.app')) {
+    if (isOriginAllowed(origin, allowedOrigins, { allowPreviews })) {
       callback(null, true);
     } else {
       console.log('BLOCKED CORS ORIGIN:', origin);
@@ -111,10 +133,23 @@ app.use('/api', rateLimiter);
 
 // Health check route
 app.get('/health', (req, res) => {
+  let pushNotifications = { ready: false, error: 'firebase service unavailable' };
+  try {
+    const { isFirebaseReady, getFirebaseInitError } = require('./services/firebaseAdmin');
+    pushNotifications = isFirebaseReady()
+      ? { ready: true }
+      : { ready: false, error: getFirebaseInitError() || 'no credentials provided' };
+  } catch (err) {
+    pushNotifications = { ready: false, error: err.message };
+  }
+
   res.json({
     success: true,
     message: 'Civil connect API is running',
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    // Surfaced here so a dead push pipeline is visible to monitoring instead of
+    // only appearing as repeated lines in error.log.
+    pushNotifications
   });
 });
 

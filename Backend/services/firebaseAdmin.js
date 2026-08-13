@@ -7,8 +7,8 @@ const admin = require('firebase-admin');
 const path = require('path');
 
 // Initialize Firebase Admin SDK
-// Initialize Firebase Admin SDK
 let serviceAccount;
+let initError = null;
 
 try {
   if (process.env.FIREBASE_CONFIG) {
@@ -23,16 +23,47 @@ try {
     serviceAccount = require(path.resolve(__dirname, '..', serviceAccountPath));
   }
 } catch (error) {
-  console.error('❌ Failed to load Firebase credentials:', error.message);
+  initError = error.message;
 }
 
 // Initialize only if not already initialized
 if (!admin.apps.length && serviceAccount) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
-  });
-  console.log('✅ Firebase Admin SDK initialized');
+  try {
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount)
+    });
+    console.log('✅ Firebase Admin SDK initialized');
+  } catch (error) {
+    initError = error.message;
+  }
 }
+
+const isFirebaseReady = () => admin.apps.length > 0 && !initError;
+const getFirebaseInitError = () => initError;
+
+if (!isFirebaseReady()) {
+  // Announce once, loudly, at startup. Previously this failed silently per-send and
+  // buried thousands of identical lines in error.log while push delivery was dead.
+  const banner = [
+    '',
+    '='.repeat(72),
+    '  PUSH NOTIFICATIONS ARE DISABLED',
+    `  Firebase Admin SDK failed to initialize: ${initError || 'no credentials provided'}`,
+    '  Set FIREBASE_CONFIG or FIREBASE_SERVICE_ACCOUNT_PATH to enable push delivery.',
+    '='.repeat(72),
+    ''
+  ].join('\n');
+
+  if (process.env.NODE_ENV === 'production') {
+    // In production a missing credential is a real outage, not a local convenience.
+    console.error(banner);
+  } else {
+    console.warn(banner);
+  }
+}
+
+// Logged at most once per process so a dead Firebase config cannot flood the log.
+let warnedUninitialized = false;
 
 /**
  * Send push notification to multiple tokens
@@ -58,6 +89,14 @@ if (!admin.apps.length && serviceAccount) {
  */
 async function sendPushNotification(tokens, payload) {
   try {
+    if (!isFirebaseReady()) {
+      if (!warnedUninitialized) {
+        warnedUninitialized = true;
+        console.error('[FCM] Push delivery skipped: Firebase Admin SDK is not initialized. Further occurrences suppressed.');
+      }
+      return { successCount: 0, failureCount: (tokens || []).length, skipped: true };
+    }
+
     if (!tokens || tokens.length === 0) {
       console.log('No FCM tokens provided');
       return { successCount: 0, failureCount: 0 };
@@ -617,6 +656,8 @@ async function sendBroadcastToAllWorkers(payload) {
 }
 
 module.exports = {
+  isFirebaseReady,
+  getFirebaseInitError,
   sendPushNotification,
   sendNotificationToUser,
   sendNotificationToVendor,

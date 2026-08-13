@@ -83,7 +83,10 @@ export const useVendorNotifications = (vendorId, onNewBooking) => {
     };
   }, [vendorId, onNewBooking]);
 
-  return socketRef.current;
+  // Return the ref object, not socketRef.current. Reading a ref during render yields
+  // null on the first pass and does not re-render when the socket later connects;
+  // callers read socketRef.current at the point of use instead.
+  return socketRef;
 };
 
 export default useVendorNotifications;

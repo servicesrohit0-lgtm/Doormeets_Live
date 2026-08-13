@@ -713,6 +713,10 @@ const BookingDetails = () => {
   const finalTotal = bill?.grandTotal || (booking.finalAmount || booking.totalAmount || 0);
   const isAddonPending = (booking.finalAmount || 0) > (booking.totalAmount || 0) && services.length > 0;
 
+  // Resolved once so the guard and the .toFixed() call below cannot drift apart.
+  const partnerRating =
+    booking.workerId?.rating || booking.assignedTo?.rating || booking.vendorId?.rating || 0;
+
   // --------------------------------------
 
   return (
@@ -905,9 +909,7 @@ const BookingDetails = () => {
                       <div className="flex items-center gap-1 bg-yellow-500/10 px-1.5 md:px-2 py-0.5 rounded-md border border-yellow-500/20">
                         <FiStar className="w-3 h-3 text-yellow-500 fill-current" />
                         <span className="text-[10px] md:text-xs font-bold text-yellow-500">
-                          {(booking.workerId?.rating || booking.assignedTo?.rating || booking.vendorId?.rating || 0) > 0
-                            ? (booking.workerId?.rating || booking.assignedTo?.rating || booking.vendorId?.rating).toFixed(1)
-                            : 'New'}
+                          {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
                         </span>
                       </div>
                       <span className="text-[10px] md:text-xs text-secondary-text font-medium">• Verified</span>

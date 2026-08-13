@@ -13,6 +13,12 @@ import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
 import api from '../../../../services/api';
 
+// Deliberately disabled UI paths. These were previously written as literal `false &&`
+// guards, which read as broken conditions; naming them records that the blocks are
+// switched off on purpose and marks the single place to flip them back on.
+const SHOW_VARIANT_POPUP = false;   // variants are selected inline on the page instead
+const SHOW_PACKAGES_SECTION = false; // packages UI is not part of the current release
+
 const getDetailDummyImage = (title) => {
   const t = (title || '').toLowerCase();
   if (t.includes('massage') || t.includes('spa') || t.includes('wellness') || t.includes('therapy')) {
@@ -714,8 +720,10 @@ const PremiumServiceDetailPage = () => {
   const handleAdd = async () => {
     if (!service) return;
 
-    // If variants exist, they select them inline directly on the page
-    if (false && service?.serviceType !== 'image_base' && variants.length > 0 && !showVariantPopup) {
+    // Variant selection happens inline on the page, so the popup is intentionally off.
+    // Kept behind an explicit flag rather than a bare `false &&` so it is not mistaken
+    // for a broken condition. Flip SHOW_VARIANT_POPUP to restore the popup flow.
+    if (SHOW_VARIANT_POPUP && service?.serviceType !== 'image_base' && variants.length > 0 && !showVariantPopup) {
       setShowVariantPopup(true);
       return;
     }
@@ -1506,7 +1514,7 @@ const PremiumServiceDetailPage = () => {
         )}
 
         {/* Packages Section */}
-        {false && service?.serviceType === 'package_base' && service?.packages?.length > 0 && (
+        {SHOW_PACKAGES_SECTION && service?.serviceType === 'package_base' && service?.packages?.length > 0 && (
           <section className="mt-5 md:mt-8 space-y-3 md:space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>Packages</h2>
@@ -2411,7 +2419,7 @@ const PremiumServiceDetailPage = () => {
 
 
         {/* Two-Column Split Layout or Full Width Grid */}
-        {false && service?.serviceType === 'package_base' && service?.packages?.length > 0 ? (
+        {SHOW_PACKAGES_SECTION && service?.serviceType === 'package_base' && service?.packages?.length > 0 ? (
           <div className="grid grid-cols-12 gap-8 items-start mb-12">
             {/* Left Column: Packages and Variants */}
             <div className="col-span-8 space-y-8">

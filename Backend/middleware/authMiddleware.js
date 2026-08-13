@@ -10,7 +10,9 @@ const { getAdminZoneScope } = require('../utils/adminFilterHelper');
 const isAdminRole = (role) => role === USER_ROLES.ADMIN || role === 'super_admin' || role === 'admin' || role === 'ADMIN' || role === 'ZONE_ADMIN' || role === 'zone_admin' || role === 'CITY_ADMIN';
 
 const authMemoryCache = new Map();
-const CACHE_TTL_MS = 100; // 100ms micro-cache to collapse duplicate instant queries without staleness
+// 100ms micro-cache, purely to collapse duplicate simultaneous lookups. It caches the
+// DB read only -- account-status gates re-run on every request (see checkAccountStatus).
+const CACHE_TTL_MS = 100;
 
 const getCachedUser = (key) => {
   const cached = authMemoryCache.get(key);
@@ -22,6 +24,66 @@ const getCachedUser = (key) => {
 
 const setCachedUser = (key, data) => {
   authMemoryCache.set(key, { timestamp: Date.now(), data });
+};
+
+/**
+ * Per-request account status gates.
+ *
+ * These MUST run on every request, including cache hits -- they are the checks that
+ * revoke access for deleted, frozen, unapproved, or superseded-session accounts. They
+ * are field reads on an already-loaded object, so running them on the cache-hit path
+ * costs nothing the cache exists to save.
+ *
+ * Returns null when the request may proceed, or { status, body } to reject with.
+ */
+const checkAccountStatus = (user, role, decoded, req) => {
+  if (!user) return null;
+
+  if (user.isDeleted) {
+    return { status: 401, body: { success: false, message: 'Account has been deleted.' } };
+  }
+
+  if (user.isFrozen) {
+    return {
+      status: 403,
+      body: {
+        success: false,
+        code: 'ACCOUNT_FROZEN',
+        message: `Your account has been frozen. Reason: ${user.freezeReason || 'Contact support'}. Please contact support.`
+      }
+    };
+  }
+
+  // Vendors awaiting approval may only reach onboarding-related endpoints.
+  if ((role === USER_ROLES.VENDOR || role === 'vendor') && user.approvalStatus !== 'approved') {
+    const allowedPaths = ['/verification', '/training', '/profile', '/subscription', '/auth'];
+    const isAllowedPath = allowedPaths.some(p => req.baseUrl.includes(p) || req.path.includes(p));
+    if (!isAllowedPath) {
+      return {
+        status: 403,
+        body: {
+          success: false,
+          code: 'ACCOUNT_PENDING',
+          message: 'Your vendor account is pending approval or has been rejected.'
+        }
+      };
+    }
+  }
+
+  // Single-device logout: a newer login invalidates older tokens.
+  if (
+    process.env.NODE_ENV === 'production' &&
+    user.loginSessionId &&
+    decoded.loginSessionId &&
+    user.loginSessionId !== decoded.loginSessionId
+  ) {
+    return {
+      status: 401,
+      body: { success: false, message: 'Account logged in on another device. Please login again.' }
+    };
+  }
+
+  return null;
 };
 
 /**
@@ -62,6 +124,13 @@ const authenticate = async (req, res, next) => {
     let user = getCachedUser(cacheKey);
 
     if (user) {
+      // Cache hits are still subject to every account-status gate.
+      const cachedRejection = checkAccountStatus(user, decoded.role, decoded, req);
+      if (cachedRejection) {
+        authMemoryCache.delete(cacheKey);
+        return res.status(cachedRejection.status).json(cachedRejection.body);
+      }
+
       req.user = { ...user, id: user._id.toString() };
       req.userId = decoded.userId;
       req.userRole = decoded.role;
@@ -76,29 +145,19 @@ const authenticate = async (req, res, next) => {
       return next();
     }
 
-    // Cache miss - Fetch from DB
+    // Cache miss - Fetch from DB.
+    // Status gates are NOT applied here; they run once, below, via checkAccountStatus,
+    // so the cache-hit and cache-miss paths cannot drift apart.
     switch (decoded.role) {
       case USER_ROLES.USER:
         user = await User.findById(decoded.userId).select('-password').lean();
-        if (user) setCachedUser(cacheKey, user);
-        if (user && user.isDeleted) {
-          return res.status(401).json({ success: false, message: 'Account has been deleted.' });
-        }
-        // SINGLE DEVICE LOGOUT Logic
-        if (process.env.NODE_ENV === 'production' && user && user.loginSessionId && decoded.loginSessionId && user.loginSessionId !== decoded.loginSessionId) {
-          return res.status(401).json({ success: false, message: 'Account logged in on another device. Please login again.' });
-        }
         break;
       case USER_ROLES.VENDOR:
-      case 'vendor':
-        let userDoc = await Vendor.findById(decoded.userId).select('-password');
-        if (userDoc && userDoc.isDeleted) {
-          return res.status(401).json({
-            success: false,
-            message: 'Account has been deleted.'
-          });
-        }
-        if (userDoc) {
+      case 'vendor': {
+        const userDoc = await Vendor.findById(decoded.userId).select('-password');
+        // Auto-reject vendors whose police-verification deadline has passed. This is a
+        // write, so it stays on the cache-miss path only.
+        if (userDoc && !userDoc.isDeleted) {
           const now = new Date();
           const pv = userDoc.policeVerification || {};
           const isPending = pv.status === 'pending' || !pv.documentUrl;
@@ -113,46 +172,10 @@ const authenticate = async (req, res, next) => {
           }
         }
         user = userDoc ? userDoc.toObject() : null;
-        if (user && user.approvalStatus !== 'approved') {
-          // Allow access to verification, training, and profile endpoints during pending state
-          const allowedPaths = ['/verification', '/training', '/profile', '/subscription', '/auth'];
-          const isAllowedPath = allowedPaths.some(p => req.baseUrl.includes(p) || req.path.includes(p));
-
-          if (!isAllowedPath) {
-            return res.status(403).json({
-              success: false,
-              code: 'ACCOUNT_PENDING',
-              message: 'Your vendor account is pending approval or has been rejected.'
-            });
-          }
-        }
-
-        // FROZEN CHECK: Blocked by admin
-        if (user && user.isFrozen) {
-          return res.status(403).json({
-            success: false,
-            code: 'ACCOUNT_FROZEN',
-            message: `Your account has been frozen. Reason: ${user.freezeReason || 'Contact support'}. Please contact support.`
-          });
-        }
-
-        // SINGLE DEVICE LOGOUT Logic: Check if token's session ID matches DB
-        if (process.env.NODE_ENV === 'production' && user && user.loginSessionId && decoded.loginSessionId && user.loginSessionId !== decoded.loginSessionId) {
-          return res.status(401).json({
-            success: false,
-            message: 'Account logged in on another device. Please login again.'
-          });
-        }
         break;
+      }
       case USER_ROLES.WORKER:
-        user = await require('../models/Worker').findById(decoded.userId).select('-password').lean();
-        if (user && user.isDeleted) {
-          return res.status(401).json({ success: false, message: 'Account has been deleted.' });
-        }
-        // SINGLE DEVICE LOGOUT Logic
-        if (process.env.NODE_ENV === 'production' && user && user.loginSessionId && decoded.loginSessionId && user.loginSessionId !== decoded.loginSessionId) {
-          return res.status(401).json({ success: false, message: 'Account logged in on another device. Please login again.' });
-        }
+        user = await Worker.findById(decoded.userId).select('-password').lean();
         break;
       case USER_ROLES.ADMIN:
       case 'super_admin':
@@ -166,9 +189,6 @@ const authenticate = async (req, res, next) => {
       case USER_ROLES.SHOP_OWNER:
       case 'shop_owner':
         user = await ShopOwner.findById(decoded.userId).select('-password').lean();
-        if (user && user.isDeleted) {
-          return res.status(401).json({ success: false, message: 'Account has been deleted.' });
-        }
         break;
       default:
         console.error('Role mismatch in middleware:', decoded.role);
@@ -186,7 +206,13 @@ const authenticate = async (req, res, next) => {
       });
     }
 
-    // Save verified user to cache for 5 seconds
+    const rejection = checkAccountStatus(user, decoded.role, decoded, req);
+    if (rejection) {
+      return res.status(rejection.status).json(rejection.body);
+    }
+
+    // Cache only after every gate has passed, so a rejected account is never
+    // served from cache on a subsequent request.
     setCachedUser(cacheKey, user);
 
     // Attach user to request
@@ -210,5 +236,7 @@ const authenticate = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticate };
+// checkAccountStatus is exported for unit testing -- it is the gate that revokes
+// access for deleted, frozen, unapproved and superseded-session accounts.
+module.exports = { authenticate, checkAccountStatus };
 

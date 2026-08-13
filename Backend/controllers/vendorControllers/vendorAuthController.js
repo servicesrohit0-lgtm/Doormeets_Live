@@ -81,8 +81,8 @@ const sendOTP = async (req, res) => {
     // 4. Send OTP via SMS
     const smsResult = await sendSMSOTP(cleanPhone, otp);
 
-    // Log OTP in development mode
-    if (process.env.NODE_ENV === 'development' || process.env.USE_DEFAULT_OTP === 'true') {
+    // Log OTP in development mode only (NEVER in production)
+    if (process.env.NODE_ENV !== 'production') {
       console.log(`[DEV] Vendor OTP for ${phone}: ${otp}`);
     }
 

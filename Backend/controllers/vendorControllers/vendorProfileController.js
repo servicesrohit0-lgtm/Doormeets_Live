@@ -552,15 +552,39 @@ const updateLocation = async (req, res) => {
       }
     }
 
-    // Update only the location field and zoneId
-    await Vendor.findByIdAndUpdate(vendorId, {
+    const locationUpdate = {
       location: { lat: parseFloat(lat), lng: parseFloat(lng), updatedAt: new Date() },
       geoLocation: {
         type: 'Point',
         coordinates: [parseFloat(lng), parseFloat(lat)]
-      },
-      zoneId: zoneUpdate
-    });
+      }
+    };
+
+    // The admin's zoneIds assignment decides where a vendor may WORK. Their GPS only says
+    // where they happen to be standing, and the two are legitimately different — a vendor
+    // living in Indore can be assigned to serve Kudwa, Gondia.
+    //
+    // This used to write `zoneId: zoneUpdate` unconditionally, so every location ping from the
+    // vendor app overwrote the admin's assignment with whatever zone their phone was in (or
+    // null, when they were outside every zone). Two things made that invisible: it is a
+    // background ping, not a user action, and findByIdAndUpdate does NOT fire the pre('save')
+    // hook that normally pulls zoneId back in line with zoneIds. The result was a vendor
+    // assigned to Gondia whose stored zone kept reverting to Indore.
+    //
+    // Same guard the address/profile paths already use (see updateProfile above).
+    const assignment = await Vendor.findById(vendorId).select('zoneIds').lean();
+    const hasAdminAssignment = Array.isArray(assignment?.zoneIds) && assignment.zoneIds.length > 0;
+
+    if (!hasAdminAssignment) {
+      locationUpdate.zoneId = zoneUpdate;
+    } else if (zoneUpdate && !assignment.zoneIds.some(z => String(z) === String(zoneUpdate))) {
+      console.log(
+        `[UpdateLocation] Vendor ${vendorId} is physically in zone ${zoneUpdate} but is assigned ` +
+        `to ${assignment.zoneIds.join(', ')}. Keeping the admin assignment.`
+      );
+    }
+
+    await Vendor.findByIdAndUpdate(vendorId, locationUpdate);
 
     res.status(200).json(responseData);
   } catch (error) {

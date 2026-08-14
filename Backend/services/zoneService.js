@@ -48,7 +48,48 @@ const calculatePolygonCentroid = (polygonCoordinates) => {
 };
 
 /**
- * Finds if a point [lng, lat] falls within any active zone polygon
+ * Approximate area of a polygon's exterior ring, used only to RANK nested zones.
+ *
+ * Longitude is scaled by cos(mean latitude) so degrees are comparable in both axes, then the
+ * shoelace formula gives a planar area. That is not a true geodesic area, but it is monotone
+ * for polygons in the same region, which is all the ranking needs.
+ */
+const ringArea = (ring) => {
+  if (!Array.isArray(ring) || ring.length < 3) return Infinity;
+  const meanLat = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+  const k = Math.cos((meanLat * Math.PI) / 180);
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    sum += (ring[j][0] * k) * ring[i][1] - (ring[i][0] * k) * ring[j][1];
+  }
+  return Math.abs(sum / 2);
+};
+
+const polygonArea = (zone) => {
+  const rings = zone && zone.coordinates && zone.coordinates.coordinates;
+  return Array.isArray(rings) && rings.length ? ringArea(rings[0]) : Infinity;
+};
+
+/**
+ * Finds the zone a point [lng, lat] belongs to.
+ *
+ * Zones NEST. A district zone drawn inside a state-wide zone means a point in that district
+ * intersects BOTH polygons. This used to be `Zone.findOne(...)`, which returns whichever
+ * document the query planner happens to reach first — an arbitrary choice between the two.
+ *
+ * That is not a theoretical risk; it is the live data. "Kudwa, Gondia", "Jaistambh, Gondia",
+ * "Tirora, Gondia" and "Amgaon, Gondia" are all drawn inside a state-wide "Maharashtra" zone,
+ * and every vendor is assigned to a *city* zone — no vendor is assigned to "Maharashtra". So
+ * whenever findOne returned the state polygon, the booking's zone had zero assigned vendors
+ * and went straight to pending_admin, while the vendor's assignment looked perfectly correct
+ * in the database. The behaviour was unstable rather than always-broken, which is exactly why
+ * it presented as "the zone id is stored but it doesn't work".
+ *
+ * The rule now: when several active zones contain the point, the SMALLEST one wins. The most
+ * specific zone an admin drew is the one they meant, and a nested zone is always smaller than
+ * the zone containing it. Ties break on displayOrder then _id so the result is stable across
+ * calls rather than dependent on document order.
+ *
  * @param {Number} lat - Latitude
  * @param {Number} lng - Longitude
  * @returns {Promise<Object|null>} The matched zone or null
@@ -59,7 +100,7 @@ const findZoneByLocation = async (lat, lng) => {
       return null;
     }
 
-    const matchedZone = await Zone.findOne({
+    const matches = await Zone.find({
       isActive: true,
       coordinates: {
         $geoIntersects: {
@@ -71,7 +112,25 @@ const findZoneByLocation = async (lat, lng) => {
       }
     });
 
-    return matchedZone;
+    if (matches.length === 0) return null;
+    if (matches.length === 1) return matches[0];
+
+    const ranked = [...matches].sort((a, b) => {
+      const areaDiff = polygonArea(a) - polygonArea(b);
+      if (areaDiff !== 0) return areaDiff;
+      const orderDiff = (a.displayOrder || 0) - (b.displayOrder || 0);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a._id).localeCompare(String(b._id));
+    });
+
+    console.warn(
+      `[ZoneService] Point (${lat}, ${lng}) falls inside ${matches.length} overlapping zones: ` +
+      `${matches.map(z => `"${z.name}"`).join(', ')}. Using the most specific one: ` +
+      `"${ranked[0].name}". If that is wrong, the zone polygons overlap in Admin → Zones and ` +
+      'should be redrawn or deactivated.'
+    );
+
+    return ranked[0];
   } catch (error) {
     console.error('[ZoneService] findZoneByLocation error:', error);
     return null;
@@ -123,5 +182,6 @@ const findNearestZone = async (lat, lng) => {
 module.exports = {
   findZoneByLocation,
   findNearestZone,
-  calculatePolygonCentroid
+  calculatePolygonCentroid,
+  polygonArea
 };

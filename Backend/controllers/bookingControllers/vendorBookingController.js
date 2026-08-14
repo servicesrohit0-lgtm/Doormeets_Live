@@ -739,13 +739,27 @@ const acceptBooking = async (req, res) => {
 
     // Update vendor availability to ON_JOB / RESERVED depending on bookingType
     if (booking.bookingType === 'instant') {
+      // Record the reservation, then let the business rule decide availability.
+      //
+      // This used to hard-set availability: 'ON_JOB'. _buildVendorQuery requires
+      // availability: 'AVAILABLE', so a vendor with three online workers who accepted ONE
+      // instant job became invisible to every subsequent dispatch — even with two workers
+      // sitting idle — until some later assign/complete/payment event happened to call
+      // updateWorkStatus. Vendor.updateWorkStatus already encodes the correct rule (active
+      // self-jobs, the admin's busy buffer, and the free-online-worker escape hatch), so the
+      // accept path defers to it rather than keeping a second, cruder copy of the decision.
+      //
+      // A solo vendor is still marked busy: their instant job is a self-job, and with no
+      // online worker to fall back on updateWorkStatus resolves to ON_JOB exactly as before.
       await Vendor.findByIdAndUpdate(vendorId, {
-        availability: 'ON_JOB',
-        workStatus: 'busy',
-        availabilityStatus: 'BUSY',
         reservedBookingId: booking._id,
         reservedFrom: new Date()
       });
+      const resolvedStatus = await Vendor.updateWorkStatus(vendorId);
+      console.log(
+        `[AcceptBooking] Vendor ${vendorId} accepted instant booking ${booking._id}; ` +
+        `updateWorkStatus resolved workStatus=${resolvedStatus} (free workers keep the vendor dispatchable).`
+      );
     } else {
       // Scheduled booking availability logic
       const slotStart = parseScheduledStartTime(booking.scheduledDate, booking.timeSlot?.start || booking.scheduledTime);

@@ -41,7 +41,11 @@ const VendorStub = {
     capturedQuery = query;
     const matched = vendorPool.filter(v => matchesQuery(v, query));
     return { select: () => ({ lean: async () => matched.map(v => ({ _id: v._id })) }) };
-  }
+  },
+  // Used by describeZoneFunnel, which runs the same conditions cumulatively to report where
+  // vendors were eliminated. Deliberately does NOT touch capturedQuery — the tests that assert
+  // on query shape are asserting about the real find(), not the diagnostic.
+  countDocuments: async (query) => vendorPool.filter(v => matchesQuery(v, query)).length
 };
 const CategoryStub = { find: () => ({ select: async () => [] }) };
 const SubCategoryStub = {
@@ -212,4 +216,100 @@ test('an admin assignment overrides the legacy field in both directions', async 
   // Both assigned zones match, regardless of which one zoneId happens to hold.
   assert.deepStrictEqual((await findFor({ zone: ZONE_A })), ['v']);
   assert.deepStrictEqual((await findFor({ zone: ZONE_B })), ['v']);
+});
+
+// ── Zone funnel diagnostics ─────────────────────────────────────────────────────────────
+//
+// When a booking finds nobody, the log has to say WHICH gate emptied the list. The funnel
+// re-runs the same conditions cumulatively, so the first count that drops is the reason.
+// It also answers the question the booking path needs: was anyone online and ready BEFORE
+// the slot check ran? "Nobody is online" and "everybody is booked" are different failures
+// and must not both surface as SLOT_UNAVAILABLE.
+
+const { describeZoneFunnel } = require('../services/vendorMatchService');
+
+const ready = (o) => vendor({
+  approvalStatus: 'approved', isOnline: true, availability: 'AVAILABLE', ...o
+});
+
+const funnelFor = (overrides = {}) => describeZoneFunnel({
+  service: {}, category: { _id: ELECTRICIAN, title: 'Electrician' },
+  categoryTitle: 'Electrician', zone: { _id: ZONE_A, name: 'Indore' }, ...overrides
+});
+
+const countAt = (funnel, label) => funnel.stages.find(s => s.label === label).count;
+
+test('the funnel reports zone first, and names the zone as the cause when it is empty', async () => {
+  vendorPool = [ready({ _id: 'elsewhere', service: [ELECTRICIAN], zoneIds: [ZONE_B] })];
+
+  const funnel = await funnelFor();
+  assert.strictEqual(funnel.stages[0].label, 'zone', 'zone must be the first gate reported');
+  assert.strictEqual(countAt(funnel, 'zone'), 0, 'nobody is assigned to this zone');
+  assert.strictEqual(funnel.eligible, 0);
+});
+
+test('the funnel pinpoints the category when the zone itself is populated', async () => {
+  vendorPool = [ready({ _id: 'plumber', service: [PLUMBER], zoneIds: [ZONE_A] })];
+
+  const funnel = await funnelFor();
+  assert.strictEqual(countAt(funnel, 'zone'), 1, 'the vendor IS in the zone');
+  assert.strictEqual(countAt(funnel, 'category'), 0, 'but does not serve this category');
+});
+
+test('THE FIX: offline is reported separately from booked', async () => {
+  // Three vendors serve this category in this zone. None is online. That is NOT a slot
+  // problem — no alternative time can help — so the booking must go to admin, not return
+  // SLOT_UNAVAILABLE. `dispatchable` is what the booking path branches on.
+  vendorPool = [
+    ready({ _id: 'a', service: [ELECTRICIAN], zoneIds: [ZONE_A], isOnline: false }),
+    ready({ _id: 'b', service: [ELECTRICIAN], zoneIds: [ZONE_A], isOnline: false }),
+    ready({ _id: 'c', service: [ELECTRICIAN], zoneIds: [ZONE_A], isOnline: false })
+  ];
+
+  const funnel = await funnelFor();
+  assert.strictEqual(funnel.eligible, 3, 'all three are eligible for the zone + category');
+  assert.strictEqual(funnel.online, 0);
+  assert.strictEqual(funnel.dispatchable, 0, 'nobody dispatchable -> route to admin, not SLOT_UNAVAILABLE');
+});
+
+test('THE FIX: online-and-ready vendors make it a genuine slot problem', async () => {
+  vendorPool = [
+    ready({ _id: 'a', service: [ELECTRICIAN], zoneIds: [ZONE_A] }),
+    ready({ _id: 'b', service: [ELECTRICIAN], zoneIds: [ZONE_A], isOnline: false })
+  ];
+
+  const funnel = await funnelFor();
+  assert.strictEqual(funnel.eligible, 2);
+  assert.strictEqual(funnel.online, 1);
+  assert.strictEqual(funnel.dispatchable, 1,
+    'someone was available; only the slot check can have removed them -> SLOT_UNAVAILABLE is correct');
+});
+
+test('an unapproved vendor is eligible but never dispatchable', async () => {
+  vendorPool = [ready({ _id: 'pending', service: [ELECTRICIAN], zoneIds: [ZONE_A], approvalStatus: 'pending' })];
+
+  const funnel = await funnelFor();
+  assert.strictEqual(funnel.eligible, 1);
+  assert.strictEqual(countAt(funnel, 'approved'), 0);
+  assert.strictEqual(funnel.dispatchable, 0);
+});
+
+test('the funnel eligible count agrees with what findQualifiedVendorIds returns', async () => {
+  vendorPool = [
+    ready({ _id: 'a', service: [ELECTRICIAN], zoneIds: [ZONE_A] }),
+    ready({ _id: 'b', service: [ELECTRICIAN], zoneIds: [ZONE_A], isOnline: false }),
+    ready({ _id: 'c', service: [PLUMBER], zoneIds: [ZONE_A] }),
+    ready({ _id: 'd', service: [ELECTRICIAN], zoneIds: [ZONE_B] })
+  ];
+
+  const ids = await findFor({});
+  const funnel = await funnelFor();
+  assert.strictEqual(funnel.eligible, ids.length,
+    'the diagnostic must describe the same query that selected the vendors');
+});
+
+test('no zone means no funnel — never a platform-wide count', async () => {
+  vendorPool = [ready({ _id: 'a', service: [ELECTRICIAN], zoneIds: [ZONE_A] })];
+  assert.strictEqual(await describeZoneFunnel({ zone: null }), null);
+  assert.strictEqual(await describeZoneFunnel(null), null);
 });

@@ -295,18 +295,20 @@ const Checkout = () => {
                 pincode: defaultAddr.pincode
               });
             } else if (localStorage.getItem('currentAddress')) {
-              const savedAddrStr = localStorage.getItem('currentAddress');
+              const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
+              const pincodeMatch = savedAddrStr.match(/\b\d{6}\b/)?.[0] || '';
               setAddress(savedAddrStr);
               setAddressDetails({
                 address: savedAddrStr,
+                addressLine1: savedAddrStr,
                 lat: savedLat ? parseFloat(savedLat) : null,
                 lng: savedLng ? parseFloat(savedLng) : null,
                 type: 'home',
-                city: 'Indore',
-                state: 'Madhya Pradesh',
-                pincode: '452001'
+                city: '',
+                state: '',
+                pincode: pincodeMatch
               });
             }
           } else {
@@ -354,18 +356,20 @@ const Checkout = () => {
                 pincode: defaultAddr.pincode
               });
             } else if (localStorage.getItem('currentAddress')) {
-              const savedAddrStr = localStorage.getItem('currentAddress');
+              const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
+              const pincodeMatch = savedAddrStr.match(/\b\d{6}\b/)?.[0] || '';
               setAddress(savedAddrStr);
               setAddressDetails({
                 address: savedAddrStr,
+                addressLine1: savedAddrStr,
                 lat: savedLat ? parseFloat(savedLat) : null,
                 lng: savedLng ? parseFloat(savedLng) : null,
                 type: 'home',
-                city: 'Indore',
-                state: 'Madhya Pradesh',
-                pincode: '452001'
+                city: '',
+                state: '',
+                pincode: pincodeMatch
               });
             }
 

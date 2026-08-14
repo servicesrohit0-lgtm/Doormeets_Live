@@ -255,21 +255,15 @@ class BookingScheduler {
         if (populatedBooking.serviceId) {
           const serviceIdStr = populatedBooking.serviceId._id ? populatedBooking.serviceId._id.toString() : populatedBooking.serviceId.toString();
           const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
-          let pricing = null;
-          if (pricings.length > 0) {
-            if (populatedBooking.zoneId) {
-              pricing = pricings.find(p => p.zoneId && String(p.zoneId) === String(populatedBooking.zoneId));
-            }
-            if (!pricing && populatedBooking.cityId) {
-              pricing = pricings.find(p => p.cityId && String(p.cityId) === String(populatedBooking.cityId));
-            }
-            if (!pricing && populatedBooking.brandId) {
-              pricing = pricings.find(p => p.brandId && String(p.brandId) === String(populatedBooking.brandId));
-            }
-            if (!pricing) {
-              pricing = pricings.find(p => !p.zoneId && !p.cityId && !p.brandId) || pricings[0];
-            }
-          }
+          // Zone/variant-aware selection, shared with booking creation, the accept charge and
+          // the payout engine, so the fee quoted in the pop-up can never disagree with the fee
+          // actually charged. This used to branch on `cityId`, a field that exists on neither
+          // Booking nor PricingConfig — the branch was dead and its fallback
+          // `find(p => !p.zoneId && !p.cityId && !p.brandId) || pricings[0]` could land on a
+          // variant row belonging to a different line item. Zone → brand → global precedence
+          // is unchanged; it just now comes from the one shared resolver.
+          const { resolvePricingRow } = require('../utils/pricingResolver');
+          const pricing = resolvePricingRow(pricings, populatedBooking);
           // Summed across every booked item — must match what acceptBooking actually charges.
           let acceptanceFee = 0;
           try {
@@ -441,10 +435,17 @@ class BookingScheduler {
           lat: booking.address?.lat,
           lng: booking.address?.lng
         };
+        // NO `city` filter. Eligibility is zone-wise, end to end: the booking's zone selects
+        // the vendors and nothing else may narrow them geographically. This path used to also
+        // pass `city: booking.address?.city`, which _buildVendorQuery turned into an
+        // `address.city` regex — a second, city-based gate that createBooking never applied.
+        // A vendor correctly assigned to the zone but whose profile city was blank or spelled
+        // differently was therefore reachable on the first dispatch and unreachable on the
+        // re-broadcast, for the same booking. Initial dispatch and re-broadcast now run the
+        // identical zone-based filter set.
         const vendorFilters = {
           _id: { $in: qualifiedVendorIds },
           checkCashLimit: booking.paymentMethod === 'cash',
-          city: booking.address?.city,
           scheduledDate: booking.scheduledDate,
           timeSlot: booking.timeSlot,
           scheduledTime: booking.scheduledTime,

@@ -967,5 +967,8 @@ bookingSchema.index({ vendorId: 1, serviceCategory: 1, status: 1 });
 bookingSchema.index({ vendorId: 1, rating: 1 });
 
 require('./Worker');
+require('./Settings');
+require('./User');
+require('./Transaction');
 
 module.exports = mongoose.model('Booking', bookingSchema);

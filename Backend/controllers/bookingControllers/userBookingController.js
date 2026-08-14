@@ -124,6 +124,10 @@ const createBooking = async (req, res) => {
     // "everybody who serves this is busy at the requested time".
     let eligibleVendorIds = [];
     let slotHadEligibleVendors = false;
+    // The EXACT params the zone match ran with. The slot gate re-uses this object rather than
+    // rebuilding it, so the diagnostic funnel can never describe a different query than the one
+    // that actually selected the vendors.
+    let vendorMatchParams = null;
 
     // Determine booking location (prioritize frontend coordinates)
     let bookingLocation;
@@ -251,14 +255,16 @@ const createBooking = async (req, res) => {
         }
       }
 
-      const qualifiedVendorIds = await findQualifiedVendorIds({
+      vendorMatchParams = {
         service,
         category,
         categoryTitle: searchCategoryTitle,
         zone: resolvedBookingZone,
         brandName: targetBrandName,
         isConsultation
-      });
+      };
+
+      const qualifiedVendorIds = await findQualifiedVendorIds(vendorMatchParams);
 
       eligibleVendorIds = qualifiedVendorIds;
       slotHadEligibleVendors = qualifiedVendorIds.length > 0;
@@ -295,36 +301,69 @@ const createBooking = async (req, res) => {
     // --- END VENDOR SEARCH BLOCK ---
 
     // ─── Slot availability gate ───────────────────────────────────────────────────────
-    // Two different "no vendor" situations, which must NOT be treated the same way:
+    // "No vendor" is FOUR different situations in this zone, and they must not be conflated:
     //
-    //   (a) nobody serves this category/zone at all  -> route to admin, as before. Picking a
+    //   (a) nobody in this zone serves this category at all -> route to admin. Picking a
     //       different time would not help the customer.
-    //   (b) vendors DO serve it, but every one of them is already occupied at this slot ->
-    //       the booking must be refused so the customer can pick a time that actually works.
-    //       Previously this silently created a pending_admin booking and charged the customer
-    //       for a slot no one could work.
+    //   (b) vendors serve it in this zone but none are approved/active/ONLINE right now ->
+    //       also route to admin. This is NOT a slot problem: no alternative time can fix it,
+    //       and telling the customer "all our professionals are booked" is simply wrong.
+    //   (c) vendors are online in this zone but every free identity (owner + online workers)
+    //       is occupied for the requested window -> refuse, so the customer picks a time that
+    //       actually works. Previously this silently created a pending_admin booking and
+    //       charged the customer for a slot no one could work.
+    //   (d) at least one is available -> dispatch (handled below).
+    //
+    // (b) and (c) were previously indistinguishable — both produced SLOT_UNAVAILABLE. The
+    // funnel is the zone-scoped count of who survives each gate, so `dispatchable` answers
+    // exactly the question "was anyone online and ready before the slot check removed them?".
     if (!vendorId && slotHadEligibleVendors && nearbyVendors.length === 0) {
-      const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
-      const { buildBookingSlots } = require('../../utils/slotUtils');
+      const { describeZoneFunnel, formatZoneFunnel } = require('../../services/vendorMatchService');
+      const zoneName = resolvedBookingZone?.name || resolvedBookingZone?._id;
 
-      let alternativeSlots = [];
-      try {
-        const slots = await buildBookingSlots(scheduledDate);
-        const availability = await getDaySlotAvailability(eligibleVendorIds, scheduledDate, slots);
-        alternativeSlots = availability.filter(s => s.available);
-      } catch (availErr) {
-        console.error('[CreateBooking] Could not compute alternative slots:', availErr);
-      }
+      const funnel = await describeZoneFunnel(vendorMatchParams);
+      console.warn(formatZoneFunnel(funnel, zoneName));
 
-      return res.status(409).json({
-        success: false,
-        code: 'SLOT_UNAVAILABLE',
-        message: 'All our professionals are booked for this time slot. Please choose another time.',
-        data: {
-          requestedSlot: { date: scheduledDate, start: timeSlot?.start, end: timeSlot?.end },
-          alternativeSlots
+      // No funnel (diagnostic failed) is treated as "booked", preserving the previous
+      // behaviour rather than silently routing a bookable slot to admin.
+      const anyoneWasDispatchable = !funnel || funnel.dispatchable > 0;
+
+      if (!anyoneWasDispatchable) {
+        console.warn(
+          `[CreateBooking] Zone "${zoneName}": ${funnel.eligible} vendor(s) serve this service but ` +
+          `${funnel.online} are online and ${funnel.dispatchable} are available — this is an OFFLINE ` +
+          'problem, not a booked-slot problem. Routing to admin instead of asking for another time.'
+        );
+        // Falls through: nearbyVendors is empty, so bookingStatus becomes 'pending_admin' below.
+      } else {
+        const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
+        const { buildBookingSlots } = require('../../utils/slotUtils');
+
+        let alternativeSlots = [];
+        try {
+          const slots = await buildBookingSlots(scheduledDate);
+          const availability = await getDaySlotAvailability(eligibleVendorIds, scheduledDate, slots);
+          alternativeSlots = availability.filter(s => s.available);
+        } catch (availErr) {
+          console.error('[CreateBooking] Could not compute alternative slots:', availErr);
         }
-      });
+
+        console.warn(
+          `[CreateBooking] Zone "${zoneName}": ${funnel ? `${funnel.dispatchable} vendor(s) were` : 'vendors were'} ` +
+          'online and available but all are occupied for the requested window. Offering ' +
+          `${alternativeSlots.length} alternative slot(s).`
+        );
+
+        return res.status(409).json({
+          success: false,
+          code: 'SLOT_UNAVAILABLE',
+          message: 'All our professionals are booked for this time slot. Please choose another time.',
+          data: {
+            requestedSlot: { date: scheduledDate, start: timeSlot?.start, end: timeSlot?.end },
+            alternativeSlots
+          }
+        });
+      }
     }
 
     // Calculate pricing - use amount from frontend if provided, otherwise calculate

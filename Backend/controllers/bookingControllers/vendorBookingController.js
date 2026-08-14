@@ -65,6 +65,36 @@ const getVendorBookings = async (req, res) => {
       }
     }
 
+    // ── Include OPEN OFFERS: broadcast requests sent to this vendor but not yet claimed ──
+    //
+    // A booking being offered to vendors sits at status 'searching'/'requested' with
+    // vendorId: null — it is not assigned to anyone until someone taps Accept. The base query
+    // above matches on vendorId, so those offers were invisible to this endpoint entirely.
+    //
+    // That made the vendor app's polling safety net useless: GlobalBookingAlert polls this
+    // endpoint every 5s specifically to recover requests whose socket event was missed (page
+    // load, brief reconnect, backgrounded tab), and it already handles unassigned rows — but
+    // the server never sent any. The request pop-up therefore only ever worked if the socket
+    // event landed live, and a vendor who was disconnected for even a moment never saw the job.
+    //
+    // Only applied to the unfiltered list: the in_progress/completed/assigned tabs keep their
+    // exact previous behaviour.
+    const includeOpenOffers = !status || status === 'all';
+    const isWorker = req.userRole === 'WORKER' || req.user?.role === 'WORKER';
+
+    if (includeOpenOffers && !isWorker) {
+      query = {
+        $or: [
+          query,
+          {
+            vendorId: null,
+            status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] },
+            notifiedVendors: vId
+          }
+        ]
+      };
+    }
+
     // ── Apply Search Filter (Simple regex on serviceName or bookingNumber) ──
     if (q) {
       query.$and = [

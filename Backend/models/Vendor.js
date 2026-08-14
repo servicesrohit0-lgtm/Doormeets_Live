@@ -513,6 +513,30 @@ vendorSchema.pre('save', async function (next) {
   next();
 });
 
+/**
+ * Keep the legacy single `zoneId` consistent with the admin's `zoneIds` assignment.
+ *
+ * `zoneIds` is what an admin sets in Edit Vendor Settings and is the source of truth for which
+ * zones a vendor may serve. `zoneId` is the older single field, still read by list screens and
+ * by legacy vendors that have no assignment — and it used to be silently overwritten by the
+ * vendor's own address screen with whatever zone their GPS fell in. That left assignment and
+ * legacy field disagreeing (assigned Indore, zoneId Dewas) and the vendor kept receiving the
+ * removed zone's bookings.
+ *
+ * Rule: when an assignment exists, `zoneId` must be one of the assigned zones. Anything else is
+ * stale and gets pulled back to the primary assigned zone. Vendors with no assignment are left
+ * alone, so their address-derived zone still works.
+ */
+vendorSchema.pre('save', function (next) {
+  if (Array.isArray(this.zoneIds) && this.zoneIds.length > 0) {
+    const assigned = this.zoneIds.map(z => String(z && z._id ? z._id : z));
+    if (!this.zoneId || !assigned.includes(String(this.zoneId))) {
+      this.zoneId = this.zoneIds[0];
+    }
+  }
+  next();
+});
+
 // Compare password method
 vendorSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);

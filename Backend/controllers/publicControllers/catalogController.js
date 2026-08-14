@@ -687,21 +687,24 @@ const getPublicBrandBySlug = async (req, res) => {
             p.serviceId.toString() === svc._id.toString() &&
             p.variantId && p.variantId.toString() === v._id.toString()
           );
-          // Pricing Matrix is the only source of a variant's price. A variant with no row is
-          // marked unavailable rather than falling back to the Service document's legacy
-          // extraPrice — that fallback let an unpriced variant surface at a stale (or zero) price.
+          // Pricing Matrix is the only source of a variant's price — no fallback to the Service
+          // document's legacy extraPrice, which could surface a stale figure.
+          //
+          // Unpriced variants are NOT dropped here. This is the browse listing, and its only use
+          // of these numbers is the "from" price below, which already ignores anything <= 0.
+          // Filtering here instead made services vanish from listings whenever this legacy
+          // ServiceBrandPricing table was out of sync with PricingConfig. The authoritative
+          // gate — where a customer actually picks and books a variant — is the service-detail
+          // endpoint further down, which resolves against PricingConfig directly.
           const resolvedPrice = variantPricing
             ? (variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? null)
             : null;
           return {
             ...v,
             extraPrice: Number(resolvedPrice || 0),
-            isPriced: resolvedPrice !== null && resolvedPrice !== undefined,
-            isActive: v.isActive !== false && resolvedPrice !== null && resolvedPrice !== undefined
+            isPriced: resolvedPrice !== null && resolvedPrice !== undefined
           };
         });
-        // Unpriced variants are never offered to a customer.
-        resolvedVariants = resolvedVariants.filter(v => v.isPriced);
       }
 
       let cheapestPrice = 0;
@@ -2129,21 +2132,28 @@ const getPublicServiceDynamicDetails = async (req, res) => {
 
     let resolvedVariants = [];
     if (Array.isArray(resolvedService.variants)) {
-      // Exact zone match only — never another zone's row (that would be a cross-zone price
-      // leak), and no fallback to the Service document's legacy extraPrice. Pricing Matrix is
-      // the single source of a variant's price, so a variant with no row for this zone is not
-      // offered at all rather than being shown at a stale or zero price.
-      resolvedVariants = resolvedService.variants.map(v => {
-        let variantPricing = null;
-        if (targetZoneId) {
-          variantPricing = pricings.find(p =>
-            p.variantId && p.variantId.toString() === v._id.toString() &&
-            p.zoneId && p.zoneId.toString() === targetZoneId.toString()
-          );
-        }
-        const resolvedPrice = variantPricing
-          ? (variantPricing.customerPrice ?? variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? null)
+      // Price precedence, most specific first:
+      //   1. a row for THIS zone
+      //   2. a Global row (zoneId: null) — the admin UI's "Default Price for all Unconfigured
+      //      Zones", which is how most services are priced
+      // Never another zone's row (that would be a cross-zone price leak), and no fallback to
+      // the Service document's legacy extraPrice — Pricing Matrix is the single source.
+      //
+      // Both fallbacks matter: requiring a zone-specific row hid every globally-priced variant,
+      // and skipping the lookup entirely when the zone was unresolved hid ALL variants on any
+      // request without location context.
+      const priceForVariant = (variantId) => {
+        const isThisVariant = p => p.variantId && p.variantId.toString() === variantId.toString();
+        const zoneRow = targetZoneId
+          ? pricings.find(p => isThisVariant(p) && p.zoneId && p.zoneId.toString() === targetZoneId.toString())
           : null;
+        const row = zoneRow || pricings.find(p => isThisVariant(p) && !p.zoneId);
+        if (!row) return null;
+        return row.customerPrice ?? row.finalCustomerPrice ?? row.basePrice ?? null;
+      };
+
+      resolvedVariants = resolvedService.variants.map(v => {
+        const resolvedPrice = priceForVariant(v._id);
         return {
           ...v,
           extraPrice: Number(resolvedPrice || 0),

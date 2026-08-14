@@ -273,6 +273,7 @@ const AdminSettings = () => {
             vendorCashLimit: res.settings.vendorCashLimit || 10000,
             cancellationPenalty: res.settings.cancellationPenalty !== undefined ? res.settings.cancellationPenalty : 49,
             searchRadius: res.settings.searchRadius || 10,
+            waveDuration: res.settings.waveDuration || 60,
             isOnlinePaymentEnabled: res.settings.isOnlinePaymentEnabled !== undefined ? res.settings.isOnlinePaymentEnabled : true,
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
@@ -1200,6 +1201,45 @@ const AdminSettings = () => {
                           }
                         }}
                         className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Vendor Search Window — the single value that controls how long a booking
+                      hunts for a vendor. The backend moves an unaccepted booking to
+                      pending_admin after this, and the vendor's countdown is derived from it,
+                      so both sides always agree. There was previously no UI for it at all. */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Vendor Search Window (Seconds)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        How long a new booking is offered to vendors before it goes to admin for
+                        manual assignment. This is also the countdown vendors see on the request
+                        pop-up. Default: 60 seconds.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="waveDuration"
+                        value={financialSettings.waveDuration ?? 60}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, waveDuration: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="10"
+                        step="10"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ waveDuration: financialSettings.waveDuration });
+                            toast.success('Vendor search window updated');
+                          } catch (error) {
+                            toast.error('Failed to update search window');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
                       >
                         Save
                       </button>

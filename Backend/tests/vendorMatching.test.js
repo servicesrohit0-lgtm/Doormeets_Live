@@ -179,3 +179,37 @@ test('no zone means no candidates (never a platform-wide broadcast)', async () =
   });
   assert.deepStrictEqual(ids, []);
 });
+
+// ── Zone authorisation: admin assignment vs the vendor's own address ────────────────────
+// zoneIds[] is the admin's assignment. zoneId is legacy AND is overwritten by the vendor's
+// own address screen from their GPS location. Matching on zoneId unconditionally let a vendor
+// whose address sat in a zone keep receiving that zone's bookings after an admin removed it.
+
+test('THE BUG: a stale zoneId does not grant a zone the admin removed', async () => {
+  vendorPool = [
+    // Admin assigned Indore only, but the vendor's address put zoneId = Dewas.
+    vendor({ _id: 'movedVendor', service: [ELECTRICIAN], zoneIds: [ZONE_A], zoneId: ZONE_B })
+  ];
+
+  const inA = await findFor({ zone: ZONE_A });
+  assert.deepStrictEqual(inA, ['movedVendor'], 'the assigned zone must still match');
+
+  const inB = await findFor({ zone: ZONE_B });
+  assert.deepStrictEqual(inB, [], 'the removed zone must NOT match via the stale zoneId');
+});
+
+test('a legacy vendor with only zoneId still receives bookings', async () => {
+  // No admin assignment at all -> fall back to zoneId so older records keep working.
+  vendorPool = [vendor({ _id: 'legacy', service: [ELECTRICIAN], zoneIds: [], zoneId: ZONE_A })];
+  assert.deepStrictEqual(await findFor({ zone: ZONE_A }), ['legacy']);
+  assert.deepStrictEqual(await findFor({ zone: ZONE_B }), []);
+});
+
+test('an admin assignment overrides the legacy field in both directions', async () => {
+  vendorPool = [
+    vendor({ _id: 'v', service: [ELECTRICIAN], zoneIds: [ZONE_A, ZONE_B], zoneId: ZONE_A })
+  ];
+  // Both assigned zones match, regardless of which one zoneId happens to hold.
+  assert.deepStrictEqual((await findFor({ zone: ZONE_A })), ['v']);
+  assert.deepStrictEqual((await findFor({ zone: ZONE_B })), ['v']);
+});

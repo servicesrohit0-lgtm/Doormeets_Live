@@ -37,20 +37,30 @@ const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
  */
 const applyVendorDeductions = (base, rates) => {
   const safeBase = Math.max(0, Number(base) || 0);
-  const sgst = safeBase * ((rates.sgstPct || 0) / 100);
-  const cgst = safeBase * ((rates.cgstPct || 0) / 100);
-  const platformCommission = safeBase * ((rates.platformCommPct || 0) / 100);
-  const levelBasis = Math.max(0, safeBase - sgst - cgst - platformCommission);
-  const levelCommission = levelBasis * ((rates.levelCommPct || 0) / 100);
-  const net = Math.max(0, levelBasis - levelCommission);
+
+  // Each deduction is rounded to paise BEFORE it is subtracted, not carried at full precision
+  // and rounded once at the end.
+  //
+  // SGST and CGST are separate tax heads, each remitted at its own rounded value, so the
+  // rounded figure is the real liability. Rounding per line also means every number in the
+  // admin Pricing Matrix breakdown adds up exactly as displayed: on a 63.00 base, SGST 1.58 +
+  // CGST 1.58 = 3.16, and the vendor keeps 59.84. Carrying 1.575 through and rounding once
+  // produced 59.85, which visibly disagreed with the two figures shown above it.
+  const sgst = r2(safeBase * ((rates.sgstPct || 0) / 100));
+  const cgst = r2(safeBase * ((rates.cgstPct || 0) / 100));
+  const platformCommission = r2(safeBase * ((rates.platformCommPct || 0) / 100));
+
+  const levelBasis = Math.max(0, r2(safeBase - sgst - cgst - platformCommission));
+  const levelCommission = r2(levelBasis * ((rates.levelCommPct || 0) / 100));
+  const net = Math.max(0, r2(levelBasis - levelCommission));
 
   return {
     base: r2(safeBase),
-    sgst: r2(sgst),
-    cgst: r2(cgst),
-    platformCommission: r2(platformCommission),
-    levelCommission: r2(levelCommission),
-    net: r2(net)
+    sgst,
+    cgst,
+    platformCommission,
+    levelCommission,
+    net
   };
 };
 

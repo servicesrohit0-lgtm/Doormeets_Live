@@ -2,6 +2,37 @@ const Vendor = require('../models/Vendor');
 const Category = require('../models/Category');
 
 /**
+ * Mongo condition for "this vendor is authorised to serve `zoneId`".
+ *
+ * Two fields carry zone information and they mean DIFFERENT things:
+ *
+ *   zoneIds[] — the admin's assignment. The zones this vendor is allowed to work in.
+ *               Set from Admin → Vendors → Edit Vendor Settings.
+ *   zoneId    — legacy single field. It is ALSO overwritten by the vendor's own address screen
+ *               (vendorProfileController), which derives it from their GPS location. So it
+ *               reflects where the vendor physically is, not what they are permitted to serve.
+ *
+ * Matching on `zoneId` unconditionally meant a vendor whose address sat in Zone B kept
+ * receiving Zone B bookings even after an admin removed Zone B from their assignment — the
+ * removal saved correctly, but the vendor's own address had silently re-added it through the
+ * back door.
+ *
+ * So: once an admin has assigned zones, that assignment wins outright. `zoneId` is consulted
+ * only for legacy vendors who have no assignment at all, so older records keep working.
+ */
+const zoneMatchCondition = (zoneId) => ({
+  $or: [
+    { zoneIds: zoneId },
+    {
+      $and: [
+        { $or: [{ zoneIds: { $size: 0 } }, { zoneIds: { $exists: false } }] },
+        { zoneId: zoneId }
+      ]
+    }
+  ]
+});
+
+/**
  * Which vendors are *eligible* to serve a given booking — category, zone, sub-category and
  * brand scope only. This deliberately says nothing about whether a vendor is free at a
  * particular time; that is the separate concern of slotAvailabilityService.
@@ -49,7 +80,7 @@ const findQualifiedVendorIds = async ({
     isActive: true,
     $and: [
       { $or: [{ categories: { $in: searchArray } }, { service: { $in: searchArray } }] },
-      { $or: [{ zoneId: zone._id }, { zoneIds: zone._id }] }
+      zoneMatchCondition(zone._id)
     ]
   };
 
@@ -106,4 +137,4 @@ const findQualifiedVendorIds = async ({
   return Array.from(new Set(matchingVendors.map((v) => v._id.toString())));
 };
 
-module.exports = { findQualifiedVendorIds };
+module.exports = { findQualifiedVendorIds, zoneMatchCondition };

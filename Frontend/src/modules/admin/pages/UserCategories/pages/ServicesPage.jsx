@@ -1329,53 +1329,88 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     const l2Pct = Number(globalSettings?.commissionRates?.level2 ?? 0);
     const l3Pct = Number(globalSettings?.commissionRates?.level3 ?? 0);
 
-    const vPayoutBase = Math.round(Number(pricingForm.vendorPayoutBase) || 0);
+    const vPayoutBase = Number(pricingForm.vendorPayoutBase) || 0;
     const vSgstPct = Number(globalSettings?.vendorSgstPercentage ?? 2.5);
     const vCgstPct = Number(globalSettings?.vendorCgstPercentage ?? 2.5);
-    const vTdsPct = 0; // TDS is removed entirely u/s request "Vendor TDS (%) hatao"
 
-    // 1. Vendor Payout Breakdown
-    const sgstAmount = Math.round(vPayoutBase * (vSgstPct / 100));
-    const cgstAmount = Math.round(vPayoutBase * (vCgstPct / 100));
-    const tdsAmount = Math.round(vPayoutBase * (vTdsPct / 100));
-    
-    // Remaining Base after taxes & TDS
-    const remainingBase = Math.max(0, Math.round(vPayoutBase - sgstAmount - cgstAmount - tdsAmount));
-    
-    // Platform Commission is deducted from remainingBase using Platform Commission (%) from settings
-    const platformCommissionAmount = Math.round(remainingBase * (pCommPct / 100));
-    const netVendorShare = Math.max(0, Math.round(remainingBase - platformCommissionAmount));
+    const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
-    // 2. Admin/Company Gross Margin (includes platform commission)
-    const customerShareMargin = Math.max(0, Math.round(cp - vPayoutBase));
-    const marginGstAmount = Math.round(customerShareMargin * (gstPct / 100));
-    const marginTaxableBase = customerShareMargin - marginGstAmount;
+    // ── Vendor cascade — mirrors services/commissionService.js#applyVendorDeductions ──
+    //   base − SGST − CGST − platform commission  = level basis
+    //   level basis − level commission            = net payout
+    //
+    // Both SGST/CGST and platform commission are charged on the BASE; the level commission on
+    // what remains after them. Every deduction is rounded to paise BEFORE being subtracted, so
+    // the figures in this panel add up exactly as displayed (63.00 base -> 1.58 + 1.58 = 3.16
+    // -> 59.84) and match the payout the vendor actually receives.
+    const sgstAmount = r2(vPayoutBase * (vSgstPct / 100));
+    const cgstAmount = r2(vPayoutBase * (vCgstPct / 100));
+    const platformCommissionAmount = r2(vPayoutBase * (pCommPct / 100));
 
-    const adminGrossMargin = customerShareMargin + platformCommissionAmount;
-    const adminTaxableBase = marginTaxableBase + platformCommissionAmount;
-    const adminGstAmount = marginGstAmount;
+    // What the "After SGST & CGST" line means, literally.
+    const afterVendorTaxes = Math.max(0, r2(vPayoutBase - sgstAmount - cgstAmount));
+    const levelBasis = Math.max(0, r2(afterVendorTaxes - platformCommissionAmount));
 
-    const l1CommAmount = Math.round(remainingBase * (l1Pct / 100));
-    const l2CommAmount = Math.round(remainingBase * (l2Pct / 100));
-    const l3CommAmount = Math.round(remainingBase * (l3Pct / 100));
-    const payoutL1 = Math.max(0, Math.round(remainingBase - platformCommissionAmount - l1CommAmount));
-    const payoutL2 = Math.max(0, Math.round(remainingBase - platformCommissionAmount - l2CommAmount));
-    const payoutL3 = Math.max(0, Math.round(remainingBase - platformCommissionAmount - l3CommAmount));
-    const profitL1 = Math.round(marginTaxableBase + platformCommissionAmount + l1CommAmount);
-    const profitL2 = Math.round(marginTaxableBase + platformCommissionAmount + l2CommAmount);
-    const profitL3 = Math.round(marginTaxableBase + platformCommissionAmount + l3CommAmount);
+    const l1CommAmount = r2(levelBasis * (l1Pct / 100));
+    const l2CommAmount = r2(levelBasis * (l2Pct / 100));
+    const l3CommAmount = r2(levelBasis * (l3Pct / 100));
+
+    const payoutL1 = Math.max(0, r2(levelBasis - l1CommAmount));
+    const payoutL2 = Math.max(0, r2(levelBasis - l2CommAmount));
+    const payoutL3 = Math.max(0, r2(levelBasis - l3CommAmount));
+
+    // ── Admin side ──
+    // Gross margin is customer price minus the vendor's GROSS base: the SGST/CGST and
+    // commissions withheld above are the vendor's own liabilities, collected by the platform,
+    // not part of the margin the platform pays its own GST on.
+    const customerShareMargin = Math.max(0, r2(cp - vPayoutBase));
+    const marginGstAmount = r2(customerShareMargin * (gstPct / 100));
+    const marginTaxableBase = Math.max(0, r2(customerShareMargin - marginGstAmount));
+
+    const adminGrossMargin = r2(customerShareMargin + platformCommissionAmount);
+    const adminTaxableBase = r2(marginTaxableBase + platformCommissionAmount);
+
+    // Admin keeps its net margin plus whatever the vendor's tier gave up.
+    const profitL1 = r2(marginTaxableBase + platformCommissionAmount + l1CommAmount);
+    const profitL2 = r2(marginTaxableBase + platformCommissionAmount + l2CommAmount);
+    const profitL3 = r2(marginTaxableBase + platformCommissionAmount + l3CommAmount);
 
     return {
-      taxableAmount: Math.round(adminTaxableBase + remainingBase),
-      gstAmount: Math.round(adminGstAmount + sgstAmount + cgstAmount),
-      cgstAmount: Math.round((adminGstAmount / 2) + cgstAmount),
-      sgstAmount: Math.round((adminGstAmount / 2) + sgstAmount),
-      platformCommissionAmount,
-      vendorShare: netVendorShare,
-      l1CommAmount, l2CommAmount, l3CommAmount, payoutL1, payoutL2, payoutL3,
-      profitL1, profitL2, profitL3, totalCustomerPay: cp, platformTaxableBase: Math.round(adminTaxableBase), vendorTaxableBase: Math.round(remainingBase),
-      adminGrossMargin: Math.round(adminGrossMargin), adminTaxableBase: Math.round(adminTaxableBase), adminGstAmount: Math.round(adminGstAmount), tdsAmount: Math.round(tdsAmount), remainingBase: Math.round(remainingBase),
-      marginTaxableBase: Math.round(marginTaxableBase)
+      totalCustomerPay: cp,
+
+      // Vendor
+      vendorSgstAmount: r2(sgstAmount),
+      vendorCgstAmount: r2(cgstAmount),
+      vendorTaxTotal: r2(sgstAmount + cgstAmount),
+      remainingBase: r2(afterVendorTaxes),
+      levelBasis: r2(levelBasis),
+      // What the vendor is left with before their tier's level commission.
+      vendorShare: r2(levelBasis),
+      l1CommAmount: r2(l1CommAmount),
+      l2CommAmount: r2(l2CommAmount),
+      l3CommAmount: r2(l3CommAmount),
+      payoutL1: r2(payoutL1),
+      payoutL2: r2(payoutL2),
+      payoutL3: r2(payoutL3),
+      vendorTaxableBase: r2(levelBasis),
+
+      // Admin
+      platformCommissionAmount: r2(platformCommissionAmount),
+      adminGrossMargin: r2(adminGrossMargin),
+      adminTaxableBase: r2(adminTaxableBase),
+      adminGstAmount: r2(marginGstAmount),
+      marginTaxableBase: r2(marginTaxableBase),
+      platformTaxableBase: r2(adminTaxableBase),
+      profitL1: r2(profitL1),
+      profitL2: r2(profitL2),
+      profitL3: r2(profitL3),
+
+      // Totals
+      taxableAmount: r2(adminTaxableBase + levelBasis),
+      gstAmount: r2(marginGstAmount + sgstAmount + cgstAmount),
+      cgstAmount: r2((marginGstAmount / 2) + cgstAmount),
+      sgstAmount: r2((marginGstAmount / 2) + sgstAmount),
+      tdsAmount: 0
     };
   };
 
@@ -3609,11 +3644,11 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                   <div className="text-[10px] bg-slate-50 p-1.5 rounded space-y-1 ml-2">
                                     <div className="flex justify-between text-slate-500">
                                       <span>Vendor CGST ({globalSettings?.vendorCgstPercentage ?? 2.5}%)</span>
-                                      <span>₹{((Number(pricingForm.vendorPayoutBase) || 0) * (Number(globalSettings?.vendorCgstPercentage ?? 2.5) / 100)).toFixed(2)}</span>
+                                      <span>₹{calcs.vendorCgstAmount.toFixed(2)}</span>
                                     </div>
                                     <div className="flex justify-between text-slate-500">
                                       <span>Vendor SGST ({globalSettings?.vendorSgstPercentage ?? 2.5}%)</span>
-                                      <span>₹{((Number(pricingForm.vendorPayoutBase) || 0) * (Number(globalSettings?.vendorSgstPercentage ?? 2.5) / 100)).toFixed(2)}</span>
+                                      <span>₹{calcs.vendorSgstAmount.toFixed(2)}</span>
                                     </div>
                                   </div>
                                   <div className="flex justify-between items-center text-xs font-semibold text-indigo-700">

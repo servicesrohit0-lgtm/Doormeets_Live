@@ -194,19 +194,17 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
     console.log(`[LocationService] Booking location matches Zone: ${matchedZone.name} (${matchedZone._id})`);
 
     const baseQuery = _buildVendorQuery(filters);
-    // A vendor serves this zone via either the legacy single zoneId or the multi-zone zoneIds
-    // array. Added to $and so it composes with any category $or the base query already set,
-    // instead of replacing it.
+    // Same authorisation rule the eligibility pass uses — the admin's zoneIds assignment wins,
+    // and the legacy zoneId (which the vendor's own address screen overwrites) is only a
+    // fallback for vendors with no assignment. See vendorMatchService.zoneMatchCondition.
+    // Added to $and so it composes with any category $or the base query already set, instead
+    // of replacing it.
+    const { zoneMatchCondition } = require('./vendorMatchService');
     const zoneQuery = {
       ...baseQuery,
       $and: [
         ...(baseQuery.$and || []),
-        {
-          $or: [
-            { zoneId: matchedZone._id },
-            { zoneIds: matchedZone._id }
-          ]
-        }
+        zoneMatchCondition(matchedZone._id)
       ]
     };
 
@@ -265,6 +263,21 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
     const conflictFiltered = await filterConflictVendors(reservedFiltered, filters.scheduledDate, filters.timeSlot, filters.scheduledTime);
 
     console.log(`[LocationService] Matched ${conflictFiltered.length} available vendors in zone: ${matchedZone.name}`);
+
+    // Vendors passed the zone/online query but were dropped afterwards — name which filter did
+    // it. Without this the log only ever showed "Found N ... Matched 0", with no way to tell a
+    // held reservation apart from a slot clash apart from the admin's busy-buffer window.
+    if (zoneVendors.length > 0 && conflictFiltered.length === 0) {
+      const droppedReserved = zoneVendors.length - reservedFiltered.length;
+      const droppedConflict = reservedFiltered.length - conflictFiltered.length;
+      console.warn(
+        `[LocationService] All ${zoneVendors.length} vendor(s) in "${matchedZone.name}" were filtered out after the zone query: ` +
+        `${droppedReserved} held by an existing reservation (reservedFrom), ` +
+        `${droppedConflict} busy at the requested slot (existing job + vendorBusyBufferHours window). ` +
+        `Requested: ${filters.scheduledDate || 'n/a'} ${filters.timeSlot?.start || filters.scheduledTime || 'n/a'}.`
+      );
+    }
+
     return conflictFiltered;
   } catch (error) {
     console.error('Find nearby vendors strict polygon error:', error);

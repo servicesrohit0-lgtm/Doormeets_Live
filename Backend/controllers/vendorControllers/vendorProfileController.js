@@ -236,10 +236,16 @@ const updateProfile = async (req, res) => {
             coordinates: [vendor.address.lng, vendor.address.lat] // [lng, lat]
           };
 
-          // Update zoneId based on address coordinates
+          // Derive the zone the vendor's address falls in — but only adopt it when an admin
+          // has NOT assigned zones. The admin's zoneIds assignment is the source of truth for
+          // where a vendor may work; letting an address change overwrite it allowed a vendor to
+          // grant themselves a zone the admin had removed.
           const { findZoneByLocation } = require('../../services/zoneService');
           const matchedZone = await findZoneByLocation(parseFloat(vendor.address.lat), parseFloat(vendor.address.lng));
-          vendor.zoneId = matchedZone ? matchedZone._id : null;
+          const hasAdminAssignment = Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0;
+          if (!hasAdminAssignment) {
+            vendor.zoneId = matchedZone ? matchedZone._id : null;
+          }
         }
       }
     }
@@ -355,13 +361,21 @@ const updateProfile = async (req, res) => {
       }
     }
 
+    // Report the admin's assignment when there is one — that is what the vendor is actually
+    // allowed to work in — and only fall back to the legacy single field for unassigned vendors.
+    // Matches getProfile above, so every screen shows the same zones.
+    const assignedZoneIds = (Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0)
+      ? vendor.zoneIds
+      : (vendor.zoneId ? [vendor.zoneId] : []);
+
     let zoneStatus = { inZone: true };
-    if (vendor.zoneId) {
+    if (assignedZoneIds.length > 0) {
       const Zone = require('../../models/Zone');
-      const vendorZone = await Zone.findById(vendor.zoneId);
-      if (vendorZone) {
+      const vendorZones = await Zone.find({ _id: { $in: assignedZoneIds } }).select('name');
+      if (vendorZones.length > 0) {
         zoneStatus.inZone = true;
-        zoneStatus.zoneName = vendorZone.name;
+        zoneStatus.zoneName = vendorZones.map(z => z.name).join(', ');
+        zoneStatus.zones = vendorZones.map(z => ({ id: z._id, name: z.name }));
       }
     } else if (vendor.address && vendor.address.lat && vendor.address.lng) {
       const { findNearestZone } = require('../../services/zoneService');
@@ -466,13 +480,18 @@ const updateAddress = async (req, res) => {
     const { findZoneByLocation, findNearestZone } = require('../../services/zoneService');
     const matchedZone = await findZoneByLocation(parseFloat(lat), parseFloat(lng));
 
+    // The zone a vendor may WORK in is the admin's `zoneIds` assignment, not wherever their
+    // address happens to sit. Only vendors with no assignment fall back to the address-derived
+    // zone; otherwise a vendor could re-grant themselves a zone an admin had just removed.
+    const hasAdminAssignment = Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0;
+
     let zoneStatus = { inZone: true };
     if (matchedZone) {
-      vendor.zoneId = matchedZone._id;
+      if (!hasAdminAssignment) vendor.zoneId = matchedZone._id;
       zoneStatus.inZone = true;
       zoneStatus.zoneName = matchedZone.name;
     } else {
-      vendor.zoneId = null;
+      if (!hasAdminAssignment) vendor.zoneId = null;
       zoneStatus.inZone = false;
       const nearestZone = await findNearestZone(parseFloat(lat), parseFloat(lng));
       if (nearestZone) {

@@ -16,27 +16,32 @@ const { BILL_STATUS } = require('../../utils/constants');
  * booking's admin margin is (see splitMarginGst in commissionService.js).
  */
 const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, sgstPct, cgstPct, platformCommPct, levelCommPct }) => {
+  // Round each deduction to paise before subtracting it — same rule as
+  // services/commissionService.js#applyVendorDeductions, so a bill and the commission engine
+  // can never differ by a rounding paisa on the same base. See the note there for why.
+  const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+
   const base = Math.max(0, Number(vendorPayoutBase) || 0);
-  const sgstAmount = base * (Number(sgstPct) || 0) / 100;
-  const cgstAmount = base * (Number(cgstPct) || 0) / 100;
-  const platformCommissionAmount = base * (Number(platformCommPct) || 0) / 100;
+  const sgstAmount = r2(base * (Number(sgstPct) || 0) / 100);
+  const cgstAmount = r2(base * (Number(cgstPct) || 0) / 100);
+  const platformCommissionAmount = r2(base * (Number(platformCommPct) || 0) / 100);
 
-  const levelCommissionBasis = Math.max(0, base - sgstAmount - cgstAmount - platformCommissionAmount);
-  const levelCommissionAmount = levelCommissionBasis * (Number(levelCommPct) || 0) / 100;
+  const levelCommissionBasis = Math.max(0, r2(base - sgstAmount - cgstAmount - platformCommissionAmount));
+  const levelCommissionAmount = r2(levelCommissionBasis * (Number(levelCommPct) || 0) / 100);
 
-  const vendorEarning = Math.max(0, levelCommissionBasis - levelCommissionAmount);
+  const vendorEarning = Math.max(0, r2(levelCommissionBasis - levelCommissionAmount));
 
-  const adminMarginGross = Math.max(0, (Number(itemTotal) || 0) - base);
-  const marginGst = parseFloat((adminMarginGross * (Number(gstPct) || 0) / 100).toFixed(2));
-  const adminMarginNet = gstIncluded !== false ? parseFloat((adminMarginGross - marginGst).toFixed(2)) : adminMarginGross;
+  const adminMarginGross = r2(Math.max(0, (Number(itemTotal) || 0) - base));
+  const marginGst = r2(adminMarginGross * (Number(gstPct) || 0) / 100);
+  const adminMarginNet = gstIncluded !== false ? r2(adminMarginGross - marginGst) : adminMarginGross;
 
   return {
-    vendorEarning: parseFloat(vendorEarning.toFixed(2)),
-    sgstAmount: parseFloat(sgstAmount.toFixed(2)),
-    cgstAmount: parseFloat(cgstAmount.toFixed(2)),
-    platformCommissionAmount: parseFloat(platformCommissionAmount.toFixed(2)),
-    levelCommissionAmount: parseFloat(levelCommissionAmount.toFixed(2)),
-    adminMarginGross: parseFloat(adminMarginGross.toFixed(2)),
+    vendorEarning,
+    sgstAmount,
+    cgstAmount,
+    platformCommissionAmount,
+    levelCommissionAmount,
+    adminMarginGross,
     adminMarginGst: marginGst,
     adminMarginNet
   };

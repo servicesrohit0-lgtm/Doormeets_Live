@@ -957,6 +957,21 @@ const createBooking = async (req, res) => {
         booking.currentWave = initialWave;
         booking.waveStartedAt = new Date();
         booking.notifiedVendors = initialWaveVendors.map(v => v._id);
+
+        // Stamp the real search deadline NOW, from the same waveDuration the scheduler uses to
+        // move an unaccepted booking to pending_admin. bookingScheduler backfills expiresAt on a
+        // later tick, so until it ran the vendor app had no expiry to show and fell back to the
+        // `maxSearchTime` admin setting — a completely different number (10 min in production)
+        // for a window the backend actually closes after 60s.
+        try {
+          const SettingsModel = require('../../models/Settings');
+          const globalSettings = await SettingsModel.findOne({ type: 'global' }).lean();
+          const waveDurationMs = ((globalSettings?.waveDuration) || 60) * 1000;
+          booking.expiresAt = new Date(booking.waveStartedAt.getTime() + waveDurationMs);
+        } catch (expErr) {
+          console.error('[CreateBooking] Could not stamp expiresAt, scheduler will backfill:', expErr);
+        }
+
         await booking.save();
 
         if (initialWaveVendors.length > 0) {

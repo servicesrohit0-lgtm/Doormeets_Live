@@ -141,7 +141,7 @@ const Notifications = () => {
     <div className="min-h-screen pb-20" style={{ backgroundColor: 'var(--background)' }}>
       {/* Header */}
       <div className="backdrop-blur-xl sticky top-0 z-50 border-b w-full" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-        <div className="max-w-md mx-auto px-3.5 py-2.5 flex items-center justify-between">
+        <div className="max-w-md md:max-w-4xl mx-auto px-3.5 md:px-6 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -158,7 +158,7 @@ const Notifications = () => {
         </div>
       </div>
 
-      <main className="max-w-md mx-auto px-3.5 py-4">
+      <main className="max-w-md md:max-w-4xl mx-auto px-3.5 md:px-6 py-4">
         {/* Filter Buttons */}
         <div className="flex gap-2 mb-4 overflow-x-auto pb-1 scrollbar-hide">
           {[

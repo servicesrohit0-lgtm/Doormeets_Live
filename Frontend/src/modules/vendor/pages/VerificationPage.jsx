@@ -135,6 +135,7 @@ const VerificationPage = () => {
     if (step === 3 && video) {
       const targetSec = video.durationSeconds || 30;
       setSecondsLeft(targetSec);
+      setCanSubmitVideo(video.isWatched || false);
     }
   }, [step, video]);
 
@@ -1046,16 +1047,24 @@ const extractYouTubeId = (url) => {
               >
                 <FiArrowLeft /> {currentVideoIndex > 0 ? `Previous Video` : 'Back'}
               </button>
-              <button
-                type="button"
-                disabled={!canSubmitVideo && !videoWatched && !videos[currentVideoIndex]?.isWatched}
-                onClick={handleVideoWatched}
-                className="w-full sm:w-auto py-3 px-6 sm:px-8 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow-lg cursor-pointer active:scale-95 text-xs flex items-center justify-center gap-1.5 text-center"
-              >
-                {currentVideoIndex < videos.length - 1
-                  ? (secondsLeft > 0 && !videos[currentVideoIndex]?.isWatched ? `Watched Video (${secondsLeft}s)` : `Next Video (${currentVideoIndex + 2}/${videos.length}) →`)
-                  : (secondsLeft > 0 && !videos[currentVideoIndex]?.isWatched && !videoWatched ? `Watched Video (${secondsLeft}s)` : "Complete Training & Take MCQ Test")}
-              </button>
+              {(() => {
+                const currentVid = videos[currentVideoIndex] || video;
+                const isCurrentWatched = Boolean(currentVid?.isWatched || canSubmitVideo);
+                const isTimerRunning = secondsLeft > 0 && !isCurrentWatched;
+
+                return (
+                  <button
+                    type="button"
+                    disabled={isTimerRunning}
+                    onClick={handleVideoWatched}
+                    className="w-full sm:w-auto py-3 px-6 sm:px-8 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow-lg cursor-pointer active:scale-95 text-xs flex items-center justify-center gap-1.5 text-center"
+                  >
+                    {currentVideoIndex < videos.length - 1
+                      ? (isTimerRunning ? `Watched Video (${secondsLeft}s)` : `Next Video (${currentVideoIndex + 2}/${videos.length}) →`)
+                      : (isTimerRunning ? `Watched Video (${secondsLeft}s)` : "Complete Training & Take MCQ Test")}
+                  </button>
+                );
+              })()}
             </div>
           </div>
         )}

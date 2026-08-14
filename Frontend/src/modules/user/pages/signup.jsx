@@ -139,8 +139,12 @@ const Signup = () => {
     setTouched(prev => ({ ...prev, [fieldName]: true }));
     let val = formData[fieldName];
     if (fieldName === 'referralCode') val = referralCode;
-    const err = validateField(fieldName, val);
-    setErrors(prev => ({ ...prev, [fieldName]: err }));
+    if (val && val.trim()) {
+      const err = validateField(fieldName, val);
+      setErrors(prev => ({ ...prev, [fieldName]: err }));
+    } else {
+      setErrors(prev => ({ ...prev, [fieldName]: '' }));
+    }
   };
 
   const handleInputChange = (e) => {
@@ -331,14 +335,7 @@ const Signup = () => {
         
         {/* Top Section: Header Banner with Illustration */}
         <div className={`w-full h-[220px] relative flex items-center justify-center select-none border-b overflow-hidden transition-colors ${isDark ? 'bg-zinc-800/80 border-zinc-800' : 'bg-[#F4F5F8] border-gray-100'}`}>
-          {/* Close X Button */}
-          <button
-            onClick={() => navigate('/user')}
-            className={`absolute top-4 right-4 w-8 h-8 rounded-full shadow-md flex items-center justify-center transition-colors z-20 cursor-pointer text-base ${isDark ? 'bg-zinc-800/90 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-white/90 text-gray-500 hover:text-gray-800'}`}
-            aria-label="Close"
-          >
-            <span>✕</span>
-          </button>
+
 
           {/* Preloaded Dual Illustrations for 0ms instant theme switching */}
           <img

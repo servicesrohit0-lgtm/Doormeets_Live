@@ -161,7 +161,7 @@ const Notifications = () => {
     <div className="min-h-screen pb-20" style={{ background: themeColors.backgroundGradient }}>
       <Header title="Notifications" />
 
-      <main className="px-3.5 py-4 max-w-lg mx-auto">
+      <main className="px-3.5 md:px-6 py-4 max-w-lg md:max-w-4xl mx-auto">
         {/* Filter Buttons */}
         <div className="flex gap-2 mb-4 overflow-x-auto pb-1 scrollbar-hide">
           {[

@@ -918,39 +918,20 @@ const PremiumServiceDetailPage = () => {
       case 'whats_included': {
         const itemsList = data.items || [];
         if (itemsList.length === 0) return null;
-        const limit = isMobile ? 2 : 4;
-        const visibleItems = itemsList.slice(0, limit);
-        const hasMore = itemsList.length > limit;
         return (
-          <div className="lg:p-6 lg:bg-white lg:dark:bg-zinc-900 lg:border lg:border-gray-100 lg:dark:border-zinc-800 lg:rounded-md lg:shadow-[0_4px_20px_rgba(0,0,0,0.01)] flex flex-col justify-start w-full">
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 mb-1">
-                <FiCheckCircle className="text-green-500 w-5 h-5 shrink-0" />
-                <h4 className="text-sm lg:text-base font-bold" style={{ color: 'var(--text-primary)' }}>{data.title || "What's Included"}</h4>
-              </div>
-              <div className="space-y-3">
-                {visibleItems.map((item, idx) => (
-                  <div key={idx} className="flex gap-3 items-start p-3.5 rounded-2xl border transition-all" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-                    <FiCheckCircle className="text-emerald-500 w-4 h-4 shrink-0 mt-0.5" />
-                    <span className="text-xs lg:text-[13.5px] font-semibold leading-relaxed" style={{ color: 'var(--text-primary)' }}>
-                      {item}
-                    </span>
-                  </div>
-                ))}
-              </div>
+          <div className="lg:p-5 lg:bg-white lg:dark:bg-zinc-900 lg:border lg:border-gray-100 lg:dark:border-zinc-800 lg:rounded-md lg:shadow-[0_4px_20px_rgba(0,0,0,0.01)] w-full">
+            <div className="flex items-center gap-2 mb-2">
+              <FiCheckCircle className="text-emerald-500 w-4 h-4 shrink-0" />
+              <h4 className="text-sm lg:text-base font-bold" style={{ color: 'var(--text-primary)' }}>{data.title || "What's Included"}</h4>
             </div>
-            {hasMore && (
-              <button
-                type="button"
-                onClick={() => {
-                  setIncludedModalItems(itemsList);
-                  setIncludedModalTitle(data.title || "What's Included");
-                }}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline mt-2 self-start cursor-pointer transition-all"
-              >
-                Show more (+{itemsList.length - limit})
-              </button>
-            )}
+            <ul className="space-y-2">
+              {itemsList.map((item, idx) => (
+                <li key={idx} className="flex gap-2 items-start text-[10px] lg:text-[13px]">
+                  <FiCheckCircle className="text-emerald-500 w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         );
       }

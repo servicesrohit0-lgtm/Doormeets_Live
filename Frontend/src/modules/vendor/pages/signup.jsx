@@ -167,11 +167,11 @@ const VendorSignup = () => {
   const brandColor = '#B33A35';
 
   return (
-    <div className="min-h-[100dvh] bg-[#F4F5F8] md:bg-gray-100 flex flex-col justify-start md:justify-center md:py-12 md:px-6 lg:px-8 relative overflow-x-hidden font-['Montserrat']">
-      <div className="w-full max-w-md mx-auto bg-white md:rounded-3xl md:shadow-2xl md:border md:border-gray-100 overflow-hidden flex flex-col min-h-[100dvh] md:min-h-0 relative animate-fade-in">
+    <div className="min-h-[100dvh] bg-[#F4F5F8] md:bg-gray-100 flex flex-col justify-start md:justify-center md:py-12 md:px-6 lg:px-8 relative font-['Montserrat']">
+      <div className="w-full max-w-md mx-auto bg-white md:rounded-3xl md:shadow-2xl md:border md:border-gray-100 flex flex-col min-h-[100dvh] md:min-h-0 relative animate-fade-in">
         
         {/* Top Section: Header Banner with Illustration */}
-        <div className="w-full bg-[#F4F5F8] py-4 px-6 relative flex items-center justify-center select-none border-b border-gray-100">
+        <div className="w-full bg-[#F4F5F8] py-4 px-6 relative flex items-center justify-center select-none border-b border-gray-100 md:rounded-t-3xl">
 
           {/* Illustration */}
           <img
@@ -182,7 +182,7 @@ const VendorSignup = () => {
         </div>
 
         {/* Bottom Section: Form Fields */}
-        <div className="flex-1 bg-white px-7 py-4 flex flex-col justify-between">
+        <div className="flex-1 bg-white px-7 py-4 flex flex-col justify-between md:rounded-b-3xl">
           <div>
             <h2 className="text-xl font-bold text-gray-900 tracking-tight">
               Vendor Registration
@@ -297,7 +297,7 @@ const VendorSignup = () => {
 
                   {/* Dropdown Options Popup */}
                   {isDropdownOpen && (
-                    <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-2xl shadow-xl p-2 max-h-56 overflow-y-auto space-y-1 animate-in fade-in slide-in-from-top-2 duration-150">
+                    <div className="absolute z-[100] left-0 right-0 mt-1 bg-white border border-gray-200 rounded-2xl shadow-2xl p-2 max-h-48 overflow-y-auto space-y-1 touch-pan-y overscroll-contain animate-in fade-in slide-in-from-top-2 duration-150">
                       {loadingProfessions ? (
                         <div className="p-3 text-center text-xs text-gray-400">Loading professions...</div>
                       ) : professions.length === 0 ? (

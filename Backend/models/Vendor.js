@@ -542,34 +542,6 @@ vendorSchema.methods.comparePassword = async function (candidatePassword) {
   return await bcrypt.compare(candidatePassword, this.password);
 };
 
-// Helper function to parse scheduled start time
-function parseScheduledStartTime(scheduledDate, timeStr) {
-  const date = new Date(scheduledDate);
-  if (isNaN(date.getTime())) return new Date();
-  
-  let hours = 0;
-  let minutes = 0;
-  if (typeof timeStr === 'string') {
-    const cleanTime = timeStr.trim().toUpperCase();
-    const isPM = cleanTime.includes('PM');
-    const isAM = cleanTime.includes('AM');
-    let numericTime = cleanTime.replace(/[AP]M/, '').trim();
-    const parts = numericTime.split(':');
-    if (parts.length >= 1) {
-      hours = parseInt(parts[0], 10) || 0;
-    }
-    if (parts.length >= 2) {
-      minutes = parseInt(parts[1], 10) || 0;
-    }
-    if (isPM && hours < 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-  }
-  date.setHours(hours, minutes, 0, 0);
-  return date;
-}
 
 // Static method to update workload status based on active self jobs
 vendorSchema.statics.updateWorkStatus = async function (vendorId) {
@@ -607,7 +579,10 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
     // 2. If scheduled, only busy starting dynamic buffer hours before scheduled time
     if (['accepted', 'assigned', 'confirmed'].includes(status)) {
       if (job.isSelfJob) {
-        const scheduledStart = parseScheduledStartTime(job.scheduledDate, job.timeSlot?.start || job.scheduledTime);
+        // Shared resolver — the local parser turned an instant booking's "Now" into midnight,
+        // so a vendor on an instant job was evaluated against the wrong time entirely.
+        const { resolveWindow } = require('../services/slotAvailabilityService');
+        const scheduledStart = resolveWindow(job.scheduledDate, job.timeSlot, job.scheduledTime).start;
         const busyBufferMs = busyBufferHours * 60 * 60 * 1000;
         const bufferBeforeStart = new Date(scheduledStart.getTime() - busyBufferMs);
         

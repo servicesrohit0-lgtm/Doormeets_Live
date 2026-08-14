@@ -1,32 +1,5 @@
 const axios = require('axios');
 
-function parseScheduledStartTime(scheduledDate, timeStr) {
-  const date = new Date(scheduledDate);
-  if (isNaN(date.getTime())) return new Date();
-  
-  let hours = 0;
-  let minutes = 0;
-  if (typeof timeStr === 'string') {
-    const cleanTime = timeStr.trim().toUpperCase();
-    const isPM = cleanTime.includes('PM');
-    const isAM = cleanTime.includes('AM');
-    let numericTime = cleanTime.replace(/[AP]M/, '').trim();
-    const parts = numericTime.split(':');
-    if (parts.length >= 1) {
-      hours = parseInt(parts[0], 10) || 0;
-    }
-    if (parts.length >= 2) {
-      minutes = parseInt(parts[1], 10) || 0;
-    }
-    if (isPM && hours < 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-  }
-  date.setHours(hours, minutes, 0, 0);
-  return date;
-}
 
 const filterReservedVendors = (vendors, newBookingEndTime) => {
   if (!newBookingEndTime || !vendors || !vendors.length) return vendors;
@@ -168,7 +141,10 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
 
   let newBookingEndTime = null;
   if (filters.scheduledDate && filters.timeSlot?.end) {
-    newBookingEndTime = parseScheduledStartTime(filters.scheduledDate, filters.timeSlot.end);
+    // Shared resolver: an instant booking's timeSlot ("Now" / "45 mins") is not a clock time,
+    // and the old local parser turned it into a ~45-hour block.
+    const { resolveWindow } = require('./slotAvailabilityService');
+    newBookingEndTime = resolveWindow(filters.scheduledDate, filters.timeSlot, filters.scheduledTime).end;
   }
 
   if (!centerLocation || typeof centerLocation.lat !== 'number' || typeof centerLocation.lng !== 'number') {
@@ -363,15 +339,14 @@ const filterConflictVendors = async (vendors, scheduledDate, timeSlot, scheduled
   }
 
   try {
-    const { loadDayContext, isVendorFreeForWindow, parseSlotTime } = require('./slotAvailabilityService');
+    const { loadDayContext, isVendorFreeForWindow, resolveWindow } = require('./slotAvailabilityService');
 
     const vendorIds = vendors.map(v => String(v._id));
     const ctx = await loadDayContext(vendorIds, scheduledDate);
 
-    const requestedStart = parseSlotTime(scheduledDate, timeSlot?.start || scheduledTime);
-    const requestedEnd = timeSlot?.end
-      ? parseSlotTime(scheduledDate, timeSlot.end)
-      : requestedStart;
+    const { start: requestedStart, end: requestedEnd } = resolveWindow(
+      scheduledDate, timeSlot, scheduledTime
+    );
 
     const free = vendors.filter(v => isVendorFreeForWindow(v._id, ctx, requestedStart, requestedEnd));
 

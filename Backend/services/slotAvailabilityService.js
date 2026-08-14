@@ -19,25 +19,88 @@ const ACTIVE_STATUSES = [
   'work_done', 'final_settlement', 'confirmed'
 ];
 
-/** Parse "11:00", "11:00 AM" or "2:30 PM" on a given date into a Date. */
+/**
+ * Parse "11:00", "11:00 AM" or "2:30 PM" on a given date into a Date.
+ * Returns null when the string is not a clock time.
+ *
+ * This used to coerce anything at all into a time, which was actively dangerous because
+ * instant bookings store timeSlot { start: "Now", end: "45 mins" }:
+ *   "Now"     -> parseInt("NOW") = NaN -> 0  -> midnight
+ *   "45 mins" -> parseInt("45 MINS") = 45    -> setHours(45) -> 9 PM the NEXT day
+ * so every instant job looked like a 45-hour block and made the vendor appear busy for two
+ * days in every conflict check. Refusing to parse is what lets callers fall back sanely.
+ */
+const TIME_RE = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i;
+
 const parseSlotTime = (scheduledDate, timeStr) => {
   const date = new Date(scheduledDate);
-  if (isNaN(date.getTime())) return new Date();
+  if (isNaN(date.getTime())) return null;
+  if (typeof timeStr !== 'string') return null;
 
-  let hours = 0;
-  let minutes = 0;
-  if (typeof timeStr === 'string') {
-    const clean = timeStr.trim().toUpperCase();
-    const isPM = clean.includes('PM');
-    const isAM = clean.includes('AM');
-    const parts = clean.replace(/[AP]M/, '').trim().split(':');
-    hours = parseInt(parts[0], 10) || 0;
-    if (parts.length >= 2) minutes = parseInt(parts[1], 10) || 0;
-    if (isPM && hours < 12) hours += 12;
-    else if (isAM && hours === 12) hours = 0;
-  }
+  const match = timeStr.trim().toUpperCase().match(TIME_RE);
+  if (!match) return null;
+
+  let hours = parseInt(match[1], 10);
+  const minutes = match[2] ? parseInt(match[2], 10) : 0;
+  const meridiem = match[3];
+
+  if (Number.isNaN(hours) || hours > 23 || minutes > 59) return null;
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  else if (meridiem === 'AM' && hours === 12) hours = 0;
+  if (hours > 23) return null;
+
   date.setHours(hours, minutes, 0, 0);
   return date;
+};
+
+/**
+ * The real [start, end] a job or request occupies.
+ *
+ * Falls back, in order: the parsed timeSlot, then the parsed scheduledTime, then the
+ * scheduledDate's own time-of-day (which is when an ASAP booking was actually created). An
+ * unparseable or missing end becomes start + DEFAULT_JOB_MINUTES rather than an arbitrary hour.
+ */
+const DEFAULT_JOB_MINUTES = 60;
+
+/**
+ * "45 mins", "2 hrs", "1 hr 30 min" -> minutes. Returns null when it isn't a duration.
+ * An instant booking's timeSlot.end is a duration, not a clock time, so reading it as one is
+ * both more faithful than the flat default and the reason it must never reach parseSlotTime.
+ */
+const DURATION_RE = /(\d+(?:\.\d+)?)\s*(hours|hour|hrs|hr|h|minutes|minute|mins|min|m)\b/gi;
+
+const parseDurationMinutes = (str) => {
+  if (typeof str !== 'string') return null;
+  let minutes = 0;
+  let matched = false;
+  for (const m of str.toLowerCase().matchAll(DURATION_RE)) {
+    const value = parseFloat(m[1]);
+    if (Number.isNaN(value)) continue;
+    matched = true;
+    minutes += m[2].startsWith('h') ? value * 60 : value;
+  }
+  return matched && minutes > 0 ? minutes : null;
+};
+
+const resolveWindow = (scheduledDate, timeSlot, scheduledTime) => {
+  // When nothing parses, the scheduledDate's own time-of-day is the honest answer: for an ASAP
+  // booking that IS the moment it was created. A missing or unusable date falls back to now.
+  const fallbackStart = () => {
+    const d = new Date(scheduledDate);
+    return isNaN(d.getTime()) ? new Date() : d;
+  };
+
+  const start =
+    parseSlotTime(scheduledDate, timeSlot?.start) ||
+    parseSlotTime(scheduledDate, scheduledTime) ||
+    fallbackStart();
+
+  const parsedEnd = parseSlotTime(scheduledDate, timeSlot?.end);
+  // An end before the start means it never parsed as a real clock time for this window.
+  if (parsedEnd && parsedEnd >= start) return { start, end: parsedEnd };
+
+  const durationMinutes = parseDurationMinutes(timeSlot?.end) || DEFAULT_JOB_MINUTES;
+  return { start, end: new Date(start.getTime() + durationMinutes * 60 * 1000) };
 };
 
 const getBusyBufferMs = async () => {
@@ -108,10 +171,9 @@ const isVendorFreeForWindow = (vendorId, ctx, requestedStart, requestedEnd) => {
   const pool = new Set(['OWNER', ...workerIds]);
 
   const conflicting = dayBookings.filter((job) => {
-    const jobStart = parseSlotTime(job.scheduledDate, job.timeSlot?.start || job.scheduledTime);
-    const jobEnd = job.timeSlot?.end
-      ? parseSlotTime(job.scheduledDate, job.timeSlot.end)
-      : jobStart;
+    const { start: jobStart, end: jobEnd } = resolveWindow(
+      job.scheduledDate, job.timeSlot, job.scheduledTime
+    );
     const bufferedJobStart = new Date(jobStart.getTime() - ctx.busyBufferMs);
     return requestedStart <= jobEnd && bufferedJobStart <= requestedEnd;
   });
@@ -139,8 +201,7 @@ const isVendorFreeForWindow = (vendorId, ctx, requestedStart, requestedEnd) => {
 const getFreeVendorsForSlot = async (vendorIds, scheduledDate, timeSlot, scheduledTime) => {
   if (!vendorIds || vendorIds.length === 0) return [];
   const ctx = await loadDayContext(vendorIds, scheduledDate);
-  const start = parseSlotTime(scheduledDate, timeSlot?.start || scheduledTime);
-  const end = timeSlot?.end ? parseSlotTime(scheduledDate, timeSlot.end) : start;
+  const { start, end } = resolveWindow(scheduledDate, timeSlot, scheduledTime);
   return vendorIds.filter((id) => isVendorFreeForWindow(id, ctx, start, end));
 };
 
@@ -163,8 +224,7 @@ const getDaySlotAvailability = async (vendorIds, date, slots) => {
   const ctx = await loadDayContext(vendorIds, date);
 
   return slots.map((slot) => {
-    const start = parseSlotTime(date, slot.start);
-    const end = slot.end ? parseSlotTime(date, slot.end) : start;
+    const { start, end } = resolveWindow(date, slot, slot.start);
     const freeVendorCount = vendorIds.filter((id) =>
       isVendorFreeForWindow(id, ctx, start, end)
     ).length;
@@ -176,6 +236,8 @@ const getDaySlotAvailability = async (vendorIds, date, slots) => {
 module.exports = {
   ACTIVE_STATUSES,
   parseSlotTime,
+  parseDurationMinutes,
+  resolveWindow,
   loadDayContext,
   isVendorFreeForWindow,
   getFreeVendorsForSlot,

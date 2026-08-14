@@ -3,6 +3,7 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
+const { resolvePricingRow } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
 const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
@@ -354,18 +355,9 @@ const getTransactionStats = async (req, res) => {
       bookingsForTaxes.forEach(booking => {
         const sId = booking.serviceId ? booking.serviceId.toString() : '';
         const list = pricingMap[sId] || [];
-        let pricing = null;
-        if (list.length > 0) {
-          if (booking.cityId) {
-            pricing = list.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-          }
-          if (!pricing && booking.brandId) {
-            pricing = list.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-          }
-          if (!pricing) {
-            pricing = list.find(p => !p.cityId && !p.brandId) || list[0];
-          }
-        }
+        // Same zone/variant-aware selection the payout engine uses, so this report reflects
+        // the row the booking was actually settled against.
+        const pricing = resolvePricingRow(list, booking);
 
         const cp = Number(booking.finalAmount || booking.basePrice || 0);
         let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
@@ -565,18 +557,8 @@ const getEarningsBreakdown = async (req, res) => {
 
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
       const list = pricingMap[sId] || [];
-      let pricing = null;
-      if (list.length > 0) {
-        if (booking.cityId) {
-          pricing = list.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-        }
-        if (!pricing && booking.brandId) {
-          pricing = list.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-        }
-        if (!pricing) {
-          pricing = list.find(p => !p.cityId && !p.brandId) || list[0];
-        }
-      }
+      // Same zone/variant-aware selection the payout engine uses.
+      const pricing = resolvePricingRow(list, booking);
 
       // Calculations
       const cp = Number(booking.finalAmount || booking.basePrice || 0);

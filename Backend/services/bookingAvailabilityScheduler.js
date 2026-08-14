@@ -1,32 +1,11 @@
 const Booking = require('../models/Booking');
 const Vendor = require('../models/Vendor');
 
+// Delegates to the single implementation in slotAvailabilityService — see the note there on
+// why "Now" / "45 mins" must not be coerced into clock times. Callers here want only the start.
 function parseScheduledStartTime(scheduledDate, timeStr) {
-  const date = new Date(scheduledDate);
-  if (isNaN(date.getTime())) return new Date();
-
-  let hours = 0;
-  let minutes = 0;
-  if (typeof timeStr === 'string') {
-    const cleanTime = timeStr.trim().toUpperCase();
-    const isPM = cleanTime.includes('PM');
-    const isAM = cleanTime.includes('AM');
-    let numericTime = cleanTime.replace(/[AP]M/, '').trim();
-    const parts = numericTime.split(':');
-    if (parts.length >= 1) {
-      hours = parseInt(parts[0], 10) || 0;
-    }
-    if (parts.length >= 2) {
-      minutes = parseInt(parts[1], 10) || 0;
-    }
-    if (isPM && hours < 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-  }
-  date.setHours(hours, minutes, 0, 0);
-  return date;
+  const { resolveWindow } = require('./slotAvailabilityService');
+  return resolveWindow(scheduledDate, { start: timeStr }, timeStr).start;
 }
 
 class BookingAvailabilityScheduler {

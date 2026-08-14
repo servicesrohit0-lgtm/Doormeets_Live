@@ -233,17 +233,10 @@ const getBookingById = async (req, res) => {
         if (serviceIdStr) {
           const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
           let pricing = null;
-          if (pricings.length > 0) {
-            if (booking.cityId) {
-              pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-            }
-            if (!pricing && booking.brandId) {
-              pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-            }
-            if (!pricing) {
-              pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-            }
-          }
+          // Zone/variant-aware selection, shared with the payout engine and the vendor
+          // pop-up so the fee quoted, charged and paid can never disagree.
+          const { resolvePricingRow } = require('../../utils/pricingResolver');
+          pricing = resolvePricingRow(pricings, booking);
           // Summed across every booked item — must match what acceptBooking actually charges.
           let acceptanceFee = 0;
           try {
@@ -302,32 +295,11 @@ const getBookingById = async (req, res) => {
   }
 };
 
+// Delegates to the single implementation in slotAvailabilityService — see the note there on
+// why "Now" / "45 mins" must not be coerced into clock times. Callers here want only the start.
 function parseScheduledStartTime(scheduledDate, timeStr) {
-  const date = new Date(scheduledDate);
-  if (isNaN(date.getTime())) return new Date();
-
-  let hours = 0;
-  let minutes = 0;
-  if (typeof timeStr === 'string') {
-    const cleanTime = timeStr.trim().toUpperCase();
-    const isPM = cleanTime.includes('PM');
-    const isAM = cleanTime.includes('AM');
-    let numericTime = cleanTime.replace(/[AP]M/, '').trim();
-    const parts = numericTime.split(':');
-    if (parts.length >= 1) {
-      hours = parseInt(parts[0], 10) || 0;
-    }
-    if (parts.length >= 2) {
-      minutes = parseInt(parts[1], 10) || 0;
-    }
-    if (isPM && hours < 12) {
-      hours += 12;
-    } else if (isAM && hours === 12) {
-      hours = 0;
-    }
-  }
-  date.setHours(hours, minutes, 0, 0);
-  return date;
+  const { resolveWindow } = require('../../services/slotAvailabilityService');
+  return resolveWindow(scheduledDate, { start: timeStr }, timeStr).start;
 }
 
 /**

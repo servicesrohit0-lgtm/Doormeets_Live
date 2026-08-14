@@ -1024,17 +1024,10 @@ const createBooking = async (req, res) => {
           const PricingConfig = require('../../models/PricingConfig');
           const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
           let pricing = null;
-          if (pricings.length > 0) {
-            if (booking.cityId) {
-              pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-            }
-            if (!pricing && booking.brandId) {
-              pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-            }
-            if (!pricing) {
-              pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-            }
-          }
+          // Zone/variant-aware selection, shared with the payout engine and the vendor
+          // pop-up so the fee quoted, charged and paid can never disagree.
+          const { resolvePricingRow } = require('../../utils/pricingResolver');
+          pricing = resolvePricingRow(pricings, booking);
           // Summed across every booked item — must match what acceptBooking actually charges.
           let acceptanceFee = 0;
           try {

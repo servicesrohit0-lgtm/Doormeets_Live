@@ -376,7 +376,6 @@ class BookingScheduler {
   async broadcastBookingSearch(bookingId) {
     try {
       const Booking = require('../models/Booking');
-      const Vendor = require('../models/Vendor');
       const Service = require('../models/Service');
       const Category = require('../models/Category');
       const BookingRequest = require('../models/BookingRequest');
@@ -411,65 +410,30 @@ class BookingScheduler {
         finalCategory = await Category.findById(targetCategoryId).select('title minWalletBalance').lean();
       }
 
-      const vendorQuery = {};
-      if (finalCategory) {
-        // Vendors might have category ObjectIds or Titles in their categories array
-        const searchArray = [finalCategory._id.toString(), finalCategory.title];
-        
-        // Include any Group Categories that map to this category
-        const groupCategories = await Category.find({
-          isGroupCategory: true,
-          mappedCategories: finalCategory._id
-        }).select('_id title');
-        
-        groupCategories.forEach(gc => {
-          searchArray.push(gc._id.toString());
-          if (gc.title) searchArray.push(gc.title);
-        });
+      // Eligibility (category / zone / sub-category / brand) comes from the shared
+      // vendorMatchService — the same resolver createBooking and the slot-availability check
+      // use. This used to be a second, hand-maintained copy of the query and had already
+      // drifted (it matched category titles as exact strings where createBooking used a
+      // case-insensitive regex), so the wave re-dispatch could reach a different vendor set
+      // than the original booking did.
+      const { findQualifiedVendorIds } = require('./vendorMatchService');
 
-        // Some vendors have it in 'categories', some in 'service' depending on how they saved their profile
-        vendorQuery.$or = [
-          { categories: { $in: searchArray } },
-          { service: { $in: searchArray } }
-        ];
-      } else {
-        // Fallback to impossible match so we don't broadcast to EVERYONE if category is missing
-        vendorQuery._id = null;
-      }
-      
-      if (booking.isConsultation) {
-        vendorQuery.isConsultant = true;
+      let bookingZone = null;
+      if (booking.zoneId) {
+        bookingZone = { _id: booking.zoneId };
+      } else if (booking.address?.lat && booking.address?.lng) {
+        const { findZoneByLocation } = require('./zoneService');
+        bookingZone = await findZoneByLocation(booking.address.lat, booking.address.lng);
       }
 
-      if (service.subCategoryId) {
-        const subCategoryIdStr = service.subCategoryId.toString();
-        const SubCategory = require('../models/SubCategory');
-        const subCatDoc = await SubCategory.findById(service.subCategoryId).select('title').lean();
-        const subCatSearch = [subCategoryIdStr];
-        if (subCatDoc && subCatDoc.title) {
-          subCatSearch.push(subCatDoc.title);
-        }
-        vendorQuery.subCategories = { $in: subCatSearch };
-      }
-
-      if (booking.brandName) {
-        const brandNames = booking.brandName.split(',').map(b => b.trim()).filter(Boolean);
-        if (brandNames.length > 0) {
-          const Brand = require('../models/Brand');
-          const brandDocs = await Brand.find({ title: { $in: brandNames.map(b => new RegExp(`^${b}$`, 'i')) } }).select('_id title').lean();
-          const brandSearch = [];
-          brandDocs.forEach(b => {
-            brandSearch.push(b._id.toString());
-            brandSearch.push(b.title);
-          });
-          if (brandSearch.length > 0) {
-            vendorQuery.brands = { $in: brandSearch };
-          }
-        }
-      }
-
-      const matchingVendors = await Vendor.find(vendorQuery).select('_id').lean();
-      const qualifiedVendorIds = Array.from(new Set(matchingVendors.map(v => v._id.toString())));
+      const qualifiedVendorIds = await findQualifiedVendorIds({
+        service,
+        category: finalCategory,
+        categoryTitle: finalCategory ? finalCategory.title : null,
+        zone: bookingZone,
+        brandName: booking.brandName,
+        isConsultation: booking.isConsultation
+      });
 
       let nearbyVendors = [];
       if (qualifiedVendorIds.length > 0) {

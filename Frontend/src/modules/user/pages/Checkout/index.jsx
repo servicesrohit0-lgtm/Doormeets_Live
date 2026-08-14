@@ -654,7 +654,10 @@ const Checkout = () => {
         }
 
         // If the backend returns an assigned vendor immediately (rare but possible)
-        if (response.data.vendorId && (response.data.status === 'ACCEPTED' || response.data.status === 'ASSIGNED')) {
+        // Status arrives lowercase from the API; comparing against 'ACCEPTED'/'ASSIGNED'
+        // meant this branch never ran and an already-assigned booking fell through to 'waiting'.
+        const immediateStatus = String(response.data.status || '').toLowerCase();
+        if (response.data.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
           setCurrentStep('accepted');
           setAcceptedVendor({
             ...(response.data.vendorId || {}),

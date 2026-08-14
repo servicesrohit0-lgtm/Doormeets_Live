@@ -687,11 +687,21 @@ const getPublicBrandBySlug = async (req, res) => {
             p.serviceId.toString() === svc._id.toString() &&
             p.variantId && p.variantId.toString() === v._id.toString()
           );
+          // Pricing Matrix is the only source of a variant's price. A variant with no row is
+          // marked unavailable rather than falling back to the Service document's legacy
+          // extraPrice — that fallback let an unpriced variant surface at a stale (or zero) price.
+          const resolvedPrice = variantPricing
+            ? (variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? null)
+            : null;
           return {
             ...v,
-            extraPrice: variantPricing ? (variantPricing.finalCustomerPrice || variantPricing.basePrice) : v.extraPrice
+            extraPrice: Number(resolvedPrice || 0),
+            isPriced: resolvedPrice !== null && resolvedPrice !== undefined,
+            isActive: v.isActive !== false && resolvedPrice !== null && resolvedPrice !== undefined
           };
         });
+        // Unpriced variants are never offered to a customer.
+        resolvedVariants = resolvedVariants.filter(v => v.isPriced);
       }
 
       let cheapestPrice = 0;
@@ -2119,9 +2129,10 @@ const getPublicServiceDynamicDetails = async (req, res) => {
 
     let resolvedVariants = [];
     if (Array.isArray(resolvedService.variants)) {
-      // Exact zone match only — no city/Global/any-zone fallback. If nothing is configured for
-      // this exact zone, fall back to the variant's own default extraPrice on the Service
-      // document itself (not another zone's PricingConfig row — that would be a cross-zone leak).
+      // Exact zone match only — never another zone's row (that would be a cross-zone price
+      // leak), and no fallback to the Service document's legacy extraPrice. Pricing Matrix is
+      // the single source of a variant's price, so a variant with no row for this zone is not
+      // offered at all rather than being shown at a stale or zero price.
       resolvedVariants = resolvedService.variants.map(v => {
         let variantPricing = null;
         if (targetZoneId) {
@@ -2130,12 +2141,19 @@ const getPublicServiceDynamicDetails = async (req, res) => {
             p.zoneId && p.zoneId.toString() === targetZoneId.toString()
           );
         }
-        const resolvedPrice = variantPricing ? (variantPricing.customerPrice ?? variantPricing.finalCustomerPrice ?? variantPricing.basePrice) : (v.extraPrice || 0);
+        const resolvedPrice = variantPricing
+          ? (variantPricing.customerPrice ?? variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? null)
+          : null;
         return {
           ...v,
-          extraPrice: Number(resolvedPrice || 0)
+          extraPrice: Number(resolvedPrice || 0),
+          isPriced: resolvedPrice !== null && resolvedPrice !== undefined
         };
-      });
+      }).filter(v => v.isPriced);
+
+      if (resolvedVariants.length !== resolvedService.variants.length) {
+        console.warn(`[Catalog] Service ${resolvedService._id}: ${resolvedService.variants.length - resolvedVariants.length} variant(s) hidden — no Pricing Matrix row for zone ${targetZoneId || 'unresolved'}.`);
+      }
       resolvedService.variants = resolvedVariants;
     }
 

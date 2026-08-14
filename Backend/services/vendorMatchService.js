@@ -57,12 +57,30 @@ const findQualifiedVendorIds = async ({
     vendorQuery.isConsultant = true;
   }
 
+  // Sub-category and brand are NARROWING filters, not requirements. A vendor who has the
+  // category assigned but left sub-categories (or brands) unselected is opting into all of
+  // them — the same "empty = no restriction" convention this codebase uses for Category.zoneIds
+  // and PromoCode.zoneIds.
+  //
+  // Previously these were plain `{ $in: [...] }` requirements, so a vendor assigned a category
+  // with no sub-categories ticked matched NOTHING and silently received zero bookings.
+  const unrestrictedOr = (field, values) => ({
+    $or: [
+      { [field]: { $in: values } },
+      { [field]: { $size: 0 } },
+      { [field]: { $exists: false } }
+    ]
+  });
+
   if (service?.subCategoryId) {
     const SubCategory = require('../models/SubCategory');
     const subCatDoc = await SubCategory.findById(service.subCategoryId).select('title').lean();
     const subCatSearch = [service.subCategoryId.toString()];
-    if (subCatDoc && subCatDoc.title) subCatSearch.push(subCatDoc.title);
-    vendorQuery.subCategories = { $in: subCatSearch };
+    if (subCatDoc && subCatDoc.title) {
+      subCatSearch.push(subCatDoc.title);
+      subCatSearch.push(new RegExp(`^${subCatDoc.title.trim()}$`, 'i'));
+    }
+    vendorQuery.$and.push(unrestrictedOr('subCategories', subCatSearch));
   }
 
   if (brandName) {
@@ -79,7 +97,7 @@ const findQualifiedVendorIds = async ({
         brandSearch.push(b.title);
       });
       if (brandSearch.length > 0) {
-        vendorQuery.$and.push({ brands: { $in: brandSearch } });
+        vendorQuery.$and.push(unrestrictedOr('brands', brandSearch));
       }
     }
   }

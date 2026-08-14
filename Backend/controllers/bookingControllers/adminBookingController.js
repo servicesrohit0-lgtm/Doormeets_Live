@@ -40,7 +40,11 @@ const getAllBookings = async (req, res) => {
       ];
 
     } else if (status) {
-      query.status = { $regex: new RegExp(`^${status}$`, 'i') };
+      // Booking status is stored lowercase snake_case everywhere (see utils/constants.js
+      // BOOKING_STATUS). Normalise the incoming value and match exactly, so this can use the
+      // `status` index — the previous case-insensitive $regex forced a collection scan and
+      // existed only to paper over callers sending 'CANCELLED' instead of 'cancelled'.
+      query.status = String(status).trim().toLowerCase().replace(/\s+/g, '_');
     }
 
     if (paymentStatus) query.paymentStatus = paymentStatus;
@@ -54,12 +58,17 @@ const getAllBookings = async (req, res) => {
       if (endDate) query.scheduledDate.$lte = new Date(endDate);
     }
 
-    // Search by booking number or service name
+    // Search by booking number or service name.
+    // Pushed into $and rather than assigned to query.$or: the `manual` branches above already
+    // set a top-level $or, and assigning here would silently replace it — turning a filtered
+    // manual-assignment queue into a search across every booking.
     if (search) {
-      query.$or = [
-        { bookingNumber: { $regex: search, $options: 'i' } },
-        { serviceName: { $regex: search, $options: 'i' } }
-      ];
+      query.$and = (query.$and || []).concat([{
+        $or: [
+          { bookingNumber: { $regex: search, $options: 'i' } },
+          { serviceName: { $regex: search, $options: 'i' } }
+        ]
+      }]);
     }
 
     // Zone scoping — this admin-facing manual-assign queue had zero zone filtering before,
@@ -347,7 +356,12 @@ const cancelBooking = async (req, res) => {
       }
     }
 
-    // Notify user of the status change via socket
+    // Notify everyone attached to this booking of the status change.
+    //
+    // The vendor half of this used to be missing entirely: an admin cancelling a job a vendor
+    // had already accepted told only the customer, so the vendor kept the job on their board and
+    // could travel to the address for work that no longer existed. Mirrors the user-cancel path
+    // in userBookingController.js.
     try {
       const io = req.app.get('io');
       if (io) {
@@ -356,9 +370,92 @@ const cancelBooking = async (req, res) => {
           status: booking.status,
           message: isPendingAdmin ? 'Currently no vendor online.' : 'Booking cancelled by admin.'
         });
+
+        const cancelPayload = {
+          bookingId: booking._id.toString(),
+          bookingNumber: booking.bookingNumber,
+          message: `Booking #${booking.bookingNumber} has been cancelled by admin.`
+        };
+
+        if (booking.vendorId) {
+          io.to(`vendor_${booking.vendorId}`).emit('booking_cancelled', cancelPayload);
+          io.to(`vendor_${booking.vendorId}`).emit('booking_updated', {
+            bookingId: booking._id.toString(),
+            status: booking.status
+          });
+        }
+
+        if (booking.workerId) {
+          io.to(`worker_${booking.workerId}`).emit('booking_cancelled', {
+            ...cancelPayload,
+            message: `Job #${booking.bookingNumber} has been cancelled by admin.`
+          });
+          io.to(`worker_${booking.workerId}`).emit('booking_updated', {
+            bookingId: booking._id.toString(),
+            status: booking.status
+          });
+        }
+
+        // Clear it from the board of every vendor who was offered it but hadn't accepted.
+        (booking.notifiedVendors || []).forEach(vId => {
+          io.to(`vendor_${vId}`).emit('booking_cancelled', cancelPayload);
+          io.to(`vendor_${vId}`).emit('removeVendorBooking', { id: booking._id.toString() });
+        });
       }
     } catch (socketErr) {
       console.error('[AdminCancel] Socket notification error:', socketErr);
+    }
+
+    // Push/in-app notification for the assigned vendor and worker — a socket event only reaches
+    // them if the app is open.
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      const reasonSuffix = cancellationReason ? ` Reason: ${cancellationReason}` : '';
+
+      if (booking.vendorId) {
+        await createNotification({
+          vendorId: booking.vendorId,
+          type: 'booking_cancelled',
+          title: 'Booking Cancelled',
+          message: `Booking ${booking.bookingNumber} has been cancelled by admin.${reasonSuffix}`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: {
+            type: 'booking_cancelled',
+            bookingId: booking._id.toString(),
+            link: `/vendor/booking/${booking._id}`
+          }
+        });
+      }
+
+      if (booking.workerId) {
+        await createNotification({
+          workerId: booking.workerId,
+          type: 'booking_cancelled',
+          title: 'Job Cancelled',
+          message: `Job ${booking.bookingNumber} has been cancelled by admin.${reasonSuffix}`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: {
+            type: 'booking_cancelled',
+            bookingId: booking._id.toString(),
+            link: `/worker/booking/${booking._id}`
+          }
+        });
+      }
+    } catch (notifyErr) {
+      console.error('[AdminCancel] Vendor/worker notification error:', notifyErr);
+    }
+
+    // Expire any outstanding vendor offers so the job can't still be accepted after cancellation.
+    try {
+      const BookingRequest = require('../../models/BookingRequest');
+      await BookingRequest.updateMany(
+        { bookingId: booking._id, status: { $in: ['PENDING', 'VIEWED'] } },
+        { $set: { status: 'EXPIRED' } }
+      );
+    } catch (brErr) {
+      console.error('[AdminCancel] Failed to expire BookingRequests:', brErr);
     }
 
     // ── Update Vendor Performance Stats & Availability ──

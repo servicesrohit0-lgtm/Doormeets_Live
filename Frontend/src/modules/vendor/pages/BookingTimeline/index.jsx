@@ -396,7 +396,7 @@ const BookingTimeline = () => {
       icon: FiCheckCircle,
       action: (() => {
         const isPaid = ['success', 'paid', 'completed'].includes(booking?.paymentStatus?.toLowerCase());
-        if (booking?.status === 'completed' || booking?.status === 'COMPLETED') return null;
+        if (String(booking?.status || '').toLowerCase() === 'completed') return null;
 
         if (isPaid && currentStage === 7) {
           return async () => {

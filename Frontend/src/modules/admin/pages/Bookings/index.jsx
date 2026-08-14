@@ -25,6 +25,34 @@ const Bookings = () => {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [openMenuId, setOpenMenuId] = useState(null);
+  // Cancel-from-list state. Admin support staff cancel on a phone call, so the action needs to
+  // be reachable straight from the list instead of only inside a booking's detail page.
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancelBooking = async () => {
+    if (!cancelReason.trim()) {
+      toast.error('Please enter a cancellation reason');
+      return;
+    }
+    try {
+      setCancelling(true);
+      const res = await adminBookingService.cancelBooking(cancelTarget._id, cancelReason.trim());
+      if (res.success) {
+        toast.success('Booking cancelled');
+        setCancelTarget(null);
+        setCancelReason('');
+        fetchData();
+      } else {
+        toast.error(res.message || 'Failed to cancel booking');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Failed to cancel booking');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   // Filters
   const [search, setSearch] = useState('');
@@ -67,7 +95,9 @@ const Bookings = () => {
         endDate
       };
       if (statusFilter !== 'All Status') {
-        params.status = statusFilter.toUpperCase().replace(' ', '_');
+        // Booking status is lowercase snake_case everywhere (BOOKING_STATUS in the API's
+        // utils/constants.js). Send it in that one format.
+        params.status = statusFilter.trim().toLowerCase().replace(/\s+/g, '_');
       }
 
       // 2. Fetch bookings and stats in parallel for faster page load
@@ -309,6 +339,19 @@ const Bookings = () => {
                               <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                               Copy Booking ID
                             </button>
+                            {booking.status !== 'cancelled' && booking.status !== 'completed' && (
+                              <button
+                                onClick={() => {
+                                  setCancelTarget(booking);
+                                  setCancelReason('');
+                                  setOpenMenuId(null);
+                                }}
+                                className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors border-t border-gray-100"
+                              >
+                                <FiXCircle className="w-3.5 h-3.5" />
+                                Cancel Booking
+                              </button>
+                            )}
                           </div>
                         </>
                       )}
@@ -343,6 +386,46 @@ const Bookings = () => {
           </div>
         )}
       </div>
+
+      {/* Cancel confirmation. Reason is required — it is written to the booking and shown to the
+          vendor in their cancellation notification. */}
+      {cancelTarget && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-bold text-gray-800">Cancel Booking</h3>
+            <p className="text-xs text-gray-500">
+              Cancel <span className="font-bold text-gray-700">#{cancelTarget.bookingNumber || cancelTarget._id}</span>?
+              {cancelTarget.vendorId && ' The assigned vendor will be notified and freed up.'}
+              {' '}Any payment, wallet balance and loyalty points are refunded automatically.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-gray-600 mb-1">Reason for cancellation</label>
+              <textarea
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="e.g. Customer called support and asked to cancel"
+                className="w-full border border-gray-200 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-red-500/20 focus:border-red-500 outline-none min-h-[90px]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 text-xs font-semibold pt-1">
+              <button
+                onClick={() => { setCancelTarget(null); setCancelReason(''); }}
+                className="px-4 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
+                disabled={cancelling}
+              >
+                No, Keep it
+              </button>
+              <button
+                onClick={handleCancelBooking}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-60"
+                disabled={cancelling}
+              >
+                {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 };

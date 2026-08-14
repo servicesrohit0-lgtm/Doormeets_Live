@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { getRedis, isRedisConnected } = require('../services/redisService');
 const Token = require('../models/Token'); // Fallback model
 const { TOKEN_TYPES } = require('./constants'); // Need to ensure constants file is reachable or define types here
-const { DEFAULT_OTP, isDefaultOtpEnabled } = require('./otpMode');
+const { DEFAULT_OTP, isDefaultOtpEnabled, isOtpBypassPhone, isGlobalOtpBypass } = require('./otpMode');
 // Note: imports might need adjustment based on directory structure. 
 // constants is in ../utils/constants.js usually, but this file is in utils/ so ./constants
 
@@ -104,10 +104,22 @@ const storeOTP = async (phone, otpHash) => {
 const verifyOTP = async (phone, plainOtp) => {
   console.log(`[OTP] Verifying OTP for phone: ${phone}`);
 
-  // Fixed development OTP. Never active in production, and never tied to a specific
-  // phone number -- a per-number exemption is an unauthenticated login for that account.
+  // Fixed development OTP, everywhere, when explicitly enabled outside production.
   if (isDefaultOtpEnabled() && plainOtp === DEFAULT_OTP) {
     console.log(`[OTP] Default OTP accepted (non-production) for ${phone}`);
+    return { success: true };
+  }
+
+  // Explicitly allowlisted demo/QA numbers may use the fixed OTP even on production.
+  // Scoped to the numbers in OTP_TEST_PHONES only — never platform-wide, which is what the
+  // original hardcoded bypass amounted to. Logged at error level so it is impossible to leave
+  // enabled unnoticed in a live log.
+  if (isOtpBypassPhone(phone) && plainOtp === DEFAULT_OTP) {
+    if (isGlobalOtpBypass()) {
+      console.error(`[OTP][SECURITY] Fixed OTP accepted for ${phone} — OTP_TEST_PHONES='*' accepts it for EVERY account. Remove '*' to disable.`);
+    } else {
+      console.error(`[OTP][SECURITY] Fixed-OTP bypass used for allowlisted number ${phone}. Remove it from OTP_TEST_PHONES when no longer needed.`);
+    }
     return { success: true };
   }
 

@@ -131,6 +131,25 @@ if (process.env.NODE_ENV === 'development') {
 // Rate limiting
 app.use('/api', rateLimiter);
 
+// Announce platform-wide fixed-OTP mode at startup. This is an intentional setting, but it
+// should never be in effect without being obvious in the logs.
+try {
+  const { isGlobalOtpBypass, DEFAULT_OTP } = require('./utils/otpMode');
+  if (isGlobalOtpBypass()) {
+    console.error([
+      '',
+      '='.repeat(72),
+      '  FIXED OTP IS ACTIVE FOR ALL ACCOUNTS',
+      `  OTP_TEST_PHONES='*' — OTP ${DEFAULT_OTP} signs in as ANY phone number.`,
+      "  Remove '*' from OTP_TEST_PHONES to disable.",
+      '='.repeat(72),
+      ''
+    ].join('\n'));
+  }
+} catch (otpWarnErr) {
+  console.error('Could not evaluate OTP bypass mode:', otpWarnErr.message);
+}
+
 // Health check route
 app.get('/health', (req, res) => {
   let pushNotifications = { ready: false, error: 'firebase service unavailable' };

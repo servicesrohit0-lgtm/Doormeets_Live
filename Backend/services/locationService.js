@@ -137,9 +137,17 @@ const _buildVendorQuery = (filters = {}) => {
 
   if (serviceCategory) {
     const categoryRegex = new RegExp(`^${serviceCategory}$`, 'i');
-    baseQuery.$or = [
-      { categories: { $in: [categoryRegex] } },
-      { service: { $in: [categoryRegex] } }
+    // Composed under $and, not as a bare $or. findNearbyVendors adds its own zone $or to this
+    // query object, and a second top-level $or key would silently overwrite this one —
+    // dropping the category restriction entirely.
+    baseQuery.$and = [
+      ...(baseQuery.$and || []),
+      {
+        $or: [
+          { categories: { $in: [categoryRegex] } },
+          { service: { $in: [categoryRegex] } }
+        ]
+      }
     ];
   }
 
@@ -186,11 +194,19 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
     console.log(`[LocationService] Booking location matches Zone: ${matchedZone.name} (${matchedZone._id})`);
 
     const baseQuery = _buildVendorQuery(filters);
+    // A vendor serves this zone via either the legacy single zoneId or the multi-zone zoneIds
+    // array. Added to $and so it composes with any category $or the base query already set,
+    // instead of replacing it.
     const zoneQuery = {
       ...baseQuery,
-      $or: [
-        { zoneId: matchedZone._id },
-        { zoneIds: matchedZone._id }
+      $and: [
+        ...(baseQuery.$and || []),
+        {
+          $or: [
+            { zoneId: matchedZone._id },
+            { zoneIds: matchedZone._id }
+          ]
+        }
       ]
     };
 

@@ -431,8 +431,24 @@ const acceptBooking = async (req, res) => {
     // other vendor's acceptance. The filter (`vendorId: null`, status still in allowedStatuses)
     // guarantees only the first request to reach MongoDB actually claims it; every other
     // concurrent request gets `null` back and is correctly told the job is already taken.
+    //
+    // The filter matches a booking that is EITHER unclaimed (`vendorId: null` — the normal
+    // broadcast case) OR already pre-assigned to this same vendor. That second case is what an
+    // admin manual assignment produces: assignVendor sets booking.vendorId to the chosen vendor
+    // and status to 'requested' before the vendor has responded. With a strict `vendorId: null`
+    // filter that booking could never be claimed, so every admin-assigned job failed here and
+    // told the vendor it had "already been accepted by another vendor" — while no one had
+    // accepted it at all.
+    //
+    // Race safety is unchanged: another vendor's id matches neither branch, and the status
+    // moves out of allowedStatuses on the first successful claim, so a double-tap from the same
+    // vendor cannot claim (or charge an acceptance fee) twice.
     const claimResult = await Booking.findOneAndUpdate(
-      { _id: id, vendorId: null, status: { $in: allowedStatuses } },
+      {
+        _id: id,
+        status: { $in: allowedStatuses },
+        $or: [{ vendorId: null }, { vendorId: vendorId }]
+      },
       { $set: { vendorId, status: statusToSet } },
       { new: false }
     );

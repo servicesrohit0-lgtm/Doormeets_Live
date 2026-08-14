@@ -503,8 +503,27 @@ const getEarningsBreakdown = async (req, res) => {
           serviceCategory: booking.serviceCategory || 'Service',
           customerPay: bill.grandTotal,
           vendorPayoutBase: parseFloat(((bill.vendorServiceEarning || 0) + (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0) + (bill.platformCommissionAmount || 0) + (bill.levelCommissionAmount || 0)).toFixed(2)),
-          adminGrossShare: bill.adminMarginGross || 0,
-          adminTaxableEarning: bill.adminMarginNet || 0,
+
+          // What the platform actually keeps of this booking: grandTotal − vendorTotalEarning.
+          //
+          // This used to read bill.adminMarginGross, which is only the margin on the SERVICE
+          // lines. It excludes the platform's share of parts (grandTotal includes parts, but
+          // the vendor is paid only partsPayoutPercentage of them), visiting charges, transport
+          // and the platform half of any instant-booking fee. On a booking made largely of
+          // parts and charges that produced a ₹0 admin margin next to a large Customer Pay,
+          // because the two columns were measured on different bases.
+          adminGrossShare: bill.companyRevenue !== undefined && bill.companyRevenue !== null
+            ? bill.companyRevenue
+            : (bill.adminMarginGross || 0),
+
+          // Net of the platform's own GST. Only the service-line margin carries that GST
+          // (adminMarginGst); parts GST is charged to the customer and accounted separately in
+          // partsGST, so it is not deducted again here.
+          adminTaxableEarning: parseFloat((
+            (bill.companyRevenue !== undefined && bill.companyRevenue !== null
+              ? bill.companyRevenue
+              : (bill.adminMarginGross || 0)) - (bill.adminMarginGst || 0)
+          ).toFixed(2)),
 
           // Taxes
           platformGstAmount: bill.adminMarginGst || 0,

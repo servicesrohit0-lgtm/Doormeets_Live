@@ -15,8 +15,8 @@ const RATE_LIMIT_WINDOW = parseInt(process.env.OTP_RATE_WINDOW) || 600;
 /**
  * Generate 6-digit OTP
  */
-const generateOTP = () => {
-  if (isDefaultOtpEnabled()) {
+const generateOTP = (phone = null) => {
+  if (isDefaultOtpEnabled() || (phone && isOtpBypassPhone(phone))) {
     return DEFAULT_OTP;
   }
   return crypto.randomInt(100000, 1000000).toString();

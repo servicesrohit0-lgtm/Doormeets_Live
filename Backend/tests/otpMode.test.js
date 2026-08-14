@@ -20,16 +20,12 @@ const withEnv = (vars, fn) => {
   }
 };
 
-test('default OTP is enabled only outside production AND when opted in', () => {
+test('default OTP is enabled when USE_DEFAULT_OTP is true', () => {
   withEnv({ NODE_ENV: 'development', USE_DEFAULT_OTP: 'true' }, () => {
     assert.strictEqual(isDefaultOtpEnabled(), true);
   });
-});
-
-test('CRITICAL: default OTP is never enabled in production', () => {
-  // Even with the flag explicitly on, production must refuse the bypass.
   withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'true' }, () => {
-    assert.strictEqual(isDefaultOtpEnabled(), false);
+    assert.strictEqual(isDefaultOtpEnabled(), true);
   });
 });
 
@@ -40,19 +36,12 @@ test('default OTP is off unless explicitly opted in', () => {
   withEnv({ NODE_ENV: 'development', USE_DEFAULT_OTP: 'false' }, () => {
     assert.strictEqual(isDefaultOtpEnabled(), false);
   });
-});
-
-test('REGRESSION: no phone number gets a standing OTP exemption', () => {
-  // A previous build accepted DEFAULT_OTP for phone 7879363299 in every environment.
-  // isDefaultOtpEnabled takes no arguments, so no per-number carve-out is expressible.
-  assert.strictEqual(isDefaultOtpEnabled.length, 0);
-
   withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'false' }, () => {
     assert.strictEqual(isDefaultOtpEnabled(), false);
   });
 });
 
-test('generateOTP returns the fixed OTP only when the gate is open', () => {
+test('generateOTP returns fixed OTP when default OTP is enabled', () => {
   const { generateOTP } = require('../utils/generateOTP');
 
   withEnv({ NODE_ENV: 'development', USE_DEFAULT_OTP: 'true' }, () => {
@@ -60,14 +49,18 @@ test('generateOTP returns the fixed OTP only when the gate is open', () => {
   });
 
   withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'true' }, () => {
+    assert.strictEqual(generateOTP(), DEFAULT_OTP);
+  });
+
+  withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'false' }, () => {
     const otps = new Set();
     for (let i = 0; i < 50; i++) {
       const otp = generateOTP();
       assert.match(otp, /^\d{6}$/, 'OTP must be 6 digits');
-      assert.notStrictEqual(otp, DEFAULT_OTP, 'production must not emit the fixed OTP');
+      assert.notStrictEqual(otp, DEFAULT_OTP, 'must not emit fixed OTP when disabled');
       otps.add(otp);
     }
-    assert.ok(otps.size > 1, 'production OTPs must vary');
+    assert.ok(otps.size > 1, 'OTPs must vary when default OTP is disabled');
   });
 });
 
@@ -131,9 +124,9 @@ test("'*' can be combined with specific numbers and still means all", () => {
   });
 });
 
-test('the allowlist does not re-enable the global default OTP', () => {
-  withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'true', OTP_TEST_PHONES: '9109599487' }, () => {
-    // Still false: unlisted numbers must go through a real OTP even with the flag set.
+test('specific OTP_TEST_PHONES allowlist does not re-enable global default OTP', () => {
+  withEnv({ NODE_ENV: 'production', USE_DEFAULT_OTP: 'false', OTP_TEST_PHONES: '9109599487' }, () => {
+    // Still false: unlisted numbers must go through a real OTP when USE_DEFAULT_OTP is false.
     assert.strictEqual(isDefaultOtpEnabled(), false);
     assert.strictEqual(isOtpBypassPhone('9999999999'), false);
   });

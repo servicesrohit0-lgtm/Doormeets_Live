@@ -15,7 +15,11 @@ const PendingApproval = () => {
   const brandColor = '#B33A35';
 
   useEffect(() => {
+    let hasNotified = false;
+
     const checkStatus = async () => {
+      if (hasNotified) return;
+
       let vendorId = sessionStorage.getItem('pendingVendorId');
       if (!vendorId) {
         try {
@@ -29,9 +33,13 @@ const PendingApproval = () => {
         const response = await getRegistrationStatus(vendorId);
         if (response.success && response.vendor) {
           const status = response.vendor.approvalStatus?.toLowerCase();
-          if (status === 'approved') {
+          if (status === 'approved' && !hasNotified) {
+            hasNotified = true;
             const toast = (await import('react-hot-toast')).toast;
-            toast.success('🎉 Your account has been approved by Admin! Please complete training.', { duration: 6000 });
+            toast.success('🎉 Your account has been approved by Admin! Please complete training.', {
+              id: 'vendor-approval-notification',
+              duration: 6000
+            });
             navigate('/vendor/verification');
           }
         }
@@ -50,8 +58,14 @@ const PendingApproval = () => {
     localStorage.removeItem('vendorAccessToken');
     localStorage.removeItem('vendorRefreshToken');
     localStorage.removeItem('vendorData');
+    localStorage.removeItem('role');
+
+    sessionStorage.removeItem('vendorAccessToken');
+    sessionStorage.removeItem('vendorRefreshToken');
+    sessionStorage.removeItem('vendorData');
     sessionStorage.removeItem('pendingVendorId');
-    navigate('/vendor/login');
+    
+    window.location.href = '/vendor/login';
   };
 
   return (

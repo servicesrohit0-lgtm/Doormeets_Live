@@ -489,6 +489,14 @@ const Profile = () => {
               localStorage.removeItem('workerData');
               localStorage.removeItem('role');
               
+              sessionStorage.removeItem('vendorAccessToken');
+              sessionStorage.removeItem('vendorRefreshToken');
+              sessionStorage.removeItem('vendorData');
+              sessionStorage.removeItem('workerAccessToken');
+              sessionStorage.removeItem('workerRefreshToken');
+              sessionStorage.removeItem('workerData');
+              sessionStorage.removeItem('pendingVendorId');
+              
               // Call API in background (non-blocking)
               if (isWorker) {
                 workerAuthService.logout().catch(err => console.error('Background logout error:', err));
@@ -497,7 +505,7 @@ const Profile = () => {
               }
               
               toast.success('Logged out successfully');
-              navigate('/vendor/login');
+              window.location.href = isWorker ? '/worker/login' : '/vendor/login';
             }}
             className="w-full font-bold py-2.5 md:py-3 rounded-md active:scale-98 transition-all text-white flex items-center justify-center gap-2 text-xs md:text-sm"
             style={{

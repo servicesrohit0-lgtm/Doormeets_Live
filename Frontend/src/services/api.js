@@ -239,6 +239,8 @@ export const handleLogout = (role = null) => {
 
   if (role === 'vendor') {
     clearTokens('vendor');
+    sessionStorage.removeItem('pendingVendorId');
+    localStorage.removeItem('role');
     if (window.location.pathname !== '/vendor/login') {
       window.location.href = '/vendor/login';
     }

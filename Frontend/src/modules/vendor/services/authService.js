@@ -96,21 +96,31 @@ export const login = async (credentials) => {
  * @returns {Promise<boolean>} Success status
  */
 export const logout = async () => {
-  try {
-    const response = await api.post('/vendors/auth/logout');
-
-    // Clear tokens
+  const clearVendorTokens = () => {
     localStorage.removeItem('vendorAccessToken');
     localStorage.removeItem('vendorRefreshToken');
     localStorage.removeItem('vendorData');
+    localStorage.removeItem('workerAccessToken');
+    localStorage.removeItem('workerRefreshToken');
+    localStorage.removeItem('workerData');
+    localStorage.removeItem('role');
 
+    sessionStorage.removeItem('vendorAccessToken');
+    sessionStorage.removeItem('vendorRefreshToken');
+    sessionStorage.removeItem('vendorData');
+    sessionStorage.removeItem('workerAccessToken');
+    sessionStorage.removeItem('workerRefreshToken');
+    sessionStorage.removeItem('workerData');
+    sessionStorage.removeItem('pendingVendorId');
+  };
+
+  try {
+    const response = await api.post('/vendors/auth/logout');
+    clearVendorTokens();
     return response.data;
   } catch (error) {
     console.error('Error logging out:', error);
-    // Clear tokens anyway
-    localStorage.removeItem('vendorAccessToken');
-    localStorage.removeItem('vendorRefreshToken');
-    localStorage.removeItem('vendorData');
+    clearVendorTokens();
     throw error;
   }
 };

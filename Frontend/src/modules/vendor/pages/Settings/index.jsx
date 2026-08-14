@@ -85,29 +85,36 @@ const Settings = () => {
 
   const handleLogout = async () => {
     const isWorker = localStorage.getItem('role') === 'worker' || window.location.pathname.startsWith('/worker');
+    const clearAll = () => {
+      localStorage.removeItem('vendorAccessToken');
+      localStorage.removeItem('vendorRefreshToken');
+      localStorage.removeItem('vendorData');
+      localStorage.removeItem('workerAccessToken');
+      localStorage.removeItem('workerRefreshToken');
+      localStorage.removeItem('workerData');
+      localStorage.removeItem('role');
+
+      sessionStorage.removeItem('vendorAccessToken');
+      sessionStorage.removeItem('vendorRefreshToken');
+      sessionStorage.removeItem('vendorData');
+      sessionStorage.removeItem('workerAccessToken');
+      sessionStorage.removeItem('workerRefreshToken');
+      sessionStorage.removeItem('workerData');
+      sessionStorage.removeItem('pendingVendorId');
+    };
+
     try {
       if (isWorker) {
         await workerAuthService.logout();
       } else {
         await vendorAuthService.logout();
       }
-      localStorage.removeItem('role');
-      toast.success('Logged out successfully');
-      navigate('/vendor/login');
     } catch (error) {
-      // Even if API call fails, clear local storage
-      if (isWorker) {
-        localStorage.removeItem('workerAccessToken');
-        localStorage.removeItem('workerRefreshToken');
-        localStorage.removeItem('workerData');
-      } else {
-        localStorage.removeItem('vendorAccessToken');
-        localStorage.removeItem('vendorRefreshToken');
-        localStorage.removeItem('vendorData');
-      }
-      localStorage.removeItem('role');
+      console.error('Logout error:', error);
+    } finally {
+      clearAll();
       toast.success('Logged out successfully');
-      navigate('/vendor/login');
+      window.location.href = isWorker ? '/worker/login' : '/vendor/login';
     }
   };
 

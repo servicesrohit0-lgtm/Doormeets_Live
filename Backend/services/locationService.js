@@ -216,6 +216,36 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
 
     console.log(`[LocationService] Found ${zoneVendors.length} vendors in Zone ${matchedZone.name}`);
 
+    // Zero vendors here is the single most common reason a booking silently lands in
+    // pending_admin, and the count above doesn't say WHICH gate removed them. Re-check each
+    // gate independently against the same candidate set so the log names the actual cause.
+    // Only runs on the failure path, so it costs nothing in the normal case.
+    if (zoneVendors.length === 0) {
+      try {
+        const candidateFilter = filters._id ? { _id: filters._id } : {};
+        const inZone = { $or: [{ zoneId: matchedZone._id }, { zoneIds: matchedZone._id }] };
+        const { VENDOR_STATUS } = require('../utils/constants');
+
+        const [total, zoned, approved, active, online, available] = await Promise.all([
+          Vendor.countDocuments(candidateFilter),
+          Vendor.countDocuments({ ...candidateFilter, ...inZone }),
+          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED }),
+          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true }),
+          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true, isOnline: true }),
+          Vendor.countDocuments({ ...candidateFilter, ...inZone, approvalStatus: VENDOR_STATUS.APPROVED, isActive: true, isOnline: true, availability: 'AVAILABLE' })
+        ]);
+
+        console.warn(
+          `[LocationService] NO VENDORS for zone "${matchedZone.name}". Where they were lost: ` +
+          `eligible(category/subcategory/brand)=${total} → inZone=${zoned} → approved=${approved} → ` +
+          `active=${active} → online=${online} → available=${available}. ` +
+          `The first number that drops to 0 is the reason.`
+        );
+      } catch (diagErr) {
+        console.error('[LocationService] Vendor availability diagnostic failed:', diagErr);
+      }
+    }
+
     // Calculate distance for sorting and tracking reference
     zoneVendors = zoneVendors.map(vendor => {
       let distance = null;

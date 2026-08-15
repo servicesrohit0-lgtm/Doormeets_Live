@@ -28,6 +28,7 @@ import {
   FiLogOut,
   FiGift,
   FiShield,
+  FiMessageCircle,
   FiZap,
   FiCheckCircle,
   FiMoon,
@@ -501,6 +502,11 @@ const Account = () => {
                     icon={FiHeadphones}
                     label="Help & Support"
                     onClick={() => navigate('/user/help-support')}
+                  />
+                  <MenuItem
+                    icon={FiMessageCircle}
+                    label="Support Tickets"
+                    onClick={() => navigate('/user/support-tickets')}
                   />
                   <MenuItem
                     icon={FiShield}

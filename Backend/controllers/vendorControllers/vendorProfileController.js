@@ -155,7 +155,7 @@ const updateProfile = async (req, res) => {
     }
 
     const vendorId = req.user.id;
-    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod } = req.body;
+    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin } = req.body;
 
     console.log('Update Vendor Profile Body:', JSON.stringify(req.body, null, 2));
 
@@ -283,6 +283,12 @@ const updateProfile = async (req, res) => {
     // Handle skills
     if (skills !== undefined) {
       vendor.skills = Array.isArray(skills) ? skills : [];
+    }
+
+    // GSTIN is optional — partners below the registration threshold have none, and an empty
+    // string must clear it rather than store "" so the invoice omits the line entirely.
+    if (gstin !== undefined) {
+      vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
     }
     // If aadharDocument/aadharBackDocument exists and is not empty, update it
     if (aadharDocument || aadharBackDocument || aadharNumber || req.body.aadharName) {

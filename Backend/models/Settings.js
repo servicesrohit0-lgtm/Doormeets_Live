@@ -187,17 +187,44 @@ const settingsSchema = new mongoose.Schema({
   },
 
   // Invoice Settings
+  //
+  // A completed booking produces TWO tax invoices, and they are different supplies with
+  // different SAC codes and different tax rates:
+  //   1. the platform's own convenience/platform fee, billed by this company
+  //   2. the service itself, billed by the service partner (issued by the platform on their
+  //      behalf as an Electronic Commerce Operator, Section 9(5) CGST Act)
+  // So each document needs its own SAC code and its own item title — one shared pair would put
+  // the wrong classification on one of the two.
   invoicePrefix: {
     type: String,
     default: 'INV'
   },
+  partnerInvoicePrefix: {
+    type: String,
+    default: 'PIM'
+  },
+  // SAC for the service the partner supplies (e.g. 998539).
   sacCode: {
     type: String,
-    default: '998599'  // Event services SAC code
+    default: '998599'
+  },
+  // SAC for the platform's own fee — "other support services" (999799).
+  platformSacCode: {
+    type: String,
+    default: '999799'
   },
   invoiceTitle: {
     type: String,
     default: 'Convenience and Platform Fee'
+  },
+  partnerInvoiceTitle: {
+    type: String,
+    default: 'Service Charges'
+  },
+  // Printed at the top of both invoice pages. Falls back to the bundled app logo when unset.
+  companyLogo: {
+    type: String,
+    default: ''
   },
   currentInvoiceNumber: {
     type: Number,

@@ -4,11 +4,12 @@ import {
   FiBell, FiRefreshCw, FiCheck, FiCheckCircle, FiTrash2,
   FiSend, FiUsers, FiUser, FiImage, FiLink, FiSearch,
   FiX, FiSmartphone, FiClock, FiChevronRight, FiZap,
-  FiDollarSign, FiUserCheck, FiInfo, FiAlertCircle, FiUploadCloud
+  FiDollarSign, FiUserCheck, FiInfo, FiAlertCircle
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { formatDistanceToNow } from 'date-fns';
 import api from '../../../../services/api';
+import ImageUploader from '../../components/ImageUploader';
 
 // ─── Notification Preview Card (exactly how it looks on phone) ───────────────
 const NotificationPreview = ({ title, body, imageUrl, actionUrl }) => (
@@ -67,136 +68,8 @@ const NotificationPreview = ({ title, body, imageUrl, actionUrl }) => (
 );
 
 // ─── Image Uploader Component ─────────────────────────────────────────────────
-const ImageUploader = ({ value, onChange }) => {
-  const fileRef = useRef(null);
-  const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [urlMode, setUrlMode] = useState(false);
-
-  const handleFile = async (file) => {
-    if (!file || !file.type.startsWith('image/')) {
-      toast.error('Please select an image file (JPG, PNG, WebP)');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Image size must be less than 5MB');
-      return;
-    }
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await api.post('/admin/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      if (res.data.success && res.data.imageUrl) {
-        onChange(res.data.imageUrl);
-        toast.success('Image uploaded successfully!');
-      } else {
-        toast.error('Upload failed');
-      }
-    } catch (e) {
-      console.error('Image upload error:', e);
-      toast.error('Upload failed. Please paste an image URL instead.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setDragging(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  };
-
-  // Uploaded/filled state
-  if (value && !urlMode) {
-    return (
-      <div className="relative rounded-xl overflow-hidden border border-gray-100 bg-gray-50 p-2">
-        <div className="relative h-44 rounded-lg overflow-hidden">
-          <img
-            src={value}
-            alt="notification preview"
-            className="w-full h-full object-cover"
-            onError={e => { e.target.style.display = 'none'; }}
-          />
-          {/* Top-Right Remove Button always visible */}
-          <button
-            type="button"
-            onClick={() => { onChange(''); setUrlMode(false); }}
-            className="absolute top-2 right-2 w-8 h-8 rounded-full bg-red-600 text-white flex items-center justify-center shadow-lg hover:bg-red-700 transition-colors z-10"
-            title="Remove Image"
-          >
-            <FiX className="text-lg" />
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-2">
-      {/* Drop zone */}
-      <div
-        onDragOver={e => { e.preventDefault(); setDragging(true); }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => !uploading && fileRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-all ${
-          dragging
-            ? 'border-purple-400 bg-purple-50'
-            : 'border-gray-200 hover:border-purple-300 hover:bg-purple-50/50 bg-gray-50'
-        }`}
-      >
-        {uploading ? (
-          <>
-            <div className="w-8 h-8 border-3 border-purple-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-sm text-purple-600 font-semibold">Uploading...</p>
-          </>
-        ) : (
-          <>
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center ${
-              dragging ? 'bg-purple-100' : 'bg-gray-100'
-            }`}>
-              <FiUploadCloud className={`text-2xl ${
-                dragging ? 'text-purple-500' : 'text-gray-400'
-              }`} />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-semibold text-gray-700">
-                {dragging ? 'Drop image here!' : 'Upload Image'}
-              </p>
-              <p className="text-xs text-gray-400 mt-0.5">Drag & drop or click to upload • JPG, PNG, WebP • max 5MB</p>
-            </div>
-          </>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={e => handleFile(e.target.files[0])}
-        />
-      </div>
-
-      {/* URL paste option */}
-      <div className="flex items-center gap-2">
-        <div className="flex-1 h-px bg-gray-100" />
-        <span className="text-[10px] text-gray-400 font-medium">or paste image URL</span>
-        <div className="flex-1 h-px bg-gray-100" />
-      </div>
-      <input
-        type="url"
-        value={urlMode || !value ? value : ''}
-        onChange={e => { onChange(e.target.value); setUrlMode(true); }}
-        onBlur={() => setUrlMode(false)}
-        placeholder="https://example.com/image.jpg"
-        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent text-gray-600"
-      />
-    </div>
-  );
-};
+// ImageUploader now lives in admin/components/ImageUploader.jsx so every admin image
+// field shares one upload implementation.
 
 const TARGET_OPTIONS = [
   { id: 'all_users', label: 'All Users', icon: FiUsers, color: 'blue', desc: 'To all registered users' },

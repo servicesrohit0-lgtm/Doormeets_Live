@@ -557,7 +557,11 @@ const AdminHeatmap = () => {
                 onLoad={onMapLoad}
                 onClick={() => { setSelectedCell(null); setSelectedVendor(null); setSelectedZone(null); }}
               >
-                {/* Zone coverage — the real supply model: shaded by how well staffed each zone is */}
+                {/* Zone coverage — drawn as a BOUNDARY, not a filled block.
+                    A zone and a demand-gap cell can both be "critical", and a filled zone in the
+                    same red as a filled cell is impossible to tell apart on the map. Zones are
+                    outlines with only a wash of fill; gap cells below stay solid. Region = outline,
+                    demand = filled square. */}
                 {layers.zones && zones.map((zone) => {
                   const path = ringToPath(zone);
                   if (path.length === 0) return null;
@@ -569,10 +573,10 @@ const AdminHeatmap = () => {
                       onClick={() => focusZone(zone)}
                       options={{
                         strokeColor: status.color,
-                        strokeOpacity: zone.isActive ? 0.9 : 0.4,
-                        strokeWeight: 2,
+                        strokeOpacity: zone.isActive ? 1 : 0.45,
+                        strokeWeight: zone.isActive ? 3.5 : 1.5,
                         fillColor: status.color,
-                        fillOpacity: zone.isActive ? 0.14 : 0.05,
+                        fillOpacity: zone.isActive ? 0.04 : 0.02,
                         zIndex: 1
                       }}
                     />
@@ -721,15 +725,23 @@ const AdminHeatmap = () => {
               <span className="w-10 h-2 rounded-full" style={{ background: 'linear-gradient(90deg,#38bdf8,#22c55e,#facc15,#dc2626)' }} />
               Low → high booking density
             </span>
-            {['healthy', 'understaffed', 'critical'].map((key) => (
-              <span key={key} className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-sm border-2" style={{ backgroundColor: `${ZONE_STATUS[key].color}33`, borderColor: ZONE_STATUS[key].color }} />
-                Zone: {ZONE_STATUS[key].label}
-              </span>
-            ))}
-            <span className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: `${SEVERITY.unzoned.color}66`, border: `1px solid ${SEVERITY.unzoned.color}` }} />
-              Demand outside every zone
+            <span className="w-full flex flex-wrap items-center gap-x-5 gap-y-2">
+              <span className="font-semibold text-slate-600">Zone outlines:</span>
+              {['healthy', 'understaffed', 'critical'].map((key) => (
+                <span key={key} className="flex items-center gap-1.5">
+                  <span className="w-4 h-3 rounded-[2px]" style={{ border: `2.5px solid ${ZONE_STATUS[key].color}`, backgroundColor: `${ZONE_STATUS[key].color}0d` }} />
+                  {ZONE_STATUS[key].label}
+                </span>
+              ))}
+            </span>
+            <span className="w-full flex flex-wrap items-center gap-x-5 gap-y-2">
+              <span className="font-semibold text-slate-600">Filled squares (demand):</span>
+              {['critical', 'high', 'unzoned'].map((key) => (
+                <span key={key} className="flex items-center gap-1.5">
+                  <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: `${SEVERITY[key].color}80`, border: `1px solid ${SEVERITY[key].color}` }} />
+                  {SEVERITY[key].label}
+                </span>
+              ))}
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-full bg-blue-600 border border-white ring-1 ring-slate-200" /> Vendor home location

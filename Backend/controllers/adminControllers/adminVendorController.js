@@ -760,7 +760,7 @@ const deleteVendor = async (req, res) => {
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds } = req.body;
+    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, gstin } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -773,6 +773,12 @@ const updateVendor = async (req, res) => {
 
     if (isActive !== undefined) {
       vendor.isActive = isActive;
+    }
+
+    // Printed as "Business GSTIN" on the partner tax invoice; admin can correct what the vendor
+    // entered. Empty clears it, so an unregistered partner leaves the field blank on the invoice.
+    if (gstin !== undefined) {
+      vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
     }
 
     if (zoneIds !== undefined) {

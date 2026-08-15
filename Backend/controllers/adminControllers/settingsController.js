@@ -45,6 +45,7 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryApiSecret,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
+      platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo,
       // Support Settings
       supportEmail, supportPhone, supportWhatsapp, privacyPolicy, termsAndConditions,
       twitterUrl, instagramUrl, youtubeUrl, linkedinUrl,
@@ -197,6 +198,11 @@ exports.updateSettings = async (req, res, next) => {
       if (companyWebsite !== undefined) settings.companyWebsite = companyWebsite;
       if (invoicePrefix !== undefined) settings.invoicePrefix = invoicePrefix;
       if (sacCode !== undefined) settings.sacCode = sacCode;
+      if (platformSacCode !== undefined) settings.platformSacCode = platformSacCode;
+      if (partnerInvoicePrefix !== undefined) settings.partnerInvoicePrefix = partnerInvoicePrefix;
+      if (invoiceTitle !== undefined) settings.invoiceTitle = invoiceTitle;
+      if (partnerInvoiceTitle !== undefined) settings.partnerInvoiceTitle = partnerInvoiceTitle;
+      if (companyLogo !== undefined) settings.companyLogo = companyLogo;
 
       // Support update
       if (supportEmail !== undefined) settings.supportEmail = supportEmail;
@@ -322,7 +328,7 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {

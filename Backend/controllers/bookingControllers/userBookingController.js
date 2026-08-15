@@ -1310,7 +1310,8 @@ const getBookingById = async (req, res) => {
     const booking = await Booking.findOne({ _id: id, userId })
       .select('+visitOtp +paymentOtp') // Include secure OTPs for the user
       .populate('userId', 'name phone email')
-      .populate('vendorId', 'name businessName phone email address profilePhoto')
+      // `gstin` is needed by the partner tax invoice the customer downloads from this screen.
+      .populate('vendorId', 'name businessName phone email address profilePhoto gstin')
       .populate('serviceId', 'title description iconUrl images')
       .populate('categoryId', 'title slug sacCode')
       .populate('workerId', 'name phone rating totalJobs location profilePhoto')

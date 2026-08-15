@@ -169,8 +169,16 @@ const BookingDetails = () => {
             companyWebsite: settings.companyWebsite || '',
             vendorCgstPercentage: settings.vendorCgstPercentage || 2.5,
             vendorSgstPercentage: settings.vendorSgstPercentage || 2.5,
+            // Admin → Settings → Financial Configuration labels this "Platform GST (%)"; it is
+            // stored as serviceGstPercentage. The invoice must follow it rather than assume 18.
+            platformGstPercentage: settings.serviceGstPercentage ?? 18,
             sacCode: (settings.sacCode !== undefined && settings.sacCode !== null) ? settings.sacCode : '998599',
-            invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee'
+            platformSacCode: settings.platformSacCode || '999799',
+            invoicePrefix: settings.invoicePrefix || 'INV',
+            partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PIM',
+            invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
+            partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
+            companyLogo: settings.companyLogo || ''
           });
         }
       } catch (error) {

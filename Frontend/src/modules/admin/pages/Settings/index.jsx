@@ -5,6 +5,7 @@ import { FiSettings, FiGrid, FiDollarSign, FiSave, FiUser, FiMail, FiTrash2, FiP
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
+import ImageUploader from '../../components/ImageUploader';
 import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import DeletedAccountsDashboard from '../DeletedAccounts';
 import CreditPackages from './CreditPackages';
@@ -63,8 +64,12 @@ const AdminSettings = () => {
     companyCIN: '',
     companyWebsite: '',
     invoicePrefix: 'INV',
+    partnerInvoicePrefix: 'PIM',
     sacCode: '998599',
-    invoiceTitle: 'Convenience and Platform Fee'
+    platformSacCode: '999799',
+    invoiceTitle: 'Convenience and Platform Fee',
+    partnerInvoiceTitle: 'Service Charges',
+    companyLogo: ''
   });
   const [billingLoading, setBillingLoading] = useState(false);
 
@@ -307,8 +312,12 @@ const AdminSettings = () => {
             companyCIN: res.settings.companyCIN || '',
             companyWebsite: res.settings.companyWebsite || '',
             invoicePrefix: res.settings.invoicePrefix || 'INV',
+            partnerInvoicePrefix: res.settings.partnerInvoicePrefix || 'PIM',
             sacCode: res.settings.sacCode !== undefined && res.settings.sacCode !== null ? res.settings.sacCode : '998599',
-            invoiceTitle: res.settings.invoiceTitle || 'Convenience and Platform Fee'
+            platformSacCode: res.settings.platformSacCode || '999799',
+            invoiceTitle: res.settings.invoiceTitle || 'Convenience and Platform Fee',
+            partnerInvoiceTitle: res.settings.partnerInvoiceTitle || 'Service Charges',
+            companyLogo: res.settings.companyLogo || ''
           });
           // Load support settings
           setSupportSettings({
@@ -420,7 +429,7 @@ const AdminSettings = () => {
   const handleBillingChange = (e) => {
     const { name, value } = e.target;
     // Auto-uppercase for specific fields
-    const upperFields = ['companyGSTIN', 'companyPAN', 'invoicePrefix'];
+    const upperFields = ['companyGSTIN', 'companyPAN', 'invoicePrefix', 'partnerInvoicePrefix'];
     const newValue = upperFields.includes(name) ? value.toUpperCase() : value;
     setBillingSettings(prev => ({ ...prev, [name]: newValue }));
   };
@@ -1102,22 +1111,70 @@ const AdminSettings = () => {
 
                     <div className="pt-4 border-t border-gray-100 space-y-4">
                       <h4 className="text-xs font-bold text-gray-700">Invoice Settings</h4>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <p className="text-[10px] text-gray-400 -mt-2">
+                        A completed booking produces two tax invoices — your platform fee, and the partner&apos;s
+                        service charge issued on their behalf. Each needs its own SAC code and item title.
+                      </p>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Prefix</label>
-                          <input type="text" name="invoicePrefix" value={billingSettings.invoicePrefix} onChange={handleBillingChange}
-                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Company Logo</label>
+                          <ImageUploader
+                            value={billingSettings.companyLogo}
+                            onChange={(url) => setBillingSettings(prev => ({ ...prev, companyLogo: url }))}
+                            accent="indigo"
+                            objectFit="contain"
+                            previewHeight="h-28"
+                            hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
+                            maxSizeMb={2}
+                          />
+                          <p className="text-[10px] text-gray-400 mt-1">
+                            Printed at the top of both invoice pages. Leave empty to use the built-in app logo.
+                          </p>
+                        </div>
+                        <div className="space-y-4">
+                          <div>
+                            <label className="block text-xs font-medium text-gray-500 mb-1">Platform Invoice Prefix</label>
+                            <input type="text" name="invoicePrefix" value={billingSettings.invoicePrefix} onChange={handleBillingChange}
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-gray-500 mb-1">Partner Invoice Prefix</label>
+                            <input type="text" name="partnerInvoicePrefix" value={billingSettings.partnerInvoicePrefix} onChange={handleBillingChange}
+                              placeholder="e.g. PIM"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Platform Fee SAC Code</label>
+                          <input type="text" name="platformSacCode" value={billingSettings.platformSacCode} onChange={handleBillingChange}
+                            placeholder="e.g. 999799"
+                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
+                          <p className="text-[10px] text-gray-400 mt-1">Printed on your platform fee invoice</p>
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Default SAC Code</label>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Service SAC Code</label>
                           <input type="text" name="sacCode" value={billingSettings.sacCode} onChange={handleBillingChange}
-                            placeholder="e.g. 998599"
+                            placeholder="e.g. 998539"
+                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
+                          <p className="text-[10px] text-gray-400 mt-1">Printed on the partner&apos;s service invoice</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Platform Item Title</label>
+                          <input type="text" name="invoiceTitle" value={billingSettings.invoiceTitle} onChange={handleBillingChange}
+                            placeholder="e.g. Convenience and Platform Fee"
                             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Invoice Item Title</label>
-                          <input type="text" name="invoiceTitle" value={billingSettings.invoiceTitle} onChange={handleBillingChange}
-                            placeholder="e.g. Convenience and Platform Fee"
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Partner Item Title</label>
+                          <input type="text" name="partnerInvoiceTitle" value={billingSettings.partnerInvoiceTitle} onChange={handleBillingChange}
+                            placeholder="e.g. Service Charges"
                             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
                         </div>
                       </div>

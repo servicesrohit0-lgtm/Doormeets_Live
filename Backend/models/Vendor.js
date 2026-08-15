@@ -153,6 +153,17 @@ const vendorSchema = new mongoose.Schema({
       type: String // Cloudinary URL
     }
   },
+  /**
+   * The partner's own GSTIN, printed as "Business GSTIN" on the partner tax invoice the platform
+   * raises on their behalf. Optional: partners below the registration threshold genuinely have
+   * none, and the invoice leaves the field blank in that case rather than inventing one.
+   */
+  gstin: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: null
+  },
   otherDocuments: [{
     type: String // Cloudinary URLs
   }],

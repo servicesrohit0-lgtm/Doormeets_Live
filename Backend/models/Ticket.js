@@ -85,6 +85,28 @@ const ticketSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Booking',
     default: null
+  },
+  /**
+   * Set when an admin opened this ticket on the recipient's behalf rather than the recipient
+   * raising it themselves. The ticket still BELONGS to the recipient — creatorId/creatorRole
+   * point at them so it appears under their "My Support Requests" and they can reply — this
+   * field only records who actually started the conversation, which matters for auditing and
+   * for telling a genuine complaint apart from an outreach message.
+   */
+  createdByAdmin: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin',
+    default: null,
+    index: true
+  },
+  /**
+   * Shared id across every ticket created by one "send to all users" action, so a broadcast can
+   * be filtered or counted as a single event instead of N unrelated tickets.
+   */
+  broadcastId: {
+    type: String,
+    default: null,
+    index: true
   }
 }, {
   timestamps: true

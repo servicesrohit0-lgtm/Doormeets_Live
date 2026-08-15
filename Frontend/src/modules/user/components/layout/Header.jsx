@@ -24,7 +24,7 @@ const Header = ({ location, onLocationClick, onSearchClick }) => {
   const displayLocation =
     location && location !== '...' && location !== 'Select Location'
       ? location.split(',')[0].trim() +
-        (location.split(',')[1] ? `, ${location.split(',')[1].trim()}` : '')
+      (location.split(',')[1] ? `, ${location.split(',')[1].trim()}` : '')
       : 'Select Location';
 
   return (

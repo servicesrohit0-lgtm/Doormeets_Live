@@ -37,6 +37,17 @@
     "children": []
   },
   {
+    "title": "Coverage Heatmap",
+    "route": "/admin/heatmap",
+    "section": "ZONE MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin",
+      "city_admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Vendors",
     "route": "/admin/vendors",
     "section": "VENDOR MANAGEMENT",

@@ -37,6 +37,7 @@ import {
   FiMail,
   FiBookOpen,
   FiMonitor,
+  FiMap,
 } from "react-icons/fi";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
@@ -47,6 +48,7 @@ const iconMap = {
   Dashboard: FiHome,
   Users: FiUsers,
   "Zone Management": FiLayers,
+  "Coverage Heatmap": FiMap,
   Vendors: FiBriefcase,
   Labours: FiUser,
   Workers: FiUser,

@@ -3,8 +3,7 @@ import { GoogleMap, useJsApiLoader, Marker, Polygon, InfoWindow, Autocomplete } 
 import api from '../../../../services/api';
 import { FiMapPin, FiPhone, FiStar, FiLayers, FiTrash2, FiPlus, FiX, FiCheck, FiSearch, FiCornerDownLeft, FiEdit2 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
-
-const LIBRARIES = ['places', 'geometry'];
+import { GOOGLE_MAPS_LOADER_OPTIONS } from '../../utils/googleMaps';
 
 const MAP_CONTAINER_STYLE = {
   width: '100%',
@@ -43,11 +42,7 @@ const VendorsZone = () => {
   const [mapInstance, setMapInstance] = useState(null);
   const autocompleteRef = useRef(null);
 
-  const { isLoaded, loadError } = useJsApiLoader({
-    id: 'google-map-script',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
-    libraries: LIBRARIES
-  });
+  const { isLoaded, loadError } = useJsApiLoader(GOOGLE_MAPS_LOADER_OPTIONS);
 
   useEffect(() => {
     fetchData();

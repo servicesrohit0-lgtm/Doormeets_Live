@@ -18,6 +18,7 @@ const UserCategories = lazy(() => import('../pages/UserCategories'));
 const Users = lazy(() => import('../pages/Users'));
 const Vendors = lazy(() => import('../pages/Vendors'));
 const VendorsZone = lazy(() => import('../pages/VendorsZone'));
+const CoverageHeatmap = lazy(() => import('../pages/Heatmap'));
 const Bookings = lazy(() => import('../pages/Bookings'));
 const BookingDetails = lazy(() => import('../pages/Bookings/BookingDetails'));
 const BookingTracking = lazy(() => import('../pages/Bookings/Tracking'));
@@ -82,6 +83,7 @@ const AdminRoutes = () => {
           <Route path="workers/*" element={<Workers />} />
           <Route path="zone" element={<VendorsZone />} />
           <Route path="vendors-zone" element={<VendorsZone />} />
+          <Route path="heatmap" element={<CoverageHeatmap />} />
           <Route path="vendor-subscriptions/*" element={<VendorSubscriptionManagement />} />
           <Route path="bookings" element={<Bookings />} />
           <Route path="bookings/reassignments" element={<BookingReassignments />} />

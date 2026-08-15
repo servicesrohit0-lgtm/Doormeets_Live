@@ -39,5 +39,33 @@ export const supportService = {
       console.error('Error updating ticket status:', error);
       throw error;
     }
+  },
+
+  /**
+   * Users the admin may open a ticket for. `totalReachable` is how many the "all users" option
+   * would actually reach under this admin's scope.
+   */
+  searchTicketRecipients: async (q = '') => {
+    try {
+      const response = await api.get('/admin/support/users/search', { params: { q } });
+      return response.data;
+    } catch (error) {
+      console.error('Error searching ticket recipients:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Open a ticket on a user's behalf.
+   * @param {Object} payload - { target: 'user'|'all', userIds, subject, message, category, priority, status, attachment }
+   */
+  createTicket: async (payload) => {
+    try {
+      const response = await api.post('/admin/support/tickets', payload);
+      return response.data;
+    } catch (error) {
+      console.error('Error creating ticket:', error);
+      throw error;
+    }
   }
 };

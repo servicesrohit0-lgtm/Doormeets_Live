@@ -5,6 +5,7 @@ import { FiSettings, FiGrid, FiDollarSign, FiSave, FiUser, FiMail, FiTrash2, FiP
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
+import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import DeletedAccountsDashboard from '../DeletedAccounts';
 import CreditPackages from './CreditPackages';
 import { toast } from 'react-hot-toast';
@@ -136,6 +137,7 @@ const AdminSettings = () => {
   const [userTicketsLoading, setUserTicketsLoading] = useState(false);
   const [userTicketsFilter, setUserTicketsFilter] = useState('all');
   const [userTicketSending, setUserTicketSending] = useState(false);
+  const [showCreateTicket, setShowCreateTicket] = useState(false);
 
   const [profile, setProfile] = useState(() => {
     try {
@@ -1838,7 +1840,13 @@ const AdminSettings = () => {
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <select 
+                  <button
+                    onClick={() => setShowCreateTicket(true)}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FiPlus className="w-3.5 h-3.5" /> New Ticket
+                  </button>
+                  <select
                     value={userTicketsFilter}
                     onChange={(e) => setUserTicketsFilter(e.target.value)}
                     className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-gray-50 outline-none animate-none"
@@ -1969,6 +1977,12 @@ const AdminSettings = () => {
                   )}
                 </div>
               </div>
+
+              <CreateUserTicketModal
+                open={showCreateTicket}
+                onClose={() => setShowCreateTicket(false)}
+                onCreated={fetchUserTickets}
+              />
             </motion.div>
           )
         }

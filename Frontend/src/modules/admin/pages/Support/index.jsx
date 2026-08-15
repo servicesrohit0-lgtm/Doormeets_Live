@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { FiMessageSquare, FiEye, FiSearch, FiFilter, FiCheckCircle } from 'react-icons/fi';
+import { FiMessageSquare, FiEye, FiSearch, FiFilter, FiCheckCircle, FiPlus } from 'react-icons/fi';
 import { supportService } from '../../services/supportService';
+import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import toast from 'react-hot-toast';
 
 const AdminSupport = () => {
@@ -10,6 +11,7 @@ const AdminSupport = () => {
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [replyMessage, setReplyMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [showCreateTicket, setShowCreateTicket] = useState(false);
 
   useEffect(() => {
     fetchTickets();
@@ -109,7 +111,19 @@ const AdminSupport = () => {
           <h1 className="text-2xl font-bold text-gray-800">Support Tickets</h1>
           <p className="text-sm text-gray-500">Manage vendor and user support queries</p>
         </div>
+        <button
+          onClick={() => setShowCreateTicket(true)}
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer"
+        >
+          <FiPlus className="w-4 h-4" /> New Ticket
+        </button>
       </div>
+
+      <CreateUserTicketModal
+        open={showCreateTicket}
+        onClose={() => setShowCreateTicket(false)}
+        onCreated={fetchTickets}
+      />
 
       <div className="flex gap-6 h-[calc(100vh-140px)]">
         {/* Ticket List (Left Column) */}

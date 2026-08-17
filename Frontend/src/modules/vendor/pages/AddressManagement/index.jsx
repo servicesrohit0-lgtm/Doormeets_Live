@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiMapPin, FiCheckCircle } from 'react-icons/fi';
 import { GoogleMap, useJsApiLoader, Polygon, Marker } from '@react-google-maps/api';
@@ -72,16 +72,49 @@ const AddressManagement = () => {
     return ring.map(([lng, lat]) => ({ lat: Number(lat), lng: Number(lng) }));
   }, [zoneStatus]);
 
-  // Calculate Map center from polygon or vendor location
+  // Fallback center/zoom for the very first render, before the map instance exists to fit
+  // bounds with. Once `mapRef` is set, onMapLoad below takes over entirely.
   const mapCenter = useMemo(() => {
-    if (vendorLocation) return vendorLocation;
     if (polygonPath && polygonPath.length > 0) {
       let latSum = 0, lngSum = 0;
       polygonPath.forEach(pt => { latSum += pt.lat; lngSum += pt.lng; });
       return { lat: latSum / polygonPath.length, lng: lngSum / polygonPath.length };
     }
+    if (vendorLocation) return vendorLocation;
     return defaultCenter;
   }, [vendorLocation, polygonPath]);
+
+  const mapRef = useRef(null);
+
+  /**
+   * The registered address pin and the assigned zone can be nowhere near each other — a vendor
+   * can live in one city and be assigned to work a zone in another. Centering on just one of them
+   * (as this used to do, always preferring the pin) silently pushed the other one off-screen at a
+   * fixed zoom, so the map looked wrong even though the zone label above it was correct. Fitting
+   * bounds to both means whatever the admin assigned is always visible, however far apart they are.
+   */
+  const fitToContent = useCallback((map) => {
+    if (!map || !window.google?.maps) return;
+    const points = [...(polygonPath || []), ...(vendorLocation ? [vendorLocation] : [])];
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      map.setCenter(points[0]);
+      map.setZoom(13);
+      return;
+    }
+    const bounds = new window.google.maps.LatLngBounds();
+    points.forEach((p) => bounds.extend(p));
+    map.fitBounds(bounds, 40);
+  }, [polygonPath, vendorLocation]);
+
+  const onMapLoad = useCallback((map) => {
+    mapRef.current = map;
+    fitToContent(map);
+  }, [fitToContent]);
+
+  useEffect(() => {
+    if (mapRef.current) fitToContent(mapRef.current);
+  }, [fitToContent]);
 
   const polygonOptions = {
     fillColor: '#8b5cf6',
@@ -127,6 +160,7 @@ const AddressManagement = () => {
               mapContainerStyle={mapContainerStyle}
               center={mapCenter}
               zoom={13}
+              onLoad={onMapLoad}
               options={{
                 streetViewControl: false,
                 mapTypeControl: false,
@@ -136,7 +170,7 @@ const AddressManagement = () => {
               }}
             >
               {polygonPath && <Polygon paths={polygonPath} options={polygonOptions} />}
-              {vendorLocation && <Marker position={vendorLocation} title="Your Business Location" />}
+              {vendorLocation && <Marker position={vendorLocation} title="Your registered address" />}
             </GoogleMap>
           ) : loadError ? (
             <div className="h-64 bg-gray-100 flex items-center justify-center text-red-500 font-semibold text-xs">
@@ -173,7 +207,8 @@ const AddressManagement = () => {
 
           {vendorLocation && (
             <p className="text-[10px] text-gray-400 font-semibold">
-              Coordinates: {vendorLocation.lat?.toFixed(5)}, {vendorLocation.lng?.toFixed(5)}
+              Registered address coordinates: {vendorLocation.lat?.toFixed(5)}, {vendorLocation.lng?.toFixed(5)}
+              {' '}— this is where you registered, not necessarily inside your assigned zone below.
             </p>
           )}
 

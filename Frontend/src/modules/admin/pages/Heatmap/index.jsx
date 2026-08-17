@@ -736,7 +736,9 @@ const AdminHeatmap = () => {
             </span>
             <span className="w-full flex flex-wrap items-center gap-x-5 gap-y-2">
               <span className="font-semibold text-slate-600">Filled squares (demand):</span>
-              {['critical', 'high', 'unzoned'].map((key) => (
+              {/* Must list every severity the gap layer actually draws, or a colour appears on
+                  the map with nothing explaining it — `medium` was missing here. */}
+              {['critical', 'high', 'medium', 'unzoned'].map((key) => (
                 <span key={key} className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: `${SEVERITY[key].color}80`, border: `1px solid ${SEVERITY[key].color}` }} />
                   {SEVERITY[key].label}

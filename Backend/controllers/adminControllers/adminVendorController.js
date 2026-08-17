@@ -760,7 +760,7 @@ const deleteVendor = async (req, res) => {
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, gstin } = req.body;
+    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, gstin, lat, lng, locationAddress } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -769,6 +769,26 @@ const updateVendor = async (req, res) => {
         success: false,
         message: 'Vendor not found'
       });
+    }
+
+    // Admin-set business location (map pin). Deliberately does NOT touch zoneId/zoneIds —
+    // this is the same mistake the vendor's own address screen used to make: setting a pin
+    // silently reassigning which zone's bookings the vendor receives. Zone assignment here is
+    // controlled only by the explicit zoneIds checkboxes above; this pin is display/sort data
+    // (map marker accuracy, "within X km" text, tie-break order within a wave) — see
+    // vendorMatchService.zoneMatchCondition for the actual dispatch rule.
+    if (lat !== undefined && lng !== undefined && lat !== null && lng !== null) {
+      const parsedLat = parseFloat(lat);
+      const parsedLng = parseFloat(lng);
+      if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng) && Math.abs(parsedLat) <= 90 && Math.abs(parsedLng) <= 180) {
+        vendor.address = {
+          ...(vendor.address ? vendor.address.toObject?.() ?? vendor.address : {}),
+          ...(locationAddress ? { fullAddress: locationAddress } : {}),
+          lat: parsedLat,
+          lng: parsedLng
+        };
+        vendor.geoLocation = { type: 'Point', coordinates: [parsedLng, parsedLat] };
+      }
     }
 
     if (isActive !== undefined) {

@@ -8,6 +8,7 @@ import Modal from '../UserCategories/components/Modal';
 import adminVendorService from '../../../../services/adminVendorService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import VendorLocationPicker from '../../components/VendorLocationPicker';
 
 const AllVendors = () => {
   const [vendors, setVendors] = useState([]);
@@ -22,7 +23,7 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '' });
+  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '', lat: null, lng: null, locationAddress: '' });
   const navigate = useNavigate();
 
   // Load vendors from backend
@@ -253,7 +254,10 @@ const AllVendors = () => {
       brands: Array.isArray(vendor.brands) ? vendor.brands : [],
       currentLevel: vendor.currentLevel || 'L3',
       zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId) : '',
-      zoneIds: existingZoneIds
+      zoneIds: existingZoneIds,
+      lat: vendor.address?.lat ?? null,
+      lng: vendor.address?.lng ?? null,
+      locationAddress: vendor.address?.fullAddress || [vendor.address?.city, vendor.address?.state].filter(Boolean).join(', ')
     });
     setExpandedCategory(null);
     setIsEditModalOpen(true);
@@ -867,6 +871,20 @@ const AllVendors = () => {
               })}
             </div>
             <p className="text-xs text-gray-500 mt-1">Check all the zones where this vendor should be able to receive booking requests.</p>
+          </div>
+
+          {/* Business Location Pin */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2">Business Location Pin</label>
+            <VendorLocationPicker
+              value={{ lat: editFormData.lat, lng: editFormData.lng, address: editFormData.locationAddress }}
+              onChange={({ lat, lng, address }) => setEditFormData(prev => ({ ...prev, lat, lng, locationAddress: address }))}
+            />
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+              This only sets where the vendor is shown on the map and the distance used for sorting/notification text.
+              It does <strong>not</strong> change which bookings this vendor receives — that is decided entirely by
+              the zones checked above.
+            </p>
           </div>
 
           {/* Categories */}

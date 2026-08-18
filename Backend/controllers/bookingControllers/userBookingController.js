@@ -715,7 +715,6 @@ const createBooking = async (req, res) => {
       brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
       card: item.card || item,
       quantity: item.quantity || 1,
-      selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : []
       selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
       // categoryTitle/category are display-only category labels the cart already carries per
       // item (see buildCartItemData) — only used below to compute allServiceCategories, not

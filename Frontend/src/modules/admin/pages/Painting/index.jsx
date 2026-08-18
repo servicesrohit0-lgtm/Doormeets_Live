@@ -56,7 +56,8 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
     warranty: '', washable: false, status: true
   });
   const [rateForm, setRateForm] = useState({
-    workType: 'FRESH', application: 'INTERIOR', includes: [], pricePerSqft: '', status: true
+    workType: 'FRESH', application: 'INTERIOR', includes: [], pricePerSqft: '', status: true,
+    repairType: 'ANY', painterCategory: 'ANY'
   });
   const [quoteForm, setQuoteForm] = useState({
     customerName: '', customerPhone: '', interiorArea: 0, exteriorArea: 0,
@@ -238,7 +239,9 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
       application: rate.application,
       includes: rate.includes || [],
       pricePerSqft: rate.pricePerSqft,
-      status: rate.status
+      status: rate.status,
+      repairType: rate.repairType || 'ANY',
+      painterCategory: rate.painterCategory || 'ANY'
     });
     setEditingId(rate._id);
     setModalType('rate');
@@ -549,6 +552,18 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
                             <span className="text-gray-500 font-medium">Labour Price</span>
                             <span className="font-extrabold text-blue-600 text-base">₹{rate.pricePerSqft} / sqft</span>
                           </div>
+                          {(rate.repairType && rate.repairType !== 'ANY') && (
+                            <div className="flex justify-between">
+                              <span className="text-gray-500 font-medium">Prep Type</span>
+                              <span className="font-bold text-gray-700">{rate.repairType}</span>
+                            </div>
+                          )}
+                          {(rate.painterCategory && rate.painterCategory !== 'ANY') && (
+                            <div className="flex justify-between">
+                              <span className="text-gray-500 font-medium">Painter Category</span>
+                              <span className="font-bold text-gray-700">{rate.painterCategory}</span>
+                            </div>
+                          )}
                         </div>
                         <div className="mt-3 pt-3 border-t border-gray-50">
                           <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Includes:</span>
@@ -1095,15 +1110,51 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
 
                     <div>
                       <label className="block text-sm font-semibold text-gray-700 mb-1">Price Per Sqft (₹)</label>
-                      <input 
-                        type="number" 
-                        required 
+                      <input
+                        type="number"
+                        required
                         min="0"
                         value={rateForm.pricePerSqft}
                         onChange={(e) => setRateForm({...rateForm, pricePerSqft: e.target.value})}
                         className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
                         placeholder="8"
                       />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700 mb-1">Wall Prep Type</label>
+                        <select
+                          value={rateForm.repairType}
+                          onChange={(e) => setRateForm({ ...rateForm, repairType: e.target.value })}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="ANY">Any (applies regardless of prep)</option>
+                          <option value="NONE">Repaint only — no prep</option>
+                          <option value="PUTTY">Putty prep</option>
+                          <option value="PRIMER">Primer prep</option>
+                        </select>
+                        <p className="text-[11px] text-gray-400 mt-1">
+                          Vendor room scoping selects a wall's prep type; this rate is only used for a
+                          matching wall (or every wall, if "Any").
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-semibold text-gray-700 mb-1">Painter Category</label>
+                        <select
+                          value={rateForm.painterCategory}
+                          onChange={(e) => setRateForm({ ...rateForm, painterCategory: e.target.value })}
+                          className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="ANY">Any category</option>
+                          <option value="POD">POD only</option>
+                          <option value="SMB">SMB only</option>
+                        </select>
+                        <p className="text-[11px] text-gray-400 mt-1">
+                          Set on the quote's "Other Details" step. Leave "Any" unless POD/SMB should be
+                          priced differently for this work type.
+                        </p>
+                      </div>
                     </div>
 
                     <div>

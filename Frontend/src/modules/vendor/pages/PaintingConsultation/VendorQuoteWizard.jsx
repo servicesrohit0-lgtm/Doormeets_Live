@@ -1,3 +1,12 @@
+/**
+ * SUPERSEDED — no longer routed. Kept on disk for reference only.
+ *
+ * This was a flat-total-area flow: pick one brand/product for "interior paint" and apply it to a
+ * single aggregate area figure. It has been replaced by RoomScopingFlow (../RoomScopingFlow),
+ * which scopes room-by-room and wall-by-wall with door/window/cupboard deductions, per-wall
+ * shade/repair type, and waterproofing — matching the Urban-Company-style flow the product now
+ * follows. See PaintingConsultation/index.jsx, which mounts RoomScopingFlow instead of this file.
+ */
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-hot-toast';
 import {

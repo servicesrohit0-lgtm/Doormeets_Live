@@ -76,6 +76,32 @@ const paintingSettingsVersionSchema = new mongoose.Schema({
     consultationFee: { type: Number, default: 0 },
     consultationDuration: { type: String, default: '45 - 60 Minutes physical survey' },
 
+    // Waterproofing Rates — one row per treatment type, priced per sqft, independent of the
+    // paint/labour pipeline above. Admin-managed; consumed by paintingRoomCalculator when a
+    // vendor marks a wall as damp and selects a waterproofing treatment.
+    waterproofingRates: [{
+      type: {
+        type: String,
+        enum: ['TILE_GROUTING_HEAVY', 'LIGHT_WATERPROOFING', 'BRICK_WATERPROOFING', 'TERRACE_WATERPROOFING'],
+        required: true
+      },
+      label: { type: String, required: true }, // e.g. "Tile Grouting + Heavy Waterproofing"
+      pricePerSqft: { type: Number, required: true, min: 0 }
+    }],
+
+    // Flat charge added once per quotation as its own "Project Delivery Charges" line —
+    // logistics/scaffolding/site-setup, not tied to any one room's area.
+    projectDeliveryCharge: { type: Number, default: 0 },
+
+    // Painter category day-rate, used for the "No. of Painter Days" estimate shown on the final
+    // details step. This is a scheduling/costing reference figure — the room-by-room material and
+    // labour totals above remain the authoritative price; this is not added on top of them a
+    // second time.
+    painterDayRates: {
+      POD: { type: Number, default: 0 },
+      SMB: { type: Number, default: 0 }
+    },
+
     // Vendor Rules
     mandatoryPhotos: { type: Boolean, default: false },
     mandatoryMeasurements: { type: Boolean, default: false },

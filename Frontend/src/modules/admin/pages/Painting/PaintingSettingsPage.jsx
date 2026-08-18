@@ -12,6 +12,27 @@ const SURFACES = ['Concrete', 'POP', 'Gypsum', 'Brick', 'Cement Plaster', 'Wood'
 const CATEGORIES = ['Economy', 'Premium', 'Luxury', 'Texture', 'Waterproof'];
 const CONDITIONS = ['Excellent', 'Good', 'Average', 'Poor', 'Cracked', 'Damp', 'Peeling', 'Seepage'];
 
+const DEFAULT_WATERPROOFING_RATES = [
+  { type: 'TILE_GROUTING_HEAVY', label: 'Tile Grouting + Heavy Waterproofing', pricePerSqft: 0 },
+  { type: 'LIGHT_WATERPROOFING', label: 'Light Waterproofing', pricePerSqft: 0 },
+  { type: 'BRICK_WATERPROOFING', label: 'Brick Waterproofing', pricePerSqft: 0 },
+  { type: 'TERRACE_WATERPROOFING', label: 'Terrace Waterproofing', pricePerSqft: 0 }
+];
+
+/**
+ * A settings profile saved before the room-scoping vendor flow existed won't have
+ * waterproofingRates/projectDeliveryCharge/painterDayRates in its snapshot. Rather than let the
+ * page show those fields as blank/undefined, fill in the same defaults a brand-new profile
+ * starts with — admin still has to explicitly price them before they charge anything real,
+ * since every default rate is 0.
+ */
+const withNewFieldDefaults = (snap) => ({
+  ...snap,
+  waterproofingRates: snap.waterproofingRates?.length ? snap.waterproofingRates : DEFAULT_WATERPROOFING_RATES,
+  projectDeliveryCharge: snap.projectDeliveryCharge ?? 0,
+  painterDayRates: snap.painterDayRates || { POD: 0, SMB: 0 }
+});
+
 const PaintingSettingsPage = () => {
   const [profiles, setProfiles] = useState([]);
   const [activeProfile, setActiveProfile] = useState(null);
@@ -63,6 +84,16 @@ const PaintingSettingsPage = () => {
     mandatoryMaterialUsage: false,
     coverageRules: [],
     coatRules: [],
+    // Room-scoping vendor flow — waterproofing treatments, the flat delivery line, and painter
+    // day reference rates. See paintingRoomCalculator.js on the backend for how each is used.
+    waterproofingRates: [
+      { type: 'TILE_GROUTING_HEAVY', label: 'Tile Grouting + Heavy Waterproofing', pricePerSqft: 0 },
+      { type: 'LIGHT_WATERPROOFING', label: 'Light Waterproofing', pricePerSqft: 0 },
+      { type: 'BRICK_WATERPROOFING', label: 'Brick Waterproofing', pricePerSqft: 0 },
+      { type: 'TERRACE_WATERPROOFING', label: 'Terrace Waterproofing', pricePerSqft: 0 }
+    ],
+    projectDeliveryCharge: 0,
+    painterDayRates: { POD: 0, SMB: 0 },
     futureRules: {}
   });
 
@@ -140,13 +171,13 @@ const PaintingSettingsPage = () => {
     });
 
     if (prof.activeVersionId?.snapshot) {
-      setSnapshot(prof.activeVersionId.snapshot);
+      setSnapshot(withNewFieldDefaults(prof.activeVersionId.snapshot));
     } else {
       // Fetch details from backend
       try {
         const res = await api.get(`/admin/painting/settings/profiles/${prof._id}`);
         if (res.data?.success && res.data.data?.activeVersionId?.snapshot) {
-          setSnapshot(res.data.data.activeVersionId.snapshot);
+          setSnapshot(withNewFieldDefaults(res.data.data.activeVersionId.snapshot));
         }
       } catch (err) {
         console.error(err);
@@ -498,6 +529,76 @@ const PaintingSettingsPage = () => {
                         </div>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Waterproofing rates — the room-scoping vendor flow's own charge lines */}
+                <div className="space-y-4 pt-4 border-t border-gray-100">
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Waterproofing Rates</h4>
+                    <p className="text-[10px] text-gray-450 font-bold leading-relaxed mt-1">
+                      Priced per sqft, independent of paint/labour. A vendor selects one of these when a wall is marked damp during room scoping.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {(snapshot.waterproofingRates || DEFAULT_WATERPROOFING_RATES).map((rate, idx) => (
+                      <div key={rate.type} className="flex items-center justify-between gap-3 bg-gray-50 rounded-xl px-3 py-2.5">
+                        <span className="text-xs font-bold text-gray-700">{rate.label}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-xs text-gray-400">₹</span>
+                          <input
+                            type="number" min="0" step="0.5"
+                            value={rate.pricePerSqft}
+                            onChange={(e) => {
+                              const next = [...(snapshot.waterproofingRates || DEFAULT_WATERPROOFING_RATES)];
+                              next[idx] = { ...next[idx], pricePerSqft: Number(e.target.value) || 0 };
+                              setSnapshot({ ...snapshot, waterproofingRates: next });
+                            }}
+                            className="w-20 border border-gray-200 rounded-lg px-2 py-1.5 text-xs font-bold text-right"
+                          />
+                          <span className="text-[10px] text-gray-400">/sqft</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Painter day rates + delivery charge */}
+                <div className="space-y-4 pt-4 border-t border-gray-100">
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Painter Day Rates &amp; Delivery Charge</h4>
+                    <p className="text-[10px] text-gray-450 font-bold leading-relaxed mt-1">
+                      Reference day-rates shown on the vendor's final quote step, and the flat charge added to every quote as "Project Delivery Charges".
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">POD Day Rate (₹)</label>
+                      <input
+                        type="number" min="0"
+                        value={snapshot.painterDayRates?.POD ?? 0}
+                        onChange={(e) => setSnapshot({ ...snapshot, painterDayRates: { ...snapshot.painterDayRates, POD: Number(e.target.value) || 0 } })}
+                        className="mt-1.5 w-full border border-gray-150 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">SMB Day Rate (₹)</label>
+                      <input
+                        type="number" min="0"
+                        value={snapshot.painterDayRates?.SMB ?? 0}
+                        onChange={(e) => setSnapshot({ ...snapshot, painterDayRates: { ...snapshot.painterDayRates, SMB: Number(e.target.value) || 0 } })}
+                        className="mt-1.5 w-full border border-gray-150 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Project Delivery Charge (₹)</label>
+                      <input
+                        type="number" min="0"
+                        value={snapshot.projectDeliveryCharge ?? 0}
+                        onChange={(e) => setSnapshot({ ...snapshot, projectDeliveryCharge: Number(e.target.value) || 0 })}
+                        className="mt-1.5 w-full border border-gray-150 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

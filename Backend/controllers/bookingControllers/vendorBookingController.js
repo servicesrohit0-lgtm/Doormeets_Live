@@ -1398,7 +1398,7 @@ const assignWorker = async (req, res) => {
       pushData: {
         type: 'job_assigned',
         bookingId: booking._id.toString(),
-        link: `/worker/job/${booking._id}`
+        link: `/worker/booking/${booking._id}`
       }
     });
 
@@ -1868,8 +1868,14 @@ const verifySelfVisit = async (req, res) => {
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.JOURNEY_STARTED) return res.status(400).json({ success: false, message: 'Journey not started' });
 
-    // Allow master OTP 1234 for testing
-    if (booking.visitOtp !== otp && otp !== '1234') return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    // No master/testing OTP here — this used to accept the literal "1234" unconditionally in
+    // every environment, meaning ANY vendor could mark themselves as arrived at ANY booking
+    // without the customer ever sharing a code. Only the actual OTP generated for this specific
+    // booking (and not yet expired/consumed — cleared to undefined right after use below) is
+    // accepted.
+    if (!booking.visitOtp || otp !== booking.visitOtp) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    }
 
     booking.status = BOOKING_STATUS.VISITED;
     booking.visitedAt = new Date();
@@ -2351,9 +2357,21 @@ const completeSelfJob = async (req, res) => {
     booking.userPayableAmount = grandTotal; // Ensure consistency
     booking.vendorBillId = bill._id;
 
-    // Reuse existing Payment OTP for cash collection or generate new one
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
+    // A completion OTP exists to let the customer confirm CASH actually changed hands — it has
+    // nothing to verify when the customer already paid online. This used to generate one
+    // unconditionally for every booking regardless of payment method, which is why an
+    // online-paid customer (who was never going to receive this OTP through any channel) still
+    // got blocked at completion asking for a code that didn't exist for them.
+    const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
+      || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
+
+    if (!alreadyPaidOnline) {
+      // Reuse existing Payment OTP for cash collection or generate new one
+      const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
+    } else {
+      booking.paymentOtp = undefined;
+    }
 
     if (workPhotos) booking.workPhotos = workPhotos;
 
@@ -2629,6 +2647,23 @@ const collectAddonCash = async (req, res) => {
     });
 
     await booking.save();
+
+    // Without this, the customer's app has no way to find out the addon was settled except the
+    // next background poll — usually within a few seconds, but if they only look at the booking
+    // again well after this happened, whatever's in the response cache from before this save is
+    // what they see, and "Pay Add-on" / "addon pending" keeps showing even though it's resolved
+    // (BUG-045). Every other completion/payment path in this file notifies the customer this way.
+    const io = req.app.get('io');
+    if (io && booking.userId) {
+      io.to(`user_${booking.userId.toString()}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        totalAmount: booking.totalAmount,
+        finalAmount: booking.finalAmount,
+        cashCollected: booking.cashCollected,
+        message: `Addon payment of ₹${addonAmount} collected in cash.`
+      });
+    }
 
     return res.status(200).json({ success: true, message: 'Addon cash collection recorded successfully', data: booking });
   } catch (error) {
@@ -3356,9 +3391,19 @@ const approveWorkerWork = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Booking is not in work_done_submitted state' });
     }
 
-    // Reuse existing Payment OTP for cash collection or generate new one
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
+    // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
+    // hands. An already-online-paid booking has nothing for it to verify and no channel the
+    // customer would ever receive it through.
+    const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
+      || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
+
+    if (!alreadyPaidOnline) {
+      // Reuse existing Payment OTP for cash collection or generate new one
+      const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
+    } else {
+      booking.paymentOtp = undefined;
+    }
 
     // Transition status to WORK_DONE
     booking.status = BOOKING_STATUS.WORK_DONE;

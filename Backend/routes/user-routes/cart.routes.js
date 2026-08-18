@@ -8,6 +8,7 @@ const {
   updateCartItem,
   removeFromCart,
   removeCategoryItems,
+  removeServiceItems,
   clearCart
 } = require('../../controllers/userControllers/userCartController');
 
@@ -17,6 +18,7 @@ router.post('/cart', authenticate, isUser, addToCart);
 router.put('/cart/:itemId', authenticate, isUser, updateCartItem);
 router.delete('/cart/:itemId', authenticate, isUser, removeFromCart);
 router.delete('/cart/category/:category', authenticate, isUser, removeCategoryItems);
+router.delete('/cart/service/:serviceId', authenticate, isUser, removeServiceItems);
 router.delete('/cart', authenticate, isUser, clearCart);
 
 module.exports = router;

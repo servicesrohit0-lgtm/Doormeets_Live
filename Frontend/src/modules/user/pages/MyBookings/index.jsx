@@ -471,7 +471,7 @@ const MyBookings = () => {
                         {/* Booking ID & Category */}
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                            #{booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                            #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
                           </span>
                           {booking.serviceCategory && (
                             <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
@@ -495,7 +495,7 @@ const MyBookings = () => {
  
                       {/* Write a review or Date/Time slot */}
                       <div className="mt-2">
-                        {isCompleted ? (
+                        {isCompleted && !booking.rating ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -506,6 +506,11 @@ const MyBookings = () => {
                           >
                             Write a review
                           </button>
+                        ) : isCompleted && booking.rating ? (
+                          <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
+                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3" />
+                            <span>Review submitted</span>
+                          </div>
                         ) : (
                           <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                             <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>

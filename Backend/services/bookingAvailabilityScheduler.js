@@ -134,7 +134,7 @@ class BookingAvailabilityScheduler {
             pushData: {
               type: 'booking_reconfirmation_request',
               bookingId: booking._id.toString(),
-              link: `/vendor/bookings/${booking._id}`
+              link: `/vendor/booking/${booking._id}`
             }
           });
 
@@ -150,7 +150,7 @@ class BookingAvailabilityScheduler {
               pushData: {
                 type: 'booking_reconfirmation_request',
                 bookingId: booking._id.toString(),
-                link: `/worker/bookings/${booking._id}`
+                link: `/worker/booking/${booking._id}`
               }
             });
           }
@@ -333,7 +333,7 @@ class BookingAvailabilityScheduler {
           pushData: {
             type: 'booking_reminder',
             bookingId: booking._id.toString(),
-            link: `/vendor/bookings/${booking._id}`
+            link: `/vendor/booking/${booking._id}`
           }
         });
 
@@ -348,7 +348,7 @@ class BookingAvailabilityScheduler {
             pushData: {
               type: 'booking_reminder',
               bookingId: booking._id.toString(),
-              link: `/worker/bookings/${booking._id}`
+              link: `/worker/booking/${booking._id}`
             }
           });
         }

@@ -451,8 +451,13 @@ const BookingDetails = () => {
               <h2 className="text-lg font-bold text-gray-800">
                 Booking Details
               </h2>
-              <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded">
-                #{booking.bookingNumber || booking._id}
+              {booking.shortReference && (
+                <span className="text-xs font-bold text-blue-700 px-2 py-0.5 bg-blue-50 rounded border border-blue-100" title="Short support reference">
+                  #{booking.shortReference}
+                </span>
+              )}
+              <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded" title="Full booking number">
+                {booking.bookingNumber || booking._id}
               </span>
             </div>
             <p className="text-xs text-gray-500">
@@ -505,7 +510,13 @@ const BookingDetails = () => {
               <div>
                 <p className="text-[10px] uppercase font-bold text-gray-400">Service Category</p>
                 <p className="text-sm font-semibold text-gray-700">
-                  {booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A'}
+                  {/* booking.serviceCategory/categoryId are single-value (also the vendor
+                      zone-dispatch matching field) — for a multi-category booking (e.g.
+                      Electrician + Plumber items in one cart) they only ever named the first
+                      one. allServiceCategories has the full, distinct list from bookedItems. */}
+                  {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
+                    ? booking.allServiceCategories.join(' + ')
+                    : (booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A')}
                 </p>
               </div>
               <div>
@@ -552,27 +563,57 @@ const BookingDetails = () => {
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Booked Items</h3>
             {(() => {
               const hasBookedItems = booking.bookedItems && booking.bookedItems.length > 0;
-              const renderItems = hasBookedItems 
-                ? booking.bookedItems 
-                : [{ 
-                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service', 
-                    price: booking.basePrice || 0, 
-                    quantity: 1 
+              const renderItems = hasBookedItems
+                ? booking.bookedItems
+                : [{
+                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
+                    price: booking.basePrice || 0,
+                    quantity: 1
                   }];
-              
+
+              // Bookings made before selectedVariants started surviving the save (see
+              // userBookingController.createBooking) have no structured breakdown at all — the
+              // only surviving record of what the customer actually picked is this free-text
+              // dynamicFields entry the checkout page also sends. Shown as a fallback so those
+              // older bookings aren't left with no detail whatsoever.
+              const legacyVariantField = (booking.dynamicFields || []).find(
+                (f) => f?.name === 'Selected Variants' || f?.label === 'Selected Variants'
+              );
+
               return (
                 <div className="divide-y divide-gray-100">
                   {renderItems.map((item, index) => {
                     const title = item.card?.title || item.name || item.title || 'Item';
                     const price = item.card?.price ?? item.price ?? 0;
                     const qty = item.quantity || 1;
+                    const variants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
                     return (
-                      <div key={index} className="py-2.5 flex justify-between items-center text-xs">
-                        <div>
-                          <p className="font-bold text-gray-700">{title}</p>
-                          <p className="text-gray-400">Quantity: {qty}</p>
+                      <div key={index} className="py-2.5 text-xs">
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <p className="font-bold text-gray-700">{title}</p>
+                            <p className="text-gray-400">Quantity: {qty}</p>
+                          </div>
+                          <span className="font-bold text-gray-800">{formatCurrency(price * qty)}</span>
                         </div>
-                        <span className="font-bold text-gray-800">{formatCurrency(price * qty)}</span>
+                        {variants.length > 0 && (
+                          <ul className="mt-2 ml-3 space-y-1 border-l-2 border-indigo-100 pl-3">
+                            {variants.map((v, vi) => (
+                              <li key={vi} className="flex justify-between text-gray-600">
+                                <span>{v.title || 'Selected option'}</span>
+                                <span className="font-semibold">&times;{v.quantity || 1}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {variants.length === 0 && legacyVariantField && index === 0 && (
+                          <p className="mt-2 ml-3 pl-3 border-l-2 border-amber-200 text-amber-700">
+                            {legacyVariantField.value}
+                            <span className="block text-[10px] text-amber-500 mt-0.5">
+                              Recorded before itemised selections were saved — shown as originally submitted.
+                            </span>
+                          </p>
+                        )}
                       </div>
                     );
                   })}

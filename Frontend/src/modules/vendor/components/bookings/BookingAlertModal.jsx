@@ -105,6 +105,11 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
   // A single booking can bundle several services/packages together (e.g. "Switch Repair" +
   // "Socket Replacement" booked in one go) — show every one of them, not just the first.
   const bookedItemsList = Array.isArray(booking.bookedItems) ? booking.bookedItems.filter(i => i?.card?.title) : [];
+  // The single-item case has its own title + the customer's actual picks within that one item
+  // (e.g. "2x Switch" on a customized-items service) — both get lost if this falls through to
+  // getBookingDisplayTitle()'s generic fallback below, which only knows about the service name.
+  const singleBookedItem = bookedItemsList.length === 1 ? bookedItemsList[0] : null;
+  const singleItemVariants = Array.isArray(singleBookedItem?.selectedVariants) ? singleBookedItem.selectedVariants : [];
 
   const getBookingDisplayTitle = () => {
     if (booking.dynamicFields && booking.dynamicFields.length > 0) {
@@ -215,6 +220,24 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : singleBookedItem ? (
+              <div>
+                <h4 className="text-[15px] font-black text-gray-900 leading-tight">
+                  {singleBookedItem.card.title}
+                </h4>
+                {singleItemVariants.length > 0 && (
+                  <div className="mt-1.5 space-y-0.5">
+                    {singleItemVariants.map((v, vi) => (
+                      <div key={vi} className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-gray-500">{v.title || 'Selected option'}</span>
+                        {Number(v.quantity) > 1 && (
+                          <span className="text-[10px] font-black text-gray-400 shrink-0">x{v.quantity}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <h4 className="text-[15px] font-black text-gray-900 leading-tight">

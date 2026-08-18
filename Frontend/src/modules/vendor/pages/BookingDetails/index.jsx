@@ -197,7 +197,13 @@ export default function BookingDetails() {
             vendorBillService.getServiceCatalog().catch(() => ({ success: false })),
             vendorBillService.getPartsCatalog().catch(() => ({ success: false })),
             vendorBillService.getBill(id).catch(() => ({ success: false })),
-            booking?.categoryId ? publicCatalogService.getServices({ categoryId: booking.categoryId?._id || booking.categoryId }).catch(() => ({ success: false })) : Promise.resolve({ success: true, data: [] })
+            // Passing zoneId explicitly matters here: getServices() falls back to the
+            // 'user_zone_id' localStorage key when no zoneId param is given, but that key is
+            // only ever set on the customer app — it's never populated in the vendor app. With
+            // no zoneId resolved, no PricingConfig row can match and every service in this list
+            // silently priced at ₹0. The booking's own zoneId is the correct one to use anyway
+            // (it's the zone the job was actually dispatched into).
+            booking?.categoryId ? publicCatalogService.getServices({ categoryId: booking.categoryId?._id || booking.categoryId, zoneId: booking.zoneId?._id || booking.zoneId }).catch(() => ({ success: false })) : Promise.resolve({ success: true, data: [] })
           ]);
 
           const services = (servicesRes?.services || []).map(s => ({
@@ -227,12 +233,19 @@ export default function BookingDetails() {
                   });
                 });
               } else if (s.variants && s.variants.length > 0) {
-                // Has variants
+                // Has variants — Service.variants[] items carry their name on `.title`, not
+                // `.name`. Reading the wrong field meant every variant here rendered as
+                // "<parent service title> - undefined", which is what BUG-041 saw as the parent
+                // category name repeating once per variant instead of each variant's own name.
+                // Similarly, `v.extraPrice || ...` treated a genuine 0 extraPrice (very common —
+                // most variants here are priced the same as the base service, not an add-on
+                // markup) as "missing", silently falling through to the parent's basePrice for
+                // every variant and making them look identically priced too.
                 s.variants.forEach(v => {
                   mappedCatServices.push({
                     _id: s.id + '_' + v._id,
-                    name: s.title + ' - ' + v.name,
-                    price: v.extraPrice || v.price || s.basePrice || 0,
+                    name: s.title + ' - ' + (v.title || v.name || 'Option'),
+                    price: (v.extraPrice ?? v.price) || s.basePrice || 0,
                     isPart: false,
                     isCategoryService: true
                   });
@@ -739,11 +752,18 @@ export default function BookingDetails() {
   }, [id]);
 
   const loadBooking = async (showSpinner = true) => {
+    // Socket events (booking_updated, work_done_submitted, etc.) call this several times a
+    // minute to stay in sync — every prior call rebuilt `mappedBooking` as a brand new object
+    // and pushed it into state unconditionally, so even a background refresh with nothing
+    // actually changed still forced a full re-render (the "baar baar blink" on this page).
+    // `shouldShowSpinner` also gates the loading flag so a silent background refresh never
+    // flips this page back into its skeleton/loading state either.
+    const hasCache = !!sessionStorage.getItem(`vendor_booking_${id}`);
+    const shouldShowSpinner = showSpinner && !hasCache;
     try {
       setError(null);
       console.log("[loadBooking] Fetching booking details for ID:", id);
-      const hasCache = !!sessionStorage.getItem(`vendor_booking_${id}`);
-      if (showSpinner && !hasCache) setLoading(true);
+      if (shouldShowSpinner) setLoading(true);
       let billData = null;
 
       const [bookingRes, billRes] = await Promise.all([
@@ -831,12 +851,14 @@ export default function BookingDetails() {
       } catch (storageErr) {
         console.warn('Could not cache booking details, storage might be full:', storageErr);
       }
-      setBooking(mappedBooking);
+      // Skip the state update entirely when a background refresh's response is byte-for-byte
+      // the same as what's already on screen — see the comment on `shouldShowSpinner` above.
+      setBooking((prev) => (prev && JSON.stringify(prev) === JSON.stringify(mappedBooking) ? prev : mappedBooking));
     } catch (err) {
       console.error("[loadBooking] Error mapping or fetching booking:", err);
-      setError(err.response?.data?.message || err.message || 'Failed to load booking details');
+      if (shouldShowSpinner) setError(err.response?.data?.message || err.message || 'Failed to load booking details');
     } finally {
-      setLoading(false);
+      if (shouldShowSpinner) setLoading(false);
     }
   };
 
@@ -905,7 +927,10 @@ export default function BookingDetails() {
 
           if (isPaymentSuccess) {
             toast.success('Online Payment Received!');
-            setTimeout(() => window.location.reload(), 1500);
+            // A hard page reload here used to be the biggest single blink on this page — it blew
+            // away the whole app shell for a full reload just to pick up a payment status flip
+            // the local merge above had already applied. The 'vendorJobsUpdated' dispatch a few
+            // lines up already triggers a silent loadBooking(false) to sync the canonical record.
           }
         }
       };
@@ -1457,6 +1482,12 @@ export default function BookingDetails() {
 
 
   const verifyAndCompleteJob = async (photos) => {
+    // Guards BOTH paths below, not just the direct-complete one: the unpaid-addon path first
+    // closes this modal and opens a separate confirm dialog, and `actionLoading` (which disables
+    // the Complete Work button) previously wasn't set until INSIDE that dialog's onConfirm — a
+    // gap where a fast double-tap on "Collect Cash?" could fire completeSelfJob twice.
+    if (actionLoading) return;
+
     const isPaid = booking?.paymentStatus === 'success' || booking?.paymentStatus === 'paid' || booking?.paymentStatus === 'completed' || booking?.cashCollected;
     const pendingAddonAmount = booking && booking.finalAmount > booking.totalAmount ? (booking.finalAmount - booking.totalAmount) : 0;
     const hasUnpaidAddon = isPaid && pendingAddonAmount > 0;
@@ -1880,7 +1911,21 @@ export default function BookingDetails() {
                                   </button>
                                   {openDropdown === 'service' && (
                                     <div className="px-3 py-2.5 bg-white border-t border-gray-100 space-y-2">
-                                      <p className="text-xs font-semibold text-gray-800">{booking.serviceType || booking.serviceCategory || 'N/A'}</p>
+                                      <p className="text-xs font-semibold text-gray-800">
+                                        {/* booking.serviceType is always just the single "primary" service
+                                            (see serviceId/serviceName on the Booking schema) — for a
+                                            multi-item booking (e.g. Inverter Installation + New Internal
+                                            Wiring + Plumbing Consultant all in one cart) it only ever
+                                            named the first one. bookedItems is the complete list. */}
+                                        {(() => {
+                                          const distinctItemTitles = Array.isArray(booking.items) && booking.items.length > 1
+                                            ? [...new Set(booking.items.map(it => it.card?.title || it.name || it.serviceName).filter(Boolean))]
+                                            : [];
+                                          return distinctItemTitles.length > 1
+                                            ? distinctItemTitles.join(' + ')
+                                            : (booking.serviceType || booking.serviceCategory || 'N/A');
+                                        })()}
+                                      </p>
                                       <div className="flex flex-wrap gap-1.5">
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${booking.bookingType === 'instant' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>{booking.bookingType === 'instant' ? '⚡ Instant' : '📅 Scheduled'}</span>
                                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${booking.assignedTo?.name === 'You (Self)' || booking.isSelfJob ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'}`}>{booking.assignedTo?.name === 'You (Self)' || booking.isSelfJob ? '👤 Personal Job' : '👷 Worker Job'}</span>
@@ -2075,7 +2120,11 @@ export default function BookingDetails() {
                                           </div>
                                           <div>
                                             <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Service Category</p>
-                                            <p className="text-xs font-bold text-gray-800">{booking.serviceCategory || booking.serviceType || 'Service'}</p>
+                                            <p className="text-xs font-bold text-gray-800">
+                                              {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
+                                                ? booking.allServiceCategories.join(' + ')
+                                                : (booking.serviceCategory || booking.serviceType || 'Service')}
+                                            </p>
                                           </div>
                                         </div>
 
@@ -2083,21 +2132,40 @@ export default function BookingDetails() {
                                         <div className="space-y-1.5">
                                           <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Services</p>
                                           {booking.items && booking.items.length > 0 ? (
-                                            booking.items.map((item, idx) => (
-                                              <div key={idx} className="flex items-center justify-between bg-gray-50 rounded-lg p-2 gap-2">
-                                                <div className="flex items-center gap-2 min-w-0 flex-1">
-                                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-red-600 border border-red-100 shrink-0">
-                                                    ×{item.quantity || item.qty || 1}
-                                                  </span>
-                                                  <span className="text-xs font-semibold text-gray-800 truncate">
-                                                    {item.card?.title || item.name || item.serviceName || `Item ${idx + 1}`}
-                                                  </span>
+                                            booking.items.map((item, idx) => {
+                                              const itemVariants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                                              return (
+                                                <div key={idx} className="bg-gray-50 rounded-lg p-2 space-y-1">
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-red-600 border border-red-100 shrink-0">
+                                                        ×{item.quantity || item.qty || 1}
+                                                      </span>
+                                                      <span className="text-xs font-semibold text-gray-800 truncate">
+                                                        {item.card?.title || item.name || item.serviceName || `Item ${idx + 1}`}
+                                                      </span>
+                                                    </div>
+                                                    <span className="text-xs font-bold text-gray-900 shrink-0">
+                                                      ₹{((item.card?.price || item.price || item.amount || 0) * (item.quantity || item.qty || 1)).toLocaleString('en-IN')}
+                                                    </span>
+                                                  </div>
+                                                  {/* For a "... - Customized Items" line, card.title/price alone don't say which
+                                                      specific option (e.g. "Double Battery") the customer actually picked —
+                                                      that's on selectedVariants, which this card never read before. */}
+                                                  {itemVariants.length > 0 && (
+                                                    <div className="pl-1 space-y-0.5">
+                                                      {itemVariants.map((v, vi) => (
+                                                        <div key={vi} className="flex items-center gap-1.5 text-[11px] text-gray-500">
+                                                          <span className="w-1 h-1 rounded-full bg-red-400 shrink-0" />
+                                                          <span className="truncate">{v.title || 'Selected option'}</span>
+                                                          {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                                        </div>
+                                                      ))}
+                                                    </div>
+                                                  )}
                                                 </div>
-                                                <span className="text-xs font-bold text-gray-900 shrink-0">
-                                                  ₹{((item.card?.price || item.price || item.amount || 0) * (item.quantity || item.qty || 1)).toLocaleString('en-IN')}
-                                                </span>
-                                              </div>
-                                            ))
+                                              );
+                                            })
                                           ) : (
                                             <div className="flex items-center justify-between bg-gray-50 rounded-lg p-2 gap-2">
                                               <span className="text-xs font-semibold text-gray-800 truncate min-w-0 flex-1">{booking.serviceType || 'Service Item'}</span>

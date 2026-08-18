@@ -5,12 +5,15 @@ import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
-import { getBookingById, assignWorker as assignWorkerApi } from '../../services/bookingService';
-import { getWorkers } from '../../services/workerService';
+import { getBookingById as vendorGetBookingById, assignWorker as vendorAssignWorkerApi } from '../../services/bookingService';
+import * as adminBookingManageService from '../../../../services/adminBookingManageService';
+import { getWorkers as vendorGetWorkers } from '../../services/workerService';
 
-const AssignWorker = () => {
+const AssignWorker = ({ adminMode = false }) => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const getBookingById = adminMode ? adminBookingManageService.getBookingById : vendorGetBookingById;
+  const assignWorkerApi = adminMode ? adminBookingManageService.assignWorker : vendorAssignWorkerApi;
   const [booking, setBooking] = useState(null);
   const [workers, setWorkers] = useState([]);
   const [selectedWorker, setSelectedWorker] = useState(null);
@@ -48,15 +51,19 @@ const AssignWorker = () => {
         }
 
         // Load workers
-        const workersRes = await getWorkers();
+        const workersRes = adminMode
+          ? await adminBookingManageService.getVendorWorkers(id)
+          : await vendorGetWorkers();
         // Handle potentially different response structures
         const workersList = Array.isArray(workersRes) ? workersRes : (workersRes.workers || workersRes.data || []);
 
-        // Filter available workers
-        const available = workersList.filter(w => {
-          const status = (w.status || w.availability || '').toUpperCase();
-          return status === 'ONLINE' && !w.currentJob;
-        });
+        // Filter available workers — admin can assign any active worker
+        const available = adminMode
+          ? workersList.filter((w) => w.isActive !== false)
+          : workersList.filter((w) => {
+            const status = (w.status || w.availability || '').toUpperCase();
+            return status === 'ONLINE' && !w.currentJob;
+          });
         setWorkers(available);
       } catch (error) {
         console.error('Error loading data:', error);
@@ -88,7 +95,7 @@ const AssignWorker = () => {
         toast.success('Worker assigned successfully');
         // Notify other components
         window.dispatchEvent(new Event('vendorJobsUpdated'));
-        navigate(`/vendor/booking/${id}`);
+        navigate(adminMode ? `/admin/bookings/${id}/manage` : `/vendor/booking/${id}`);
       } else {
         throw new Error(response?.message || 'Failed to assign worker');
       }
@@ -120,7 +127,19 @@ const AssignWorker = () => {
 
   return (
     <div className="min-h-screen pb-20" style={{ background: themeColors.backgroundGradient }}>
-      <Header title="Assign Worker" />
+      {!adminMode && <Header title="Assign Worker" />}
+      {adminMode && (
+        <div className="bg-white border-b border-gray-200 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => navigate(`/admin/bookings/${id}/manage`)}
+            className="text-xs font-bold text-indigo-600"
+          >
+            ← Back to Manage Booking
+          </button>
+          <h1 className="text-sm font-bold text-gray-900 mt-1">Assign Worker</h1>
+        </div>
+      )}
 
       <main className="px-4 py-6">
         {/* Booking Summary */}
@@ -311,7 +330,7 @@ const AssignWorker = () => {
         </div>
       </main>
 
-      <BottomNav />
+      {!adminMode && <BottomNav />}
     </div>
   );
 };

@@ -327,7 +327,7 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                     </div>
                   )}
 
-                  {(booking.customerConfirmationOTP || booking.paymentOtp) && (
+                  {(booking.customerConfirmationOTP || booking.paymentOtp) && !booking.adminNoOtp && (
                     <div className="bg-light-bg border border-border-color rounded-md p-3 md:p-4 text-center">
                       <p className="text-xs font-bold text-dark-text mb-2">Paying Cash? Share Code</p>
                       <div className="bg-card-bg border-2 border-dashed border-border-color rounded-md py-1.5 md:py-2 px-3 md:px-4 inline-block mb-1">

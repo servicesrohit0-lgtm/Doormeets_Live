@@ -111,7 +111,8 @@ const LocationPicker = ({ onLocationSelect, initialPosition = null }) => {
             onLocationSelect({
               lat: validPos.lat,
               lng: validPos.lng,
-              address: place.formatted_address
+              address: place.formatted_address,
+              components: place.address_components || []
             });
           }
         }

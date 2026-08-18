@@ -636,31 +636,41 @@ const updateStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
     }
 
-    vendor.isOnline = isOnline;
-    vendor.availability = isOnline ? 'AVAILABLE' : 'OFFLINE';
-    vendor.availabilityStatus = isOnline ? 'ONLINE' : 'OFFLINE';
+    const VendorOfflineRequest = require('../../models/VendorOfflineRequest');
+    const { ensureVendorOnlineIfAllowed, releaseOffline } = require('../../services/vendorOfflineService');
 
-    // Set lastSeenAt if going offline
     if (!isOnline) {
-      vendor.lastSeenAt = new Date();
+      return res.status(400).json({
+        success: false,
+        code: 'SCHEDULE_OFFLINE_REQUIRED',
+        message: 'Going offline requires admin-approved schedule. Please submit a future offline request.'
+      });
     }
 
-    await vendor.save();
+    const activeWindow = await VendorOfflineRequest.findOne({
+      vendorId,
+      status: { $in: ['active', 'approved'] },
+      windowEnd: { $gt: new Date() },
+      windowStart: { $lte: new Date() }
+    }).select('_id').lean();
 
-    // Sync to Redis cache (fast lookup)
-    try {
-      const { setVendorOnline, setVendorAvailability } = require('../../services/redisService');
-      await setVendorOnline(vendorId, isOnline);
-      await setVendorAvailability(vendorId, vendor.availability);
-    } catch (redisErr) {
-      console.error('[UpdateStatus] Redis sync failed:', redisErr);
+    if (activeWindow) {
+      return res.status(400).json({
+        success: false,
+        code: 'OFFLINE_WINDOW_ACTIVE',
+        message: 'You are in an admin-approved offline window. Ask admin to cancel it to go online early.'
+      });
     }
+
+    await releaseOffline(vendorId);
+    const result = await ensureVendorOnlineIfAllowed(vendorId);
+    const refreshed = await Vendor.findById(vendorId).select('isOnline availability availabilityStatus').lean();
 
     res.status(200).json({
       success: true,
-      message: `Status updated to ${isOnline ? 'Online' : 'Offline'}`,
-      isOnline: vendor.isOnline,
-      availability: vendor.availability
+      message: 'You are now Online',
+      isOnline: refreshed?.isOnline ?? result.isOnline,
+      availability: refreshed?.availability
     });
   } catch (error) {
     console.error('Vendor status update error:', error);

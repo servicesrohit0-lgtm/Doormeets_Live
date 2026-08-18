@@ -495,6 +495,13 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // When true, admin-managed "self" bookings bypass OTP UI/verification flows.
+  // Used only for admin self-bookings; regular user flows remain unchanged.
+  adminNoOtp: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
   customerConfirmed: {
     type: Boolean,
     default: false

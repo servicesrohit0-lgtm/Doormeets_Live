@@ -52,7 +52,7 @@ const CashCollectionModal = ({
         return;
       }
 
-      const hasOTP = booking?.customerConfirmationOTP || booking?.paymentOtp;
+      const hasOTP = !booking?.adminNoOtp && (booking?.customerConfirmationOTP || booking?.paymentOtp);
 
       if (hasOTP) {
         setStep('otp');
@@ -116,6 +116,20 @@ const CashCollectionModal = ({
 
     const isPlanBenefit = booking?.paymentMethod === 'plan_benefit';
     const hasExtras = extraItems.length > 0 && totalExtra > 0;
+
+    if (booking?.adminNoOtp) {
+      setSubmitting(true);
+      try {
+        await onConfirm(finalTotal, extraItems, '');
+        onClose();
+        toast.success('Payment recorded successfully');
+      } catch (error) {
+        toast.error(error?.response?.data?.message || 'Failed to record payment');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     if (isPlanBenefit && !hasExtras) {
       setSubmitting(true);

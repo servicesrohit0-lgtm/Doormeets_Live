@@ -331,6 +331,12 @@ export const SocketProvider = ({ children }) => {
         // Always show the global alert instead of navigating
         const event = new CustomEvent('showDashboardBookingAlert', { detail: newJob });
         window.dispatchEvent(event);
+
+        try {
+          newSocket.emit('booking_alert_received', { bookingId: data.bookingId });
+        } catch (ackErr) {
+          console.warn('booking_alert_received emit failed:', ackErr);
+        }
       });
 
       // Listen for booking_taken - when another vendor accepts a job

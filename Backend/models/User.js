@@ -40,7 +40,6 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: null
   },
-  // ENFORCED POLICY: Only 1 address allowed. If user changes it, we replace.
   addresses: [{
     type: {
       type: String, // home, work, other
@@ -52,6 +51,8 @@ const userSchema = new mongoose.Schema({
     state: String,
     pincode: String,
     landmark: String,
+    lat: Number,
+    lng: Number,
     isDefault: {
       type: Boolean,
       default: false

@@ -5,6 +5,7 @@ import { FiArrowLeft, FiPlus, FiMoreVertical, FiEdit2, FiTrash2, FiMapPin, FiNav
 import AddressSelectionModal from '../Checkout/components/AddressSelectionModal';
 import { userAuthService } from '../../../../services/authService';
 import { apiCache } from '../../../../utils/apiCache';
+import { addressHelper } from '../../../../utils/addressHelper';
 
 import { z } from "zod";
 
@@ -65,7 +66,7 @@ const ManageAddresses = () => {
       const response = await userAuthService.getProfile();
       if (response.success && response.user?.addresses) {
         setAddresses(response.user.addresses);
-        // Update profile cache with fresh addresses for next visit
+        addressHelper.set(response.user.addresses);
         const freshProfile = {
           name: response.user.name || '',
           phone: response.user.phone || '',
@@ -162,7 +163,9 @@ const ManageAddresses = () => {
       toast.dismiss();
 
       if (response.success) {
-        setAddresses(response.user.addresses || updatedAddresses);
+        const latest = response.user.addresses || updatedAddresses;
+        setAddresses(latest);
+        addressHelper.set(latest);
         toast.success(editingAddress ? 'Address updated!' : 'Address added!');
         handleCloseModal();
       } else {
@@ -185,7 +188,9 @@ const ManageAddresses = () => {
       toast.dismiss();
 
       if (response.success) {
-        setAddresses(response.user.addresses || updatedAddresses);
+        const latest = response.user.addresses || updatedAddresses;
+        setAddresses(latest);
+        addressHelper.set(latest);
         setShowMenu(null);
         toast.success('Address deleted successfully!');
       } else {
@@ -209,7 +214,9 @@ const ManageAddresses = () => {
       toast.dismiss();
 
       if (response.success) {
-        setAddresses(response.user.addresses || updatedAddresses);
+        const latest = response.user.addresses || updatedAddresses;
+        setAddresses(latest);
+        addressHelper.set(latest);
         setShowMenu(null);
         toast.success('Default address updated!');
       } else {

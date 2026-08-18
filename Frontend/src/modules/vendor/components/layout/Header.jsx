@@ -79,28 +79,42 @@ const Header = memo(({
 
   const handleToggleOnline = async (e) => {
     e.stopPropagation();
+    const isWorker = localStorage.getItem('role') === 'worker';
+
+    if (!isWorker && isOnline) {
+      navigate('/vendor/offline-schedule');
+      return;
+    }
+
     try {
       setIsToggling(true);
       const newStatus = !isOnline;
-      const response = await vendorDashboardService.updateStatus(newStatus);
+      const response = isWorker
+        ? await vendorDashboardService.updateStatus(newStatus)
+        : await vendorDashboardService.updateStatus(true);
+
       if (response.success) {
-        setIsOnline(newStatus);
-        toast.success(`You are now ${newStatus ? 'Online' : 'Offline'}`);
-        
-        // Update localStorage
+        const resolvedOnline = isWorker ? newStatus : true;
+        setIsOnline(resolvedOnline);
+        toast.success(`You are now ${resolvedOnline ? 'Online' : 'Offline'}`);
+
         let vendorData = {};
-        const isWorker = localStorage.getItem('role') === 'worker';
         const storageKey = isWorker ? 'workerData' : 'vendorData';
-        try { vendorData = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { /* corrupted */ }
-        vendorData.isOnline = newStatus;
+        try { vendorData = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (err) { /* corrupted */ }
+        vendorData.isOnline = resolvedOnline;
         localStorage.setItem(storageKey, JSON.stringify(vendorData));
 
-        // Dispatch event for other components (like Dashboard)
-        window.dispatchEvent(new CustomEvent('vendorStatusChanged', { detail: { isOnline: newStatus } }));
+        window.dispatchEvent(new CustomEvent('vendorStatusChanged', { detail: { isOnline: resolvedOnline } }));
       }
     } catch (error) {
-      console.error('Failed to toggle status:', error);
-      toast.error('Failed to update status');
+      const code = error.response?.data?.code;
+      if (code === 'OFFLINE_WINDOW_ACTIVE') {
+        toast.error(error.response?.data?.message || 'You are in a scheduled offline window');
+        navigate('/vendor/offline-schedule');
+      } else {
+        console.error('Failed to toggle status:', error);
+        toast.error(error.response?.data?.message || 'Failed to update status');
+      }
     } finally {
       setIsToggling(false);
     }

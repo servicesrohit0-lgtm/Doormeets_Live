@@ -45,16 +45,22 @@ export default function GlobalBookingAlert() {
               const serverJobs = response.data
                 .filter(b => {
                   const status = b.status?.toLowerCase();
-                  const isRelevant = status === 'searching' || status === 'requested';
-                  const isMine = !b.vendorId || String(b.vendorId?._id || b.vendorId) === vId;
-                  return isRelevant && isMine;
+                  if (status !== 'searching' && status !== 'requested') return false;
+                  if (b.vendorId && String(b.vendorId?._id || b.vendorId) === vId) return true;
+                  const inNotified = Array.isArray(b.notifiedVendors)
+                    && b.notifiedVendors.some(id => String(id) === vId);
+                  const inPotential = Array.isArray(b.potentialVendors)
+                    && b.potentialVendors.some(pv => String(pv.vendorId?._id || pv.vendorId) === vId);
+                  return inNotified || inPotential;
                 })
                 .map(b => ({
                   ...b,
                   id: b._id || b.id,
                   serviceType: b.serviceName || b.serviceId?.title,
                   customerName: b.userId?.name || 'Customer',
-                  assignedByAdmin: b.assignedByAdmin || false
+                  assignedByAdmin: b.assignedByAdmin || false,
+                  expiresAt: b.expiresAt,
+                  createdAt: b.createdAt
                 }));
 
               const existingIds = new Set(pendingJobs.map(j => String(j.id || j._id)));
@@ -71,7 +77,9 @@ export default function GlobalBookingAlert() {
         }
 
         const validJobs = pendingJobs.filter(job => {
-          return (now - (job.assignedAt || now)) < (maxSearchTime * 60 * 1000);
+          if (job.expiresAt) return new Date(job.expiresAt).getTime() > now;
+          const started = new Date(job.createdAt || job.assignedAt || now).getTime();
+          return (now - started) < (maxSearchTime * 60 * 1000);
         });
 
         setActiveAlertBookings(validJobs);
@@ -124,9 +132,7 @@ export default function GlobalBookingAlert() {
     // 3. Heartbeat: Periodic sync (with tab visibility check to save network and CPU). 5s keeps
     // the worst-case detection latency for a missed socket event well inside the 60s wave window.
     const heartbeat = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        syncAlerts();
-      }
+      syncAlerts();
     }, 5000);
 
     // Listen for custom dashboard events from SocketContext

@@ -806,6 +806,8 @@ const BookingMap = () => {
         isOpen={isVisitModalOpen}
         onClose={() => setIsVisitModalOpen(false)}
         bookingId={id}
+        autoOtp={booking?.adminNoOtp ? '1234' : undefined}
+        hideOtpInputs={!!booking?.adminNoOtp}
         onSuccess={() => navigate(`/vendor/booking/${id}`)}
       />
 

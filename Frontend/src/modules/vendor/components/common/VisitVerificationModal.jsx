@@ -14,12 +14,14 @@ import LocationAccessModal from '../../../../components/common/LocationAccessMod
  * @param {function} onClose - Callback to close modal
  * @param {string} bookingId - The booking ID to verify
  * @param {function} onSuccess - Callback on successful verification
+ * @param {function} verifyFn - Optional verify API (admin manage flow)
  */
-const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess }) => {
+const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess, verifyFn, autoOtp, hideOtpInputs }) => {
   const [otpInput, setOtpInput] = useState(['', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [userType, setUserType] = useState('vendor');
+  const autoSubmittedRef = React.useRef(false);
 
   // Detect user type
   React.useEffect(() => {
@@ -36,6 +38,18 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess }) => {
       handleVerify();
     }
   }, [otpInput]);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      autoSubmittedRef.current = false;
+      return;
+    }
+    if (autoOtp && hideOtpInputs && !autoSubmittedRef.current) {
+      if (String(autoOtp).length !== 4) return;
+      autoSubmittedRef.current = true;
+      setOtpInput(String(autoOtp).split(''));
+    }
+  }, [isOpen, autoOtp, hideOtpInputs]);
 
   const handleOtpChange = (index, value) => {
     const sanitized = value.replace(/[^0-9]/g, '');
@@ -92,7 +106,7 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess }) => {
         lng: locationData.longitude
       };
 
-      const response = await verifySelfVisit(bookingId, otp, location);
+      const response = await (verifyFn || verifySelfVisit)(bookingId, otp, location);
 
       if (response.success) {
         toast.success('Visit Verified Successfully!');
@@ -130,7 +144,7 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess }) => {
     setLoading(true);
     try {
       const location = { lat: coords.latitude || coords.lat, lng: coords.longitude || coords.lng };
-      const response = await verifySelfVisit(bookingId, otp, location);
+      const response = await (verifyFn || verifySelfVisit)(bookingId, otp, location);
 
       if (response.success) {
         toast.success('Visit Verified Successfully!');
@@ -197,37 +211,45 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess }) => {
             {/* Description */}
             <div className="mb-4">
               <p className="text-xs text-gray-500 font-medium leading-snug">
-                Please enter the <span className="text-gray-900 font-bold">4-digit code</span> provided by the customer to confirm your arrival.
+                {hideOtpInputs
+                  ? 'Admin booking — confirming arrival without customer OTP.'
+                  : <>Please enter the <span className="text-gray-900 font-bold">4-digit code</span> provided by the customer to confirm your arrival.</>}
               </p>
             </div>
 
             {/* OTP Inputs */}
             <div className="flex justify-between gap-2 mb-5">
-              {otpInput.map((digit, idx) => (
-                <input
-                  key={idx}
-                  id={`visit-otp-${idx}`}
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={1}
-                  value={digit}
-                  autoFocus={idx === 0}
-                  disabled={loading}
-                  className={`w-11 h-12 text-center text-xl font-bold rounded-xl transition-all outline-none border-2 disabled:opacity-50
-                    ${digit
-                      ? 'border-teal-500 bg-teal-50 text-teal-900'
-                      : 'border-gray-200 bg-gray-50 text-gray-800 focus:border-teal-400 focus:bg-white focus:shadow-lg focus:shadow-teal-100'
-                    }`}
-                  onChange={(e) => handleOtpChange(idx, e.target.value)}
-                  onKeyDown={(e) => handleKeyDown(idx, e)}
-                />
-              ))}
+              {hideOtpInputs ? (
+                <div className="w-full py-6 flex items-center justify-center">
+                  <div className="w-7 h-7 border-2 border-teal-500/30 border-t-teal-600 rounded-full animate-spin" />
+                </div>
+              ) : (
+                otpInput.map((digit, idx) => (
+                  <input
+                    key={idx}
+                    id={`visit-otp-${idx}`}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={1}
+                    value={digit}
+                    autoFocus={idx === 0}
+                    disabled={loading}
+                    className={`w-11 h-12 text-center text-xl font-bold rounded-xl transition-all outline-none border-2 disabled:opacity-50
+                      ${digit
+                        ? 'border-teal-500 bg-teal-50 text-teal-900'
+                        : 'border-gray-200 bg-gray-50 text-gray-800 focus:border-teal-400 focus:bg-white focus:shadow-lg focus:shadow-teal-100'
+                      }`}
+                    onChange={(e) => handleOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => handleKeyDown(idx, e)}
+                  />
+                ))
+              )}
             </div>
 
             {/* Verify Button */}
             <button
               onClick={handleVerify}
-              disabled={loading}
+              disabled={loading || hideOtpInputs}
               className="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-sm shadow-md shadow-teal-600/20 transition-all active:scale-[0.98] disabled:opacity-70 disabled:shadow-none flex items-center justify-center gap-1.5"
             >
               {loading ? (

@@ -468,6 +468,11 @@ const vendorSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  activeOfflineRequestId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'VendorOfflineRequest',
+    default: null
+  },
   // Trust score (starts at 100, decreases with complaints/cancellations)
   trustScore: {
     type: Number,

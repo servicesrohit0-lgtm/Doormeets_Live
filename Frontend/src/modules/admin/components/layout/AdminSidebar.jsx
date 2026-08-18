@@ -38,6 +38,7 @@ import {
   FiBookOpen,
   FiMonitor,
   FiMap,
+  FiClock,
 } from "react-icons/fi";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
@@ -77,6 +78,7 @@ const iconMap = {
   "Stock Management": FiBox,
   "Vendor Subscriptions": FiDollarSign,
   "Vendor Requests": FiInbox,
+  "Vendor Offline Requests": FiClock,
   "Vendor Dashboard": FiMonitor,
   "Package based": FiPackage,
   "Painting": FiGrid,
@@ -129,6 +131,7 @@ const getChildRoute = (parentRoute, childName) => {
     },
     "/admin/bookings": {
       "All Bookings": "/admin/bookings",
+      "Create Booking": "/admin/bookings/create-self",
       "Booking Tracking": "/admin/bookings/tracking",
       "Booking Notifications": "/admin/bookings/notifications",
       "Instant Booking": "/admin/bookings/instant",

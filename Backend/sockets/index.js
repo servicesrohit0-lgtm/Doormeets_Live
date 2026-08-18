@@ -61,6 +61,22 @@ const initializeSocket = (server) => {
       console.log(`[Socket] Vendor ${socket.userId} joined private room and all_vendors room`);
       // Update vendor online status
       updateVendorOnlineStatus(socket.userId, true, socket.id);
+      // Re-send still-open nearby offers. The original emit often lands while this socket is
+      // reconnecting (FCM save / tab background), and FCM is disabled — without a replay the
+      // vendor never sees the search popup.
+      setImmediate(() => {
+        try {
+          const { getScheduler } = require('../services/bookingScheduler');
+          const scheduler = getScheduler();
+          if (scheduler) {
+            scheduler.replayPendingAlertsForVendor(socket.userId, socket).catch((err) => {
+              console.error('[Socket] Pending booking replay failed:', err);
+            });
+          }
+        } catch (err) {
+          console.error('[Socket] Pending booking replay setup failed:', err);
+        }
+      });
     } else if (socket.userRole === 'WORKER') {
       socket.join(`worker_${socket.userId.toString()}`);
       // Update worker online status

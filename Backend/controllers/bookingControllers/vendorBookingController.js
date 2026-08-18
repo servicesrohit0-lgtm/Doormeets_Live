@@ -89,7 +89,10 @@ const getVendorBookings = async (req, res) => {
           {
             vendorId: null,
             status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] },
-            notifiedVendors: vId
+            $or: [
+              { notifiedVendors: vId },
+              { 'potentialVendors.vendorId': vId }
+            ]
           }
         ]
       };
@@ -135,7 +138,10 @@ const getVendorBookings = async (req, res) => {
           assignedAt: 1,
           brandName: 1,
           brandIcon: 1,
-          expiresAt: 1
+          expiresAt: 1,
+          vendorId: 1,
+          notifiedVendors: 1,
+          potentialVendors: 1
         })
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -211,7 +217,10 @@ const getBookingById = async (req, res) => {
 
     const bookingData = booking.toObject();
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = phoneRevealedStatuses.includes(booking.status) && (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()));
+    const canSeePhone = req.adminBookingOverride || (
+      phoneRevealedStatuses.includes(booking.status) &&
+      (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()))
+    );
 
     if (!canSeePhone) {
       if (bookingData.userId) {
@@ -832,9 +841,32 @@ const acceptBooking = async (req, res) => {
         message
       });
 
+      io.to(`booking_${booking._id}`).emit('booking_accepted', {
+        bookingId: booking._id,
+        bookingNumber: booking.bookingNumber,
+        vendor: {
+          id: vendorId,
+          name: req.user.name,
+          businessName: req.user.businessName
+        },
+        status: booking.status,
+        message
+      });
+
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
         status: booking.status,
+        message: isAcceptedOnly ? 'Vendor accepted, worker not assigned yet' : 'Vendor has accepted your request'
+      });
+
+      io.to(`booking_${booking._id}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        vendor: {
+          id: vendorId,
+          name: req.user.name,
+          businessName: req.user.businessName
+        },
         message: isAcceptedOnly ? 'Vendor accepted, worker not assigned yet' : 'Vendor has accepted your request'
       });
     }
@@ -1527,8 +1559,11 @@ const updateBookingStatus = async (req, res) => {
 
       if (status === BOOKING_STATUS.COMPLETED) {
         if (oldStatus === BOOKING_STATUS.WORK_DONE && booking.paymentOtp) {
-          if (!req.body.otp || req.body.otp !== booking.paymentOtp) {
-            return res.status(400).json({ success: false, message: 'Invalid or missing OTP for completion' });
+          const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+          if (!isAdminNoOtpBooking(booking)) {
+            if (!req.body.otp || req.body.otp !== booking.paymentOtp) {
+              return res.status(400).json({ success: false, message: 'Invalid or missing OTP for completion' });
+            }
           }
         }
         booking.completedAt = new Date();
@@ -1706,7 +1741,10 @@ const startSelfJob = async (req, res) => {
       // check strict
     }
 
-    // Generate Visit OTP
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+
+    // Generate Visit OTP (not shared with customer for admin-created bookings)
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
 
     // Update booking
@@ -1751,14 +1789,16 @@ const startSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'worker_started',
       title: 'Vendor Started Journey',
-      message: `Vendor is on the way! OTP for verification: ${otp}.`,
+      message: skipCustomerOtp
+        ? 'Vendor is on the way!'
+        : `Vendor is on the way! OTP for verification: ${otp}.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'journey_started',
         bookingId: booking._id.toString(),
-        visitOtp: otp,
+        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1772,7 +1812,7 @@ const startSelfJob = async (req, res) => {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
         status: BOOKING_STATUS.JOURNEY_STARTED,
-        visitOtp: otp
+        ...(skipCustomerOtp ? {} : { visitOtp: otp })
       });
       // Socket notification removed - createNotification already handles this
     }
@@ -1818,6 +1858,8 @@ const vendorReachedLocation = async (req, res) => {
     }
 
     const otp = booking.visitOtp;
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
     // Notify user
     const { createNotification } = require('../notificationControllers/notificationController');
@@ -1825,14 +1867,16 @@ const vendorReachedLocation = async (req, res) => {
       userId: booking.userId,
       type: 'vendor_reached',
       title: 'Vendor has Reached!',
-      message: `Vendor has reached your location. Please share this OTP: ${otp}`,
+      message: skipCustomerOtp
+        ? 'Vendor has reached your location.'
+        : `Vendor has reached your location. Please share this OTP: ${otp}`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'vendor_reached',
         bookingId: booking._id.toString(),
-        visitOtp: otp,
+        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1868,8 +1912,11 @@ const verifySelfVisit = async (req, res) => {
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.JOURNEY_STARTED) return res.status(400).json({ success: false, message: 'Journey not started' });
 
-    // Allow master OTP 1234 for testing
-    if (booking.visitOtp !== otp && otp !== '1234') return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    // Allow master OTP 1234 for testing. Admin-created bookings skip customer OTP entirely.
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    if (!isAdminNoOtpBooking(booking) && booking.visitOtp !== otp && otp !== '1234') {
+      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    }
 
     booking.status = BOOKING_STATUS.VISITED;
     booking.visitedAt = new Date();
@@ -2351,7 +2398,8 @@ const completeSelfJob = async (req, res) => {
     booking.userPayableAmount = grandTotal; // Ensure consistency
     booking.vendorBillId = bill._id;
 
-    // Reuse existing Payment OTP for cash collection or generate new one
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
     const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
     booking.paymentOtp = payOtp;
 
@@ -2393,14 +2441,16 @@ const completeSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+      message: skipCustomerOtp
+        ? `Bill Generated: ₹${grandTotal}.`
+        : `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        paymentOtp: payOtp,
+        ...(skipCustomerOtp ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -2464,7 +2514,10 @@ const collectSelfCash = async (req, res) => {
     const booking = await Booking.findOne(query).select('+paymentOtp');
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.WORK_DONE) return res.status(400).json({ success: false, message: 'Work not done yet' });
-    if (booking.paymentOtp !== otp) return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    if (!isAdminNoOtpBooking(booking) && booking.paymentOtp !== otp) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    }
 
     // ── Fetch the VendorBill (single source of truth) ──
     const VendorBill = require('../../models/VendorBill');
@@ -3356,7 +3409,8 @@ const approveWorkerWork = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Booking is not in work_done_submitted state' });
     }
 
-    // Reuse existing Payment OTP for cash collection or generate new one
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
     const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
     booking.paymentOtp = payOtp;
 
@@ -3389,14 +3443,16 @@ const approveWorkerWork = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+      message: skipCustomerOtp
+        ? `Bill Generated: ₹${booking.finalAmount}.`
+        : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        paymentOtp: payOtp,
+        ...(skipCustomerOtp ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });

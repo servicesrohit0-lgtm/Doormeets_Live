@@ -190,6 +190,14 @@ export const collectSelfCash = async (bookingId, otp, amount) => {
 };
 
 /**
+ * Collect addon cash payment (Vendor)
+ */
+export const collectAddonCash = async (bookingId) => {
+  const response = await api.post(`/vendors/bookings/${bookingId}/self/addon-payment/collect-cash`);
+  return response.data;
+};
+
+/**
  * Pay Worker (Worker Payment Settlement)
  */
 export const payWorker = async (bookingId) => {

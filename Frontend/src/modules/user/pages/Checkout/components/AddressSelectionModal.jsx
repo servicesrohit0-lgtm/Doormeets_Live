@@ -3,7 +3,7 @@ import { FiArrowLeft, FiX, FiSearch, FiMapPin, FiHome, FiBriefcase, FiBookmark }
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api';
 import { themeColors } from '../../../../../theme';
 import LocationPicker from './LocationPicker';
-import { userAuthService } from '../../../../../services/authService';
+import { addressHelper } from '../../../../../utils/addressHelper';
 
 const libraries = ['places', 'geometry'];
 
@@ -28,18 +28,7 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
       document.body.style.position = 'fixed';
       document.body.style.width = '100%';
 
-      // Fetch saved addresses
-      const fetchSaved = async () => {
-        try {
-          const response = await userAuthService.getProfile();
-          if (response.success && response.user?.addresses) {
-            setSavedAddresses(response.user.addresses);
-          }
-        } catch (error) {
-          console.error('Failed to load saved addresses in modal:', error);
-        }
-      };
-      fetchSaved();
+      setSavedAddresses(addressHelper.getCached());
     } else {
       document.body.style.overflow = '';
       document.body.style.position = '';
@@ -75,7 +64,7 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
           lat: place.geometry.location.lat(),
           lng: place.geometry.location.lng(),
           address: place.formatted_address,
-          components: place.address_components
+          components: place.address_components || []
         };
         setSelectedLocation(location);
         setMapAddress(place.formatted_address);

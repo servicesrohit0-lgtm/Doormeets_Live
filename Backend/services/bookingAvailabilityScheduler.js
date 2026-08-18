@@ -44,6 +44,7 @@ class BookingAvailabilityScheduler {
       await this.processReconfirmationTimeouts();
       await this.processRescheduleTimeouts();
       await this.processBookingReminders();
+      await this.processVendorOfflineWindows();
     } catch (error) {
       console.error('[BookingAvailabilityScheduler] Error in runTasks:', error);
     }
@@ -357,6 +358,18 @@ class BookingAvailabilityScheduler {
       }
     } catch (err) {
       console.error('[BookingAvailabilityScheduler] Error in processBookingReminders:', err);
+    }
+  }
+
+  /**
+   * Task 6: Apply / release admin-approved vendor offline windows
+   */
+  async processVendorOfflineWindows() {
+    try {
+      const { processScheduledOfflineWindows } = require('./vendorOfflineService');
+      await processScheduledOfflineWindows();
+    } catch (err) {
+      console.error('[BookingAvailabilityScheduler] Error in processVendorOfflineWindows:', err);
     }
   }
 }

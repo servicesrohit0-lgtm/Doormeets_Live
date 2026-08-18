@@ -174,6 +174,36 @@ export const CartProvider = ({ children }) => {
     }
   }, [fetchCart]);
 
+  // Remove every cart line belonging to one service (e.g. swapping a package selection for
+  // individual items) — a single atomic backend call, so lines for the same service can't race
+  // against each other the way a client-side loop of individual removeItem calls would.
+  const removeServiceItems = useCallback(async (serviceId) => {
+    setCartItems(prev => {
+      const filtered = prev.filter(item => {
+        const itemServiceId = (item.serviceId && typeof item.serviceId === 'object')
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId;
+        return String(itemServiceId) !== String(serviceId);
+      });
+      setCartCount(filtered.length);
+      return filtered;
+    });
+
+    try {
+      const response = await cartService.removeServiceItems(serviceId);
+      if (response.success && Array.isArray(response.data)) {
+        setCartItems(response.data);
+        setCartCount(response.data.length);
+      } else {
+        fetchCart();
+      }
+      return response;
+    } catch (error) {
+      fetchCart();
+      throw error;
+    }
+  }, [fetchCart]);
+
   // Clear entire cart
   const clearCart = useCallback(async () => {
     try {
@@ -205,6 +235,7 @@ export const CartProvider = ({ children }) => {
     updateItem,
     removeItem,
     removeCategoryItems,
+    removeServiceItems,
     clearCart,
     resetCart,
   };

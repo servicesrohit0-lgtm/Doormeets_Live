@@ -13,10 +13,6 @@ import { toast } from 'react-hot-toast';
 
 const AdminSettings = () => {
   const navigate = useNavigate();
-  const [settings, setSettings] = useState({
-    workerAutoAssignment: true,
-  });
-
   const [financialSettings, setFinancialSettings] = useState({
     visitedCharges: 0,
     serviceGstPercentage: 18,
@@ -252,17 +248,6 @@ const AdminSettings = () => {
       }
     };
 
-    const loadSettings = () => {
-      try {
-        const adminSettings = JSON.parse(localStorage.getItem('adminSettings') || '{}');
-        if (Object.keys(adminSettings).length > 0) {
-          setSettings(prev => ({ ...prev, ...adminSettings }));
-        }
-      } catch (error) {
-        console.error('Error loading admin settings:', error);
-      }
-    };
-
     const loadFinancialSettings = async () => {
       try {
         const res = await getSettings();
@@ -388,16 +373,8 @@ const AdminSettings = () => {
     };
 
     loadProfile();
-    loadSettings();
     loadFinancialSettings();
   }, []);
-
-  const handleToggle = (key) => {
-    const updated = { ...settings, [key]: !settings[key] };
-    setSettings(updated);
-    localStorage.setItem('adminSettings', JSON.stringify(updated));
-    window.dispatchEvent(new Event('adminSettingsUpdated'));
-  };
 
   const handleFinancialChange = (e) => {
     const { name, value } = e.target;
@@ -1210,30 +1187,44 @@ const AdminSettings = () => {
                 </div>
 
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <div className="flex-1">
-                      <p className="font-semibold text-gray-800">Auto-Assign Workers</p>
-                      <p className="text-xs text-gray-500 mt-1">Automatically find new worker if booking is rejected</p>
+                  {/* How many hours ahead of "now" a customer's time-slot picker starts showing
+                      slots for today — e.g. at 5 PM with this set to 4, today's slots only start
+                      from 9 PM. Same value TimeSlotModal/Checkout already read as
+                      instantBookingWindowHours; this control previously only existed on the
+                      separate /admin/bookings/instant page, which made it hard to find. */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Same-Day Slot Buffer (Hours)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        How many hours from now before a same-day time slot is shown to the
+                        customer. E.g. at 5 PM with 4 hours set, today's earliest visible slot is
+                        9 PM. Default: 4 hours.
+                      </p>
                     </div>
-                    <button onClick={() => handleToggle('workerAutoAssignment')}
-                      className={`relative w-12 h-7 rounded-full transition-all duration-300 ${settings.workerAutoAssignment ? 'bg-blue-600' : 'bg-gray-200'}`}>
-                      <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${settings.workerAutoAssignment ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <div className="flex-1">
-                      <p className="font-semibold text-gray-800">Online Payments</p>
-                      <p className="text-xs text-gray-500 mt-1">Enable digital payment methods for users</p>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="instantBookingWindowHours"
+                        value={financialSettings.instantBookingWindowHours ?? 4}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, instantBookingWindowHours: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="0"
+                        step="1"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ instantBookingWindowHours: financialSettings.instantBookingWindowHours });
+                            toast.success('Same-day slot buffer updated');
+                          } catch {
+                            toast.error('Failed to update slot buffer');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        Save
+                      </button>
                     </div>
-                    <button onClick={() => {
-                      const newValue = !financialSettings.isOnlinePaymentEnabled;
-                      setFinancialSettings(prev => ({ ...prev, isOnlinePaymentEnabled: newValue }));
-                      updateSettings({ isOnlinePaymentEnabled: newValue });
-                    }}
-                      className={`relative w-12 h-7 rounded-full transition-all duration-300 ${financialSettings.isOnlinePaymentEnabled ? 'bg-green-600' : 'bg-gray-200'}`}>
-                      <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${financialSettings.isOnlinePaymentEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </button>
                   </div>
 
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">

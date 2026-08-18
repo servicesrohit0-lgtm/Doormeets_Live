@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -46,7 +46,7 @@ const PremiumServiceDetailPage = () => {
   const { slug } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { addToCart, updateItem, removeItem, clearCart, cartCount, cartItems = [] } = useCart();
+  const { addToCart, updateItem, removeItem, removeServiceItems, cartCount, cartItems = [], isInitialized: isCartInitialized } = useCart();
 
   const [service, setService] = useState(location.state?.service || null);
   const brand = location.state?.brand || null;
@@ -178,24 +178,26 @@ const PremiumServiceDetailPage = () => {
   const handleIncreaseSubItem = async (subItem) => {
     // Only add the individual item to cart directly
 
-    // If there are packages or other services in the cart, clear them to keep individual services mutually exclusive
-    const hasPackagesOrOther = cartItems.some(item => {
+    // A package already selected FOR THIS SAME SERVICE conflicts with picking loose sub-items
+    // of it — you can't book both "the whole package" and "one item out of it" at once — so that
+    // gets replaced. Items belonging to any OTHER service must never be touched here: the cart
+    // holds one selection per service, not one selection total (see removeCartItemsForService).
+    const hasPackageForThisService = cartItems.some(item => {
       const itemServiceId = getCartItemServiceId(item);
       const isSameService = String(itemServiceId) === String(service?._id || service?.id);
-      if (!isSameService) return true;
+      if (!isSameService) return false;
 
-      // If it is the same service, check if it's a package or the main service itself
-      const isSubItem = service.serviceGroups?.some(group => 
+      const isSubItem = service.serviceGroups?.some(group =>
         group.items?.some(sub => sub.title === item.title)
       );
       return !isSubItem;
     });
 
-    if (hasPackagesOrOther) {
-      await clearCart();
+    if (hasPackageForThisService) {
+      await removeCartItemsForService(service?._id || service?.id);
     }
 
-    const existing = hasPackagesOrOther
+    const existing = hasPackageForThisService
       ? null
       : cartItems.find(entry => entry.title === subItem.title && String(getCartItemServiceId(entry)) === String(service?._id || service?.id));
 
@@ -275,6 +277,36 @@ const PremiumServiceDetailPage = () => {
   const [selectedVariants, setSelectedVariants] = useState([]);
   const [showVariantPopup, setShowVariantPopup] = useState(false);
   const [expandedCategories, setExpandedCategories] = useState({});
+
+  // Restores the customer's earlier pick when they leave this page and come back (e.g. to look
+  // at the cart) — without this, `selectedVariants` always starts empty on mount, so an already
+  // "Added" variant card silently reverts to showing its bare "Add" button again, and re-adding
+  // never grows the quantity because there was nothing here to grow.
+  //
+  // CartContext's own cart fetch is async and starts with cartItems = [] — this effect used to
+  // run (and permanently latch hydratedFromCartRef) on that very first, still-empty render,
+  // finding no match and never trying again even once the real cart data came in a moment later.
+  // Gating on isCartInitialized (only flips true after CartContext's fetch actually settles,
+  // success or failure) makes sure the one hydration attempt this ref allows happens against
+  // real data.
+  const hydratedFromCartRef = useRef(false);
+  useEffect(() => {
+    if (hydratedFromCartRef.current || !isCartInitialized || variants.length === 0 || !service) return;
+    const cartLine = cartItems.find(
+      (entry) => (entry.title || '') === (service.title || '') &&
+        String(getCartItemServiceId(entry)) === String(service._id || service.id)
+    );
+    if (cartLine && Array.isArray(cartLine.selectedVariants) && cartLine.selectedVariants.length > 0) {
+      const restored = cartLine.selectedVariants
+        .map((sv) => {
+          const match = variants.find((v) => String(v._id || v.id) === String(sv.variantId));
+          return match ? { ...match, quantity: sv.quantity || 1 } : null;
+        })
+        .filter(Boolean);
+      if (restored.length > 0) setSelectedVariants(restored);
+    }
+    hydratedFromCartRef.current = true;
+  }, [variants, service, cartItems, isCartInitialized]);
 
   const toggleVariant = useCallback((variant) => {
     setSelectedVariants(prev => {
@@ -647,6 +679,21 @@ const PremiumServiceDetailPage = () => {
     return item.serviceId || item.id || item._id;
   };
 
+  /**
+   * Removes only this service's own cart items (e.g. swapping a package for individual items,
+   * or vice versa) — never anything belonging to another service. The cart is meant to hold one
+   * active selection PER SERVICE, not one selection for the whole cart; a blanket `clearCart()`
+   * here used to wipe out unrelated services the customer had already added (e.g. adding an
+   * Inverter service after an Electrician add-on made the Electrician item vanish).
+   *
+   * Goes through the one atomic `removeServiceItems` backend call rather than firing multiple
+   * `removeItem` calls in parallel — concurrent read-modify-save round trips against the same
+   * cart document can race and silently undo each other when there's more than one line to drop.
+   */
+  const removeCartItemsForService = async (targetServiceId) => {
+    await removeServiceItems(targetServiceId);
+  };
+
   const getAddedPackageCount = (pkgTitle) => {
     if (!cartItems) return 0;
     const matchedItem = cartItems.find(item => {
@@ -674,6 +721,10 @@ const PremiumServiceDetailPage = () => {
       value: pkg.title
     });
 
+    // Structured twin of the dynamicFields text below, same reasoning as handleAdd's
+    // collectGroupSelections — lets the admin/vendor/user "Booked Items" views that already know
+    // how to render selectedVariants show the package's bundled item picks too.
+    const groupSelectedVariants = [];
     if (pkg.includedItems && service.serviceGroups) {
       pkg.includedItems.forEach(incItem => {
         const groupId = incItem.serviceGroupId?.toString();
@@ -687,6 +738,11 @@ const PremiumServiceDetailPage = () => {
                 label: group.title,
                 value: `${selectedItem.title} (₹${selectedItem.price})`
               });
+              groupSelectedVariants.push({
+                variantId: selectedItem._id || incItem.selectedItemId,
+                title: selectedItem.title || '',
+                quantity: 1
+              });
             }
           }
         }
@@ -695,6 +751,7 @@ const PremiumServiceDetailPage = () => {
 
     const cartData = buildCartItemData({ service, category, brand });
     cartData.card.title = `${service.title} - ${pkg.title}`;
+    cartData.selectedVariants = groupSelectedVariants;
     if (pkg.duration) cartData.card.duration = pkg.duration;
     
     // Set package price
@@ -708,13 +765,15 @@ const PremiumServiceDetailPage = () => {
     }
     cartData.dynamicFields = dynamicFieldsPayload;
 
-    // Clear cart if there are individual services or other services to keep packages mutually exclusive
-    const hasIndividualsOrOther = cartItems.some(item => 
-      String(getCartItemServiceId(item)) !== String(service?._id || service?.id) || 
+    // Selecting a package replaces any EARLIER selection for this same service (loose individual
+    // items, or a different package) — you can't book two things for one service at once. Items
+    // belonging to any other service are never touched (see removeCartItemsForService).
+    const hasExistingSelectionForThisService = cartItems.some(item =>
+      String(getCartItemServiceId(item)) === String(service?._id || service?.id) &&
       !item.title.includes(pkg.title)
     );
-    if (hasIndividualsOrOther) {
-      await clearCart();
+    if (hasExistingSelectionForThisService) {
+      await removeCartItemsForService(service?._id || service?.id);
     }
 
     const response = await addToCart(cartData);
@@ -765,6 +824,62 @@ const PremiumServiceDetailPage = () => {
     }
 
     const cartData = buildCartItemData({ service, category, brand });
+    // Structured twin of the "Selected Variants" dynamicFields string just above — that string
+    // is display-only. The server (and vendor payout, which prices each variant off its own
+    // Pricing Matrix row) needs the actual variant ids and per-variant quantity, the same way
+    // handleAddSubItem already provides them for the inline add-on flow.
+    cartData.selectedVariants = (selectedVariants || [])
+      .filter(v => v._id || v.id)
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
+    // Group-based item picking (service.serviceGroups / customSelectedItems — "pick one item from
+    // this group") is a completely separate selection mechanism from the `variants` cards above,
+    // and it only ever wrote its picks into dynamicFieldsPayload as a free-text "Group: X" line.
+    // That's what left BUG-024 in place after the variant-card fix: for a service like
+    // "Switchboard Repair/Replacement" that uses group selection instead of variant cards,
+    // selectedVariants stayed a permanently empty array — the admin/vendor/user "Booked Items"
+    // views that read selectedVariants had nothing to show and fell back to the bare "...
+    // Customized Items" title. Collecting the same picks into cartData.selectedVariants too (in
+    // addition to, not instead of, the existing dynamicFields text) lets every view that already
+    // knows how to render selectedVariants pick these up for free.
+    const groupSelectedVariants = [];
+    const collectGroupSelections = (groups) => {
+      if (!groups) return;
+      groups.forEach(group => {
+        const groupId = group._id?.toString();
+        const selectedVal = customSelectedItems[groupId];
+        const selectedIds = Array.isArray(selectedVal)
+          ? selectedVal
+          : (selectedVal ? [selectedVal.toString()] : []);
+
+        if (selectedIds.includes('skip')) {
+          dynamicFieldsPayload.push({
+            name: `Group: ${group.title}`,
+            label: group.title,
+            value: 'Skipped ("I don\'t need this")'
+          });
+        } else if (selectedIds.length > 0) {
+          const itemTitles = [];
+          selectedIds.forEach(id => {
+            const selectedItem = group.items?.find(i => i._id?.toString() === id.toString());
+            if (selectedItem) {
+              itemTitles.push(`${selectedItem.title} (₹${selectedItem.price})`);
+              groupSelectedVariants.push({
+                variantId: selectedItem._id || id,
+                title: selectedItem.title || '',
+                quantity: 1
+              });
+            }
+          });
+          if (itemTitles.length > 0) {
+            dynamicFieldsPayload.push({
+              name: `Group: ${group.title}`,
+              label: group.title,
+              value: itemTitles.join(', ')
+            });
+          }
+        }
+      });
+    };
     if (service?.serviceType === 'package_base') {
       if (selectedPackage && !isCustomizing) {
         cartData.card.title = `${service.title} - ${selectedPackage.title}`;
@@ -775,39 +890,10 @@ const PremiumServiceDetailPage = () => {
           value: selectedPackage.title
         });
         if (selectedPackage.includedItems && service.serviceGroups) {
-          selectedPackage.includedItems.forEach(incItem => {
-            const groupId = incItem.serviceGroupId?.toString();
-            const group = service.serviceGroups.find(g => g._id?.toString() === groupId);
-            if (group) {
-              const selectedVal = customSelectedItems[groupId];
-              const selectedIds = Array.isArray(selectedVal)
-                ? selectedVal
-                : (selectedVal ? [selectedVal.toString()] : []);
-
-              if (selectedIds.includes('skip')) {
-                dynamicFieldsPayload.push({
-                  name: `Group: ${group.title}`,
-                  label: group.title,
-                  value: 'Skipped ("I don\'t need this")'
-                });
-              } else if (selectedIds.length > 0) {
-                const itemTitles = [];
-                selectedIds.forEach(id => {
-                  const selectedItem = group.items?.find(i => i._id?.toString() === id.toString());
-                  if (selectedItem) {
-                    itemTitles.push(`${selectedItem.title} (₹${selectedItem.price})`);
-                  }
-                });
-                if (itemTitles.length > 0) {
-                  dynamicFieldsPayload.push({
-                    name: `Group: ${group.title}`,
-                    label: group.title,
-                    value: itemTitles.join(', ')
-                  });
-                }
-              }
-            }
-          });
+          const includedGroups = selectedPackage.includedItems
+            .map(incItem => service.serviceGroups.find(g => g._id?.toString() === incItem.serviceGroupId?.toString()))
+            .filter(Boolean);
+          collectGroupSelections(includedGroups);
         }
       } else {
         cartData.card.title = `${service.title} - Customized Items`;
@@ -816,40 +902,10 @@ const PremiumServiceDetailPage = () => {
           label: 'Selected Package',
           value: 'None (Custom Options Selection)'
         });
-        if (service.serviceGroups) {
-          service.serviceGroups.forEach(group => {
-            const groupId = group._id?.toString();
-            const selectedVal = customSelectedItems[groupId];
-            const selectedIds = Array.isArray(selectedVal)
-              ? selectedVal
-              : (selectedVal ? [selectedVal.toString()] : []);
-
-            if (selectedIds.includes('skip')) {
-              dynamicFieldsPayload.push({
-                name: `Group: ${group.title}`,
-                label: group.title,
-                value: 'Skipped ("I don\'t need this")'
-              });
-            } else if (selectedIds.length > 0) {
-              const itemTitles = [];
-              selectedIds.forEach(id => {
-                const selectedItem = group.items?.find(i => i._id?.toString() === id.toString());
-                if (selectedItem) {
-                  itemTitles.push(`${selectedItem.title} (₹${selectedItem.price})`);
-                }
-              });
-              if (itemTitles.length > 0) {
-                dynamicFieldsPayload.push({
-                  name: `Group: ${group.title}`,
-                  label: group.title,
-                  value: itemTitles.join(', ')
-                });
-              }
-            }
-          });
-        }
+        collectGroupSelections(service.serviceGroups);
       }
     }
+    cartData.selectedVariants = [...cartData.selectedVariants, ...groupSelectedVariants];
     if (service?.serviceType === 'minute_base') {
       cartData.card.duration = `${selectedDuration} Minutes`;
       dynamicFieldsPayload.push({
@@ -868,10 +924,18 @@ const PremiumServiceDetailPage = () => {
     }
     cartData.dynamicFields = dynamicFieldsPayload;
 
-    // Clear cart if there are other services to keep main booking exclusive
-    const hasOther = cartItems.some(item => String(getCartItemServiceId(item)) !== String(service?._id || service?.id));
-    if (hasOther) {
-      await clearCart();
+    // Replace an EARLIER, DIFFERENT selection for this same service (e.g. a package picked
+    // earlier, now switching to Customized Items) — never touch items belonging to another
+    // service, and never clear a matching selection that the backend's own by-title merge (see
+    // cartController.addToCart) is about to update/accumulate anyway. This used to check for ANY
+    // other service in the cart and wipe the whole thing, which is what made adding a second,
+    // unrelated service (e.g. Inverter after an Electrician add-on) silently delete the first one.
+    const conflictingSelectionForThisService = cartItems.some(item =>
+      String(getCartItemServiceId(item)) === String(service?._id || service?.id) &&
+      (item.card?.title || item.title) !== cartData.card.title
+    );
+    if (conflictingSelectionForThisService) {
+      await removeCartItemsForService(service?._id || service?.id);
     }
 
     const response = await addToCart(cartData);

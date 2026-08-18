@@ -239,7 +239,9 @@ export const SocketProvider = ({ children }) => {
             // For verification notifications, don't navigate to booking
             if (!isVerificationNotif && data.relatedId) {
               if (userType === 'vendor') navigate(`/vendor/booking/${data.relatedId}`);
-              else if (userType === 'worker') navigate(`/worker/job/${data.relatedId}`);
+              // Worker routes are mounted as /worker/booking/:id (WorkerRoutes.jsx) — there is no
+              // /worker/job/:id route, so this tap used to land on a blank screen.
+              else if (userType === 'worker') navigate(`/worker/booking/${data.relatedId}`);
               else navigate(`/user/booking/${data.relatedId}`);
             }
           }}

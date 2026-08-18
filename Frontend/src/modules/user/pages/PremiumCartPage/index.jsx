@@ -181,6 +181,21 @@ const PremiumCartPage = () => {
                               {item.card?.title || item.title}
                             </p>
 
+                            {/* card.title for a customized selection is just "... - Customized
+                                Items" — it never names which specific option (e.g. "Double
+                                Battery") was actually picked. selectedVariants does. */}
+                            {Array.isArray(item.selectedVariants) && item.selectedVariants.length > 0 && (
+                              <div className="mt-1 space-y-0.5">
+                                {item.selectedVariants.map((v, vi) => (
+                                  <div key={vi} className="flex items-center gap-1.5 text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
+                                    <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: 'var(--primary)' }} />
+                                    <span className="truncate">{v.title || 'Selected option'}</span>
+                                    {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
                             {/* Rating */}
                             <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
                               <FiStar

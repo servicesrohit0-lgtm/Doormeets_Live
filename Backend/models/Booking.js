@@ -15,6 +15,18 @@ const bookingSchema = new mongoose.Schema({
     unique: true,
     required: true
   },
+  // bookingNumber (BK<13-digit timestamp><5 random chars>) is the real unique identifier and
+  // stays that way — too much (uniqueness constraints, anything already keying off its format)
+  // depends on it to change. This is a short, human-readable reference for the same booking —
+  // easy to read aloud on a support call, easy to type back. sparse+unique so it's optional on
+  // any booking created before this field existed (that DB migration is a separate, deliberate
+  // step, not something this schema change does on its own).
+  shortReference: {
+    type: String,
+    unique: true,
+    sparse: true,
+    index: true
+  },
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -95,6 +107,14 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Service category is required']
   },
+  // A multi-category booking (e.g. an Inverter Installation + a Plumbing Consultant added to the
+  // same cart before checkout) still only ever gets ONE serviceCategory above — it's the
+  // dispatch/vendor-zone-matching field (see bookingSchema.index below and vendorMatchService),
+  // so its single-category meaning can't be changed without touching matching. This is a
+  // display-only list of every distinct category actually present in bookedItems, so Partner
+  // App "Service Type" and the customer app's category heading can show all of them instead of
+  // just the first one. Absent/empty on older bookings created before this field existed.
+  allServiceCategories: { type: [String], default: undefined },
   // Visual Identity (For easier UI access)
   categoryIcon: { type: String, default: null }, // URL to category icon
   brandName: { type: String, default: null },    // e.g. "LG", "Samsung"

@@ -232,9 +232,16 @@ self.addEventListener('notificationclick', (event) => {
       // Accept booking/job - navigate to details page
       if (data.bookingId) {
         if (data.notificationType === 'job_assigned') {
-          urlToOpen = `/worker/job/${data.bookingId}`;
+          // Worker routes are mounted as /worker/booking/:id (see WorkerRoutes.jsx) — there is no
+          // /worker/job/:id route, so this used to land on a blank screen with no matching route.
+          urlToOpen = `/worker/booking/${data.bookingId}`;
         } else {
-          urlToOpen = `/vendor/bookings/${data.bookingId}`;
+          // Vendor routes are mounted as /vendor/booking/:id (singular) — the plural form here
+          // matched no route either, so tapping "Accept" on a new-booking push notification (or
+          // its body, whose data.url is set server-side to the same shape — see
+          // userBookingController.js / bookingScheduler.js / bookingAvailabilityScheduler.js)
+          // opened a blank screen instead of the booking.
+          urlToOpen = `/vendor/booking/${data.bookingId}`;
         }
       }
       break;

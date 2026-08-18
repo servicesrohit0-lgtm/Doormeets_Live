@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { BookingAlertModal } from '../bookings';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
+import { getWorkers } from '../../services/workerService';
 import { playAlertRing, stopAlertRing } from '../../../../utils/notificationSound';
 import { FiMapPin, FiClock } from 'react-icons/fi';
 import useAppNotifications from '../../../../hooks/useAppNotifications';
@@ -17,6 +18,28 @@ export default function GlobalBookingAlert() {
   const socket = useAppNotifications();
 
   const [maxSearchTime, setMaxSearchTime] = useState(1);
+  // "Assign" only makes sense when there's an active worker to assign the job TO — a vendor with
+  // no registered workers self-performs every job, so their incoming-request popup should offer
+  // only Accept/Reject. Checked once per session; a vendor adding their first worker mid-session
+  // will see Assign appear from their next incoming request.
+  const [hasActiveWorkers, setHasActiveWorkers] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await getWorkers();
+        const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
+        const activeCount = Array.isArray(list) ? list.filter((w) => w.isActive !== false).length : 0;
+        if (!cancelled) setHasActiveWorkers(activeCount > 0);
+      } catch {
+        // No workers endpoint access / request failed — default to no Assign option rather than
+        // risk offering it to a vendor who turns out to have nobody to assign to.
+        if (!cancelled) setHasActiveWorkers(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     // 1. Logic to sync with localStorage and Server (always polls now — see note below)
@@ -275,7 +298,10 @@ export default function GlobalBookingAlert() {
               toast.error(e.response?.data?.message || 'Failed to claim job');
             }
           }}
-          onAssign={async (id) => {
+          // Undefined (not just a no-op) when the vendor has nobody to assign to — BookingAlertModal
+          // only renders the Assign button at all when this prop is present, so a vendor with no
+          // active workers gets the plain Accept/Reject popup this request calls for.
+          onAssign={!hasActiveWorkers ? undefined : async (id) => {
             try {
               await acceptBooking(id);
 
@@ -477,7 +503,7 @@ export default function GlobalBookingAlert() {
                 onClick={async () => {
                   try {
                     const api = (await import('../../../../services/api')).default;
-                    await api.post(`/vendor/bookings/${reschedule.bookingId}/reschedule/accept`);
+                    await api.post(`/vendors/bookings/${reschedule.bookingId}/reschedule/accept`);
                     toast.success('Reschedule accepted!');
                     setActiveRescheduleAlerts(prev => prev.filter(a => String(a.bookingId) !== String(reschedule.bookingId)));
                     window.dispatchEvent(new Event('vendorJobsUpdated'));
@@ -493,7 +519,7 @@ export default function GlobalBookingAlert() {
                 onClick={async () => {
                   try {
                     const api = (await import('../../../../services/api')).default;
-                    await api.post(`/vendor/bookings/${reschedule.bookingId}/reschedule/reject`);
+                    await api.post(`/vendors/bookings/${reschedule.bookingId}/reschedule/reject`);
                     toast.success('Reschedule rejected. Job unassigned.');
                     setActiveRescheduleAlerts(prev => prev.filter(a => String(a.bookingId) !== String(reschedule.bookingId)));
                     window.dispatchEvent(new Event('vendorJobsUpdated'));

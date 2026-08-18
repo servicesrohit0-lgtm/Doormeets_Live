@@ -142,7 +142,16 @@ const cartSchema = new mongoose.Schema({
     default: Date.now
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  // addToCart does a read -> modify items[] in memory -> save() round trip. Two adds fired close
+  // together (e.g. add an Electrician item, then immediately navigate to a different service and
+  // add that one too — the exact BUG-031 scenario) can both read the cart before either has
+  // saved; the second save then overwrites the first's item with no idea it ever existed, since
+  // Mongoose's default document.save() has no built-in check for this. optimisticConcurrency
+  // makes save() compare the document's version against what's actually in the DB and throw a
+  // VersionError on a stale write instead of silently clobbering it — addToCart retries on that
+  // error (re-reading the now-current cart) rather than losing the earlier item.
+  optimisticConcurrency: true
 });
 
 // Update updatedAt on save

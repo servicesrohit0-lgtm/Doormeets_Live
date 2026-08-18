@@ -634,6 +634,23 @@ const createBooking = async (req, res) => {
     // Generate unique booking number
     const bookingNumber = `BK${Date.now()}${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
 
+    // Short, human-readable reference for the same booking (BUG-047) — bookingNumber above stays
+    // the real unique ID, this is just easier to read aloud/type on a support call. Collision odds
+    // on 5 chars from a 32-symbol alphabet (~33M combinations) are already tiny; the retry loop
+    // makes a collision a non-issue rather than a rare failure.
+    const generateShortReference = async () => {
+      const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I — easy to read/type aloud
+      for (let attempt = 0; attempt < 5; attempt++) {
+        let code = '';
+        for (let i = 0; i < 5; i++) code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+        const candidate = `DM-${code}`;
+        const clash = await Booking.findOne({ shortReference: candidate }).select('_id').lean();
+        if (!clash) return candidate;
+      }
+      return null; // Exceedingly unlikely — booking still saves fine without one (sparse index).
+    };
+    const shortReference = await generateShortReference();
+
     // Calculate and Apply Wallet Balance (max percentage limit from settings)
     let walletAmountUsed = 0;
     if (applyWallet !== false && user.wallet && user.wallet.balance > 0 && finalAmount > 0 && paymentMethod !== 'plan_benefit') {
@@ -687,12 +704,23 @@ const createBooking = async (req, res) => {
     }
 
     // Map booked items to new schema (sectionTitle -> brandName)
+    // `selectedVariants` MUST survive this mapping — checkout already sends it (which specific
+    // customization the customer picked, e.g. "2x Switch" on a customized-items service), and
+    // commissionService.js reads it back off the saved booking to match the correct per-variant
+    // PricingConfig row for vendor payout. Dropping it here doesn't just blank the display; a
+    // variant-priced service silently falls through to the generic fallback payout instead of
+    // the rate the customer's actual selection should have used.
     const formattedBookedItems = (Array.isArray(bookedItems) && bookedItems.length > 0) ? bookedItems.map(item => ({
       brandName: item.brandName || item.sectionTitle || item.brand || '', // Robust fallback
       brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
       card: item.card || item,
       quantity: item.quantity || 1,
       selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : []
+      selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
+      // categoryTitle/category are display-only category labels the cart already carries per
+      // item (see buildCartItemData) — only used below to compute allServiceCategories, not
+      // stored on the item itself (bookedItems schema has no category field per line item).
+      _categoryLabel: item.categoryTitle || item.category || ''
     })) : [];
 
     console.log('[CreateBooking] About to save with formatted items:', JSON.stringify(formattedBookedItems, null, 2));
@@ -701,6 +729,7 @@ const createBooking = async (req, res) => {
     const categoryIcon = finalCategory?.icon || finalCategory?.image || service.iconUrl || 'https://cdn-icons-png.flaticon.com/512/3500/3500833.png';
     let brandName = null;
     let brandIcon = null;
+    let allServiceCategories;
 
     if (formattedBookedItems.length > 0) {
       // Try to find a distinct brand name
@@ -711,6 +740,11 @@ const createBooking = async (req, res) => {
 
       // Try to find brand icon
       brandIcon = formattedBookedItems[0].brandIcon || null;
+
+      // Every distinct category actually present across bookedItems — see the
+      // allServiceCategories schema comment for why this can't just replace serviceCategory.
+      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter(Boolean))];
+      if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
 
     // Admin Find Vendors uses the searching / new_booking_request path. Price-on-visit
@@ -765,6 +799,7 @@ const createBooking = async (req, res) => {
 
     const booking = await Booking.create({
       bookingNumber,
+      shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
       userId,
       vendorId: null, // Will be assigned when vendor accepts
@@ -776,6 +811,7 @@ const createBooking = async (req, res) => {
       subCategoryId: service.subCategoryId || null,
       serviceName: service.title,
       serviceCategory: reqServiceCategory || finalCategory?.title || service.category || 'General',
+      allServiceCategories,
       // Visual Identity Fields
       categoryIcon: reqCategoryIcon || categoryIcon,
       brandName: reqBrandName || brandName,
@@ -1184,7 +1220,7 @@ const createBooking = async (req, res) => {
               pushData: {
                 type: 'new_booking',
                 dataOnly: false,
-                link: `/vendor/bookings/${booking._id}`
+                link: `/vendor/booking/${booking._id}`
               }
             })
           );
@@ -1717,7 +1753,7 @@ const cancelBooking = async (req, res) => {
         pushData: {
           type: 'booking_cancelled',
           bookingId: booking._id.toString(),
-          link: `/vendor/bookings/${booking._id}`
+          link: `/vendor/booking/${booking._id}`
         }
       });
       // Manual FCM push removed
@@ -1735,7 +1771,7 @@ const cancelBooking = async (req, res) => {
         pushData: {
           type: 'job_cancelled',
           bookingId: booking._id.toString(),
-          link: `/worker/job/${booking._id}`
+          link: `/worker/booking/${booking._id}`
         }
       });
       // Manual FCM push removed
@@ -1869,7 +1905,7 @@ const rescheduleBooking = async (req, res) => {
         pushData: {
           type: 'booking_rescheduled',
           bookingId: booking._id.toString(),
-          link: `/vendor/bookings/${booking._id}`
+          link: `/vendor/booking/${booking._id}`
         }
       });
 
@@ -1907,7 +1943,7 @@ const rescheduleBooking = async (req, res) => {
           pushData: {
             type: 'booking_rescheduled',
             bookingId: booking._id.toString(),
-            link: `/vendor/bookings/${booking._id}`
+            link: `/vendor/booking/${booking._id}`
           }
         });
       }

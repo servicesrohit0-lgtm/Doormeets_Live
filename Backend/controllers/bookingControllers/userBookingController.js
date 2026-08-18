@@ -691,7 +691,7 @@ const createBooking = async (req, res) => {
     }
 
     // Ensure minimum amount for Razorpay (₹1) for paid bookings
-    if (finalAmount < 1 && paymentMethod !== 'plan_benefit') {
+    if (finalAmount < 1 && paymentMethod !== 'plan_benefit' && !req.body.adminNoOtp) {
       finalAmount = 1;
     }
 
@@ -715,6 +715,7 @@ const createBooking = async (req, res) => {
       brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
       card: item.card || item,
       quantity: item.quantity || 1,
+      selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : []
       selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
       // categoryTitle/category are display-only category labels the cart already carries per
       // item (see buildCartItemData) — only used below to compute allServiceCategories, not
@@ -746,7 +747,11 @@ const createBooking = async (req, res) => {
       if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
 
-    const isBiddingRequired = !!(finalCategory?.isBiddingEnabled || finalAmount === 0 || service.type === 'product');
+    // Admin Find Vendors uses the searching / new_booking_request path. Price-on-visit
+    // (finalAmount === 0) would otherwise force BIDDING, which vendor alerts ignore.
+    const isBiddingRequired = req.body.adminNoOtp
+      ? false
+      : !!(finalCategory?.isBiddingEnabled || finalAmount === 0 || service.type === 'product');
     const biddingDeadline = isBiddingRequired ? new Date(Date.now() + 5 * 60 * 1000) : null;
 
     let computedCodAdvanceAmount = 0;
@@ -769,8 +774,27 @@ const createBooking = async (req, res) => {
       computedCodAdvanceAmount = Math.max(0, computedCodAdvanceAmount - walletAmountUsed);
     }
 
+    // Admin-created COD bookings collect the full amount at home — skip the user-app
+    // online-advance gate so vendor search starts immediately.
+    if (req.body.adminNoOtp) {
+      computedCodAdvanceAmount = 0;
+    }
+
     if (paymentMethod === 'pay_at_home' && computedCodAdvanceAmount > 0) {
       bookingStatus = BOOKING_STATUS.AWAITING_PAYMENT;
+    }
+
+    let searchExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    if (nearbyVendors.length > 0 && bookingStatus === BOOKING_STATUS.SEARCHING) {
+      try {
+        const SettingsModel = require('../../models/Settings');
+        const globalSettings = await SettingsModel.findOne({ type: 'global' }).select('waveDuration').lean();
+        const waveDurationMs = ((globalSettings?.waveDuration) || 60) * 1000;
+        searchExpiresAt = new Date(Date.now() + waveDurationMs);
+      } catch (expErr) {
+        console.error('[CreateBooking] Could not resolve waveDuration for expiresAt:', expErr);
+        searchExpiresAt = new Date(Date.now() + 60 * 1000);
+      }
     }
 
     const booking = await Booking.create({
@@ -842,11 +866,17 @@ const createBooking = async (req, res) => {
       status: isBiddingRequired ? BOOKING_STATUS.BIDDING : bookingStatus,
       paymentStatus: isBiddingRequired ? PAYMENT_STATUS.PENDING : bookingPaymentStatus,
       biddingDeadline: biddingDeadline,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes search limit (sequential takes time)
+      expiresAt: searchExpiresAt,
       dynamicFields: dynamicFields || [],
       walletAmountApplied: walletAmountUsed,
       userGstNumber: userGstNumber ? String(userGstNumber).trim().toUpperCase() : null
     });
+
+    // Admin self-bookings: mark so OTP UI/entry can be bypassed in admin manage flow.
+    if (req.body.adminNoOtp) {
+      booking.adminNoOtp = true;
+      await booking.save();
+    }
 
     // Create Wallet debit transaction log
     if (walletAmountUsed > 0) {
@@ -905,6 +935,8 @@ const createBooking = async (req, res) => {
         categoryIcon: booking.categoryIcon,
         brandName: booking.brandName,
         brandIcon: booking.brandIcon,
+        expiresAt: booking.expiresAt,
+        createdAt: booking.createdAt
       }
     };
 
@@ -1067,16 +1099,20 @@ const createBooking = async (req, res) => {
           try {
             await BookingRequest.insertMany(bookingRequests, { ordered: false });
             console.log(`[CreateBooking] Created ${bookingRequests.length} BookingRequest entries`);
+          } catch (err) {
+            // Ignore duplicate key errors (if retrying)
+            if (err.code !== 11000) console.error('[CreateBooking] BookingRequest insert error:', err);
+          }
 
-            // Alert vendors via Socket/FCM
+          // Alert vendors even if insertMany failed — polling + socket replay still need the emit.
+          try {
             const { getScheduler } = require('../../services/bookingScheduler');
             const scheduler = getScheduler();
             if (scheduler) {
               await scheduler.notifyVendors(booking, booking.potentialVendors);
             }
-          } catch (err) {
-            // Ignore duplicate key errors (if retrying)
-            if (err.code !== 11000) console.error('[CreateBooking] BookingRequest insert error:', err);
+          } catch (notifyErr) {
+            console.error('[CreateBooking] Vendor notify error:', notifyErr);
           }
         } else {
           console.warn(`[CreateBooking] NO VENDORS FOUND nearby! Push notifications will not be sent.`);
@@ -1381,6 +1417,9 @@ const getBookingById = async (req, res) => {
     if (booking.workerId && !canSeePhone) {
       booking.workerId.phone = undefined;
     }
+
+    const { stripCustomerOtps } = require('../../utils/adminNoOtp');
+    stripCustomerOtps(booking);
 
     // Fetch Vendor Bill if exists
     const VendorBill = require('../../models/VendorBill');

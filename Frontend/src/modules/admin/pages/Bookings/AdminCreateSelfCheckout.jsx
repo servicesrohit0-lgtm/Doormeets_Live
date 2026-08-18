@@ -1,0 +1,1047 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { io } from 'socket.io-client';
+import { FiArrowLeft, FiClock, FiEdit2, FiMapPin, FiPackage } from 'react-icons/fi';
+import { toast } from 'react-hot-toast';
+
+import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBookingDraft';
+import { adminSelfBookingService } from '../../../../services/adminSelfBookingService';
+import { adminBookingService } from '../../../../services/adminBookingService';
+import { getSettings } from '../../services/settingsService';
+import api from '../../../../services/api';
+import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
+import {
+  deriveServiceIdFromCart,
+  parseLocationForBooking,
+  resolvePincodeFromCoords,
+  isValidPincode,
+  isValidIndianPhone,
+  isValidUserName,
+  sanitizeIndianPhone,
+  sanitizeUserName,
+  coerceCoord,
+  getCartTotals
+} from '../../../../utils/adminCreateBookingDraft';
+
+import AddressSelectionModal from '../../../user/pages/Checkout/components/AddressSelectionModal';
+import TimeSlotModal from '../../../user/pages/Checkout/components/TimeSlotModal';
+import VendorSearchModal from '../../../user/pages/Checkout/components/VendorSearchModal';
+
+export default function AdminCreateSelfCheckout() {
+  const navigate = useNavigate();
+  const { draft, hydrated, patchDraft, clearDraft, discardPersistedDraft } = useAdminCreateBookingDraft();
+
+  const [loading, setLoading] = useState(false);
+  const [showAddressModal, setShowAddressModal] = useState(false);
+  const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
+  const [selectedDateObj, setSelectedDateObj] = useState(null);
+
+  const [dynamicFieldsConfig, setDynamicFieldsConfig] = useState([]);
+  const [uploadingFiles, setUploadingFiles] = useState({});
+  const [slotAvailability, setSlotAvailability] = useState({});
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [noVendorsInArea, setNoVendorsInArea] = useState(false);
+
+  const [showVendorModal, setShowVendorModal] = useState(false);
+  const [currentStep, setCurrentStep] = useState('details');
+  const [bookingRequest, setBookingRequest] = useState(null);
+  const [acceptedVendor, setAcceptedVendor] = useState(null);
+  const [bids, setBids] = useState([]);
+  const [searchingVendors, setSearchingVendors] = useState(false);
+
+  const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
+  const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
+  const [instantBookingWaitTime, setInstantBookingWaitTime] = useState(45);
+  const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
+  const [showArrivalTime, setShowArrivalTime] = useState(true);
+  const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
+  const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
+  const [slotIntervalGap, setSlotIntervalGap] = useState(60);
+  const [maxSearchTimeMinutes, setMaxSearchTimeMinutes] = useState(1);
+
+  const prevServiceIdRef = useRef(null);
+  const leavingForManageRef = useRef(false);
+
+  const cartItems = draft.cartItems || [];
+  const primaryCartItem = cartItems[0] || null;
+  const serviceId = draft.serviceId || deriveServiceIdFromCart(cartItems);
+  const dynamicAnswers = draft.dynamicAnswers || {};
+  const displayPhone = sanitizeIndianPhone(draft.userPhone);
+  const displayName = sanitizeUserName(draft.userName);
+  const bookingType = draft.bookingType === 'instant' ? 'instant' : 'scheduled';
+  const { itemCount, total, originalTotal, savings } = useMemo(() => getCartTotals(cartItems), [cartItems]);
+  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? Number(instantBookingMarkup) || 0 : 0;
+  const payableTotal = total + instantSurcharge;
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const res = await getSettings();
+        if (!mounted || !res?.success || !res.settings) return;
+        const s = res.settings;
+        setIsInstantBookingEnabled(s.isInstantBookingEnabled !== false);
+        setInstantBookingMarkup(s.instantBookingMarkup ?? 99);
+        setInstantBookingWaitTime(s.instantBookingWaitTime ?? 45);
+        setInstantBookingWindowHours(s.instantBookingWindowHours ?? 4);
+        setShowArrivalTime(s.showArrivalTime !== false);
+        setSlotsStartTime(s.slotsStartTime || '09:00 AM');
+        setSlotsEndTime(s.slotsEndTime || '09:00 PM');
+        setSlotIntervalGap(s.slotIntervalGap || 60);
+        setMaxSearchTimeMinutes(Math.max(1, Math.round((s.waveDuration || 60) / 60)));
+        if (s.isInstantBookingEnabled === false && draft.bookingType === 'instant') {
+          patchDraft({ bookingType: 'scheduled' });
+        }
+      } catch (err) {
+        console.error('[AdminCreateSelfCheckout] Failed to load slot settings:', err);
+      }
+    })();
+    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || leavingForManageRef.current) return;
+    if (currentStep !== 'details' || searchingVendors || showVendorModal) return;
+    if (!cartItems.length) {
+      navigate('/admin/bookings/create-self/cart', { replace: true });
+    }
+  }, [hydrated, cartItems.length, navigate, currentStep, searchingVendors, showVendorModal]);
+
+  useEffect(() => {
+    if (draft.scheduledDate) {
+      setSelectedDateObj(new Date(`${draft.scheduledDate}T00:00:00.000Z`));
+    }
+  }, [draft.scheduledDate]);
+
+  const canSubmit = useMemo(() => {
+    const base = (
+      isValidUserName(draft.userName) &&
+      isValidIndianPhone(draft.userPhone) &&
+      cartItems.length > 0 &&
+      serviceId &&
+      draft.addressLine1?.trim().length >= 5 &&
+      isValidPincode(draft.pincode)
+    );
+    if (!base) return false;
+    if (bookingType === 'instant' && isInstantBookingEnabled) return true;
+    return Boolean(
+      draft.scheduledDate &&
+      draft.scheduledTime?.trim() &&
+      draft.timeSlotStart?.trim() &&
+      draft.timeSlotEnd?.trim()
+    );
+  }, [draft, cartItems.length, serviceId, bookingType, isInstantBookingEnabled]);
+
+  const refreshSlotAvailability = useCallback(async (date) => {
+    if (!date || !serviceId) return;
+
+    setLoadingSlots(true);
+    try {
+      const res = await adminSelfBookingService.getSlotAvailability({
+        serviceId,
+        date: date.toISOString(),
+        lat: coerceCoord(draft.addressDetails?.lat),
+        lng: coerceCoord(draft.addressDetails?.lng),
+        brandName: primaryCartItem?.sectionTitle || primaryCartItem?.brandName,
+        isConsultation: primaryCartItem?.isConsultation
+      });
+
+      if (res?.success) {
+        const map = {};
+        (res.data?.slots || []).forEach(s => {
+          map[s.start] = { available: s.available, freeVendorCount: s.freeVendorCount };
+        });
+        setSlotAvailability(map);
+        setNoVendorsInArea(res.data?.zoneResolved === true && res.data?.hasEligibleVendors === false);
+      } else {
+        setSlotAvailability({});
+        setNoVendorsInArea(false);
+      }
+    } catch (err) {
+      console.error('[AdminCreateSelfCheckout] Slot availability lookup failed:', err);
+      setSlotAvailability({});
+      setNoVendorsInArea(false);
+    } finally {
+      setLoadingSlots(false);
+    }
+  }, [serviceId, draft.addressDetails, primaryCartItem]);
+
+  const getDates = useCallback(() => {
+    const dates = [];
+    const today = new Date();
+    for (let i = 0; i < 7; i++) {
+      const date = new Date(today);
+      date.setDate(today.getDate() + i);
+      dates.push(date);
+    }
+    return dates;
+  }, []);
+
+  const getTimeSlots = useCallback(() => {
+    const allSlots = generateDynamicSlots(slotsStartTime, slotsEndTime, slotIntervalGap);
+    const now = new Date();
+    const isToday = selectedDateObj && selectedDateObj.toDateString() === now.toDateString();
+
+    const withAvailability = (list) => list.map(slot => {
+      const info = slotAvailability[slot.value];
+      return {
+        ...slot,
+        isUnavailable: info ? info.available === false : false,
+        freeVendorCount: info ? info.freeVendorCount : undefined
+      };
+    });
+
+    if (!isToday) return withAvailability(allSlots);
+
+    const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+    const minHour = now.getHours() + bufferHours;
+    return withAvailability(allSlots.filter(slot => {
+      const slotHour = parseInt(slot.value.split(':')[0], 10);
+      return slotHour >= minHour;
+    }));
+  }, [selectedDateObj, slotAvailability, slotsStartTime, slotsEndTime, slotIntervalGap, instantBookingWindowHours]);
+
+  const formatDate = useCallback((date) => {
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    return { day: days[date.getDay()], date: date.getDate() };
+  }, []);
+
+  const isDateSelected = useCallback((date) => {
+    return selectedDateObj && date.toDateString() === selectedDateObj.toDateString();
+  }, [selectedDateObj]);
+
+  const isTimeSelected = useCallback((time) => draft.selectedTimeSlot === time, [draft.selectedTimeSlot]);
+
+  const handleAddressSave = async (savedHouseNumber, locationObj) => {
+    setShowAddressModal(false);
+    if (!locationObj) return;
+
+    const parsed = parseLocationForBooking(locationObj) || {};
+    let resolvedPincode = parsed.pincode;
+    const lat = coerceCoord(locationObj.lat);
+    const lng = coerceCoord(locationObj.lng);
+
+    if (!isValidPincode(resolvedPincode) && lat != null && lng != null) {
+      resolvedPincode = await resolvePincodeFromCoords(lat, lng);
+    }
+
+    patchDraft({
+      addressLine1: parsed.addrLine1,
+      addressLine2: savedHouseNumber || '',
+      city: parsed.city,
+      state: parsed.state,
+      pincode: resolvedPincode,
+      addressDetails: {
+        ...locationObj,
+        lat,
+        lng,
+        addressLine1: parsed.addrLine1,
+        addressLine2: savedHouseNumber || '',
+        pincode: resolvedPincode,
+        city: parsed.city,
+        state: parsed.state
+      }
+    });
+
+    if (!isValidPincode(resolvedPincode)) {
+      toast.error('Pincode not found — please enter pincode manually');
+    }
+  };
+
+  const handleTimeSlotSave = (date, time) => {
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    const dateStr = `${yyyy}-${mm}-${dd}`;
+
+    const slot = getTimeSlots().find(s => s.value === time);
+
+    patchDraft({
+      scheduledDate: dateStr,
+      selectedTimeSlot: time,
+      timeSlotStart: time,
+      timeSlotEnd: slot?.end || '',
+      scheduledTime: slot?.displayRange || slot?.display || time
+    });
+    setSelectedDateObj(date);
+    setShowTimeSlotModal(false);
+  };
+
+  const handleOpenTimeSlotModal = () => {
+    if (!serviceId) return toast.error('No service in cart');
+    if (!draft.addressLine1 || !draft.pincode) return toast.error('Please confirm address first');
+    if (coerceCoord(draft.addressDetails?.lat) == null || coerceCoord(draft.addressDetails?.lng) == null) {
+      return toast.error('Please select address from modal (lat/lng required).');
+    }
+    setShowTimeSlotModal(true);
+  };
+
+  useEffect(() => {
+    if (!showTimeSlotModal) return;
+    if (!selectedDateObj || !serviceId) return;
+    refreshSlotAvailability(selectedDateObj);
+  }, [showTimeSlotModal, selectedDateObj, refreshSlotAvailability, serviceId]);
+
+  useEffect(() => {
+    let mounted = true;
+    const run = async () => {
+      if (!serviceId) return;
+      try {
+        const detailsRes = await api.get(`/public/services/${serviceId}/dynamic-details`);
+        if (!mounted) return;
+        if (detailsRes?.data?.success) {
+          const fields = (detailsRes.data.fields || []).filter(f => f.showToUser !== false);
+          setDynamicFieldsConfig(fields);
+
+          const initialAnswers = {};
+          fields.forEach(f => {
+            initialAnswers[f.name] = draft.dynamicAnswers?.[f.name] ?? f.defaultValue ?? '';
+          });
+          patchDraft({ dynamicAnswers: initialAnswers });
+        } else {
+          setDynamicFieldsConfig([]);
+        }
+      } catch (e) {
+        console.error('[AdminCreateSelfCheckout] Failed to load dynamic fields:', e);
+        setDynamicFieldsConfig([]);
+      }
+    };
+    run();
+    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceId]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (prevServiceIdRef.current !== null && prevServiceIdRef.current !== serviceId) {
+      patchDraft({
+        selectedTimeSlot: '',
+        scheduledTime: '',
+        timeSlotStart: '',
+        timeSlotEnd: ''
+      });
+    }
+    prevServiceIdRef.current = serviceId;
+  }, [serviceId, hydrated, patchDraft]);
+
+  const handleFileUpload = async (fieldName, file) => {
+    try {
+      setUploadingFiles(prev => ({ ...prev, [fieldName]: true }));
+      const { uploadToCloudinary } = await import('../../../../utils/cloudinaryUpload');
+      const url = await uploadToCloudinary(file, 'user_bookings');
+      if (url) {
+        patchDraft({ dynamicAnswers: { ...dynamicAnswers, [fieldName]: url } });
+        toast.success('File uploaded successfully!');
+      } else {
+        toast.error('Failed to upload file');
+      }
+    } catch (e) {
+      console.error(e);
+      toast.error('Upload failed');
+    } finally {
+      setUploadingFiles(prev => ({ ...prev, [fieldName]: false }));
+    }
+  };
+
+  const fetchCurrentLocation = (fieldName) => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by this browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords = `${position.coords.latitude}, ${position.coords.longitude}`;
+        patchDraft({ dynamicAnswers: { ...dynamicAnswers, [fieldName]: coords } });
+        toast.success('Location coordinates captured!');
+      },
+      () => toast.error('Failed to get current location. Enter manually.')
+    );
+  };
+
+  const goToManage = useCallback((bookingId) => {
+    if (!bookingId || leavingForManageRef.current) return;
+    leavingForManageRef.current = true;
+    discardPersistedDraft();
+    clearDraft();
+    setShowVendorModal(false);
+    navigate(`/admin/bookings/${bookingId}/manage`, { replace: true });
+  }, [clearDraft, discardPersistedDraft, navigate]);
+
+  const handleProceed = async () => {
+    if (!isValidUserName(draft.userName)) {
+      toast.error('Please enter customer name');
+      return;
+    }
+    if (!isValidIndianPhone(draft.userPhone)) {
+      toast.error('Please enter a valid 10-digit user phone');
+      return;
+    }
+    if (!draft.addressLine1?.trim() || !isValidPincode(draft.pincode)) {
+      setShowAddressModal(true);
+      return;
+    }
+    if (coerceCoord(draft.addressDetails?.lat) == null || coerceCoord(draft.addressDetails?.lng) == null) {
+      toast.error('Please pin the exact location on map so nearby vendors can be found');
+      setShowAddressModal(true);
+      return;
+    }
+    if (bookingType !== 'instant' && (!draft.scheduledTime?.trim() || !draft.timeSlotStart?.trim())) {
+      setShowTimeSlotModal(true);
+      return;
+    }
+    if (!canSubmit) {
+      toast.error('Please fill all required fields');
+      return;
+    }
+
+    try {
+      setShowVendorModal(true);
+      setCurrentStep('searching');
+      setSearchingVendors(true);
+      setBids([]);
+      setAcceptedVendor(null);
+      setLoading(true);
+
+      const isInstant = bookingType === 'instant' && isInstantBookingEnabled;
+      const now = new Date();
+      const scheduledDateIso = isInstant
+        ? now.toISOString()
+        : new Date(`${draft.scheduledDate}T00:00:00.000Z`).toISOString();
+
+      const dynamicFieldsPayload = Object.keys(dynamicAnswers).map(key => {
+        const field = dynamicFieldsConfig.find(f => f.name === key);
+        return {
+          fieldId: field?._id || field?.id,
+          name: key,
+          label: field?.label || key,
+          value: dynamicAnswers[key]
+        };
+      });
+
+      const bookedItems = cartItems.map((item) => {
+        const qty = item.serviceCount || 1;
+        const unit = Number(item.unitPrice) || (Number(item.price) / qty) || 0;
+        return {
+          brandName: item.sectionTitle || item.brandName || '',
+          brandIcon: item.sectionIcon || null,
+          selectedVariants: item.selectedVariants || [],
+          card: {
+            ...(item.card || {}),
+            title: item.card?.title || item.title,
+            subtitle: item.card?.subtitle || item.description || '',
+            price: unit,
+            originalPrice: item.originalPrice || item.card?.originalPrice || null,
+            imageUrl: item.card?.imageUrl || item.icon || ''
+          },
+          quantity: qty
+        };
+      });
+
+      const cartDynamicFields = primaryCartItem?.dynamicFields || [];
+      const mergedDynamicFields = [
+        ...cartDynamicFields,
+        ...dynamicFieldsPayload.filter(df => !cartDynamicFields.some(c => c.name === df.name))
+      ];
+
+      const payload = {
+        userName: displayName,
+        userPhone: displayPhone,
+        serviceId,
+        address: {
+          type: 'home',
+          addressLine1: draft.addressLine1.trim(),
+          addressLine2: draft.addressLine2?.trim() ? draft.addressLine2.trim() : undefined,
+          city: draft.city?.trim() || 'City',
+          state: draft.state?.trim() || 'State',
+          pincode: draft.pincode.trim(),
+          lat: coerceCoord(draft.addressDetails?.lat),
+          lng: coerceCoord(draft.addressDetails?.lng)
+        },
+        scheduledDate: scheduledDateIso,
+        scheduledTime: isInstant ? 'ASAP' : draft.scheduledTime.trim(),
+        timeSlot: isInstant
+          ? { start: 'Now', end: `${instantBookingWaitTime} mins` }
+          : {
+              start: draft.timeSlotStart.trim(),
+              end: draft.timeSlotEnd.trim()
+            },
+        bookingType: isInstant ? 'instant' : 'scheduled',
+        paymentMethod: 'pay_at_home',
+        // Send item total only — createBooking adds instant markup server-side.
+        amount: total > 0 ? total : undefined,
+        basePrice: (originalTotal > 0 ? originalTotal : total) || undefined,
+        discount: savings || 0,
+        tax: 0,
+        visitationFee: 0,
+        applyWallet: false,
+        redeemLoyaltyPoints: false,
+        isConsultation: !!primaryCartItem?.isConsultation,
+        serviceCategory: primaryCartItem?.categoryTitle || draft.selectedCategory?.title || 'General',
+        categoryIcon: primaryCartItem?.categoryIcon || null,
+        brandName: primaryCartItem?.sectionTitle || '',
+        brandIcon: primaryCartItem?.sectionIcon || null,
+        bookedItems,
+        dynamicFields: mergedDynamicFields
+      };
+
+      const res = await adminSelfBookingService.createSelfBookingForUser(payload);
+      if (!res?.success && !res?._id && !res?.data?._id) {
+        toast.error(res?.message || 'Failed to create booking');
+        setShowVendorModal(false);
+        setSearchingVendors(false);
+        setCurrentStep('details');
+        return;
+      }
+
+      const created = res.data || res.booking || res;
+      const bookingId = created._id || res?._id;
+      if (!bookingId) {
+        toast.error('Booking created but bookingId not found in response');
+        setShowVendorModal(false);
+        setSearchingVendors(false);
+        setCurrentStep('details');
+        return;
+      }
+
+      setBookingRequest(created);
+      // Booking exists now — drop persisted form so Create Booking opens empty.
+      discardPersistedDraft();
+
+      const immediateStatus = String(created.status || '').toLowerCase();
+      if (created.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
+        setCurrentStep('accepted');
+        setAcceptedVendor({
+          ...(typeof created.vendorId === 'object' ? created.vendorId : {}),
+          price: created.finalAmount || payableTotal,
+          distance: 'Nearby',
+          estimatedTime: '15-30 min'
+        });
+        setSearchingVendors(false);
+        setTimeout(() => goToManage(bookingId), 1500);
+      } else if (immediateStatus === 'pending_admin' || res.noVendorsFound) {
+        toast.error('No nearby vendors found for this location — booking sent to admin queue');
+        goToManage(bookingId);
+      } else {
+        setCurrentStep('waiting');
+      }
+    } catch (e) {
+      if (e.response?.status === 409 && e.response?.data?.code === 'SLOT_UNAVAILABLE') {
+        toast.error(e.response.data.message || 'That time slot is fully booked. Please choose another.');
+        setSearchingVendors(false);
+        setShowVendorModal(false);
+        setCurrentStep('details');
+        patchDraft({ selectedTimeSlot: '', scheduledTime: '', timeSlotStart: '', timeSlotEnd: '' });
+        setShowTimeSlotModal(true);
+        return;
+      }
+      console.error('Admin self-booking create error:', e);
+      toast.error(e?.response?.data?.message || e.message || 'Failed to create booking');
+      setShowVendorModal(false);
+      setSearchingVendors(false);
+      setCurrentStep('details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentStep !== 'waiting' || !bookingRequest?._id) return;
+
+    const socketUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/api$/, '') || 'http://localhost:5000';
+    const adminToken = localStorage.getItem('adminAccessToken')
+      || sessionStorage.getItem('adminAccessToken')
+      || localStorage.getItem('accessToken');
+    const socket = io(socketUrl, {
+      auth: { token: adminToken },
+      transports: ['websocket', 'polling']
+    });
+
+    socket.on('connect', () => {
+      socket.emit('join_tracking', bookingRequest._id);
+    });
+    if (socket.connected) {
+      socket.emit('join_tracking', bookingRequest._id);
+    }
+
+    const onAccepted = (data) => {
+      if (String(data.bookingId) !== String(bookingRequest._id)) return;
+      const vendorData = {
+        id: data.vendor?.id,
+        name: data.vendor?.name || 'Vendor',
+        businessName: data.vendor?.businessName || 'Service Provider',
+        rating: 4.8,
+        distance: 'Nearby',
+        estimatedTime: '15-20 mins',
+        price: bookingRequest.finalAmount || bookingRequest.amount || payableTotal
+      };
+      setAcceptedVendor(vendorData);
+      setCurrentStep('accepted');
+      setSearchingVendors(false);
+      toast.success(`${vendorData.businessName} accepted!`);
+      setTimeout(() => goToManage(bookingRequest._id), 1500);
+    };
+
+    socket.on('booking_accepted', onAccepted);
+    socket.on('booking_updated', (data) => {
+      if (String(data.bookingId) !== String(bookingRequest._id)) return;
+      const status = String(data.status || '').toLowerCase();
+      if (status === 'no_vendors' || status === 'rejected' || status === 'cancelled') {
+        setSearchingVendors(false);
+        setCurrentStep('failed');
+        toast.error(data.message || 'No vendors available at the moment.');
+      } else if (status === 'pending_admin') {
+        toast.success('No vendor accepted — booking sent to admin queue');
+        goToManage(bookingRequest._id);
+      } else if (status === 'accepted' || status === 'assigned') {
+        onAccepted({ bookingId: data.bookingId, vendor: data.vendor || data.vendorId || {} });
+      }
+    });
+    socket.on('new_bid_received', (data) => {
+      if (String(data.bookingId) !== String(bookingRequest._id)) return;
+      setBids((prev) => {
+        if (prev.some(b => b.bidId === data.bidId)) return prev;
+        return [...prev, {
+          id: data.bidId,
+          bidId: data.bidId,
+          vendorId: data.vendor?.id,
+          name: data.vendor?.name,
+          businessName: data.vendor?.businessName,
+          rating: data.vendor?.rating,
+          price: data.price,
+          distance: data.vendor?.distance || 'Nearby',
+          estimatedTime: '15-30 min'
+        }];
+      });
+      toast.success(`New quote from ${data.vendor?.businessName || 'vendor'}!`, { icon: '💰' });
+    });
+
+    const pollInterval = setInterval(async () => {
+      try {
+        const response = await adminBookingService.getBookingById(bookingRequest._id);
+        const booking = response?.data || response?.booking;
+        if (!booking) return;
+        const status = String(booking.status || '').toLowerCase();
+        if (status === 'no_vendors' || status === 'rejected' || status === 'cancelled') {
+          setSearchingVendors(false);
+          setCurrentStep('failed');
+        } else if (status === 'pending_admin') {
+          setSearchingVendors(false);
+          setCurrentStep('accepted');
+          toast.success('No vendor accepted — booking sent to admin queue');
+          goToManage(bookingRequest._id);
+        } else if (status === 'accepted' || status === 'assigned') {
+          const vendor = booking.vendorId;
+          if (vendor) {
+            setAcceptedVendor({
+              id: vendor._id || vendor.id,
+              name: vendor.name,
+              businessName: vendor.businessName,
+              price: booking.finalAmount || payableTotal
+            });
+            setCurrentStep('accepted');
+            setSearchingVendors(false);
+            setTimeout(() => goToManage(bookingRequest._id), 1500);
+          }
+        }
+      } catch (err) {
+        console.error('[AdminCheckout] Polling error:', err);
+      }
+    }, 2000);
+
+    return () => {
+      clearInterval(pollInterval);
+      socket.disconnect();
+    };
+  }, [currentStep, bookingRequest, goToManage, total]);
+
+  const handleCancelSearch = async () => {
+    try {
+      if (bookingRequest?._id) {
+        await adminBookingService.cancelBooking(bookingRequest._id, 'Admin cancelled vendor search');
+      }
+    } catch (err) {
+      console.error('[AdminCheckout] Cancel search error:', err);
+    } finally {
+      setSearchingVendors(false);
+      setCurrentStep('details');
+      setShowVendorModal(false);
+      setBookingRequest(null);
+      setAcceptedVendor(null);
+      setBids([]);
+    }
+  };
+
+  const handleSelectBid = async (bidId) => {
+    const selectedBid = bids.find(b => b.bidId === bidId);
+    if (!selectedBid?.vendorId || !bookingRequest?._id) {
+      toast.error('Vendor details missing for this quote');
+      return;
+    }
+    try {
+      toast.loading('Assigning vendor...');
+      await adminBookingService.assignVendor(bookingRequest._id, selectedBid.vendorId);
+      toast.dismiss();
+      toast.success('Vendor assigned');
+      setAcceptedVendor(selectedBid);
+      setCurrentStep('accepted');
+      setTimeout(() => goToManage(bookingRequest._id), 1500);
+    } catch (error) {
+      toast.dismiss();
+      toast.error(error?.message || 'Failed to assign vendor');
+    }
+  };
+
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center" style={{ background: '#f8fafc' }}>
+        <div className="text-sm text-gray-500 animate-pulse">Loading checkout...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen pb-8" style={{ background: '#f8fafc' }}>
+      <div className="sticky top-0 z-30 bg-white border-b border-gray-200">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/admin/bookings/create-self/cart')}
+            className="p-2 rounded-full border border-gray-200 hover:bg-gray-50"
+          >
+            <FiArrowLeft className="w-5 h-5 text-gray-700" />
+          </button>
+          <div>
+            <h1 className="text-lg font-bold text-gray-900">Checkout</h1>
+            <p className="text-xs text-gray-500">
+              COD booking for {displayName || 'user'}{displayPhone ? ` · ${displayPhone}` : ''}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-4">
+        {/* Address */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-bold text-gray-800 flex items-center gap-2">
+              <FiMapPin className="text-indigo-600" /> Delivery Address
+            </h2>
+            <button
+              type="button"
+              onClick={() => setShowAddressModal(true)}
+              className="text-xs font-bold text-indigo-600 flex items-center gap-1"
+            >
+              <FiEdit2 className="w-3.5 h-3.5" /> Change
+            </button>
+          </div>
+          <p className="text-sm text-gray-800 font-medium">{draft.addressLine1}</p>
+          <p className="text-xs text-gray-500 mt-1">Pincode: {draft.pincode}</p>
+        </div>
+
+        {/* Schedule */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm">
+          <h2 className="text-sm font-bold text-gray-800 flex items-center gap-2 mb-3">
+            <FiClock className="text-indigo-600" /> Booking Schedule
+          </h2>
+          <div className="flex p-1 rounded-xl mb-3 bg-gray-50 border border-gray-200">
+            <button
+              type="button"
+              onClick={() => patchDraft({ bookingType: 'scheduled' })}
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${bookingType === 'scheduled' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'}`}
+            >
+              Slot Booking
+            </button>
+            {isInstantBookingEnabled && (
+              <button
+                type="button"
+                onClick={() => patchDraft({ bookingType: 'instant' })}
+                className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${bookingType === 'instant' ? 'bg-yellow-50 text-yellow-800 shadow-sm' : 'text-gray-500'}`}
+              >
+                Instant
+                {instantBookingMarkup > 0 ? (
+                  <span className="ml-1 text-[9px] font-bold bg-yellow-100 text-yellow-700 px-1 py-0.5 rounded-full">
+                    +₹{instantBookingMarkup}
+                  </span>
+                ) : null}
+              </button>
+            )}
+          </div>
+
+          {bookingType === 'instant' && isInstantBookingEnabled ? (
+            <p className="text-sm text-yellow-800 bg-yellow-50 border border-yellow-100 rounded-xl px-4 py-3">
+              Priority service{showArrivalTime ? ` — arrives in ~${instantBookingWaitTime} mins` : ''}.
+              {instantBookingMarkup > 0 ? ` +₹${instantBookingMarkup} surcharge.` : ''}
+            </p>
+          ) : (
+            <>
+              {draft.scheduledTime ? (
+                <div className="rounded-xl bg-indigo-50 border border-indigo-100 px-4 py-3 mb-3">
+                  <p className="text-sm font-semibold text-indigo-900">{draft.scheduledTime}</p>
+                  <p className="text-xs text-indigo-700 mt-0.5">{draft.scheduledDate}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500 mb-3">Pick a date and time slot for this booking.</p>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenTimeSlotModal}
+                className="w-full py-3 rounded-xl font-bold text-white"
+                style={{ backgroundColor: '#4f46e5' }}
+              >
+                {draft.scheduledTime ? 'Change Time Slot' : 'Pick Time Slot'}
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Cart items */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm">
+          <h2 className="text-sm font-bold text-gray-800 flex items-center gap-2 mb-3">
+            <FiPackage className="text-indigo-600" /> Services
+          </h2>
+          <div className="space-y-3">
+            {cartItems.map((item, idx) => (
+              <div key={`${item.serviceId}-${idx}`} className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-900">{item.card?.title || item.title}</p>
+                  {item.selectedVariants?.length > 0 && (
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      {item.selectedVariants.map(v => v.title).join(', ')}
+                    </p>
+                  )}
+                  <p className="text-xs text-gray-500 mt-0.5">Qty {item.serviceCount || 1}</p>
+                </div>
+                <p className="text-sm font-bold text-gray-900 shrink-0">
+                  {(item.price || 0) > 0 ? `₹${item.price}` : 'On visit'}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-gray-100 mt-3 pt-3 space-y-2 text-sm">
+            <div className="flex justify-between text-gray-600">
+              <span>Price ({itemCount} {itemCount === 1 ? 'item' : 'items'})</span>
+              <span>{total > 0 ? `₹${total}` : 'Price on visit'}</span>
+            </div>
+            {savings > 0 && (
+              <div className="flex justify-between text-green-600">
+                <span>Discount</span>
+                <span>-₹{savings}</span>
+              </div>
+            )}
+            {instantSurcharge > 0 && (
+              <div className="flex justify-between text-yellow-700 font-semibold">
+                <span>Instant booking fee</span>
+                <span>+₹{instantSurcharge}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-bold text-gray-900 pt-2 border-t border-gray-100">
+              <span>Total payable</span>
+              <span>
+                {payableTotal > 0 ? `₹${payableTotal}` : 'Price on visit'}
+                {total === 0 && instantSurcharge > 0 ? ` + visit price` : ''}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* COD — same as user pay-at-home */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm">
+          <h2 className="text-sm font-bold text-gray-800 mb-1">Payment</h2>
+          <p className="text-sm text-gray-700">Pay at home (COD)</p>
+          <p className="text-xs text-gray-500 mt-1">
+            Same as user checkout — full amount collected at home after service.
+            {instantSurcharge > 0 ? ` Instant fee ₹${instantSurcharge} is included in booking total.` : ''}
+          </p>
+        </div>
+
+        {/* Dynamic fields */}
+        {dynamicFieldsConfig.length > 0 && (
+          <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm space-y-4">
+            <h2 className="text-sm font-bold text-gray-800">Service Details</h2>
+            {dynamicFieldsConfig.map((field) => {
+              const value = dynamicAnswers[field.name] ?? '';
+              const required = !!field.isRequired;
+              return (
+                <div key={field._id || field.name} className="space-y-1">
+                  <label className="text-sm font-semibold text-gray-800">
+                    {field.label || field.name} {required ? <span className="text-red-500">*</span> : null}
+                  </label>
+
+                  {field.fieldType === 'text' && (
+                    <input
+                      value={value}
+                      onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 outline-none"
+                    />
+                  )}
+
+                  {field.fieldType === 'number' && (
+                    <input
+                      type="number"
+                      value={value}
+                      onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 outline-none"
+                    />
+                  )}
+
+                  {field.fieldType === 'textarea' && (
+                    <textarea
+                      rows={3}
+                      value={value}
+                      onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 outline-none"
+                    />
+                  )}
+
+                  {field.fieldType === 'dropdown' && (
+                    <select
+                      value={value}
+                      onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 outline-none"
+                    >
+                      <option value="">Select option</option>
+                      {(field.options || []).map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  )}
+
+                  {field.fieldType === 'radio' && (
+                    <div className="flex flex-wrap gap-4">
+                      {(field.options || []).map((opt) => (
+                        <label key={opt} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="radio"
+                            name={field.name}
+                            value={opt}
+                            checked={value === opt}
+                            onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                          />
+                          <span>{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  {field.fieldType === 'checkbox' && (
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!!value}
+                        onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.checked } })}
+                      />
+                      <span>Enable</span>
+                    </label>
+                  )}
+
+                  {(field.fieldType === 'image' || field.fieldType === 'file') && (
+                    <div className="space-y-2">
+                      <input
+                        type="file"
+                        accept={field.fieldType === 'image' ? 'image/*' : '*'}
+                        disabled={uploadingFiles[field.name]}
+                        onChange={(e) => {
+                          if (e.target.files?.[0]) handleFileUpload(field.name, e.target.files[0]);
+                        }}
+                        className="text-xs text-gray-500"
+                      />
+                      {uploadingFiles[field.name] && <div className="text-[11px] text-indigo-600">Uploading...</div>}
+                      {value && typeof value === 'string' && (
+                        <div className="text-[11px] text-indigo-600">
+                          Uploaded: <a href={value} target="_blank" rel="noreferrer" className="underline">View</a>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {field.fieldType === 'location' && (
+                    <div className="flex gap-3 items-center">
+                      <input
+                        value={value}
+                        onChange={(e) => patchDraft({ dynamicAnswers: { ...dynamicAnswers, [field.name]: e.target.value } })}
+                        className="flex-1 border border-gray-200 rounded-xl px-3 py-2 outline-none"
+                        placeholder="Latitude, Longitude"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fetchCurrentLocation(field.name)}
+                        className="px-3 py-2 rounded-xl font-bold text-indigo-700 border border-indigo-200 bg-indigo-50"
+                      >
+                        Locate Me
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <button
+          onClick={handleProceed}
+          disabled={!canSubmit || loading || searchingVendors}
+          className="w-full py-3.5 rounded-xl font-bold text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
+          style={{ backgroundColor: '#4f46e5' }}
+        >
+          {searchingVendors
+            ? 'Searching for vendors...'
+            : payableTotal > 0
+              ? `Find Vendors · ₹${payableTotal}`
+              : 'Find Vendors'}
+        </button>
+      </div>
+
+      <AddressSelectionModal
+        isOpen={showAddressModal}
+        onClose={() => setShowAddressModal(false)}
+        address={draft.addressLine1}
+        houseNumber={draft.addressLine2}
+        onHouseNumberChange={(v) => patchDraft({ addressLine2: v })}
+        onSave={handleAddressSave}
+      />
+
+      <TimeSlotModal
+        isOpen={showTimeSlotModal}
+        onClose={() => setShowTimeSlotModal(false)}
+        selectedDate={selectedDateObj}
+        selectedTime={draft.selectedTimeSlot}
+        onDateSelect={setSelectedDateObj}
+        onTimeSelect={(time) => patchDraft({ selectedTimeSlot: time })}
+        onSave={handleTimeSlotSave}
+        getDates={getDates}
+        getTimeSlots={getTimeSlots}
+        formatDate={formatDate}
+        isDateSelected={isDateSelected}
+        isTimeSelected={isTimeSelected}
+        instantBookingWindowHours={instantBookingWindowHours}
+        loadingSlots={loadingSlots}
+        noVendorsInArea={noVendorsInArea}
+      />
+      <VendorSearchModal
+        isOpen={showVendorModal}
+        onClose={() => {
+          setShowVendorModal(false);
+          if (currentStep === 'accepted' && bookingRequest?._id) {
+            goToManage(bookingRequest._id);
+          } else if (currentStep === 'failed') {
+            setCurrentStep('details');
+          }
+        }}
+        currentStep={currentStep}
+        acceptedVendor={acceptedVendor}
+        bids={bids}
+        onSelectBid={handleSelectBid}
+        onWait={() => toast.success('Waiting for more quotes...')}
+        onRetry={() => {
+          setBids([]);
+          handleProceed();
+        }}
+        onCancelSearch={handleCancelSearch}
+        bookingDeadline={bookingRequest?.biddingDeadline}
+        bookingCreatedAt={bookingRequest?.createdAt}
+        maxSearchTimeMinutes={maxSearchTimeMinutes}
+      />
+    </div>
+  );
+}

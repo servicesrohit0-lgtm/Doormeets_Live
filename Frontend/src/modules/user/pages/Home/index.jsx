@@ -43,6 +43,7 @@ import { getMyConsultations } from '../../services/paintingConsultationService';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { userAuthService } from '../../../../services/authService';
+import { addressHelper } from '../../../../utils/addressHelper';
 
 
 
@@ -273,7 +274,8 @@ const Home = () => {
     registerFCMToken('user', true).catch(err => {/* Silent fail */ });
   }, []);
 
-  // Sync profile default address on mount
+  // Sync profile addresses cache on mount; only apply default address
+  // if the user hasn't already chosen one (i.e. currentAddress is empty).
   useEffect(() => {
     const syncProfileAddress = async () => {
       try {
@@ -282,8 +284,18 @@ const Home = () => {
         
         const response = await userAuthService.getProfile();
         if (response.success && response.user?.addresses?.length > 0) {
+          addressHelper.set(response.user.addresses);
+
+          // If user already has a chosen address, don't overwrite it
+          const existing = localStorage.getItem('currentAddress');
+          if (existing && existing !== 'Select Location') {
+            setAddress(existing);
+            return;
+          }
+
           const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-          const formatted = `${defaultAddr.addressLine2 ? defaultAddr.addressLine2 + ', ' : ''}${defaultAddr.addressLine1}`;
+          const formatted = [defaultAddr.addressLine2, defaultAddr.addressLine1, defaultAddr.city, defaultAddr.state]
+            .filter(Boolean).join(', ');
           
           setAddress(formatted);
           localStorage.setItem('currentAddress', formatted);
@@ -292,12 +304,6 @@ const Home = () => {
             localStorage.setItem('user_lat', defaultAddr.lat);
             localStorage.setItem('user_lng', defaultAddr.lng);
 
-            // Re-resolve the zone for this address too — this used to be the one place that
-            // updated user_lat/user_lng without also refreshing user_zone_id, so the category
-            // list stayed pinned to whatever zone was last resolved (e.g. from an earlier GPS
-            // fix or manually-picked address) even after the profile's default address moved
-            // the displayed location to a completely different zone (or city). Mirrors the same
-            // resolve+store logic already used by handleAddressSave/the GPS auto-detect effect.
             try {
               const { zoneService, publicCatalogService: pcs } = await import('../../../../services/catalogService');
               const zRes = await zoneService.resolveByCoordinates(defaultAddr.lat, defaultAddr.lng);
@@ -327,9 +333,6 @@ const Home = () => {
             setDetectedCityName(defaultAddr.city);
             localStorage.setItem('currentCity', defaultAddr.city);
 
-            // Also update the City context (not just the display label) so the categories/home
-            // content effect — which keys off currentCity, not off this raw string — actually
-            // re-fetches with the newly-resolved zone instead of silently keeping stale data.
             if (cities && cities.length > 0) {
               const matchedCity = cities.find(c =>
                 c.name.toLowerCase() === defaultAddr.city.toLowerCase() ||

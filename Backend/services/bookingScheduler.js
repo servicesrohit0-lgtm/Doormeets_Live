@@ -235,9 +235,85 @@ class BookingScheduler {
     }
   }
 
+  _vendorRoom(vendorId) {
+    return `vendor_${(vendorId && vendorId._id ? vendorId._id : vendorId).toString()}`;
+  }
+
+  _buildNewBookingPayload(populatedBooking, vendorMeta, requiredCredits) {
+    const serviceName = populatedBooking.serviceId?.title || populatedBooking.serviceName;
+    const customerName = populatedBooking.userId?.name || 'Customer';
+    const expiresAt = populatedBooking.expiresAt
+      ? new Date(populatedBooking.expiresAt).toISOString()
+      : new Date(Date.now() + (WAVE_CONFIG[populatedBooking.currentWave]?.duration || 60000)).toISOString();
+
+    return {
+      bookingId: populatedBooking._id,
+      serviceName,
+      customerName,
+      scheduledDate: populatedBooking.scheduledDate,
+      scheduledTime: populatedBooking.scheduledTime,
+      price: populatedBooking.finalAmount,
+      address: populatedBooking.address,
+      distance: vendorMeta?.distance,
+      serviceCategory: populatedBooking.serviceCategory,
+      brandName: populatedBooking.brandName,
+      brandIcon: populatedBooking.brandIcon,
+      bookedItems: populatedBooking.bookedItems || [],
+      expiresAt,
+      status: populatedBooking.status,
+      serviceType: populatedBooking.serviceType || 'service',
+      requiredCredits,
+      playSound: true,
+      message: `New booking request within ${vendorMeta?.distance?.toFixed?.(1) || vendorMeta?.distance || '?'}km!`
+    };
+  }
+
+  async _getRequiredCredits(populatedBooking) {
+    let requiredCredits = 0;
+    try {
+      const PricingConfig = require('../models/PricingConfig');
+      if (!populatedBooking.serviceId) return 0;
+      const serviceIdStr = populatedBooking.serviceId._id
+        ? populatedBooking.serviceId._id.toString()
+        : populatedBooking.serviceId.toString();
+      const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
+      const { resolvePricingRow } = require('../utils/pricingResolver');
+      const pricing = resolvePricingRow(pricings, populatedBooking);
+      let acceptanceFee = 0;
+      try {
+        const Service = require('../models/Service');
+        const serviceDoc = await Service.findById(serviceIdStr).select('serviceType packages serviceGroups variants').lean();
+        acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, populatedBooking.bookedItems);
+        if (acceptanceFee === 0) {
+          acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, populatedBooking.dynamicFields, pricings, {
+            zoneId: populatedBooking.zoneId,
+            cityId: populatedBooking.cityId,
+            brandId: populatedBooking.brandId
+          });
+        }
+      } catch (err) {
+        console.error('[BookingScheduler] Error checking sub-package acceptance fee:', err);
+      }
+
+      if (acceptanceFee === 0) {
+        acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
+      }
+      if (acceptanceFee === 0 && populatedBooking.categoryId) {
+        const Category = require('../models/Category');
+        const cat = await Category.findById(populatedBooking.categoryId).select('minWalletBalance').lean();
+        if (cat && cat.minWalletBalance > 0) {
+          acceptanceFee = cat.minWalletBalance;
+        }
+      }
+      requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
+    } catch (priceErr) {
+      console.error('[BookingScheduler] Error calculating required credits:', priceErr);
+    }
+    return requiredCredits;
+  }
+
   async notifyVendors(booking, vendors) {
     try {
-      // Fetch booking details for notification (single query for the whole wave)
       const populatedBooking = await Booking.findById(booking._id)
         .populate('serviceId', 'title')
         .populate('userId', 'name phone')
@@ -247,94 +323,18 @@ class BookingScheduler {
 
       const serviceName = populatedBooking.serviceId?.title || populatedBooking.serviceName;
       const customerName = populatedBooking.userId?.name || 'Customer';
+      const requiredCredits = await this._getRequiredCredits(populatedBooking);
 
-      // Calculate required credits based on PricingConfig
-      let requiredCredits = 0;
-      try {
-        const PricingConfig = require('../models/PricingConfig');
-        if (populatedBooking.serviceId) {
-          const serviceIdStr = populatedBooking.serviceId._id ? populatedBooking.serviceId._id.toString() : populatedBooking.serviceId.toString();
-          const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
-          // Zone/variant-aware selection, shared with booking creation, the accept charge and
-          // the payout engine, so the fee quoted in the pop-up can never disagree with the fee
-          // actually charged. This used to branch on `cityId`, a field that exists on neither
-          // Booking nor PricingConfig — the branch was dead and its fallback
-          // `find(p => !p.zoneId && !p.cityId && !p.brandId) || pricings[0]` could land on a
-          // variant row belonging to a different line item. Zone → brand → global precedence
-          // is unchanged; it just now comes from the one shared resolver.
-          const { resolvePricingRow } = require('../utils/pricingResolver');
-          const pricing = resolvePricingRow(pricings, populatedBooking);
-          // Summed across every booked item — must match what acceptBooking actually charges.
-          let acceptanceFee = 0;
-          try {
-            const Service = require('../models/Service');
-            const serviceDoc = await Service.findById(serviceIdStr).select('serviceType packages serviceGroups variants').lean();
-            acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, populatedBooking.bookedItems);
-
-            // A booking can also bundle several free-form "variant" add-ons picked together
-            // (e.g. "AC Switchboard Installation" + "1 Switch") instead of fixed packages —
-            // each has its own vendorAcceptanceFee on a per-variant PricingConfig row, so it
-            // must be summed too rather than falling through to a single arbitrary record below.
-            if (acceptanceFee === 0) {
-              acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, populatedBooking.dynamicFields, pricings, {
-                zoneId: populatedBooking.zoneId,
-                cityId: populatedBooking.cityId,
-                brandId: populatedBooking.brandId
-              });
-            }
-          } catch (err) {
-            console.error('[BookingScheduler] Error checking sub-package acceptance fee:', err);
-          }
-
-          if (acceptanceFee === 0) {
-            acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-          }
-          if (acceptanceFee === 0 && populatedBooking.categoryId) {
-            const Category = require('../models/Category');
-            const cat = await Category.findById(populatedBooking.categoryId).select('minWalletBalance').lean();
-            if (cat && cat.minWalletBalance > 0) {
-              acceptanceFee = cat.minWalletBalance;
-            }
-          }
-          requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
-        }
-      } catch (priceErr) {
-        console.error('[BookingScheduler] Error calculating required credits:', priceErr);
-      }
-
-      // Send all vendor notifications in parallel
       await Promise.all(
         vendors.map(async (v) => {
-          // Fire socket immediately (synchronous, non-blocking)
-          if (this.io) {
-            this.io.to(`vendor_${v.vendorId}`).emit('new_booking_request', {
-              bookingId: booking._id,
-              serviceName,
-              customerName,
-              scheduledDate: populatedBooking.scheduledDate,
-              scheduledTime: populatedBooking.scheduledTime,
-              price: populatedBooking.finalAmount,
-              address: populatedBooking.address,
-              distance: v.distance,
-              serviceCategory: populatedBooking.serviceCategory,
-              brandName: populatedBooking.brandName,
-              brandIcon: populatedBooking.brandIcon,
-              // Full list of everything booked together — a booking can bundle several
-              // packages/items in one go, and the pop-up needs to show all of them, not just
-              // the parent service name.
-              bookedItems: populatedBooking.bookedItems || [],
-              expiresAt: new Date(Date.now() + (WAVE_CONFIG[booking.currentWave]?.duration || 60000)).toISOString(),
-              status: populatedBooking.status,
-              serviceType: populatedBooking.serviceType || 'service',
-              requiredCredits,
-              playSound: true,
-              message: `New booking request within ${v.distance?.toFixed(1) || '?'}km!`
-            });
+          const vendorId = v.vendorId?._id || v.vendorId;
+          const payload = this._buildNewBookingPayload(populatedBooking, v, requiredCredits);
+          if (this.io && vendorId) {
+            this.io.to(this._vendorRoom(vendorId)).emit('new_booking_request', payload);
           }
 
-          // Create DB notification + FCM push
           await createNotification({
-            vendorId: v.vendorId,
+            vendorId,
             type: 'booking_request',
             title: 'New Booking Request',
             message: `New service request for ${serviceName} from ${customerName}`,
@@ -364,6 +364,54 @@ class BookingScheduler {
       console.log(`[BookingScheduler] Notified ${vendors.length} vendors for booking ${booking.bookingNumber}`);
     } catch (error) {
       console.error('[BookingScheduler] Error notifying vendors:', error);
+    }
+  }
+
+  /**
+   * Re-emit still-open booking offers to a vendor who just (re)connected.
+   * Socket-only — does not create another DB notification / FCM.
+   */
+  async replayPendingAlertsForVendor(vendorId, socket) {
+    if (!vendorId || !socket) return;
+    try {
+      const BookingRequest = require('../models/BookingRequest');
+      const pending = await BookingRequest.find({
+        vendorId,
+        status: { $in: ['PENDING', 'VIEWED'] }
+      }).select('bookingId distance').lean();
+
+      if (!pending.length) return;
+
+      const bookings = await Booking.find({
+        _id: { $in: pending.map((p) => p.bookingId) },
+        status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] }
+      })
+        .populate('serviceId', 'title')
+        .populate('userId', 'name phone')
+        .lean();
+
+      if (!bookings.length) return;
+
+      const vendorIdStr = vendorId.toString();
+      for (const populatedBooking of bookings) {
+        if (populatedBooking.expiresAt && new Date(populatedBooking.expiresAt) <= new Date()) continue;
+        const req = pending.find((p) => String(p.bookingId) === String(populatedBooking._id));
+        const pv = (populatedBooking.potentialVendors || []).find(
+          (p) => String(p.vendorId?._id || p.vendorId) === vendorIdStr
+        );
+        const requiredCredits = await this._getRequiredCredits(populatedBooking);
+        socket.emit(
+          'new_booking_request',
+          this._buildNewBookingPayload(
+            populatedBooking,
+            { distance: req?.distance ?? pv?.distance },
+            requiredCredits
+          )
+        );
+      }
+      console.log(`[BookingScheduler] Replayed ${bookings.length} pending alert(s) to vendor ${vendorIdStr}`);
+    } catch (error) {
+      console.error('[BookingScheduler] Error replaying pending alerts:', error);
     }
   }
 

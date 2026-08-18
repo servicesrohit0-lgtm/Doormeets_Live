@@ -73,10 +73,14 @@ exports.initiateOnlineCollection = async (req, res) => {
       return res.status(500).json({ success: false, message: qrResult.error });
     }
 
-    // Reuse existing OTP or generate new one
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+
     const otp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.customerConfirmationOTP = otp;
-    booking.paymentOtp = otp;
+    if (!skipCustomerOtp) {
+      booking.customerConfirmationOTP = otp;
+      booking.paymentOtp = otp;
+    }
 
     // Store QR ID to track later
     booking.razorpayQrId = qrResult.qrCodeId;
@@ -92,8 +96,7 @@ exports.initiateOnlineCollection = async (req, res) => {
         netAmountToCollect: netAmountToCollect,
         workDoneDetails: booking.workDoneDetails,
         qrPaymentInitiated: true,
-        customerConfirmationOTP: otp,
-        paymentOtp: otp
+        ...(skipCustomerOtp ? {} : { customerConfirmationOTP: otp, paymentOtp: otp })
       });
     }
 
@@ -104,14 +107,16 @@ exports.initiateOnlineCollection = async (req, res) => {
         userId: booking.userId,
         type: 'work_done',
         title: 'Payment Request & Bill Ready',
-        message: `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). OTP: ${otp}. Please verify bill and pay online or share OTP.`,
+        message: skipCustomerOtp
+          ? `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). Please verify bill and pay.`
+          : `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). OTP: ${otp}. Please verify bill and pay online or share OTP.`,
         relatedId: booking._id,
         relatedType: 'booking',
         priority: 'high',
         pushData: {
           type: 'work_done',
           bookingId: booking._id.toString(),
-          paymentOtp: otp,
+          ...(skipCustomerOtp ? {} : { paymentOtp: otp }),
           link: `/user/booking/${booking._id}`
         }
       });
@@ -202,10 +207,13 @@ exports.initiateCashCollection = async (req, res) => {
       booking.paymentMethod = 'cash';
     }
 
-    // Reuse existing OTP or generate new one
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
     const otp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.customerConfirmationOTP = otp;
-    booking.paymentOtp = otp;
+    if (!skipCustomerOtp) {
+      booking.customerConfirmationOTP = otp;
+      booking.paymentOtp = otp;
+    }
     await booking.save();
 
     // Emit socket event to user with full bill details and OTP
@@ -215,8 +223,10 @@ exports.initiateCashCollection = async (req, res) => {
         bookingId: booking._id,
         finalAmount: booking.finalAmount,
         netAmountToCollect: netAmountToCollect,
-        customerConfirmationOTP: booking.customerConfirmationOTP,
-        paymentOtp: booking.paymentOtp,
+        ...(skipCustomerOtp ? {} : {
+          customerConfirmationOTP: booking.customerConfirmationOTP,
+          paymentOtp: booking.paymentOtp
+        }),
         workDoneDetails: booking.workDoneDetails,
         qrPaymentInitiated: false
       });
@@ -228,14 +238,16 @@ exports.initiateCashCollection = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Payment Request & Bill Ready',
-      message: `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). OTP: ${otp}. Please verify bill and share OTP to complete payment.`,
+      message: skipCustomerOtp
+        ? `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). Please verify bill.`
+        : `Bill: ₹${booking.finalAmount} (Remaining: ₹${netAmountToCollect}). OTP: ${otp}. Please verify bill and share OTP to complete payment.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        paymentOtp: otp,
+        ...(skipCustomerOtp ? {} : { paymentOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -270,9 +282,11 @@ exports.confirmCashCollection = async (req, res) => {
     }
 
     // OTP Verification
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const isPlanBenefitNoExtras = booking.paymentMethod === 'plan_benefit' && otp === '0000';
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
-    if (!isPlanBenefitNoExtras && booking.customerConfirmationOTP && otp && booking.customerConfirmationOTP !== otp) {
+    if (!isPlanBenefitNoExtras && !skipCustomerOtp && booking.customerConfirmationOTP && otp && booking.customerConfirmationOTP !== otp) {
       if (process.env.NODE_ENV !== 'development' || otp !== '0000') {
         console.warn(`[ConfirmCash] Invalid OTP attempt for booking ${id}. Expected: ${booking.customerConfirmationOTP}, Received: ${otp}`);
         return res.status(400).json({ success: false, message: 'Invalid OTP. Please enter the correct code shared by the customer.' });
@@ -652,7 +666,8 @@ exports.confirmManualOnlinePayment = async (req, res) => {
     }
 
     // OTP Verification (Mandatory for manual confirmation to prevent accidents)
-    if (booking.customerConfirmationOTP && otp && booking.customerConfirmationOTP !== otp) {
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    if (!isAdminNoOtpBooking(booking) && booking.customerConfirmationOTP && otp && booking.customerConfirmationOTP !== otp) {
       if (process.env.NODE_ENV !== 'development' || otp !== '0000') {
         return res.status(400).json({ success: false, message: 'Invalid OTP. Please enter the code sent to the customer.' });
       }

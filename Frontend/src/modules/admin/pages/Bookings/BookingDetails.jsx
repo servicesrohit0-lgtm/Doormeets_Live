@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
   FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle, FiPieChart
+  FiAlertTriangle, FiPieChart, FiTool
 } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
@@ -441,7 +441,7 @@ const BookingDetails = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => navigate('/admin/bookings')}
             className="p-2 hover:bg-gray-100 rounded-lg transition-colors border border-gray-200"
           >
             <FiArrowLeft className="w-4 h-4 text-gray-600" />
@@ -466,7 +466,15 @@ const BookingDetails = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
+        <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
+          {booking.vendorId && (
+            <button
+              onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiTool className="w-3.5 h-3.5" /> Manage Booking
+            </button>
+          )}
           <button
             onClick={() => navigate('/admin/bookings/tracking', { state: { selectedOrderId: booking._id } })}
             className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
@@ -621,6 +629,69 @@ const BookingDetails = () => {
               );
             })()}
           </div>
+
+          {/* Vendor-added extras from VendorBill */}
+          {booking.vendorBill && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Vendor Bill &amp; Extra Services</h3>
+                {booking.vendorId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800"
+                  >
+                    {['cancelled', 'completed'].includes((booking.status || '').toLowerCase()) ? 'Open Manage →' : 'Edit in Manage →'}
+                  </button>
+                )}
+              </div>
+
+              {(booking.vendorBill.services || []).filter((s) => !s.isOriginal).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Extra Services</p>
+                  <div className="divide-y divide-gray-100">
+                    {(booking.vendorBill.services || []).filter((s) => !s.isOriginal).map((service, index) => (
+                      <div key={service._id || index} className="py-2 flex justify-between items-center text-xs">
+                        <div>
+                          <p className="font-bold text-gray-700">{service.name}</p>
+                          <p className="text-gray-400">Qty: {service.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{formatCurrency((service.price || 0) * (service.quantity || 1))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(booking.vendorBill.parts || []).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Parts</p>
+                  <div className="divide-y divide-gray-100">
+                    {(booking.vendorBill.parts || []).map((part, index) => (
+                      <div key={part._id || index} className="py-2 flex justify-between items-center text-xs">
+                        <div>
+                          <p className="font-bold text-gray-700">{part.name}</p>
+                          <p className="text-gray-400">Qty: {part.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{formatCurrency((part.price || 0) * (part.quantity || 1))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-dashed border-gray-200 grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <p className="text-[9px] uppercase font-bold text-gray-400">Bill Total</p>
+                  <p className="font-bold text-gray-900 mt-0.5">{formatCurrency(booking.vendorBill.grandTotal || booking.vendorBill.totalAmount || 0)}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] uppercase font-bold text-gray-400">Vendor Earning</p>
+                  <p className="font-bold text-green-700 mt-0.5">{formatCurrency(booking.vendorBill.vendorTotalEarning || 0)}</p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Address & Geographic Details */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">

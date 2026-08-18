@@ -273,7 +273,7 @@ const BookingDetails = () => {
     // We also show if it was never shown and we have a pending payment request
     const hasShown = sessionStorage.getItem(`payment_modal_shown_${booking._id}`);
 
-    if (!isPaymentDone && (hasNewOtpRequest || (!hasShown && (booking.customerConfirmationOTP || booking.qrPaymentInitiated)))) {
+    if (!booking.adminNoOtp && !isPaymentDone && (hasNewOtpRequest || (!hasShown && (booking.customerConfirmationOTP || booking.qrPaymentInitiated)))) {
       setShowPaymentModal(true);
       sessionStorage.setItem(`payment_modal_shown_${booking._id}`, 'true');
       if (booking.customerConfirmationOTP) {
@@ -1003,7 +1003,7 @@ const BookingDetails = () => {
             )}
 
             {/* Arrival OTP Card - Show during early stages until verified (Highly Compact & Non-Colorful) */}
-            {(booking.arrivalOTP || booking.visitOtp) && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
+            {(booking.arrivalOTP || booking.visitOtp) && !booking.adminNoOtp && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
               <div className="relative overflow-hidden rounded-md border border-gray-100 bg-white p-4 mb-4 shadow-sm">
                 <div className="flex flex-col items-center">
                   <div className="flex items-center gap-2.5 w-full mb-3">
@@ -1149,7 +1149,7 @@ const BookingDetails = () => {
                       <FiChevronRight className="w-3.5 h-3.5" />
                     </button>
 
-                    {booking.customerConfirmationOTP && booking.status?.toLowerCase() === 'work_done' && (
+                    {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
                       <div className="flex flex-col items-center mb-2.5">
                         <p className="text-[9px] font-bold text-secondary-text uppercase tracking-widest mb-1.5">Verification Code</p>
                         <div className="flex justify-center gap-1.5">

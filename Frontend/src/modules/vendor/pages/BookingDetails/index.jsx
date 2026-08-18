@@ -268,20 +268,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                     zoneId: booking.zoneId?._id || booking.zoneId
                   })
                 : publicCatalogService.getServices({
-                    categoryId: booking.categoryId?._id || booking.categoryId
+                    categoryId: booking.categoryId?._id || booking.categoryId,
+                    zoneId: booking.zoneId?._id || booking.zoneId
                   })
                 ).catch(() => ({ success: false }))
               : Promise.resolve({ success: true, services: [] })
-            vendorBillService.getServiceCatalog().catch(() => ({ success: false })),
-            vendorBillService.getPartsCatalog().catch(() => ({ success: false })),
-            vendorBillService.getBill(id).catch(() => ({ success: false })),
-            // Passing zoneId explicitly matters here: getServices() falls back to the
-            // 'user_zone_id' localStorage key when no zoneId param is given, but that key is
-            // only ever set on the customer app — it's never populated in the vendor app. With
-            // no zoneId resolved, no PricingConfig row can match and every service in this list
-            // silently priced at ₹0. The booking's own zoneId is the correct one to use anyway
-            // (it's the zone the job was actually dispatched into).
-            booking?.categoryId ? publicCatalogService.getServices({ categoryId: booking.categoryId?._id || booking.categoryId, zoneId: booking.zoneId?._id || booking.zoneId }).catch(() => ({ success: false })) : Promise.resolve({ success: true, data: [] })
           ]);
 
           const services = (servicesRes?.services || []).map(s => ({
@@ -296,9 +287,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           }));
           setAddonCatalog([...services, ...parts]);
 
-          if (catServicesRes && catServicesRes.success && catServicesRes.services) {
+          if (catServicesRes && catServicesRes.success && (catServicesRes.services || catServicesRes.data)) {
             let mappedCatServices = [];
-            catServicesRes.services.forEach(s => {
+            (catServicesRes.services || catServicesRes.data || []).forEach(s => {
               if (s.packages && s.packages.length > 0) {
                 s.packages.forEach(pkg => {
                   mappedCatServices.push({
@@ -326,9 +317,6 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                     _id: String(s.id) + '_' + String(v._id || v.id || variantTitle || 'variant'),
                     name: variantTitle ? `${s.title} - ${variantTitle}` : (s.title || s.name),
                     price: variantPrice > 0 ? variantPrice : basePrice,
-                    _id: s.id + '_' + v._id,
-                    name: s.title + ' - ' + (v.title || v.name || 'Option'),
-                    price: (v.extraPrice ?? v.price) || s.basePrice || 0,
                     isPart: false,
                     isCategoryService: true
                   });
@@ -855,7 +843,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         setLoading(false);
       }
     } catch (e) {}
-  }, [id]);
+  }, [id, bookingCacheKey]);
 
   const loadBooking = async (showSpinner = true) => {
     // Socket events (booking_updated, work_done_submitted, etc.) call this several times a
@@ -864,13 +852,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // actually changed still forced a full re-render (the "baar baar blink" on this page).
     // `shouldShowSpinner` also gates the loading flag so a silent background refresh never
     // flips this page back into its skeleton/loading state either.
-    const hasCache = !!sessionStorage.getItem(`vendor_booking_${id}`);
+    const hasCache = !!sessionStorage.getItem(bookingCacheKey);
     const shouldShowSpinner = showSpinner && !hasCache;
     try {
       setError(null);
       console.log("[loadBooking] Fetching booking details for ID:", id);
-      const hasCache = !!sessionStorage.getItem(bookingCacheKey);
-      if (showSpinner && !hasCache) setLoading(true);
       if (shouldShowSpinner) setLoading(true);
       let billData = null;
 

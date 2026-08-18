@@ -1912,15 +1912,10 @@ const verifySelfVisit = async (req, res) => {
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.JOURNEY_STARTED) return res.status(400).json({ success: false, message: 'Journey not started' });
 
-    // Allow master OTP 1234 for testing. Admin-created bookings skip customer OTP entirely.
+    // Admin-created bookings skip customer OTP. Otherwise only the real visit OTP is
+    // accepted — no master/testing code like "1234".
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
-    if (!isAdminNoOtpBooking(booking) && booking.visitOtp !== otp && otp !== '1234') {
-    // No master/testing OTP here — this used to accept the literal "1234" unconditionally in
-    // every environment, meaning ANY vendor could mark themselves as arrived at ANY booking
-    // without the customer ever sharing a code. Only the actual OTP generated for this specific
-    // booking (and not yet expired/consumed — cleared to undefined right after use below) is
-    // accepted.
-    if (!booking.visitOtp || otp !== booking.visitOtp) {
+    if (!isAdminNoOtpBooking(booking) && (!booking.visitOtp || otp !== booking.visitOtp)) {
       return res.status(400).json({ success: false, message: 'Invalid OTP' });
     }
 
@@ -2406,22 +2401,17 @@ const completeSelfJob = async (req, res) => {
 
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
     // A completion OTP exists to let the customer confirm CASH actually changed hands — it has
-    // nothing to verify when the customer already paid online. This used to generate one
-    // unconditionally for every booking regardless of payment method, which is why an
-    // online-paid customer (who was never going to receive this OTP through any channel) still
-    // got blocked at completion asking for a code that didn't exist for them.
+    // nothing to verify when the customer already paid online, or when admin created the booking.
     const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
       || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
 
-    if (!alreadyPaidOnline) {
-      // Reuse existing Payment OTP for cash collection or generate new one
-      const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-      booking.paymentOtp = payOtp;
-    } else {
+    let payOtp;
+    if (skipCustomerOtp || alreadyPaidOnline) {
       booking.paymentOtp = undefined;
+    } else {
+      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
     }
 
     if (workPhotos) booking.workPhotos = workPhotos;
@@ -2462,7 +2452,7 @@ const completeSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: skipCustomerOtp
+      message: (skipCustomerOtp || alreadyPaidOnline)
         ? `Bill Generated: ₹${grandTotal}.`
         : `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
@@ -2471,7 +2461,7 @@ const completeSelfJob = async (req, res) => {
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        ...(skipCustomerOtp ? {} : { paymentOtp: payOtp }),
+        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -3449,20 +3439,17 @@ const approveWorkerWork = async (req, res) => {
 
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
     // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
-    // hands. An already-online-paid booking has nothing for it to verify and no channel the
-    // customer would ever receive it through.
+    // hands. An already-online-paid booking (or admin-created booking) has nothing for it to verify.
     const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
       || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
 
-    if (!alreadyPaidOnline) {
-      // Reuse existing Payment OTP for cash collection or generate new one
-      const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-      booking.paymentOtp = payOtp;
-    } else {
+    let payOtp;
+    if (skipCustomerOtp || alreadyPaidOnline) {
       booking.paymentOtp = undefined;
+    } else {
+      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
     }
 
     // Transition status to WORK_DONE
@@ -3494,7 +3481,7 @@ const approveWorkerWork = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: skipCustomerOtp
+      message: (skipCustomerOtp || alreadyPaidOnline)
         ? `Bill Generated: ₹${booking.finalAmount}.`
         : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
@@ -3503,7 +3490,7 @@ const approveWorkerWork = async (req, res) => {
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        ...(skipCustomerOtp ? {} : { paymentOtp: payOtp }),
+        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });

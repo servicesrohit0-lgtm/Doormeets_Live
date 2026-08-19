@@ -265,8 +265,10 @@ const PremiumCategoryPage = () => {
           title: service.title,
           description: service.description || '',
           image: toAssetUrl(service.icon || service.image) || getServiceDummyImage(service.title),
-          rating: service.rating || 4.8,
-          reviews: service.reviewCount || 120,
+          // Real admin-set values only — ServiceCard hides the rating/review line entirely
+          // when these are absent instead of showing a fabricated "4.8 (120 reviews)".
+          rating: service.rating || null,
+          reviews: service.reviewCount || null,
           price: service.price ?? service.basePrice ?? service.discountPrice ?? 0,
           originalPrice: service.basePrice || null,
           features: service.features || [],
@@ -387,8 +389,8 @@ const PremiumCategoryPage = () => {
             list.push({
               id: pkg._id || pkg.id,
               title: pkg.title,
-              rating: pkg.rating || 4.8,
-              reviews: pkg.reviewCount || '1.0k',
+              rating: pkg.rating || null,
+              reviews: pkg.reviewCount || null,
               price: pkg.price,
               originalPrice: pkg.originalPrice || pkg.price,
               discount: pkg.discountPercentage ? `${pkg.discountPercentage}% off *` : 'Special Combo *',
@@ -714,12 +716,17 @@ const PremiumCategoryPage = () => {
             {activeCategory?.title}
           </h1>
 
-          <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-amber-500">
-            <FiStar className="fill-amber-500 w-4 h-4" />
-            <span>4.5</span>
-            <span style={{ color: 'var(--border)' }}>|</span>
-            <span style={{ color: 'var(--text-secondary)' }}>1.2k reviews</span>
-          </div>
+          {/* Real admin-set category rating/count only — this used to be hardcoded "4.5" /
+              "1.2k reviews" outright, ignoring activeCategory.rating/ratingCount entirely and
+              showing the exact same numbers on every category regardless of what was true. */}
+          {(activeCategory?.rating > 0 || activeCategory?.ratingCount) && (
+            <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-amber-500">
+              {activeCategory?.rating > 0 && <FiStar className="fill-amber-500 w-4 h-4" />}
+              {activeCategory?.rating > 0 && <span>{activeCategory.rating}</span>}
+              {activeCategory?.rating > 0 && activeCategory?.ratingCount && <span style={{ color: 'var(--border)' }}>|</span>}
+              {activeCategory?.ratingCount && <span style={{ color: 'var(--text-secondary)' }}>{activeCategory.ratingCount}</span>}
+            </div>
+          )}
 
           <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>
             {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages tailored for you.`}
@@ -853,12 +860,18 @@ const PremiumCategoryPage = () => {
                     <div className="flex-1 min-w-0 pr-4">
                       <h3 className="text-[14.5px] font-extrabold leading-snug" style={{ color: 'var(--text-primary)' }}>{comboItem.title}</h3>
                       
-                      {/* Rating under title */}
-                      <div className="flex items-center gap-1 text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                        <span className="text-yellow-500">★</span>
-                        <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating || '4.5'}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews || '1.2k'} reviews)</span>
-                      </div>
+                      {/* Rating under title — real admin-set value only, never a fabricated placeholder */}
+                      {(comboItem.rating || comboItem.reviews) && (
+                        <div className="flex items-center gap-1 text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                          {comboItem.rating && (
+                            <>
+                              <span className="text-yellow-500">★</span>
+                              <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating}</span>
+                            </>
+                          )}
+                          {comboItem.reviews && <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews} reviews)</span>}
+                        </div>
+                      )}
 
                       {/* Pricing */}
                       <div className="mt-1 flex items-center gap-2">
@@ -1183,12 +1196,18 @@ const PremiumCategoryPage = () => {
                             {comboItem.title}
                           </h3>
                           
-                          {/* Rating under title */}
-                          <div className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="text-yellow-500">★</span>
-                            <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating || '4.80'}</span>
-                            <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews || '1.2k'} reviews)</span>
-                          </div>
+                          {/* Rating under title — real admin-set value only */}
+                          {(comboItem.rating || comboItem.reviews) && (
+                            <div className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>
+                              {comboItem.rating && (
+                                <>
+                                  <span className="text-yellow-500">★</span>
+                                  <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating}</span>
+                                </>
+                              )}
+                              {comboItem.reviews && <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews} reviews)</span>}
+                            </div>
+                          )}
 
                           {/* Pricing with tag */}
                           <div className="flex items-center gap-2.5 mt-3">

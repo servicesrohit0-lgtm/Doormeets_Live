@@ -55,13 +55,19 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
             {service.title ? service.title.charAt(0).toUpperCase() + service.title.slice(1).toLowerCase() : ''}
           </h3>
 
-          <div className="flex items-center gap-1 mt-0.5 md:mt-1.5 text-xs md:text-sm font-normal" style={{ color: 'var(--text-secondary)' }}>
-            <span className="flex items-center gap-0.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
-              <FiStar className="w-3 h-3 md:w-3.5 md:h-3.5" style={{ fill: 'var(--text-secondary)', color: 'var(--text-secondary)' }} />
-              {service.rating || 4.5}
-            </span>
-            <span>({service.reviews || '1.2k'} reviews)</span>
-          </div>
+          {/* Real admin-set rating/review count only — no "4.5 (1.2k reviews)" placeholder on a
+              service nobody has actually rated. */}
+          {(service.rating > 0 || service.reviews) && (
+            <div className="flex items-center gap-1 mt-0.5 md:mt-1.5 text-xs md:text-sm font-normal" style={{ color: 'var(--text-secondary)' }}>
+              {service.rating > 0 && (
+                <span className="flex items-center gap-0.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <FiStar className="w-3 h-3 md:w-3.5 md:h-3.5" style={{ fill: 'var(--text-secondary)', color: 'var(--text-secondary)' }} />
+                  {service.rating}
+                </span>
+              )}
+              {service.reviews && <span>({service.reviews} reviews)</span>}
+            </div>
+          )}
 
           {(service.serviceType !== 'package_base' || !service.packages || service.packages.length === 0) && (
             <div className="mt-1.5 md:mt-2.5 flex items-baseline gap-1.5">

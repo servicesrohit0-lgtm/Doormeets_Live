@@ -40,8 +40,10 @@ export const buildCartItemData = ({ service, category = null, brand = null }) =>
     originalPrice,
     unitPrice: price,
     serviceCount: 1,
-    rating: service?.rating || 4.8,
-    reviews: service?.reviews || service?.reviewsCount || service?.ratingCount || '1.2k',
+    // Real admin-set values only — never fabricate a placeholder rating/review count. A cart
+    // line with nothing real to show should render as "no rating yet", not a made-up "4.8".
+    rating: service?.rating || null,
+    reviews: service?.reviews || service?.reviewsCount || service?.ratingCount || null,
     vendorId: service?.vendorId || brand?.vendorId || null,
     isPriceDisclosed: service?.isPriceDisclosed !== false,
     serviceType: service?.serviceType || 'package_base',

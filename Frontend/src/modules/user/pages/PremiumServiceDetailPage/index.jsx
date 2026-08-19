@@ -6,7 +6,6 @@ import { FiArrowLeft, FiHeart, FiShare2, FiShield, FiStar, FiClock, FiCheckCircl
 import { toast } from 'react-hot-toast';
 import Navbar from '../../components/premium/Navbar';
 import BottomCheckoutBar from '../../components/premium/BottomCheckoutBar';
-import PriceTag from '../../components/premium/PriceTag';
 import { buildCartItemData, toAssetUrl } from '../../components/premium/cartUtils';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
@@ -182,12 +181,20 @@ const PremiumServiceDetailPage = () => {
     // of it — you can't book both "the whole package" and "one item out of it" at once — so that
     // gets replaced. Items belonging to any OTHER service must never be touched here: the cart
     // holds one selection per service, not one selection total (see removeCartItemsForService).
+    //
+    // isGroupSubItem (set below when a sub-item is added, and persisted on the cart line) is the
+    // authoritative signal. The title re-match against service.serviceGroups is kept only as a
+    // fallback for lines added before this flag existed — relying on it alone was the actual bug:
+    // any mismatch between a stored cart item's title and the service's CURRENT serviceGroups
+    // data (a renamed item, a still-loading service object, etc.) made an already-added sub-item
+    // look like "a whole package" the moment a second sub-item was added, so it got silently
+    // wiped by removeCartItemsForService below instead of kept.
     const hasPackageForThisService = cartItems.some(item => {
       const itemServiceId = getCartItemServiceId(item);
       const isSameService = String(itemServiceId) === String(service?._id || service?.id);
       if (!isSameService) return false;
 
-      const isSubItem = service.serviceGroups?.some(group =>
+      const isSubItem = item.isGroupSubItem === true || service.serviceGroups?.some(group =>
         group.items?.some(sub => sub.title === item.title)
       );
       return !isSubItem;
@@ -215,6 +222,8 @@ const PremiumServiceDetailPage = () => {
       cartData.price = subItem.price;
       cartData.unitPrice = subItem.price;
       cartData.originalPrice = subItem.originalPrice || subItem.price;
+      // Authoritative marker read back above — see hasPackageForThisService's comment.
+      cartData.isGroupSubItem = true;
       if (cartData.card) {
         cartData.card.title = subItem.title;
         cartData.card.price = subItem.price;
@@ -316,24 +325,45 @@ const PremiumServiceDetailPage = () => {
     });
   }, []);
 
-  const updateVariantQuantity = useCallback((variant, change) => {
-    setSelectedVariants(prev => {
-      const existingIndex = prev.findIndex(v => (v._id || v.title) === (variant._id || variant.title));
-      if (existingIndex > -1) {
-        const updated = [...prev];
-        const newQty = (updated[existingIndex].quantity || 1) + change;
-        if (newQty <= 0) {
-          return prev.filter(v => (v._id || v.title) !== (variant._id || variant.title));
-        } else {
-          updated[existingIndex] = { ...updated[existingIndex], quantity: newQty };
-          return updated;
-        }
-      } else if (change > 0) {
-        return [...prev, { ...variant, quantity: 1 }];
+  // Each variant tile commits straight to the REAL cart the instant it's tapped — no local
+  // staging. Staging-only (the old setSelectedVariants version) was what made this look like a
+  // second, competing cart: the bottom bar switched to showing ONLY the staged total, hiding
+  // whatever was already in the real cart underneath it, and if you navigated away without
+  // separately pressing "Select & Add" the whole selection was silently discarded — indistin-
+  // guishable from "my add didn't work" from the outside. Committing immediately means there is
+  // only ever the one cart, everywhere, and the bottom bar (which already reads straight off
+  // cartItems) reflects every tap the instant it happens.
+  const updateVariantQuantity = useCallback(async (variant, change) => {
+    if (!service) return;
+    const variantCartTitle = `${service.title} - ${variant.title}`;
+    const existingCartItem = cartItems.find(item =>
+      (item.card?.title || item.title) === variantCartTitle &&
+      String(getCartItemServiceId(item)) === String(service?._id || service?.id)
+    );
+
+    if (existingCartItem) {
+      const newQty = (existingCartItem.serviceCount || 1) + change;
+      if (newQty <= 0) {
+        await removeItem(existingCartItem._id || existingCartItem.id);
+      } else {
+        await updateItem(existingCartItem._id || existingCartItem.id, newQty);
       }
-      return prev;
-    });
-  }, []);
+      return;
+    }
+
+    if (change > 0) {
+      const cartData = buildCartItemData({ service, category, brand });
+      cartData.title = variantCartTitle;
+      cartData.card.title = variantCartTitle;
+      cartData.price = variant.extraPrice || 0;
+      cartData.unitPrice = variant.extraPrice || 0;
+      cartData.originalPrice = variant.extraPrice || 0;
+      cartData.card.price = variant.extraPrice || 0;
+      cartData.card.originalPrice = variant.extraPrice || 0;
+      cartData.selectedVariants = [{ variantId: variant._id || variant.id, title: variant.title || '', quantity: 1 }];
+      await addToCart(cartData);
+    }
+  }, [service, category, brand, cartItems, addToCart, updateItem, removeItem]);
 
   const groupedVariants = useMemo(() => {
     const groups = {};
@@ -384,9 +414,15 @@ const PremiumServiceDetailPage = () => {
       <div className="w-full px-0 my-3">
         <div className="flex gap-2.5 overflow-x-auto scrollbar-hide scroll-smooth pb-3 pt-1">
           {variants.map((variant, idx) => {
-            const selectedEntry = selectedVariants.find(v => (v._id || v.title) === (variant._id || variant.title));
-            const isSelected = !!selectedEntry;
-            const qty = selectedEntry?.quantity || 0;
+            // Reads straight off the real cart now that updateVariantQuantity commits
+            // immediately — not the old local-only selectedVariants staging.
+            const variantCartTitle = `${service?.title || ''} - ${variant.title}`;
+            const cartLine = cartItems.find(item =>
+              (item.card?.title || item.title) === variantCartTitle &&
+              String(getCartItemServiceId(item)) === String(service?._id || service?.id)
+            );
+            const isSelected = !!cartLine;
+            const qty = cartLine?.serviceCount || 0;
             const variantImage = toAssetUrl(variant.iconUrl || variant.image) || toAssetUrl(service?.image || service?.icon || service?.bannerImage) || 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=400';
 
             return (
@@ -419,8 +455,14 @@ const PremiumServiceDetailPage = () => {
 
                 {/* Price + Add Action */}
                 <div className="flex items-center justify-between pt-2 border-t w-full" style={{ borderColor: 'var(--border)' }}>
+                  {/* Always the flat per-unit price — this used to multiply by qty (370 -> 5550 at
+                      qty 15), which read as the item's own price ballooning every time the stepper
+                      was tapped, and made the tile look inconsistent next to a freshly-selected
+                      item still showing its plain unit price. The multiplied subtotal already has
+                      its place in the running total below (finalPrice); this tile just names what
+                      one unit costs, same as every other item card on this page. */}
                   <div className="font-extrabold text-[13px]" style={{ color: 'var(--text-primary)' }}>
-                    ₹{(variant.extraPrice || 0) * (qty || 1)}
+                    ₹{variant.extraPrice || 0}
                   </div>
 
                   {isSelected ? (
@@ -800,6 +842,14 @@ const PremiumServiceDetailPage = () => {
       return;
     }
 
+    // Everything from here on used to run with no error handling at all — if addToCart threw
+    // (network error, a 400 from the server) or merely came back with success:false without
+    // throwing, this function just silently did nothing: no error toast, no success toast, no
+    // navigation. The staged selection stayed sitting on the page looking untouched, with zero
+    // indication of whether it had actually gone anywhere — indistinguishable from a real bug in
+    // the cart sync itself. Wrapping this in try/catch and checking the failure case explicitly
+    // makes a real failure visible instead of silently invisible.
+    try {
     const dynamicFieldsPayload = Object.keys(dynamicAnswers)
       .filter(key => {
         const field = fields.find(f => f.name === key);
@@ -883,6 +933,12 @@ const PremiumServiceDetailPage = () => {
     if (service?.serviceType === 'package_base') {
       if (selectedPackage && !isCustomizing) {
         cartData.card.title = `${service.title} - ${selectedPackage.title}`;
+        // The backend's existingItemIndex match (userCartController.addToCart) compares against
+        // this TOP-LEVEL title, not card.title — leaving it at the bare service.title meant every
+        // package/customization for the same service looked identical to that match, so picking
+        // a different package (or "Customized Items" below) could silently merge quantity/price
+        // into whatever was already in the cart under that service instead of adding its own line.
+        cartData.title = cartData.card.title;
         if (selectedPackage.duration) cartData.card.duration = selectedPackage.duration;
         dynamicFieldsPayload.push({
           name: 'Selected Package',
@@ -897,6 +953,7 @@ const PremiumServiceDetailPage = () => {
         }
       } else {
         cartData.card.title = `${service.title} - Customized Items`;
+        cartData.title = cartData.card.title;
         dynamicFieldsPayload.push({
           name: 'Selected Package',
           label: 'Selected Package',
@@ -943,6 +1000,14 @@ const PremiumServiceDetailPage = () => {
       toast.success('Added to cart');
       setShowVariantPopup(false);
       navigate('/user/cart');
+    } else {
+      // The request completed but the server said no (validation error, etc.) — surface
+      // whatever it said instead of leaving the button looking like it did nothing.
+      toast.error(response?.message || 'Could not add to cart. Please try again.');
+    }
+    } catch (error) {
+      console.error('Add to cart error:', error);
+      toast.error(error?.response?.data?.message || error?.message || 'Could not add to cart. Please try again.');
     }
   };
 
@@ -1066,13 +1131,14 @@ const PremiumServiceDetailPage = () => {
       case 'reviews': {
         const showCount = data.showCount || 5;
         const minRating = data.minRating || 1;
-        // Use service rating summary data
-        const serviceRating = service?.rating || 4.5;
+        // Use service rating summary data — real admin-set value only, no fabricated default.
+        const serviceRating = service?.rating || null;
         const serviceReviewCount = service?.reviewCount || 0;
-        // Filter reviews from service if available, else show rating summary card
+        // Filter reviews from service if available — a review with no rating on file doesn't
+        // get bumped up to a fabricated 5★ just to pass the minRating filter or to display.
         const allReviews = service?.reviews || [];
         const filteredReviews = allReviews
-          .filter(r => (r.rating || 5) >= minRating)
+          .filter(r => r.rating && r.rating >= minRating)
           .slice(0, showCount);
         return (
           <div className="lg:p-5 lg:bg-white lg:dark:bg-zinc-900 lg:border lg:border-gray-100 lg:dark:border-zinc-800 lg:rounded-md lg:shadow-[0_4px_20px_rgba(0,0,0,0.01)] w-full">
@@ -1080,39 +1146,41 @@ const PremiumServiceDetailPage = () => {
               <FiStar className="text-amber-400 w-4 h-4 shrink-0" />
               <h4 className="text-sm lg:text-base font-bold" style={{ color: 'var(--text-primary)' }}>Customer Reviews</h4>
             </div>
-            {/* Rating Summary Card */}
-            <div className="flex items-center gap-3 p-3 rounded-xl border mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-              <div className="text-center">
-                <div className="text-2xl font-black text-amber-500">{serviceRating}</div>
-                <div className="flex gap-0.5 justify-center mt-0.5">
-                  {[1,2,3,4,5].map(s => (
-                    <FiStar key={s} className={`w-3 h-3 ${s <= Math.round(serviceRating) ? 'fill-amber-400 text-amber-400' : 'text-gray-300 dark:text-zinc-600'}`} />
+            {/* Rating Summary Card — only when there's a real admin-set rating to summarize */}
+            {serviceRating > 0 && (
+              <div className="flex items-center gap-3 p-3 rounded-xl border mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <div className="text-center">
+                  <div className="text-2xl font-black text-amber-500">{serviceRating}</div>
+                  <div className="flex gap-0.5 justify-center mt-0.5">
+                    {[1,2,3,4,5].map(s => (
+                      <FiStar key={s} className={`w-3 h-3 ${s <= Math.round(serviceRating) ? 'fill-amber-400 text-amber-400' : 'text-gray-300 dark:text-zinc-600'}`} />
+                    ))}
+                  </div>
+                  <p className="text-[9px] mt-0.5 font-semibold" style={{ color: 'var(--text-muted)' }}>{serviceReviewCount ? `${serviceReviewCount} reviews` : 'Rating'}</p>
+                </div>
+                <div className="flex-1 space-y-1">
+                  {[5,4,3,2,1].map(star => (
+                    <div key={star} className="flex items-center gap-1.5">
+                      <span className="text-[9px] w-2" style={{ color: 'var(--text-muted)' }}>{star}</span>
+                      <FiStar className="w-2.5 h-2.5 fill-amber-400 text-amber-400 shrink-0" />
+                      <div className="flex-1 h-1.5 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-amber-400 rounded-full"
+                          style={{ width: star === Math.round(serviceRating) ? '70%' : star < Math.round(serviceRating) ? '40%' : '10%' }}
+                        />
+                      </div>
+                    </div>
                   ))}
                 </div>
-                <p className="text-[9px] mt-0.5 font-semibold" style={{ color: 'var(--text-muted)' }}>{serviceReviewCount ? `${serviceReviewCount} reviews` : 'Rating'}</p>
               </div>
-              <div className="flex-1 space-y-1">
-                {[5,4,3,2,1].map(star => (
-                  <div key={star} className="flex items-center gap-1.5">
-                    <span className="text-[9px] w-2" style={{ color: 'var(--text-muted)' }}>{star}</span>
-                    <FiStar className="w-2.5 h-2.5 fill-amber-400 text-amber-400 shrink-0" />
-                    <div className="flex-1 h-1.5 bg-gray-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-amber-400 rounded-full"
-                        style={{ width: star === Math.round(serviceRating) ? '70%' : star < Math.round(serviceRating) ? '40%' : '10%' }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            )}
             {filteredReviews.length > 0 && (
               <div className="space-y-2.5">
                 {filteredReviews.map((rev, idx) => (
                   <div key={idx} className="border-b last:border-0 pb-2 last:pb-0 text-[10px]" style={{ borderColor: 'var(--border)' }}>
                     <div className="flex justify-between items-center">
                       <span className="font-semibold lg:text-xs" style={{ color: 'var(--text-primary)' }}>{rev.userName || rev.name || 'Customer'}</span>
-                      <span className="text-amber-400 text-[9px] lg:text-xs font-bold">{rev.rating || 5}★</span>
+                      <span className="text-amber-400 text-[9px] lg:text-xs font-bold">{rev.rating}★</span>
                     </div>
                     {rev.comment && <p className="mt-1 leading-normal lg:text-xs" style={{ color: 'var(--text-secondary)' }}>{rev.comment}</p>}
                   </div>
@@ -1457,11 +1525,18 @@ const PremiumServiceDetailPage = () => {
             {service.title ? service.title.charAt(0).toUpperCase() + service.title.slice(1).toLowerCase() : ''}
           </h1>
 
-          <div className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-            <FiStar className="fill-amber-400 text-amber-400" />
-            <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{service.rating || "4.5"}</span>
-            <span>({service.reviewCount ? `${service.reviewCount} reviews` : "1.2k reviews"})</span>
-          </div>
+          {/* Real admin-set rating/review count only — no "4.5 (1.2k reviews)" placeholder */}
+          {(service.rating > 0 || service.reviewCount > 0) && (
+            <div className="flex items-center gap-1.5 text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              {service.rating > 0 && (
+                <>
+                  <FiStar className="fill-amber-400 text-amber-400" />
+                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>{service.rating}</span>
+                </>
+              )}
+              {service.reviewCount > 0 && <span>({service.reviewCount} reviews)</span>}
+            </div>
+          )}
 
           <p className="text-sm font-normal leading-relaxed pt-1" style={{ color: 'var(--text-secondary)' }}>
             {service.description}
@@ -2168,36 +2243,35 @@ const PremiumServiceDetailPage = () => {
           </div>
       </div>
 
-      {/* Mobile Sticky Bottom Bar */}
+      {/* Mobile Sticky Bottom Bar — the SAME BottomCheckoutBar the category page uses, so this
+          reads as one consistent cart experience instead of two different hand-rolled bars with
+          their own fonts/spacing. finalPrice > 0 (an active, not-yet-committed selection made on
+          THIS page via the tiles above — see updateVariantQuantity, which only stages locally
+          until "Select & Add" is pressed) takes priority over the real cart total: this used to
+          check cartItems.length first, so once the real cart already held anything from an
+          earlier visit, this bar got stuck on that OLD total/"View Cart" forever and the button
+          to actually commit a new selection disappeared entirely. */}
       {(cartItems.length > 0 || finalPrice > 0) && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t px-4 pb-[calc(env(safe-area-inset-bottom)+6px)] pt-2 backdrop-blur-xl" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-          {cartItems.length > 0 ? (
-            <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 rounded-md border px-3.5 py-2 shadow-[0_12px_30px_rgba(255,159,69,0.08)]" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-              <div>
-                <div className="text-[10px] font-normal tracking-[0.05em]" style={{ color: 'var(--text-muted)' }}>
-                  {cartItems.length} item{cartItems.length > 1 ? 's' : ''} in cart
-                </div>
-                <div className="text-xl font-bold mt-0.5" style={{ color: '#B33A35' }}>
-                  ₹{cartItems.reduce((acc, item) => acc + Number(item.price || 0), 0)}
-                </div>
-              </div>
-              <button type="button" onClick={() => navigate('/user/cart')} className="rounded-md bg-gradient-to-r from-brand to-brand-dark px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-[1.02] flex items-center gap-1.5">
-                View Cart <FiShoppingBag className="w-3.5 h-3.5" />
-              </button>
-            </div>
+        <div className="lg:hidden">
+          {finalPrice > 0 ? (
+            <BottomCheckoutBar
+              total={finalPrice}
+              originalTotal={service.originalPrice}
+              buttonText={service.serviceType === 'image_base' ? 'Add Selected' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
+              onClick={handleAdd}
+              note={
+                service.serviceType === 'minute_base'
+                  ? `${selectedDuration} Mins`
+                  : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
+              }
+            />
           ) : (
-            <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 rounded-md border px-3.5 py-2 shadow-[0_12px_30px_rgba(255,159,69,0.08)]" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-              <div>
-                <div className="text-[10px] font-normal tracking-[0.05em]" style={{ color: 'var(--text-muted)' }}>
-                  Price {service.serviceType === 'minute_base' && `(${selectedDuration} Mins)`}
-                  {selectedVariants.length > 0 && ` + ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}`}
-                </div>
-                <PriceTag price={finalPrice} originalPrice={service.originalPrice} className="mt-0.5" />
-              </div>
-              <button type="button" onClick={handleAdd} className="rounded-md bg-gradient-to-r from-brand to-brand-dark px-4 py-2.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]">
-                {service.serviceType === 'image_base' ? 'Add Selected' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
-              </button>
-            </div>
+            <BottomCheckoutBar
+              total={cartItems.reduce((acc, item) => acc + Number(item.price || 0), 0)}
+              buttonText="View Cart"
+              onClick={() => navigate('/user/cart')}
+              note={`${cartItems.length} item${cartItems.length > 1 ? 's' : ''} in cart`}
+            />
           )}
         </div>
       )}
@@ -2296,11 +2370,18 @@ const PremiumServiceDetailPage = () => {
               <h1 className="text-2xl md:text-2xl lg:text-3xl font-black leading-tight" style={{ color: 'var(--text-primary)' }}>
                 {service.title ? service.title.charAt(0).toUpperCase() + service.title.slice(1).toLowerCase() : ''}
               </h1>
-              <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                <FiStar className="fill-amber-400 text-amber-400 w-4 h-4" />
-                <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{service.rating || "4.5"}</span>
-                <span style={{ color: 'var(--text-muted)' }}>({service.reviewCount ? `${service.reviewCount} reviews` : "1.2k reviews"})</span>
-              </div>
+              {/* Real admin-set rating/review count only — no fabricated placeholder */}
+              {(service.rating > 0 || service.reviewCount > 0) && (
+                <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  {service.rating > 0 && (
+                    <>
+                      <FiStar className="fill-amber-400 text-amber-400 w-4 h-4" />
+                      <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{service.rating}</span>
+                    </>
+                  )}
+                  {service.reviewCount > 0 && <span style={{ color: 'var(--text-muted)' }}>({service.reviewCount} reviews)</span>}
+                </div>
+              )}
               <p className="text-sm leading-relaxed font-normal pt-2" style={{ color: 'var(--text-secondary)' }}>
                 {service.description}
               </p>

@@ -197,21 +197,30 @@ const PremiumCartPage = () => {
                             )}
 
                             {/* Rating */}
-                            <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
-                              <FiStar
-                                className="w-2.5 h-2.5 sm:w-3 sm:h-3"
-                                style={{ color: '#F59E0B', fill: '#F59E0B' }}
-                              />
-                              <span
-                                className="text-[11px] sm:text-xs font-semibold"
-                                style={{ color: '#F59E0B' }}
-                              >
-                                {item.rating || 4.5}
-                              </span>
-                              <span className="text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
-                                ({item.reviews || '1.2k'} reviews)
-                              </span>
-                            </div>
+                            {/* Real admin-set rating/review count only — no fabricated placeholder */}
+                            {(item.rating || item.reviews) && (
+                              <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
+                                {item.rating && (
+                                  <>
+                                    <FiStar
+                                      className="w-2.5 h-2.5 sm:w-3 sm:h-3"
+                                      style={{ color: '#F59E0B', fill: '#F59E0B' }}
+                                    />
+                                    <span
+                                      className="text-[11px] sm:text-xs font-semibold"
+                                      style={{ color: '#F59E0B' }}
+                                    >
+                                      {item.rating}
+                                    </span>
+                                  </>
+                                )}
+                                {item.reviews && (
+                                  <span className="text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
+                                    ({item.reviews} reviews)
+                                  </span>
+                                )}
+                              </div>
+                            )}
 
                             {/* Selected Add-Ons / Dynamic Fields */}
                             {Array.isArray(item.dynamicFields) && item.dynamicFields.length > 0 && (() => {

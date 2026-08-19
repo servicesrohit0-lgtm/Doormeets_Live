@@ -485,12 +485,14 @@ const MyBookings = () => {
                           {booking.serviceName || 'Service Request'}
                         </h3>
  
-                        {/* Rating block matching mockup */}
-                        <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
-                          <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
-                          <span>{booking.rating || booking.bookedItems?.[0]?.rating || '4.5'}</span>
-                          <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>({booking.review ? 'Reviewed' : '1.2k reviews'})</span>
-                        </div>
+                        {/* Rating block — real value only, no fabricated placeholder */}
+                        {(booking.rating || booking.bookedItems?.[0]?.rating) && (
+                          <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
+                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
+                            <span>{booking.rating || booking.bookedItems?.[0]?.rating}</span>
+                            {booking.review && <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>(Reviewed)</span>}
+                          </div>
+                        )}
                       </div>
  
                       {/* Write a review or Date/Time slot */}

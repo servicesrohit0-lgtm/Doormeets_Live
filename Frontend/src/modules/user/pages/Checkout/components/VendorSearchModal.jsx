@@ -220,7 +220,9 @@ const VendorSearchModal = ({
                 <div>
                   <h4 className="font-semibold text-gray-900 text-lg leading-none">{currentBid.businessName}</h4>
                   <div className="flex items-center gap-2 mt-2">
-                    <span className="flex items-center gap-1 text-xs font-normal text-yellow-500"><FiStar className="fill-current" /> {currentBid.rating || '4.8'}</span>
+                    {currentBid.rating > 0 && (
+                      <span className="flex items-center gap-1 text-xs font-normal text-yellow-500"><FiStar className="fill-current" /> {currentBid.rating}</span>
+                    )}
                     <span className="text-[10px] font-normal text-gray-400 uppercase tracking-widest border-l pl-2 border-gray-200">Verified Expert</span>
                   </div>
                 </div>
@@ -282,9 +284,11 @@ const VendorSearchModal = ({
                       <div className="w-12 h-12 rounded-2xl bg-[#4F46E5] flex items-center justify-center text-white font-normal text-lg">{bid.businessName?.charAt(0)}</div>
                       <div className="flex-1 min-w-0">
                         <h4 className="font-semibold text-gray-900 text-sm truncate">{bid.businessName}</h4>
-                        <div className="flex items-center gap-3 mt-1">
-                          <span className="flex items-center gap-1 text-[10px] font-normal text-yellow-500"><FiStar className="fill-current" /> {bid.rating || '4.8'}</span>
-                        </div>
+                        {bid.rating > 0 && (
+                          <div className="flex items-center gap-3 mt-1">
+                            <span className="flex items-center gap-1 text-[10px] font-normal text-yellow-500"><FiStar className="fill-current" /> {bid.rating}</span>
+                          </div>
+                        )}
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-normal text-gray-900">₹{bid.price}</div>

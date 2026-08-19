@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiPlus, FiEdit2, FiTrash2, FiFolder, FiSearch, FiLayers, FiX } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiFolder, FiSearch, FiLayers, FiX, FiArrowUp, FiArrowDown } from 'react-icons/fi';
 import api from '../../../../../services/api';
 import { serviceService } from '../../../../../services/catalogService';
 import DynamicIcon from '../../../../../components/DynamicIcon';
@@ -79,6 +79,32 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
     }
   };
 
+  // Swaps a row with its neighbor and persists new positions for the whole visible list in one
+  // call. Only meaningful — and only offered in the UI — while filtered to a single parent
+  // category: subcategories from different categories are never shown together on the
+  // user-facing page, so reordering across them would just tangle unrelated numbering.
+  const handleMove = async (list, index, direction) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= list.length) return;
+
+    const reordered = [...list];
+    [reordered[index], reordered[targetIndex]] = [reordered[targetIndex], reordered[index]];
+    const orderPayload = reordered.map((sub, i) => ({ id: sub._id, sortOrder: i }));
+
+    // Optimistic local update so the row visibly moves immediately.
+    setSubCategories(prev => {
+      const posById = new Map(orderPayload.map(o => [o.id, o.sortOrder]));
+      return prev.map(s => posById.has(s._id) ? { ...s, sortOrder: posById.get(s._id) } : s);
+    });
+
+    try {
+      await api.put('/admin/subcategories/reorder', { order: orderPayload });
+    } catch (error) {
+      toast.error('Failed to save new order');
+      fetchData();
+    }
+  };
+
   let filteredSubCategories = subCategories;
   if (filterTemplateId) {
     filteredSubCategories = filteredSubCategories.filter(sub => {
@@ -132,6 +158,12 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
     const q = searchQuery.toLowerCase().trim();
     displayedSubCategories = displayedSubCategories.filter(sub => sub.title?.toLowerCase().includes(q));
   }
+  // Reflects sortOrder immediately after a move — the API already returns rows sorted this way,
+  // but the optimistic update in handleMove only touches the sortOrder field, not array position.
+  displayedSubCategories = [...displayedSubCategories].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+  // Reordering is only offered while scoped to one parent category — see handleMove's comment.
+  const canReorder = selectedCategoryFilter !== 'all' && !searchQuery.trim();
 
   return (
     <div className="p-6 bg-white rounded-2xl shadow-sm border border-slate-100 space-y-4">
@@ -218,6 +250,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100">
+                <th className="p-4 font-semibold text-gray-600 w-20">Order</th>
                 <th className="p-4 font-semibold text-gray-600">Title</th>
                 <th className="p-4 font-semibold text-gray-600">Icon</th>
                 <th className="p-4 font-semibold text-gray-600">Parent Category</th>
@@ -226,8 +259,41 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
               </tr>
             </thead>
             <tbody>
-              {displayedSubCategories.map((sub) => (
+              {!canReorder && displayedSubCategories.length > 0 && (
+                <tr>
+                  <td colSpan="6" className="px-4 pt-3 pb-1 text-[11px] text-slate-500 font-medium">
+                    Filter to a single category above to reorder how these subcategories appear to users.
+                  </td>
+                </tr>
+              )}
+              {displayedSubCategories.map((sub, index) => (
                 <tr key={sub._id} className="border-b border-gray-50 hover:bg-gray-50">
+                  <td className="p-4">
+                    {canReorder ? (
+                      <div className="flex flex-col gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleMove(displayedSubCategories, index, -1)}
+                          disabled={index === 0}
+                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-slate-500"
+                          title="Move up"
+                        >
+                          <FiArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(displayedSubCategories, index, 1)}
+                          disabled={index === displayedSubCategories.length - 1}
+                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-25 disabled:hover:bg-transparent disabled:hover:text-slate-500"
+                          title="Move down"
+                        >
+                          <FiArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-gray-300 text-xs">—</span>
+                    )}
+                  </td>
                   <td className="p-4">{sub.title}</td>
                   <td className="p-4 text-gray-600">
                     {sub.iconUrl ? <DynamicIcon icon={sub.iconUrl} className="w-8 h-8 object-contain rounded bg-gray-50 p-1 border" /> : <div className="w-8 h-8 rounded bg-gray-100 flex items-center justify-center text-[10px] text-gray-400">No</div>}
@@ -258,7 +324,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
               ))}
               {filteredSubCategories.length === 0 && (
                 <tr>
-                  <td colSpan="4" className="p-8 text-center text-gray-500">No subcategories found.</td>
+                  <td colSpan="6" className="p-8 text-center text-gray-500">No subcategories found.</td>
                 </tr>
               )}
             </tbody>

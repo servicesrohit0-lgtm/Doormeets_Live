@@ -1867,36 +1867,6 @@ const BookingDetails = () => {
             />
           </div>
 
-          {/* RIGHT COLUMN: Summary and Actions (Sidebar) */}
-          {((booking.paymentStatus === 'pending' && booking.status !== 'cancelled') || (['confirmed', 'assigned'].includes(booking.status?.toLowerCase()) && booking.bookingType === 'scheduled')) && (
-            <div className="lg:sticky lg:top-24 space-y-3 md:space-y-6">
-              {/* Booking Actions Sidebar panel */}
-              <div className="bg-card-bg rounded-md p-3 md:p-5 border border-border-color shadow-xs md:shadow-sm space-y-2.5 md:space-y-4">
-                <h3 className="text-[10px] md:text-sm font-bold uppercase tracking-wider text-secondary-text">Booking Actions</h3>
-
-                {/* Payment Action */}
-                {booking.paymentStatus === 'pending' && booking.status !== 'cancelled' && (
-                  <button
-                    onClick={() => setShowPaymentModal(true)}
-                    disabled={paying}
-                    className="w-full py-2 md:py-3 bg-[#B33A35] text-white text-[10px] md:text-xs font-bold uppercase tracking-wider md:tracking-widest rounded-md hover:bg-[#9E2E2A] transition-all active:scale-[0.98]"
-                  >
-                    {paying ? 'Processing...' : (booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0) ? `⚡ Pay COD Advance (₹${booking.codAdvanceAmount})` : '⚡ Pay Booking Bill'}
-                  </button>
-                )}
-
-                {/* Reschedule Option (Hidden for instant bookings) */}
-                {['confirmed', 'assigned'].includes(booking.status?.toLowerCase()) && booking.bookingType === 'scheduled' && (
-                  <button
-                    onClick={() => navigate(`/user/reschedule-booking/${booking._id || booking.id}`)}
-                    className="w-full py-2 md:py-3 border border-border-color text-dark-text hover:bg-divider text-[10px] md:text-xs font-bold uppercase tracking-wider md:tracking-widest rounded-md transition-all active:scale-[0.98]"
-                  >
-                    Reschedule Slot
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </main>
 
         {/* Rating Modal */}
@@ -2006,10 +1976,12 @@ const BidsList = ({ bookingId, onAccept }) => {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-0.5">
               <h4 className="font-black text-dark-text truncate">{bid.vendorId?.businessName || bid.vendorId?.name}</h4>
-              <div className="flex items-center gap-0.5 text-xs font-black text-yellow-500 bg-yellow-500/10 px-1.5 py-0.5 rounded-md border border-yellow-500/20">
-                <FiStar className="w-2.5 h-2.5 fill-current" />
-                <span>{bid.vendorId?.rating || '4.5'}</span>
-              </div>
+              {bid.vendorId?.rating > 0 && (
+                <div className="flex items-center gap-0.5 text-xs font-black text-yellow-500 bg-yellow-500/10 px-1.5 py-0.5 rounded-md border border-yellow-500/20">
+                  <FiStar className="w-2.5 h-2.5 fill-current" />
+                  <span>{bid.vendorId.rating}</span>
+                </div>
+              )}
             </div>
             {bid.note && <p className="text-[10px] text-secondary-text font-medium truncate mb-2">"{bid.note}"</p>}
             <div className="flex items-center gap-2">

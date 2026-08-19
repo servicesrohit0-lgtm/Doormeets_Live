@@ -14,6 +14,9 @@ router.use(authenticate, isAdmin);
 
 router.post('/', createValidation, subCategoryController.createSubCategory);
 router.get('/', subCategoryController.getAllSubCategories);
+// Must come before the '/:id' routes below — otherwise Express would try to treat
+// 'reorder' as an :id value on GET/PUT '/:id'.
+router.put('/reorder', subCategoryController.reorderSubCategories);
 router.get('/:id', subCategoryController.getSubCategoryById);
 router.put('/:id', createValidation, subCategoryController.updateSubCategory);
 router.delete('/:id', subCategoryController.deleteSubCategory);

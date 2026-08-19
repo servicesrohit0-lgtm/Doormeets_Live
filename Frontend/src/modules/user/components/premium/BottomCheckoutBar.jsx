@@ -1,7 +1,7 @@
 import React from 'react';
 import PriceTag from './PriceTag';
 
-const BottomCheckoutBar = ({ total, originalTotal, buttonText = 'Checkout', onClick, note = 'Inclusive of taxes and charges', hasBottomNav = false }) => {
+const BottomCheckoutBar = ({ total, originalTotal, buttonText = 'Checkout', onClick, note = 'Inclusive of taxes and charges', label = 'Total payable', hasBottomNav = false }) => {
   return (
     <div 
       className={`fixed inset-x-0 ${hasBottomNav ? 'bottom-[68px] pb-3' : 'bottom-0 pb-[calc(env(safe-area-inset-bottom)+18px)]'} z-30 border-t px-4 pt-3 backdrop-blur-xl`}
@@ -18,7 +18,7 @@ const BottomCheckoutBar = ({ total, originalTotal, buttonText = 'Checkout', onCl
         }}
       >
         <div>
-          <div className="text-[9px] font-medium uppercase tracking-[0.18em]" style={{ color: 'var(--text-muted)' }}>Total payable</div>
+          <div className="text-[9px] font-medium uppercase tracking-[0.18em]" style={{ color: 'var(--text-muted)' }}>{label}</div>
           <div className="flex items-baseline gap-1.5 mt-0.5 font-black text-base" style={{ color: 'var(--text-primary)' }}>
             <span>₹{total}</span>
             {originalTotal && Number(originalTotal) > Number(total) && (

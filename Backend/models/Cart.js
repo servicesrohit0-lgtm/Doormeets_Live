@@ -58,13 +58,15 @@ const cartItemSchema = new mongoose.Schema({
     default: 1,
     min: 1
   },
+  // No default — a rating/review count nobody actually set should read as "not rated yet" on
+  // the cart line, not a fabricated "4.8 (10k+)" that made every item look identically reviewed.
   rating: {
     type: String,
-    default: '4.8'
+    default: null
   },
   reviews: {
     type: String,
-    default: '10k+'
+    default: null
   },
   // Section / Brand info (from service catalog)
   sectionTitle: {
@@ -121,6 +123,18 @@ const cartItemSchema = new mongoose.Schema({
     type: String,
     enum: ['minute_base', 'package_base', 'image_base', 'multi_visit', 'dynamic_base'],
     default: 'package_base'
+  },
+  // Set when this line was added as ONE individual item picked out of a serviceGroup (e.g.
+  // "Distilled Water Filling" out of an Inverter service's options), as opposed to a whole
+  // package/service selection. PremiumServiceDetailPage used to infer this after the fact by
+  // re-matching item.title against service.serviceGroups[].items[].title every time it needed to
+  // decide whether an existing cart line was safe to keep — any mismatch (stale service data,
+  // a renamed group item, etc.) made it silently treat a genuine sub-item as "a whole package"
+  // and wipe it via removeServiceItems when a second sub-item was added right after. Recording
+  // the fact directly at add time removes that guesswork entirely.
+  isGroupSubItem: {
+    type: Boolean,
+    default: false
   },
   workflow: {
     type: mongoose.Schema.Types.Mixed,

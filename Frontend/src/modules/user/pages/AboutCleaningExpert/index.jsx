@@ -68,11 +68,13 @@ const AboutDoormeets = () => {
     WebkitTextFillColor: 'transparent',
   };
 
+  // Real admin-set values only — an unset stat is dropped from the row instead of showing a
+  // fabricated "10K+"/"500+"/"4.8" placeholder.
   const stats = [
-    { number: aboutConfig.happyCustomers || '10K+', label: 'Happy Customers' },
-    { number: aboutConfig.servicePartners || '500+', label: 'Service Partners' },
-    { number: aboutConfig.appRating || '4.8', label: 'App Rating' },
-  ];
+    { number: aboutConfig.happyCustomers, label: 'Happy Customers' },
+    { number: aboutConfig.servicePartners, label: 'Service Partners' },
+    { number: aboutConfig.appRating, label: 'App Rating' },
+  ].filter(stat => stat.number);
 
   // Helper to render icon dynamically by string name
   const renderDynamicIcon = (iconName, className, styleProps = {}) => {

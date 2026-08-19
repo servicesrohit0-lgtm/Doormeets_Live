@@ -149,8 +149,12 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             <div className="flex-1 min-w-0">
               <p className="font-extrabold text-slate-800 truncate">{painter.name || vendor.name || 'Pro Painter'}</p>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-yellow-500 text-sm">★</span>
-                <span className="text-xs font-bold text-slate-600">{painter.rating || vendor.rating || '4.8'}</span>
+                {(painter.rating || vendor.rating) && (
+                  <>
+                    <span className="text-yellow-500 text-sm">★</span>
+                    <span className="text-xs font-bold text-slate-600">{painter.rating || vendor.rating}</span>
+                  </>
+                )}
                 <span className="text-[10px] bg-orange-50 text-orange-600 px-2 py-0.5 rounded-full font-bold">
                   {painter.badge || 'Pro-Level Artisan'}
                 </span>

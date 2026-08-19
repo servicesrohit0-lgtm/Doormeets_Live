@@ -73,7 +73,10 @@ const addToCart = async (req, res) => {
       // was built, but this handler never saved them, so `item.serviceType === 'multi_visit'`
       // could never be true on a stored cart item and that timeline never had a chance to render.
       serviceType,
-      workflow
+      workflow,
+      // See Cart.js — recorded so a later add for the SAME service can tell this line apart from
+      // a whole-package selection without re-matching titles against the service's current data.
+      isGroupSubItem
     } = req.body;
 
     console.log(`[AddToCart] Request details - Title: ${title}, Section: ${sectionTitle}`);
@@ -177,8 +180,11 @@ const addToCart = async (req, res) => {
           originalPrice: originalPrice || null,
           unitPrice: unitPrice || price || 0,
           serviceCount: serviceCount || 1,
-          rating: rating || '4.8',
-          reviews: reviews || '10k+',
+          // Real admin-set values only — never fabricate a placeholder rating/review count that
+          // makes every service look identically "4.8 (10k+)" regardless of whether anyone
+          // actually rated it.
+          rating: rating || null,
+          reviews: reviews || null,
           vendorId: vendorId || null,
           sectionTitle: sectionTitle || '',
           sectionIcon: sectionIcon || null,
@@ -187,7 +193,8 @@ const addToCart = async (req, res) => {
           dynamicFields: dynamicFields || [],
           selectedVariants: Array.isArray(selectedVariants) ? selectedVariants : [],
           serviceType: serviceType || 'package_base',
-          workflow: workflow || null
+          workflow: workflow || null,
+          isGroupSubItem: isGroupSubItem === true
         };
 
         // Only add serviceId and categoryId if they are provided

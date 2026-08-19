@@ -69,17 +69,17 @@ const VendorInfoModal = ({ isOpen, onClose, vendor }) => {
               </div>
             </div>
 
-            {/* Stats Row */}
+            {/* Stats Row — real values only, no fabricated defaults */}
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
                 <div className="flex items-center justify-center gap-1 text-amber-500 mb-0.5">
                   <FiStar className="w-4 h-4 fill-current" />
-                  <span className="font-black text-lg">{vendor.rating || '4.8'}</span>
+                  <span className="font-black text-lg">{vendor.rating > 0 ? vendor.rating : '—'}</span>
                 </div>
                 <p className="text-[10px] text-gray-400 font-bold uppercase">Rating</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <div className="font-black text-lg text-blue-600 mb-0.5">{vendor.totalJobs || '50'}+</div>
+                <div className="font-black text-lg text-blue-600 mb-0.5">{vendor.totalJobs > 0 ? `${vendor.totalJobs}+` : '—'}</div>
                 <p className="text-[10px] text-gray-400 font-bold uppercase">Jobs Done</p>
               </div>
             </div>
@@ -411,8 +411,8 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
         originalPrice: calculatedOriginalPrice,
         unitPrice: calculatedPrice,
         serviceCount: 1,
-        rating: service.rating || "4.8",
-        reviews: service.reviewsCount || service.ratingCount || "1.2k",
+        rating: service.rating || null,
+        reviews: service.reviewsCount || service.ratingCount || null,
         vendorId: service.vendorId || selectedBrand?.vendorId || null,
         isPriceDisclosed: service.isPriceDisclosed !== false,
         isConsultation,

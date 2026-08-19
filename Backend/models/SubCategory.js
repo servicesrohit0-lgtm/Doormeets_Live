@@ -47,6 +47,14 @@ const subCategorySchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Display order among siblings under the same parent category — lower shows first. New
+  // subcategories default to 0 (created via the admin form, so they'd all tie at 0 and fall back
+  // to insertion order) and are then dragged into place from the admin's reorder controls.
+  sortOrder: {
+    type: Number,
+    default: 0,
+    index: true
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Admin',

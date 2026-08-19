@@ -308,7 +308,7 @@ const getPublicSubCategories = async (req, res) => {
 
     const subCategories = await SubCategory.find({ categoryId: { $in: targetCatIds }, status: 'active' })
       .select('title slug iconUrl description')
-      .sort({ createdAt: -1 })
+      .sort({ sortOrder: 1, createdAt: -1 })
       .lean();
 
     res.status(200).json({

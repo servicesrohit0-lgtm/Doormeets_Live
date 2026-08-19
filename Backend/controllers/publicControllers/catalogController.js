@@ -306,9 +306,12 @@ const getPublicSubCategories = async (req, res) => {
       targetCatIds = [...targetCatIds, ...category.mappedCategories.map(id => id.toString())];
     }
 
+    // Same tie-break as the admin listing (subCategoryController.getAllSubCategories) — must
+    // match exactly, or the admin's reorder screen and what users actually see would disagree
+    // whenever sortOrder ties (i.e. before anything has been manually reordered).
     const subCategories = await SubCategory.find({ categoryId: { $in: targetCatIds }, status: 'active' })
       .select('title slug iconUrl description')
-      .sort({ sortOrder: 1, createdAt: -1 })
+      .sort({ sortOrder: 1, createdAt: 1 })
       .lean();
 
     res.status(200).json({

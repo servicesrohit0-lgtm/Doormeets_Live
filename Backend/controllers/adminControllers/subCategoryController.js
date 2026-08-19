@@ -30,9 +30,13 @@ exports.getAllSubCategories = async (req, res) => {
       query.categoryId = req.query.categoryId;
     }
 
+    // sortOrder (set via the admin reorder arrows) always wins first. Before any manual
+    // reordering every row ties at sortOrder 0, so the tie-break is what actually decides the
+    // default order — createdAt ascending puts whichever subcategory the admin added FIRST at
+    // the top, oldest to newest, instead of newest-first.
     const subCategories = await SubCategory.find(query)
       .populate('categoryId', 'title slug status')
-      .sort({ sortOrder: 1, createdAt: -1 });
+      .sort({ sortOrder: 1, createdAt: 1 });
 
     // Filter out subcategories where parent category is deleted/soft-deleted or not found
     const filteredSubCategories = subCategories.filter(sc => sc.categoryId && sc.categoryId.status !== 'deleted');

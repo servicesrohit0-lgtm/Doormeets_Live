@@ -47,12 +47,18 @@ export const LocationPermissionChecker = () => {
             // If manual trigger (user clicked something), we try to get location
             if (isManualTrigger) {
                 try {
+                    const existingAddr = localStorage.getItem('currentAddress');
+                    const hasAddr = existingAddr && existingAddr !== 'Select Location';
+
                     const location = await flutterBridge.getCurrentLocation();
                     if (location && location.latitude) {
-                        localStorage.setItem('user_lat', location.latitude.toString());
-                        localStorage.setItem('user_lng', location.longitude.toString());
                         localStorage.setItem('location_granted', 'true');
-                        await syncZoneForLocation(location.latitude, location.longitude);
+
+                        if (!hasAddr) {
+                            localStorage.setItem('user_lat', location.latitude.toString());
+                            localStorage.setItem('user_lng', location.longitude.toString());
+                            await syncZoneForLocation(location.latitude, location.longitude);
+                        }
                         window.dispatchEvent(new CustomEvent('locationUpdate', { detail: location }));
                     }
                 } catch (err) {
@@ -61,14 +67,20 @@ export const LocationPermissionChecker = () => {
                 return;
             }
 
-            // 1. Silent check via Unified Bridge
+            // 1. Silent check via Unified Bridge — only update if user has no address set
             try {
+                const existingAddress = localStorage.getItem('currentAddress');
+                const hasUserAddress = existingAddress && existingAddress !== 'Select Location';
+
                 const location = await flutterBridge.getCurrentLocation();
                 if (location && location.latitude) {
-                    localStorage.setItem('user_lat', location.latitude.toString());
-                    localStorage.setItem('user_lng', location.longitude.toString());
                     localStorage.setItem('location_granted', 'true');
-                    await syncZoneForLocation(location.latitude, location.longitude);
+
+                    if (!hasUserAddress) {
+                        localStorage.setItem('user_lat', location.latitude.toString());
+                        localStorage.setItem('user_lng', location.longitude.toString());
+                        await syncZoneForLocation(location.latitude, location.longitude);
+                    }
                     window.dispatchEvent(new CustomEvent('locationUpdate', { detail: location }));
                 }
             } catch (err) {

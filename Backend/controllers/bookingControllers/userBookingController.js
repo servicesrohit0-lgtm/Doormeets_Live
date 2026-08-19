@@ -1386,6 +1386,7 @@ const getBookingById = async (req, res) => {
       .populate('serviceId', 'title description iconUrl images')
       .populate('categoryId', 'title slug sacCode')
       .populate('workerId', 'name phone rating totalJobs location profilePhoto')
+      .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } })
       .lean();
 
     if (!booking) {
@@ -1429,6 +1430,9 @@ const getBookingById = async (req, res) => {
     if (bill) {
       bookingData.bill = bill;
     }
+
+    const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
+    await attachVisitContextToBooking(bookingData);
 
     res.status(200).json({
       success: true,

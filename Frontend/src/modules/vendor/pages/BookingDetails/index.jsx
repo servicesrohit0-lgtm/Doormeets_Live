@@ -27,6 +27,7 @@ import {
 import * as adminBookingManageService from '../../../../services/adminBookingManageService';
 import vendorBillService from '../../../../services/vendorBillService';
 import adminBillService from '../../../../services/adminBillService';
+import VisitSchedulePanel from '../../../../components/common/VisitSchedulePanel';
 import { CashCollectionModal, ConfirmDialog, WorkerPaymentModal, OtpVerificationModal, ReachedPhotoModal } from '../../components/common';
 import VisitVerificationModal from '../../components/common/VisitVerificationModal';
 // Import shared WorkCompletionModal from worker directory or move to shared
@@ -1705,7 +1706,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
     try {
       setActionLoading(true);
-      await completeSelfJob(id, { workPhotos: photos || [] });
+      const response = await completeSelfJob(id, { workPhotos: photos || [] });
+      const payload = response?.data || response;
+      if (payload?.visitCompleted || payload?.data?.visitCompleted) {
+        const msg = payload?.message || payload?.data?.message || 'Visit completed';
+        toast.success(msg);
+        setIsWorkDoneModalOpen(false);
+        loadBooking();
+        return;
+      }
       toast.success('Work marked done');
       setIsWorkDoneModalOpen(false);
       loadBooking();
@@ -1798,6 +1807,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     'searching': 1,
     'confirmed': 2,
     'assigned': 3,
+    'awaiting_next_visit': 3,
     'journey_started': 4,
     'visited': 5,
     'in_progress': 5,
@@ -2113,6 +2123,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           </>
         )}
 
+
+        <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="vendor" />
 
         {/* Booking Timeline */}
         <div className="relative pl-0 pr-1.5 sm:px-1 py-2 overflow-hidden max-w-full">
@@ -2575,7 +2587,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             )}
 
                             {/* STAGE 4: Journey Started → Start Journey Button */}
-                            {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned') && (() => {
+                            {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned' || booking.status === 'awaiting_next_visit') && (() => {
                               const disabled = isStartJourneyDisabled();
                               return (
                                 <div className="mt-2.5">

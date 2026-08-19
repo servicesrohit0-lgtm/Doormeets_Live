@@ -21,8 +21,40 @@ const bookingVisitSchema = new mongoose.Schema({
   },
   status: { 
     type: String, 
-    enum: ['pending', 'assigned', 'on_the_way', 'completed', 'cancelled'], 
+    enum: ['pending', 'assigned', 'on_the_way', 'in_progress', 'completed', 'cancelled'], 
     default: 'pending' 
+  },
+  journeyStartedAt: {
+    type: Date,
+    default: null
+  },
+  visitedAt: {
+    type: Date,
+    default: null
+  },
+  workDoneAt: {
+    type: Date,
+    default: null
+  },
+  completedAt: {
+    type: Date,
+    default: null
+  },
+  visitLocation: {
+    lat: Number,
+    lng: Number,
+    verifiedAt: Date
+  },
+  workPhotos: [{
+    type: String
+  }],
+  earningsReleasedAmount: {
+    type: Number,
+    default: 0
+  },
+  earningsReleasedAt: {
+    type: Date,
+    default: null
   },
   workerId: { 
     type: mongoose.Schema.Types.ObjectId, 

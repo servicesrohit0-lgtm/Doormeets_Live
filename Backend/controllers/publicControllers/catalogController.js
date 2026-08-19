@@ -1148,9 +1148,9 @@ const getPublicServices = async (req, res) => {
       };
     });
 
-    // Fetch workflow data for multi_visit services
+    // Fetch workflow data for multi_visit + subscription services
     const multiVisitServiceIds = activeServices
-      .filter(s => s.serviceType === 'multi_visit')
+      .filter(s => s.serviceType === 'multi_visit' || s.serviceType === 'subscription_base')
       .map(s => s._id);
 
     let workflowMap = new Map();

@@ -62,6 +62,7 @@ const notificationSchema = new mongoose.Schema({
       'vendor_reached',
       'journey_started',
       'visit_verified',
+      'visit_completed',
       'payment_received',
       'payment_success',
       'payment_failed',

@@ -149,7 +149,8 @@ const BOOKING_STATUS = {
   CANCELLED: 'cancelled',
   REJECTED: 'rejected',
   NO_VENDORS: 'no_vendors',
-  PENDING_ADMIN: 'pending_admin'
+  PENDING_ADMIN: 'pending_admin',
+  AWAITING_NEXT_VISIT: 'awaiting_next_visit'
 };
 
 // Payment Status

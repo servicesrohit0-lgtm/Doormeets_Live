@@ -44,6 +44,7 @@ class BookingAvailabilityScheduler {
       await this.processReconfirmationTimeouts();
       await this.processRescheduleTimeouts();
       await this.processBookingReminders();
+      await this.processVisitReminders();
       await this.processVendorOfflineWindows();
     } catch (error) {
       console.error('[BookingAvailabilityScheduler] Error in runTasks:', error);
@@ -362,7 +363,111 @@ class BookingAvailabilityScheduler {
   }
 
   /**
-   * Task 6: Apply / release admin-approved vendor offline windows
+   * Task 6: Multi-visit "your visit is today" reminders.
+   *
+   * processBookingReminders() above only ever reads Booking.scheduledDate/reminderSent, which
+   * describe the FIRST visit. A multi-visit booking's later visits sit in 'awaiting_next_visit'
+   * between completions with no equivalent reminder — nothing told the vendor "your next visit
+   * is today" once visit 1 was done, so the "Start Journey" button had nothing to gate itself
+   * against either (see the matching frontend fix in BookingDetails' isStartJourneyDisabled()).
+   * Each BookingVisit carries its own scheduledDate, so this reads those directly instead.
+   */
+  async processVisitReminders() {
+    try {
+      const BookingVisit = require('../models/BookingVisit');
+      const { createNotification } = require('../controllers/notificationControllers/notificationController');
+
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date();
+      endOfDay.setHours(23, 59, 59, 999);
+
+      const visits = await BookingVisit.find({
+        scheduledDate: { $gte: startOfDay, $lte: endOfDay },
+        status: { $in: ['pending', 'assigned'] },
+        visitReminderSent: { $ne: true }
+      });
+
+      if (visits.length === 0) return;
+
+      for (const visit of visits) {
+        try {
+          const booking = await Booking.findById(visit.bookingId).select('vendorId workerId bookingNumber currentVisitNumber totalVisits');
+          // Only remind for the visit that is actually next up — a booking can carry BookingVisit
+          // docs for visits further out that happen to share today's date with nothing due yet.
+          if (!booking || !booking.vendorId || Number(booking.currentVisitNumber) !== Number(visit.visitNumber)) {
+            continue;
+          }
+
+          // Mark sent first so a slow notification call can't cause the next tick to duplicate it.
+          visit.visitReminderSent = true;
+          await visit.save();
+
+          const message = `You have Visit ${visit.visitNumber} of ${booking.totalVisits} scheduled today for booking #${booking.bookingNumber}.`;
+
+          if (this.io) {
+            this.io.to(`vendor_${booking.vendorId.toString()}`).emit('booking_reminder', {
+              bookingId: booking._id,
+              bookingNumber: booking.bookingNumber,
+              visitNumber: visit.visitNumber,
+              message
+            });
+            if (booking.workerId) {
+              this.io.to(`worker_${booking.workerId.toString()}`).emit('booking_reminder', {
+                bookingId: booking._id,
+                bookingNumber: booking.bookingNumber,
+                visitNumber: visit.visitNumber,
+                message
+              });
+            }
+          }
+
+          await createNotification({
+            vendorId: booking.vendorId,
+            type: 'booking_reminder',
+            title: `Today: Visit ${visit.visitNumber} of ${booking.totalVisits}`,
+            message,
+            relatedId: booking._id,
+            relatedType: 'booking',
+            priority: 'high',
+            pushData: {
+              type: 'visit_reminder',
+              bookingId: booking._id.toString(),
+              visitNumber: visit.visitNumber,
+              link: `/vendor/booking/${booking._id}`
+            }
+          });
+
+          if (booking.workerId) {
+            await createNotification({
+              workerId: booking.workerId,
+              type: 'booking_reminder',
+              title: `Today: Visit ${visit.visitNumber} of ${booking.totalVisits}`,
+              message,
+              relatedId: booking._id,
+              relatedType: 'booking',
+              priority: 'high',
+              pushData: {
+                type: 'visit_reminder',
+                bookingId: booking._id.toString(),
+                visitNumber: visit.visitNumber,
+                link: `/worker/booking/${booking._id}`
+              }
+            });
+          }
+
+          console.log(`[BookingAvailabilityScheduler] Visit reminder sent to Vendor ${booking.vendorId} for booking ${booking.bookingNumber} visit ${visit.visitNumber}`);
+        } catch (innerErr) {
+          console.error('[BookingAvailabilityScheduler] Failed to send visit reminder for visit', visit._id, innerErr);
+        }
+      }
+    } catch (err) {
+      console.error('[BookingAvailabilityScheduler] Error in processVisitReminders:', err);
+    }
+  }
+
+  /**
+   * Task 7: Apply / release admin-approved vendor offline windows
    */
   async processVendorOfflineWindows() {
     try {

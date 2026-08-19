@@ -1610,11 +1610,32 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   };
 
   const isStartJourneyDisabled = () => {
-    if (!booking || !booking.scheduledDate) return false;
-    if (booking.bookingType === 'instant' || booking.scheduledTime === 'ASAP') return false;
+    if (!booking) return false;
+
+    // Multi-visit bookings: gate against the CURRENT visit's own scheduledDate, not
+    // booking.scheduledDate — that field only ever describes the FIRST visit, so once visit 1
+    // completes and the booking moves on, every later visit inherited an already-past date and
+    // this unlocked immediately no matter how far out the next visit actually was.
+    let schedDateSource = booking.scheduledDate;
+    let isGatingOnLaterVisit = false;
+    if (booking.visitSummary?.isMultiVisit && Array.isArray(booking.visits)) {
+      const currentVisit = booking.visits.find(v => v.visitNumber === booking.visitSummary.currentVisitNumber);
+      if (currentVisit?.scheduledDate) {
+        schedDateSource = currentVisit.scheduledDate;
+        isGatingOnLaterVisit = true;
+      }
+    }
+
+    if (!schedDateSource) return false;
+    // bookingType 'instant'/'ASAP' describes how the FIRST visit was requested — it says nothing
+    // about later visits of a multi-visit booking, which each carry a real scheduledDate that
+    // still has to be respected. This bypass used to fire for EVERY visit of an instant-booked
+    // multi-visit job, so visit 2+ unlocked immediately no matter how far out its real date was —
+    // only skip the gate when we're not gating against one of those later visits.
+    if (!isGatingOnLaterVisit && (booking.bookingType === 'instant' || booking.scheduledTime === 'ASAP')) return false;
 
     try {
-      const schedDateObj = new Date(booking.scheduledDate);
+      const schedDateObj = new Date(schedDateSource);
       const timeStr = booking.scheduledTime || "";
       const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
 
@@ -1723,9 +1744,25 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         loadBooking();
         return;
       }
-      toast.success('Work marked done');
+
       setIsWorkDoneModalOpen(false);
-      loadBooking();
+
+      // Reached (arrival) and Work Done are now the only two OTP checkpoints — Work Done just
+      // generated a fresh code for the customer, so jump straight into entering it here instead
+      // of leaving the vendor to separately find and tap "Collect Cash" later for what is really
+      // the same one-time code. Reload first (not a raw-field merge) so `booking` picks up the
+      // same fully mapped shape CashCollectionModal/OtpVerificationModal already expect.
+      const updatedBooking = payload?.booking || payload?.data?.booking;
+      const pendingOtp = updatedBooking?.customerConfirmationOTP || updatedBooking?.paymentOtp;
+      if (pendingOtp) {
+        await loadBooking(false);
+        toast.success('Work marked done — ask the customer for their OTP');
+        setOtpAction('cash');
+        setIsOtpModalOpen(true);
+      } else {
+        toast.success('Work marked done');
+        loadBooking();
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to complete job');
     } finally {
@@ -1807,6 +1844,16 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const finalTotal = bill?.grandTotal || (booking?.finalAmount || 0);
   const hasBill = !!bill;
   const isAddonPending = booking && (booking.paymentStatus === 'success' || booking.paymentStatus === 'paid' || booking.paymentStatus === 'completed') && (booking.finalAmount > booking.totalAmount);
+
+  // CashCollectionModal reads booking.finalAmount for its own displayed total and for the
+  // amount it eventually sends to confirmCashCollection. For a multi-visit booking mid-way
+  // through, that must be THIS visit's slice (visitSummary.currentVisitAmountDue), never the
+  // whole package price — otherwise the modal would show/collect the full booking total on an
+  // intermediate visit. Only the modal's copy of booking is overridden; nothing else on this
+  // page reads booking.finalAmount through this object.
+  const cashModalBooking = (booking?.visitSummary?.isMultiVisit && booking.visitSummary.currentVisitAmountDue > 0)
+    ? { ...booking, finalAmount: booking.visitSummary.currentVisitAmountDue }
+    : booking;
 
   // --- Bidding / Journey / Timeline derived fields ---
   const isSelfJob = booking?.isSelfJob === true || (booking?.assignedAt && !booking?.workerId);
@@ -2777,6 +2824,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         <span className="text-[9px] text-gray-400 font-semibold block uppercase leading-none">To Collect</span>
                                         <span className="text-xs font-black text-red-600">
                                           ₹{(() => {
+                                            // Multi-visit: bill only this visit's own slice of the booking, not the
+                                            // whole package price — the backend (computeVisitGrossAmount) already
+                                            // reserves this same figure for whatever the vendor actually confirms.
+                                            if (booking.visitSummary?.isMultiVisit && booking.visitSummary.currentVisitAmountDue > 0) {
+                                              return booking.visitSummary.currentVisitAmountDue.toLocaleString('en-IN');
+                                            }
                                             const total = booking.finalAmount || parseFloat(booking.price) || 0;
                                             if (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid') {
                                               return Math.max(0, total - (booking.codAdvanceAmount || 0)).toLocaleString('en-IN');
@@ -3324,7 +3377,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       <CashCollectionModal
         isOpen={isCashModalOpen}
         onClose={() => setIsCashModalOpen(false)}
-        booking={booking}
+        booking={cashModalBooking}
         onConfirm={handleCashCollectionConfirm}
         onInitiateOTP={async (amt, items) => {
           return await cashService.initiateCashCollection(id, amt, items);
@@ -3345,9 +3398,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
               setIsOtpModalOpen(false);
               loadBooking();
             } else {
-              const amount = booking.finalAmount || 0;
+              // Let the backend derive the amount itself instead of sending booking.finalAmount —
+              // for a multi-visit booking mid-way through, that field is the WHOLE package price,
+              // not this visit's own slice (confirmCashCollection already computes the correct
+              // per-visit amount when no explicit amount is sent; for a single-visit booking it
+              // falls back to this same booking.finalAmount server-side, so nothing changes there).
               const extras = booking.workDoneDetails?.items || [];
-              await handleCashCollectionConfirm(amount, extras, otp);
+              await handleCashCollectionConfirm(undefined, extras, otp);
             }
           } catch (err) {
             console.error("OTP verification error:", err);

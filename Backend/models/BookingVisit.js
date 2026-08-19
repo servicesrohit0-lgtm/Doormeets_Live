@@ -56,7 +56,25 @@ const bookingVisitSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
-  workerId: { 
+  // How this visit's own payment was actually settled — set only once settleIntermediateVisitPayment
+  // (visitLifecycleService.js) runs, i.e. after real money has changed hands for this visit, never
+  // at "work done" time.
+  paymentMethod: {
+    type: String,
+    enum: ['cash', 'online', null],
+    default: null
+  },
+  cashCollected: {
+    type: Boolean,
+    default: false
+  },
+  // Guards the "your visit is today" push in bookingAvailabilityScheduler.js so it fires once
+  // per visit instead of once per scheduler tick.
+  visitReminderSent: {
+    type: Boolean,
+    default: false
+  },
+  workerId: {
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'Worker', 
     default: null 

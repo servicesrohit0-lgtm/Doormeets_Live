@@ -678,6 +678,17 @@ const bookingSchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // Total GROSS amount (vendor share + platform commission) already settled across completed
+  // intermediate visits, regardless of whether each one was paid cash or online. The final
+  // visit's completion (processBookingCompletion) subtracts this from the whole-booking amount
+  // before touching wallet.dues/totalCashCollected — without it, a cash intermediate visit's
+  // gross would get added to the vendor's dues once when that visit settles and AGAIN when the
+  // final visit closes the booking, since that step otherwise dues-up the full booking total.
+  multiVisitCollectedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   loyaltyPointsRedeemed: {
     type: Number,
     default: 0

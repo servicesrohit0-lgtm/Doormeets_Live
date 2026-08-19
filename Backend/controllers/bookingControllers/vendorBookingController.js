@@ -2032,28 +2032,35 @@ const completeSelfJob = async (req, res) => {
       const currentVisit = await visitLifecycle.getCurrentVisit(booking);
       if (currentVisit && !visitLifecycle.isLastVisit(booking, currentVisit)) {
         try {
-          const result = await visitLifecycle.completeIntermediateVisit({
+          // Only marks the on-site work as done — no earnings move and the visit does not
+          // advance yet. That happens in cashCollectionController's confirmCashCollection /
+          // verifyOnlinePayment once the vendor has actually collected payment for this visit,
+          // via the same "Collect Payment" card a single-visit booking already shows at
+          // status WORK_DONE.
+          const result = await visitLifecycle.markIntermediateVisitWorkDone({
             booking,
             visit: currentVisit,
             workPhotos,
-            workDoneDetails,
-            vendorId,
-            isWorkerRole
+            workDoneDetails
           });
 
+          const otpIssued = result.booking.customerConfirmationOTP;
           const { createNotification } = require('../notificationControllers/notificationController');
           createNotification({
             userId: booking.userId,
-            type: 'visit_completed',
-            title: `Visit ${currentVisit.visitNumber} Completed`,
-            message: `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Next visit scheduled.`,
+            type: 'work_done',
+            title: `Visit ${currentVisit.visitNumber} Work Done`,
+            message: otpIssued
+              ? `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Bill: ₹${result.amountDue}. Your verification OTP is ${otpIssued}. Please share this with the professional to complete.`
+              : `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Bill: ₹${result.amountDue}.`,
             relatedId: booking._id,
             relatedType: 'booking',
             priority: 'high',
             pushData: {
-              type: 'visit_completed',
+              type: 'work_done',
               bookingId: booking._id.toString(),
               visitNumber: currentVisit.visitNumber,
+              ...(otpIssued ? { paymentOtp: otpIssued } : {}),
               link: `/user/booking/${booking._id}`
             }
           });
@@ -2063,21 +2070,21 @@ const completeSelfJob = async (req, res) => {
             io.to(`user_${booking.userId}`).emit('booking_updated', {
               bookingId: booking._id,
               status: result.booking.status,
-              visitCompleted: true,
               visitNumber: currentVisit.visitNumber,
-              visitSummary: result.visitSummary
+              amountDue: result.amountDue,
+              visitSummary: result.visitSummary,
+              ...(otpIssued ? { customerConfirmationOTP: otpIssued, paymentOtp: otpIssued } : {})
             });
           }
 
           return res.status(200).json({
             success: true,
-            message: `Visit ${currentVisit.visitNumber} completed. Ready for visit ${result.nextVisitNumber}.`,
+            message: `Visit ${currentVisit.visitNumber} work marked done. Collect ₹${result.amountDue} to proceed.`,
             data: {
               booking: result.booking,
               visitSummary: result.visitSummary,
-              visitCompleted: true,
-              hasMoreVisits: true,
-              releaseAmount: result.releaseAmount
+              amountDue: result.amountDue,
+              awaitingVisitPayment: true
             }
           });
         } catch (visitErr) {
@@ -2495,6 +2502,10 @@ const completeSelfJob = async (req, res) => {
     // paid or the vendor had collected anything at all.
     const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
 
+    // Reached (arrival, visitOtp) and Work Done are the only two OTP checkpoints in the flow —
+    // the code generated here is the SAME one the vendor later enters (BookingDetails.jsx opens
+    // the OTP entry immediately after Work Done succeeds), so "Collect Cash" never has to ask for
+    // its own separately.
     let payOtp;
     if (skipCustomerOtp || alreadyPaidOnline) {
       booking.paymentOtp = undefined;

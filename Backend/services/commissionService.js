@@ -152,6 +152,82 @@ const buildTaxBreakdown = ({
 };
 
 /**
+ * The single place that decides how a payment settlement moves a vendor's wallet — shared by
+ * whole-booking completion (processBookingCompletion, below) AND per-visit settlement on a
+ * multi-visit booking (visitLifecycleService.settleIntermediateVisitPayment), so the two can
+ * never drift into different cash-vs-online rules.
+ *
+ * Cash: the vendor is physically holding the FULL gross amount already, so `dues` (what they
+ * owe the platform back) rises by the whole gross amount, while `credits` (their own take-home,
+ * withdrawable) only rises by their share — the difference between the two IS the platform's
+ * commission, tracked as the vendor's running debt until settled.
+ * Online: the platform already has the customer's money, so only `credits` rises by the
+ * vendor's share — nothing is owed back the other way.
+ */
+const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareAmount }) => {
+  if (!vendor.wallet) {
+    vendor.wallet = { dues: 0, earnings: 0, totalCashCollected: 0, totalWithdrawn: 0, totalSettled: 0, cashLimit: 10000, credits: 0 };
+  }
+
+  if (isCash) {
+    vendor.wallet.dues = parseFloat(((vendor.wallet.dues || 0) + grossAmount).toFixed(2));
+    if (vendorShareAmount > 0) {
+      vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
+    }
+    vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + grossAmount).toFixed(2));
+  } else if (vendorShareAmount > 0) {
+    vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
+  }
+  // Sync earnings value as well (credits * 10)
+  vendor.wallet.earnings = parseFloat((vendor.wallet.credits * 10).toFixed(2));
+
+  return vendor;
+};
+
+/**
+ * Blocks a vendor whose cash-collected debt has outrun what their earnings can cover, and
+ * notifies admins. Split out of processBookingCompletion so per-visit settlements enforce the
+ * exact same limit instead of only ever checking it at final booking completion.
+ */
+const enforceVendorCashLimit = async (vendor) => {
+  const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
+  const cashLimit = vendor.wallet.cashLimit || 10000;
+  if (netOwed <= cashLimit) return;
+
+  vendor.wallet.isBlocked = true;
+  vendor.wallet.blockedAt = new Date();
+  vendor.wallet.blockReason = `Cash limit exceeded. Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`;
+
+  try {
+    const { createNotification } = require('../controllers/notificationControllers/notificationController');
+    const Admin = require('../models/Admin');
+    const admins = await Admin.find({ isActive: true }).select('_id');
+    for (const admin of admins) {
+      await createNotification({
+        adminId: admin._id,
+        type: 'vendor_cash_limit_exceeded',
+        title: '⚠️ Cash Limit Exceeded',
+        message: `${vendor.businessName || vendor.name} exceeded cash limit! Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`,
+        relatedId: vendor._id,
+        relatedType: 'vendor',
+        data: {
+          vendorId: vendor._id,
+          vendorName: vendor.businessName || vendor.name,
+          netOwed,
+          cashLimit
+        },
+        pushData: {
+          type: 'admin_alert',
+          link: '/admin/settlements'
+        }
+      });
+    }
+  } catch (notifyErr) {
+    console.error('[CommissionService] Failed to notify admins about cash limit block:', notifyErr);
+  }
+};
+
+/**
  * Centrally processes booking completion, computes commission & records transaction ledger entries.
  * @param {string} bookingId - Mongoose Booking ID.
  */
@@ -631,70 +707,23 @@ async function processBookingCompletion(bookingId) {
     if (vendorId) {
       const vendor = await Vendor.findById(vendorId);
       if (vendor) {
-        if (!vendor.wallet) {
-          vendor.wallet = { dues: 0, earnings: 0, totalCashCollected: 0, totalWithdrawn: 0, totalSettled: 0, cashLimit: 10000, credits: 0 };
-        }
-
-        // Multi-visit: intermediate visits already released their share — credit only the remainder.
+        // Multi-visit: intermediate visits already settled their own share of BOTH the vendor
+        // credit and the gross dues (see settleIntermediateVisitPayment in visitLifecycleService.js)
+        // — only the remainder is left for this final-visit close, on both counts. Without also
+        // subtracting multiVisitCollectedAmount here, a cash intermediate visit's gross would be
+        // dued twice: once when that visit settled, again here against the whole-booking amount.
         const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
+        const alreadyCollectedGross = Number(booking.multiVisitCollectedAmount) || 0;
         const isMultiVisit = Number(booking.totalVisits) > 1;
         const walletVendorShare = isMultiVisit
           ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
           : vendorShare;
-        
-        if (isCash) {
-          // Cash booking: dues increase by total amount, credits increase by vendorShare / 10
-          vendor.wallet.dues = parseFloat(((vendor.wallet.dues || 0) + amount).toFixed(2));
-          if (walletVendorShare > 0) {
-            vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (walletVendorShare / 10)).toFixed(4));
-          }
-          vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + amount).toFixed(2));
-        } else {
-          // Online booking: only credits increase by vendorShare / 10 (no dues change)
-          if (walletVendorShare > 0) {
-            vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (walletVendorShare / 10)).toFixed(4));
-          }
-        }
-        // Sync earnings value as well (credits * 10)
-        vendor.wallet.earnings = parseFloat((vendor.wallet.credits * 10).toFixed(2));
+        const walletGrossAmount = isMultiVisit
+          ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
+          : amount;
 
-        // Block checks
-        const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
-        const cashLimit = vendor.wallet.cashLimit || 10000;
-        if (netOwed > cashLimit) {
-          vendor.wallet.isBlocked = true;
-          vendor.wallet.blockedAt = new Date();
-          vendor.wallet.blockReason = `Cash limit exceeded. Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`;
-          
-          // Notify admins
-          try {
-            const { createNotification } = require('../notificationControllers/notificationController');
-            const Admin = require('../models/Admin');
-            const admins = await Admin.find({ isActive: true }).select('_id');
-            for (const admin of admins) {
-              await createNotification({
-                adminId: admin._id,
-                type: 'vendor_cash_limit_exceeded',
-                title: '⚠️ Cash Limit Exceeded',
-                message: `${vendor.businessName || vendor.name} exceeded cash limit! Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`,
-                relatedId: vendor._id,
-                relatedType: 'vendor',
-                data: {
-                  vendorId: vendor._id,
-                  vendorName: vendor.businessName || vendor.name,
-                  netOwed,
-                  cashLimit
-                },
-                pushData: {
-                  type: 'admin_alert',
-                  link: '/admin/settlements'
-                }
-              });
-            }
-          } catch (notifyErr) {
-            console.error('[CommissionService] Failed to notify admins about cash limit block:', notifyErr);
-          }
-        }
+        applyVendorWalletSettlement(vendor, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare });
+        await enforceVendorCashLimit(vendor);
 
         await vendor.save();
         console.log(`[CommissionService] Updated wallet for Vendor ${vendorId}. Dues: ${vendor.wallet.dues}, Credits: ${vendor.wallet.credits}`);
@@ -735,6 +764,10 @@ async function processBookingCompletion(bookingId) {
 
 module.exports = {
   processBookingCompletion,
+  // Shared with visitLifecycleService.settleIntermediateVisitPayment so a multi-visit booking's
+  // per-visit settlements and its final-visit close apply identical wallet rules.
+  applyVendorWalletSettlement,
+  enforceVendorCashLimit,
   // Exported for unit testing — these are the functions that decide real money.
   applyVendorDeductions,
   sumDeductions,

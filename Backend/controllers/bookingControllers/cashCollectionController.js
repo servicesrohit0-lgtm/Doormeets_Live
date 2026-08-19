@@ -6,6 +6,158 @@ const { recordBookingEarning } = require('../../services/earningTrackerService')
 const { createQRCode, getQRCodePayments } = require('../../services/razorpayService');
 
 /**
+ * Multi-visit bookings: an intermediate (non-final) visit is only ever paid for its OWN slice
+ * of the booking, never the whole package price — so these two helpers never touch
+ * booking.finalAmount/userPayableAmount (those describe the WHOLE booking and later visits, plus
+ * the final settlement, still need them intact). initiateCashCollection/confirmCashCollection
+ * below detect this case and delegate here instead of running their normal whole-booking logic.
+ */
+const initiateIntermediateVisitCollection = async (booking, currentVisit, req, res) => {
+  try {
+    const visitLifecycle = require('../../services/visitLifecycleService');
+    const totalVisits = visitLifecycle.resolveTotalVisits(booking);
+    const netAmountToCollect = visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber);
+
+    if (netAmountToCollect <= 0) {
+      return res.status(400).json({ success: false, message: 'This visit has already been fully paid.' });
+    }
+
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+    const otp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+    if (!skipCustomerOtp) {
+      booking.customerConfirmationOTP = otp;
+      booking.paymentOtp = otp;
+    }
+    booking.qrPaymentInitiated = false;
+    await booking.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${booking.userId}`).emit('booking_updated', {
+        bookingId: booking._id,
+        visitNumber: currentVisit.visitNumber,
+        netAmountToCollect,
+        qrPaymentInitiated: false,
+        ...(skipCustomerOtp ? {} : { customerConfirmationOTP: otp, paymentOtp: otp })
+      });
+    }
+
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        userId: booking.userId,
+        type: 'work_done',
+        title: `Visit ${currentVisit.visitNumber} Payment Request`,
+        message: skipCustomerOtp
+          ? `Bill for Visit ${currentVisit.visitNumber}: ₹${netAmountToCollect}. Please verify and pay.`
+          : `Bill for Visit ${currentVisit.visitNumber}: ₹${netAmountToCollect}. OTP: ${otp}. Please verify and share OTP.`,
+        relatedId: booking._id,
+        relatedType: 'booking',
+        priority: 'high',
+        pushData: {
+          type: 'work_done',
+          bookingId: booking._id.toString(),
+          visitNumber: currentVisit.visitNumber,
+          ...(skipCustomerOtp ? {} : { paymentOtp: otp }),
+          link: `/user/booking/${booking._id}`
+        }
+      });
+    } catch (notificationError) {
+      console.error('Notification error in initiateIntermediateVisitCollection:', notificationError);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Visit bill finalized',
+      totalAmount: netAmountToCollect,
+      netAmountToCollect
+    });
+  } catch (error) {
+    console.error('Initiate intermediate visit collection error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const confirmIntermediateVisitCollection = async (booking, currentVisit, amount, req, res, isCash = true) => {
+  try {
+    const visitLifecycle = require('../../services/visitLifecycleService');
+    const BookingVisit = require('../../models/BookingVisit');
+
+    // Atomic guard scoped to the VISIT, not the booking — the whole-booking lock used by the
+    // final-visit path (booking.cashCollected) means "this booking is fully paid" and would
+    // permanently hide the Collect Payment card on every visit still to come if reused here.
+    const lockResult = await BookingVisit.updateOne(
+      { _id: currentVisit._id, status: { $ne: 'completed' } },
+      { $set: { status: 'completed' } }
+    );
+    if (lockResult.modifiedCount === 0) {
+      console.log(`[Race Condition Prevented] Visit ${currentVisit._id} already processed.`);
+      return res.status(200).json({
+        success: true,
+        message: 'Visit payment already confirmed',
+        data: { bookingId: booking._id }
+      });
+    }
+
+    const totalVisits = visitLifecycle.resolveTotalVisits(booking);
+    const grossAmount = amount !== undefined
+      ? Number(amount)
+      : visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber);
+
+    const result = await visitLifecycle.settleIntermediateVisitPayment({
+      booking,
+      visit: currentVisit,
+      isCash,
+      grossAmount
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${booking.userId}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: result.booking.status,
+        visitNumber: currentVisit.visitNumber,
+        visitCompleted: true,
+        visitSummary: result.visitSummary,
+        message: `Visit ${currentVisit.visitNumber} payment recorded!`
+      });
+    }
+
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        userId: booking.userId,
+        type: 'payment_received',
+        title: `Payment Received (${isCash ? 'Cash' : 'Online'})`,
+        message: `Payment of ₹${grossAmount} received ${isCash ? 'in cash' : 'online'} for Visit ${currentVisit.visitNumber}. Next visit scheduled. Thanks!`,
+        relatedId: booking._id,
+        relatedType: 'booking',
+        priority: 'high'
+      });
+    } catch (notifyErr) {
+      console.error('[ConfirmIntermediateVisit] Notification failed:', notifyErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Visit ${currentVisit.visitNumber} payment confirmed. Ready for visit ${result.nextVisitNumber}.`,
+      data: {
+        bookingId: booking._id,
+        amount: grossAmount,
+        visitCompleted: true,
+        hasMoreVisits: true,
+        nextVisitNumber: result.nextVisitNumber,
+        visitSummary: result.visitSummary
+      }
+    });
+  } catch (error) {
+    console.error('[ConfirmIntermediateVisit] error:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
  * Initiate Online Collection (Show QR Code)
  */
 exports.initiateOnlineCollection = async (req, res) => {
@@ -17,29 +169,48 @@ exports.initiateOnlineCollection = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
-    // Optional: Update final total and extra items if provided during initiation
+    // Multi-visit: an intermediate visit's QR code is only ever for its own slice of the
+    // booking — booking.finalAmount must stay untouched (it describes the WHOLE booking, which
+    // later visits and the final settlement still need intact) and netAmountToCollect must be
+    // this visit's slice, not the whole package price.
+    const visitLifecycleForOnline = require('../../services/visitLifecycleService');
+    let isIntermediateVisit = false;
+    let currentVisitForOnline = null;
+    if (visitLifecycleForOnline.isMultiVisitBooking(booking)) {
+      currentVisitForOnline = await visitLifecycleForOnline.getCurrentVisit(booking);
+      isIntermediateVisit = !!(currentVisitForOnline && !visitLifecycleForOnline.isLastVisit(booking, currentVisitForOnline));
+    }
+
     const { totalAmount, extraItems } = req.body;
-    if (totalAmount !== undefined && !isNaN(parseFloat(totalAmount))) {
-      booking.finalAmount = parseFloat(totalAmount);
-      booking.userPayableAmount = parseFloat(totalAmount);
-    }
+    let netAmountToCollect;
 
-    if (!booking.finalAmount || booking.finalAmount <= 0) {
-      return res.status(400).json({ success: false, message: 'Invalid payment amount' });
-    }
+    if (isIntermediateVisit) {
+      const totalVisits = visitLifecycleForOnline.resolveTotalVisits(booking);
+      netAmountToCollect = visitLifecycleForOnline.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisitForOnline.visitNumber);
+    } else {
+      // Optional: Update final total and extra items if provided during initiation
+      if (totalAmount !== undefined && !isNaN(parseFloat(totalAmount))) {
+        booking.finalAmount = parseFloat(totalAmount);
+        booking.userPayableAmount = parseFloat(totalAmount);
+      }
 
-    // Calculate completed payments already paid — basePrice + tax was being subtracted
-    // unconditionally here, as if the base service amount is always pre-paid. For a plain cash /
-    // pay-on-completion booking nothing has actually been paid yet at this point, so this showed
-    // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
-    // due. The only case where an amount has genuinely already changed hands before this screen
-    // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
-    // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
-    // full finalAmount.
-    const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
-      ? (booking.codAdvanceAmount || 0)
-      : 0;
-    const netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
+      if (!booking.finalAmount || booking.finalAmount <= 0) {
+        return res.status(400).json({ success: false, message: 'Invalid payment amount' });
+      }
+
+      // Calculate completed payments already paid — basePrice + tax was being subtracted
+      // unconditionally here, as if the base service amount is always pre-paid. For a plain cash /
+      // pay-on-completion booking nothing has actually been paid yet at this point, so this showed
+      // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
+      // due. The only case where an amount has genuinely already changed hands before this screen
+      // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
+      // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
+      // full finalAmount.
+      const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
+        ? (booking.codAdvanceAmount || 0)
+        : 0;
+      netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
+    }
 
     if (netAmountToCollect <= 0) {
       return res.status(400).json({ success: false, message: 'This booking has already been fully paid.' });
@@ -166,6 +337,17 @@ exports.initiateCashCollection = async (req, res) => {
     const allowedMethods = ['cash', 'pay_at_home', 'plan_benefit', 'online', 'bidding'];
     if (!allowedMethods.includes(booking.paymentMethod)) {
       return res.status(400).json({ success: false, message: `This booking (${booking.paymentMethod}) is not eligible for cash collection` });
+    }
+
+    // Multi-visit: an intermediate visit only ever bills for its own slice of the booking —
+    // divert before booking.finalAmount gets overwritten below with whatever amount this request
+    // sends, which for an intermediate visit would be that visit's slice, not the whole booking's.
+    const visitLifecycle = require('../../services/visitLifecycleService');
+    if (visitLifecycle.isMultiVisitBooking(booking)) {
+      const currentVisit = await visitLifecycle.getCurrentVisit(booking);
+      if (currentVisit && !visitLifecycle.isLastVisit(booking, currentVisit)) {
+        return initiateIntermediateVisitCollection(booking, currentVisit, req, res);
+      }
     }
 
     // Optional: Update final total and extra items if provided during initiation
@@ -308,6 +490,17 @@ exports.confirmCashCollection = async (req, res) => {
       if (process.env.NODE_ENV !== 'development' || otp !== '0000') {
         console.warn(`[ConfirmCash] Invalid OTP attempt for booking ${id}. Expected: ${booking.customerConfirmationOTP}, Received: ${otp}`);
         return res.status(400).json({ success: false, message: 'Invalid OTP. Please enter the correct code shared by the customer.' });
+      }
+    }
+
+    // Multi-visit: an intermediate visit settles ONLY its own slice and advances to the next
+    // visit — it must never fall into the whole-booking completion path below, which would mark
+    // the entire booking cashCollected/completed after just one visit of several.
+    const visitLifecycleForConfirm = require('../../services/visitLifecycleService');
+    if (visitLifecycleForConfirm.isMultiVisitBooking(booking)) {
+      const currentVisitForConfirm = await visitLifecycleForConfirm.getCurrentVisit(booking);
+      if (currentVisitForConfirm && !visitLifecycleForConfirm.isLastVisit(booking, currentVisitForConfirm)) {
+        return confirmIntermediateVisitCollection(booking, currentVisitForConfirm, amount, req, res);
       }
     }
 
@@ -534,6 +727,24 @@ exports.verifyOnlinePayment = async (req, res) => {
       return res.status(400).json({ success: false, message: `Cannot verify payment for booking in ${booking.status} status` });
     }
 
+    // Multi-visit: an intermediate visit's QR only ever covers its own slice — this must settle
+    // just that visit and advance to the next one, never complete/close the whole booking the
+    // way the block below does (that path is for the final/single visit only).
+    const visitLifecycleForVerify = require('../../services/visitLifecycleService');
+    if (visitLifecycleForVerify.isMultiVisitBooking(booking)) {
+      const currentVisitForVerify = await visitLifecycleForVerify.getCurrentVisit(booking);
+      if (currentVisitForVerify && !visitLifecycleForVerify.isLastVisit(booking, currentVisitForVerify)) {
+        const qrRes = await getQRCodePayments(booking.razorpayQrId);
+        const capturedPayment = qrRes.success && qrRes.payments
+          ? qrRes.payments.find(p => p.status === 'captured')
+          : null;
+        if (!capturedPayment) {
+          return res.status(200).json({ success: false, message: 'Payment not yet detected by Razorpay', paymentStatus: 'pending' });
+        }
+        return confirmIntermediateVisitCollection(booking, currentVisitForVerify, undefined, req, res, false);
+      }
+    }
+
     const qrRes = await getQRCodePayments(booking.razorpayQrId);
 
     if (qrRes.success && qrRes.payments && qrRes.payments.length > 0) {
@@ -693,6 +904,17 @@ exports.confirmManualOnlinePayment = async (req, res) => {
     // prevent race conditions
     if (booking.status === BOOKING_STATUS.COMPLETED) {
       return res.status(400).json({ success: false, message: 'Booking already completed' });
+    }
+
+    // Multi-visit: an intermediate visit's manual confirmation only ever covers its own slice —
+    // settle just that visit and advance, never complete/close the whole booking as the block
+    // below does (that path is for the final/single visit only).
+    const visitLifecycleForManual = require('../../services/visitLifecycleService');
+    if (visitLifecycleForManual.isMultiVisitBooking(booking)) {
+      const currentVisitForManual = await visitLifecycleForManual.getCurrentVisit(booking);
+      if (currentVisitForManual && !visitLifecycleForManual.isLastVisit(booking, currentVisitForManual)) {
+        return confirmIntermediateVisitCollection(booking, currentVisitForManual, undefined, req, res, false);
+      }
     }
 
     console.log(`[Manual QR Confirm] Finalizing booking ${booking.bookingNumber} manually`);

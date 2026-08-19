@@ -35,6 +35,7 @@ import {
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
+import VisitSchedulePanel from '../../../../components/common/VisitSchedulePanel';
 import RatingModal from '../../components/booking/RatingModal';
 import PaymentVerificationModal from '../../components/booking/PaymentVerificationModal';
 import { ConfirmDialog } from '../../../../components/common';
@@ -430,6 +431,7 @@ const BookingDetails = () => {
       case 'visited': return 'Agent Arrived';
       case 'in_progress': return 'In Progress';
       case 'work_done': return 'Work Done'; // Payment Pending
+      case 'awaiting_next_visit': return 'Next Visit Scheduled';
       case 'completed': return 'Completed';
       case 'cancelled': return 'Cancelled';
       case 'requested':
@@ -845,6 +847,8 @@ const BookingDetails = () => {
                 </div>
               </div>
             )}
+
+            <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
 
             {/* Status Badge */}
             <div className="flex items-center justify-center">

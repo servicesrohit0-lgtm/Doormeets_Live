@@ -653,6 +653,31 @@ const bookingSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'BookingVisit'
   }],
+  // Multi-visit / subscription lifecycle (single-visit bookings stay at defaults)
+  totalVisits: {
+    type: Number,
+    default: 1,
+    min: 1
+  },
+  completedVisitCount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  currentVisitNumber: {
+    type: Number,
+    default: 1,
+    min: 1
+  },
+  workflowType: {
+    type: String,
+    default: 'single_visit'
+  },
+  multiVisitReleasedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   loyaltyPointsRedeemed: {
     type: Number,
     default: 0

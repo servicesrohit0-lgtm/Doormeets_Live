@@ -634,15 +634,26 @@ async function processBookingCompletion(bookingId) {
         if (!vendor.wallet) {
           vendor.wallet = { dues: 0, earnings: 0, totalCashCollected: 0, totalWithdrawn: 0, totalSettled: 0, cashLimit: 10000, credits: 0 };
         }
+
+        // Multi-visit: intermediate visits already released their share — credit only the remainder.
+        const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
+        const isMultiVisit = Number(booking.totalVisits) > 1;
+        const walletVendorShare = isMultiVisit
+          ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
+          : vendorShare;
         
         if (isCash) {
           // Cash booking: dues increase by total amount, credits increase by vendorShare / 10
           vendor.wallet.dues = parseFloat(((vendor.wallet.dues || 0) + amount).toFixed(2));
-          vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShare / 10)).toFixed(2));
+          if (walletVendorShare > 0) {
+            vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (walletVendorShare / 10)).toFixed(4));
+          }
           vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + amount).toFixed(2));
         } else {
           // Online booking: only credits increase by vendorShare / 10 (no dues change)
-          vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShare / 10)).toFixed(2));
+          if (walletVendorShare > 0) {
+            vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (walletVendorShare / 10)).toFixed(4));
+          }
         }
         // Sync earnings value as well (credits * 10)
         vendor.wallet.earnings = parseFloat((vendor.wallet.credits * 10).toFixed(2));
@@ -691,12 +702,18 @@ async function processBookingCompletion(bookingId) {
     }
 
     // 7. Create earnings credit transaction for ledger visibility
-    if (vendorId && vendorShare > 0) {
+    const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
+    const isMultiVisit = Number(booking.totalVisits) > 1;
+    const finalWalletCredit = isMultiVisit
+      ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
+      : vendorShare;
+
+    if (vendorId && finalWalletCredit > 0) {
       await Transaction.create({
         vendorId: vendorId,
         bookingId: booking._id,
         zoneId: booking.zoneId || null,
-        amount: vendorShare,
+        amount: finalWalletCredit,
         type: 'earnings_credit',
         status: 'completed',
         paymentMethod: 'system',

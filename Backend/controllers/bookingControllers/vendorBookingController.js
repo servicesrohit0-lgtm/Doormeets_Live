@@ -204,7 +204,8 @@ const getBookingById = async (req, res) => {
         .populate('vendorId', 'name businessName phone email')
         .populate('serviceId', 'title description iconUrl images')
         .populate('categoryId', 'title slug')
-        .populate('workerId', 'name phone rating totalJobs completedJobs'),
+        .populate('workerId', 'name phone rating totalJobs completedJobs')
+        .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } }),
       Bid.findOne({ bookingId: id, vendorId })
     ]);
 
@@ -283,6 +284,9 @@ const getBookingById = async (req, res) => {
         console.error('[getBookingById] Error calculating required credits:', priceErr);
       }
     }
+
+    const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
+    await attachVisitContextToBooking(bookingData);
 
     res.status(200).json({
       success: true,
@@ -1532,7 +1536,8 @@ const updateBookingStatus = async (req, res) => {
         [BOOKING_STATUS.PENDING]: [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.REJECTED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.AWAITING_PAYMENT]: [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.REJECTED],
         [BOOKING_STATUS.CONFIRMED]: [BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
-        [BOOKING_STATUS.ASSIGNED]: [BOOKING_STATUS.VISITED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED],
+        [BOOKING_STATUS.ASSIGNED]: [BOOKING_STATUS.VISITED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.AWAITING_NEXT_VISIT, BOOKING_STATUS.JOURNEY_STARTED],
+        [BOOKING_STATUS.AWAITING_NEXT_VISIT]: [BOOKING_STATUS.JOURNEY_STARTED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.VISITED]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.IN_PROGRESS]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.WORK_DONE_SUBMITTED]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
@@ -1736,10 +1741,15 @@ const startSelfJob = async (req, res) => {
     }
 
     // Status Check
-    const allowed = [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.AWAITING_PAYMENT];
+    const allowed = [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.AWAITING_PAYMENT, BOOKING_STATUS.AWAITING_NEXT_VISIT];
     if (!allowed.includes(booking.status) && booking.status !== BOOKING_STATUS.ACCEPTED) { // flexible
       // check strict
     }
+
+    const {
+      isMultiVisitBooking,
+      syncVisitOnJourneyStart
+    } = require('../../services/visitLifecycleService');
 
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
@@ -1756,6 +1766,10 @@ const startSelfJob = async (req, res) => {
     }
 
     await booking.save();
+
+    if (isMultiVisitBooking(booking)) {
+      await syncVisitOnJourneyStart(booking, otp);
+    }
 
     if (booking.isConsultation) {
       try {
@@ -1919,6 +1933,11 @@ const verifySelfVisit = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid OTP' });
     }
 
+    const {
+      isMultiVisitBooking,
+      syncVisitOnVerified
+    } = require('../../services/visitLifecycleService');
+
     booking.status = BOOKING_STATUS.VISITED;
     booking.visitedAt = new Date();
     booking.startedAt = new Date();
@@ -1928,6 +1947,10 @@ const verifySelfVisit = async (req, res) => {
     }
 
     await booking.save();
+
+    if (isMultiVisitBooking(booking)) {
+      await syncVisitOnVerified(booking, location);
+    }
 
     if (booking.isConsultation) {
       try {
@@ -2003,6 +2026,68 @@ const completeSelfJob = async (req, res) => {
 
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+
+    const visitLifecycle = require('../../services/visitLifecycleService');
+    if (visitLifecycle.isMultiVisitBooking(booking)) {
+      const currentVisit = await visitLifecycle.getCurrentVisit(booking);
+      if (currentVisit && !visitLifecycle.isLastVisit(booking, currentVisit)) {
+        try {
+          const result = await visitLifecycle.completeIntermediateVisit({
+            booking,
+            visit: currentVisit,
+            workPhotos,
+            workDoneDetails,
+            vendorId,
+            isWorkerRole
+          });
+
+          const { createNotification } = require('../notificationControllers/notificationController');
+          createNotification({
+            userId: booking.userId,
+            type: 'visit_completed',
+            title: `Visit ${currentVisit.visitNumber} Completed`,
+            message: `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Next visit scheduled.`,
+            relatedId: booking._id,
+            relatedType: 'booking',
+            priority: 'high',
+            pushData: {
+              type: 'visit_completed',
+              bookingId: booking._id.toString(),
+              visitNumber: currentVisit.visitNumber,
+              link: `/user/booking/${booking._id}`
+            }
+          });
+
+          const io = req.app.get('io');
+          if (io) {
+            io.to(`user_${booking.userId}`).emit('booking_updated', {
+              bookingId: booking._id,
+              status: result.booking.status,
+              visitCompleted: true,
+              visitNumber: currentVisit.visitNumber,
+              visitSummary: result.visitSummary
+            });
+          }
+
+          return res.status(200).json({
+            success: true,
+            message: `Visit ${currentVisit.visitNumber} completed. Ready for visit ${result.nextVisitNumber}.`,
+            data: {
+              booking: result.booking,
+              visitSummary: result.visitSummary,
+              visitCompleted: true,
+              hasMoreVisits: true,
+              releaseAmount: result.releaseAmount
+            }
+          });
+        } catch (visitErr) {
+          return res.status(visitErr.statusCode || 400).json({
+            success: false,
+            message: visitErr.message || 'Failed to complete visit'
+          });
+        }
+      }
+    }
 
     // Status guard — allow work_done for idempotent re-trigger (e.g. vendor clicks again after partial failure)
     const alreadyDone = booking.status === BOOKING_STATUS.WORK_DONE;

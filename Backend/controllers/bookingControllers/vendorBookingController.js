@@ -2479,7 +2479,6 @@ const completeSelfJob = async (req, res) => {
       });
     }
 
-    booking.status = BOOKING_STATUS.WORK_DONE;
     booking.finalAmount = grandTotal;
     booking.userPayableAmount = grandTotal; // Ensure consistency
     booking.vendorBillId = bill._id;
@@ -2488,15 +2487,41 @@ const completeSelfJob = async (req, res) => {
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
     // A completion OTP exists to let the customer confirm CASH actually changed hands — it has
     // nothing to verify when the customer already paid online, or when admin created the booking.
-    const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
-      || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
+    // paymentMethod alone is NOT proof of payment — a customer who *selected* online but hasn't
+    // actually paid yet still has paymentMethod: 'online' with paymentStatus still 'pending'.
+    // Checking the method instead of the actual status here used to silently skip the OTP for an
+    // unpaid booking, and — once completeSelfJob started auto-finalizing on this same flag — was
+    // wrongly marking booking as COMPLETED (and firing the review prompt) before the customer had
+    // paid or the vendor had collected anything at all.
+    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
 
     let payOtp;
     if (skipCustomerOtp || alreadyPaidOnline) {
       booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
     } else {
       payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
       booking.paymentOtp = payOtp;
+      // The customer's live OTP popup (BookingDetails.jsx) only ever keys off
+      // customerConfirmationOTP, never paymentOtp — this used to only get set later, when the
+      // vendor clicked "Collect Cash" a second time. Setting it here too means the popup is
+      // ready to fire the moment Work Done actually generates the code, instead of the customer
+      // only finding the OTP buried in their notification list until the vendor took a second
+      // action.
+      booking.customerConfirmationOTP = payOtp;
+    }
+
+    // An already-paid booking has no cash to collect and no OTP to verify — there is nothing left
+    // for the vendor to do, so it should finish right here. Previously this always stopped at
+    // WORK_DONE and waited for a "collect cash" action that, for an online-paid booking, the UI
+    // correctly never shows (canCollectCash() hides it once paymentStatus is 'success') — so the
+    // booking just sat there forever with the customer's "Finalizing Bill" spinner spinning and
+    // no vendor-side button able to move it forward.
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.completedAt = new Date();
+    } else {
+      booking.status = BOOKING_STATUS.WORK_DONE;
     }
 
     if (workPhotos) booking.workPhotos = workPhotos;
@@ -2513,6 +2538,11 @@ const completeSelfJob = async (req, res) => {
     booking.markModified('workDoneDetails');
 
     await booking.save();
+
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      const { processBookingCompletion } = require('../../services/commissionService');
+      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+    }
 
     // ── Notify user ──
 
@@ -2555,8 +2585,12 @@ const completeSelfJob = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.WORK_DONE,
-        finalAmount: grandTotal
+        status: booking.status,
+        finalAmount: grandTotal,
+        // Without these here, the customer's OTP popup only appeared once the *next* background
+        // poll happened to land — these let the socket merge in SocketContext.jsx show it the
+        // instant Work Done actually generates the code.
+        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
       });
     }
 
@@ -3525,23 +3559,38 @@ const approveWorkerWork = async (req, res) => {
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
     // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
-    // hands. An already-online-paid booking (or admin-created booking) has nothing for it to verify.
-    const alreadyPaidOnline = booking.paymentStatus === PAYMENT_STATUS.SUCCESS
-      || ['razorpay', 'online', 'wallet', 'card'].includes(booking.paymentMethod);
+    // hands, and paymentMethod alone isn't proof of payment (see the comment there).
+    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
 
     let payOtp;
     if (skipCustomerOtp || alreadyPaidOnline) {
       booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
     } else {
       payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
       booking.paymentOtp = payOtp;
+      // See completeSelfJob — the customer's live OTP popup only ever keys off
+      // customerConfirmationOTP, never paymentOtp.
+      booking.customerConfirmationOTP = payOtp;
     }
 
-    // Transition status to WORK_DONE
-    booking.status = BOOKING_STATUS.WORK_DONE;
+    // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
+    // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
+    // action able to move it forward.
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.completedAt = new Date();
+    } else {
+      booking.status = BOOKING_STATUS.WORK_DONE;
+    }
     booking.workDoneApprovalStatus = 'approved';
     booking.workDoneRejectionReason = null;
     await booking.save();
+
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      const { processBookingCompletion } = require('../../services/commissionService');
+      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+    }
 
     // ── Notify user and worker ──
     const { createNotification } = require('../notificationControllers/notificationController');
@@ -3613,8 +3662,9 @@ const approveWorkerWork = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.WORK_DONE,
-        finalAmount: booking.finalAmount
+        status: booking.status,
+        finalAmount: booking.finalAmount,
+        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
       });
     }
 

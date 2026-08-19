@@ -28,8 +28,17 @@ exports.initiateOnlineCollection = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid payment amount' });
     }
 
-    // Calculate completed payments already paid
-    const amountAlreadyPaid = booking.basePrice + (booking.tax || 0);
+    // Calculate completed payments already paid — basePrice + tax was being subtracted
+    // unconditionally here, as if the base service amount is always pre-paid. For a plain cash /
+    // pay-on-completion booking nothing has actually been paid yet at this point, so this showed
+    // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
+    // due. The only case where an amount has genuinely already changed hands before this screen
+    // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
+    // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
+    // full finalAmount.
+    const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
+      ? (booking.codAdvanceAmount || 0)
+      : 0;
     const netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
 
     if (netAmountToCollect <= 0) {
@@ -167,8 +176,17 @@ exports.initiateCashCollection = async (req, res) => {
       booking.userPayableAmount = Number(totalAmount);
     }
 
-    // Calculate completed payments already paid
-    const amountAlreadyPaid = booking.basePrice + (booking.tax || 0);
+    // Calculate completed payments already paid — basePrice + tax was being subtracted
+    // unconditionally here, as if the base service amount is always pre-paid. For a plain cash /
+    // pay-on-completion booking nothing has actually been paid yet at this point, so this showed
+    // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
+    // due. The only case where an amount has genuinely already changed hands before this screen
+    // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
+    // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
+    // full finalAmount.
+    const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
+      ? (booking.codAdvanceAmount || 0)
+      : 0;
     const netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
 
     // Store extra items for proper commission calculation
@@ -462,8 +480,7 @@ exports.confirmCashCollection = async (req, res) => {
       message: 'Cash collection confirmed and recorded in ledger',
       data: {
         bookingId: booking._id,
-        amount: grandTotal,
-        walletDues: vendor ? newDues : null
+        amount: grandTotal
       }
     });
   } catch (error) {

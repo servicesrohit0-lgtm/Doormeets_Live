@@ -59,6 +59,10 @@ const CashCollectionModal = ({
         if (booking.workDoneDetails?.items && booking.workDoneDetails.items.length > 0) {
           setExtraItems(booking.workDoneDetails.items);
         }
+        // The 4 code boxes rendered but nothing signalled they were the active input — a light
+        // gray box on a light gray background with no cursor in it read as "not there" rather
+        // than "tap here". Auto-focusing the first one puts a visible cursor in it immediately.
+        setTimeout(() => document.getElementById('modal-otp-0')?.focus(), 150);
       } else {
         setStep('summary');
         setExtraItems([]);
@@ -90,13 +94,23 @@ const CashCollectionModal = ({
   }, [otp]);
 
   const handleOtpChange = (index, value) => {
-    if (value.length > 1) return;
+    const digit = value.replace(/[^0-9]/g, '').slice(-1);
     const newOtp = [...otp];
-    newOtp[index] = value;
+    newOtp[index] = digit;
     setOtp(newOtp);
-    if (value && index < 3) {
+    if (digit && index < 3) {
       const nextInput = document.getElementById(`modal-otp-${index + 1}`);
       if (nextInput) nextInput.focus();
+    }
+  };
+
+  // Backspace on an empty box used to just sit there — the vendor had to manually tap back into
+  // each previous box themselves to fix a mistake, which is exactly what "stuck on this screen,
+  // have to cancel and redo it" looked like from the outside.
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+      const prevInput = document.getElementById(`modal-otp-${index - 1}`);
+      if (prevInput) prevInput.focus();
     }
   };
 
@@ -149,6 +163,7 @@ const CashCollectionModal = ({
     try {
       await onInitiateOTP(finalTotal, extraItems);
       setStep('otp');
+      setTimeout(() => document.getElementById('modal-otp-0')?.focus(), 150);
       toast.success('OTP sent to customer');
     } catch (error) {
       toast.error(error?.response?.data?.message || 'Failed to send OTP');
@@ -244,8 +259,10 @@ const CashCollectionModal = ({
                     inputMode="numeric"
                     value={otp[i]}
                     onChange={(e) => handleOtpChange(i, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(i, e)}
                     onFocus={handleInputFocus}
-                    className="w-10 h-12 border-2 border-gray-100 rounded-xl text-center text-xl font-bold focus:border-red-500 focus:outline-none bg-gray-50 transition-all"
+                    autoFocus={i === 0}
+                    className="w-10 h-12 border-2 border-gray-300 rounded-xl text-center text-xl font-bold text-gray-900 focus:border-red-500 focus:outline-none bg-white shadow-xs transition-all"
                     maxLength={1}
                   />
                 ))}

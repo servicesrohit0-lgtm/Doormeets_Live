@@ -1339,6 +1339,30 @@ const Checkout = () => {
     if (locationObj) {
       setAddress(locationObj.address);
       setAddressDetails(locationObj);
+
+      // This gets saved to the profile as the new default address below, but the home page's
+      // "current location" (currentAddress/user_lat/user_lng/user_zone_id in localStorage) never
+      // heard about it — so after finishing a booking made from here, going back to Home found
+      // its own currentAddress still empty/stale, re-ran its GPS auto-detect, and silently
+      // swapped the customer right back to wherever their device physically is (e.g. back to
+      // Indore after booking service for a Kudwa/Gondia address). Keeping these in sync means
+      // Home reflects the same place the customer just told the app they actually are.
+      if (locationObj.lat && locationObj.lng) {
+        localStorage.setItem('currentAddress', locationObj.address);
+        localStorage.setItem('user_lat', locationObj.lat);
+        localStorage.setItem('user_lng', locationObj.lng);
+        try {
+          const { zoneService } = await import('../../../../services/catalogService');
+          const zRes = await zoneService.resolveByCoordinates(locationObj.lat, locationObj.lng);
+          if (zRes.success && zRes.zone && zRes.zone.id) {
+            localStorage.setItem('user_zone_id', zRes.zone.id);
+            localStorage.setItem('user_zone_name', zRes.zone.name);
+            localStorage.removeItem('nearest_zone_info');
+          }
+        } catch (zoneErr) {
+          console.error('Failed to resolve zone for saved checkout address:', zoneErr);
+        }
+      }
     }
     setShowAddressModal(false);
 

@@ -1181,6 +1181,14 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     const isSelfJob = !booking?.workerId || booking?.isSelfJob || isSelfJobBooking(booking);
     const handleWorkerCheck = isSelfJob || booking?.workerPaymentStatus === 'PAID';
 
+    // For a self-job, confirmCashCollection/collectSelfCash already takes the booking all the way
+    // to 'completed' the moment the vendor verifies the customer's OTP — there's nothing left to
+    // "finalize". This step only makes sense for a WORKER job, where the vendor still needs to
+    // separately settle payment with the worker after the customer has paid. Without this guard,
+    // a self-job that had already gone through the one legitimate OTP (Collect Cash) landed back
+    // here needing a second, redundant one just to "close" a booking that was already closed.
+    if (isSelfJob) return false;
+
     return isWorkDone && isPaid && handleWorkerCheck && booking?.finalSettlementStatus !== 'DONE';
   };
 
@@ -2780,6 +2788,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                     </div>
 
                                     <div className="flex flex-col gap-1 pt-0.5">
+                                      {/* This one button covers the whole flow — CashCollectionModal shows its
+                                          own OTP-entry step automatically once an OTP has already been sent
+                                          (see its isOpen effect). A second, separate "Enter OTP" button here
+                                          used to open an entirely different modal (OtpVerificationModal) for
+                                          the exact same verification — a duplicate OTP prompt on top of the
+                                          one CashCollectionModal already handles. */}
                                       <button
                                         onClick={() => setIsCashModalOpen(true)}
                                         disabled={loading}
@@ -2790,23 +2804,14 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         }}
                                       >
                                         <FiDollarSign className="w-3 h-3 shrink-0" />
-                                        <span>{booking.paymentMethod === 'plan_benefit' ? 'Prepare/Edit Final Bill' : 'Collect Cash'}</span>
+                                        <span>
+                                          {booking.paymentMethod === 'plan_benefit'
+                                            ? 'Prepare/Edit Final Bill'
+                                            : (booking?.customerConfirmationOTP || booking?.paymentOtp)
+                                              ? 'Enter OTP'
+                                              : 'Collect Cash'}
+                                        </span>
                                       </button>
-
-                                      {(booking?.customerConfirmationOTP || booking?.paymentOtp) && !booking?.adminNoOtp && (
-                                        <button
-                                          onClick={() => handleOpenOtpModal('cash')}
-                                          disabled={loading}
-                                          className="w-full py-1.5 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-white flex items-center justify-center gap-1 transition-all active:scale-95 shadow-sm leading-none hover:brightness-105"
-                                          style={{
-                                            background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
-                                            boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
-                                          }}
-                                        >
-                                          <FiCheckCircle className="w-3 h-3 shrink-0" />
-                                          <span>Enter OTP</span>
-                                        </button>
-                                      )}
                                     </div>
                                   </div>
                                 )}
@@ -2925,7 +2930,19 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {/* STAGE 8: Finish Job → Close Booking */}
                             {canRunBookingActions && stage.id === 8 && ['work_done', 'completed', 'payment_collected'].includes(booking.status?.toLowerCase()) && (
                               <div className="mt-2 space-y-2">
-                                {booking?.finalSettlementStatus === 'DONE' ? (
+                                {(() => {
+                                  // A self-job (no separate worker) is fully settled the moment the
+                                  // vendor collects cash/payment — there's no worker payout step left
+                                  // to click "Close Booking & Finalize" for. Without this, canDoFinalSettlement()
+                                  // correctly hides the button for self-jobs but this card fell through
+                                  // to the "pending" placeholder forever since finalSettlementStatus never
+                                  // gets set to 'DONE' for that path.
+                                  const isSelfJob = !booking?.workerId || booking?.isSelfJob || isSelfJobBooking(booking);
+                                  const isPaid = booking?.paymentStatus === 'success' || booking?.paymentStatus === 'paid' || booking?.paymentStatus === 'completed' || booking?.cashCollected || booking?.status?.toLowerCase() === 'payment_collected';
+                                  const status = booking?.status?.toLowerCase() || '';
+                                  const isWorkDone = status === 'work_done' || status === 'completed' || status === 'worker_paid' || status === 'payment_collected';
+                                  return isSelfJob && isPaid && isWorkDone;
+                                })() || booking?.finalSettlementStatus === 'DONE' ? (
                                   <div className="bg-green-50/50 rounded-lg p-2.5 border border-green-200 text-[10px] text-green-700 font-bold flex items-center gap-1.5 shadow-sm">
                                     <FiCheckCircle className="w-3.5 h-3.5 text-green-600 shrink-0" />
                                     <span>Booking finalized and closed successfully!</span>

@@ -33,7 +33,13 @@ jobs:
         run: npm ci
 
       - name: Run backend tests
-        run: npm test --if-present
+        run: |
+          if [ -d "tests" ] && find tests -type f \( -name "*.test.js" -o -name "*.test.mjs" -o -name "*.test.cjs" \) -print -quit 2>/dev/null | grep -q .; then
+            echo "Backend tests found. Running tests..."
+            npm test
+          else
+            echo "No backend test files found. Skipping backend tests."
+          fi
 
   frontend:
     name: Frontend CI

@@ -23,7 +23,8 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '', lat: null, lng: null, locationAddress: '' });
+  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
+  const [activePickerZoneId, setActivePickerZoneId] = useState(null);
   const [togglingVendorId, setTogglingVendorId] = useState(null);
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
   const navigate = useNavigate();
@@ -71,6 +72,9 @@ const AllVendors = () => {
           subCategories: vendor.subCategories || [],
           brands: vendor.brands || [],
           zoneId: vendor.zoneId || null,
+          zoneIds: vendor.zoneIds || [],
+          zoneLocations: vendor.zoneLocations || [],
+          address: vendor.address || {},
           zoneName: typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null),
           approvalStatus: vendor.approvalStatus,
           city: vendor.address?.city || 'Not specified',
@@ -278,11 +282,55 @@ const AllVendors = () => {
     }
   };
 
+  const isValidCoord = (lat, lng) => {
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    return (
+      Number.isFinite(nLat) &&
+      Number.isFinite(nLng) &&
+      (Math.abs(nLat) > 0.001 || Math.abs(nLng) > 0.001) &&
+      Math.abs(nLat) <= 90 &&
+      Math.abs(nLng) <= 180
+    );
+  };
+
   const handleEditClick = (vendor) => {
     setSelectedVendor(vendor);
     const existingZoneIds = Array.isArray(vendor.zoneIds) 
-      ? vendor.zoneIds.map(z => typeof z === 'object' ? z._id : z)
-      : (vendor.zoneId ? [typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId] : []);
+      ? vendor.zoneIds.map(z => typeof z === 'object' ? (z._id || z.id) : z)
+      : (vendor.zoneId ? [typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId] : []);
+
+    // Build zoneLocations dictionary from vendor.zoneLocations array
+    const zLocMap = {};
+    if (Array.isArray(vendor.zoneLocations)) {
+      vendor.zoneLocations.forEach(zl => {
+        if (!zl) return;
+        const zid = String(typeof zl.zoneId === 'object' ? (zl.zoneId?._id || zl.zoneId?.id) : zl.zoneId);
+        if (zid && isValidCoord(zl.lat, zl.lng)) {
+          zLocMap[zid] = {
+            lat: Number(zl.lat),
+            lng: Number(zl.lng),
+            address: zl.address || ''
+          };
+        }
+      });
+    }
+
+    const primaryLat = isValidCoord(vendor.address?.lat, vendor.address?.lng) ? Number(vendor.address.lat) : null;
+    const primaryLng = isValidCoord(vendor.address?.lat, vendor.address?.lng) ? Number(vendor.address.lng) : null;
+    const primaryAddr = vendor.address?.fullAddress || [vendor.address?.city, vendor.address?.state].filter(Boolean).join(', ');
+
+    // If vendor has default address lat/lng and exactly 1 assigned zone, pre-fill if not present
+    if (existingZoneIds.length === 1 && primaryLat && primaryLng) {
+      const firstZId = String(existingZoneIds[0]);
+      if (!zLocMap[firstZId]) {
+        zLocMap[firstZId] = {
+          lat: primaryLat,
+          lng: primaryLng,
+          address: primaryAddr
+        };
+      }
+    }
 
     setEditFormData({
       isActive: vendor.isActive,
@@ -290,12 +338,16 @@ const AllVendors = () => {
       subCategories: Array.isArray(vendor.subCategories) ? vendor.subCategories : [],
       brands: Array.isArray(vendor.brands) ? vendor.brands : [],
       currentLevel: vendor.currentLevel || 'L3',
-      zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId) : '',
+      zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : '',
       zoneIds: existingZoneIds,
-      lat: vendor.address?.lat ?? null,
-      lng: vendor.address?.lng ?? null,
-      locationAddress: vendor.address?.fullAddress || [vendor.address?.city, vendor.address?.state].filter(Boolean).join(', ')
+      zoneLocations: zLocMap,
+      lat: primaryLat,
+      lng: primaryLng,
+      locationAddress: primaryAddr
     });
+
+    const initialZone = existingZoneIds.length > 0 ? String(existingZoneIds[0]) : (zones[0] ? String(zones[0]._id || zones[0].id) : null);
+    setActivePickerZoneId(initialZone);
     setExpandedCategory(null);
     setIsEditModalOpen(true);
   };
@@ -380,8 +432,57 @@ const AllVendors = () => {
   };
 
   const handleUpdateVendor = async () => {
+    // Determine all required assigned zones
+    const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
+    const requiredZones = isAll
+      ? zones
+      : zones.filter(z => (editFormData.zoneIds || []).includes(z._id || z.id));
+
+    // MANDATORY VALIDATION: Admin must set a location pin for EVERY assigned zone
+    const missingZones = requiredZones.filter(z => {
+      const zid = String(z._id || z.id);
+      const loc = editFormData.zoneLocations?.[zid];
+      return !loc || !isValidCoord(loc.lat, loc.lng);
+    });
+
+    if (missingZones.length > 0) {
+      const missingNames = missingZones.map(z => z.name).join(', ');
+      toast.error(`Please set the vendor location pin for all assigned zones before saving. Missing: ${missingNames}`, {
+        duration: 6000,
+        style: {
+          background: '#FEF2F2',
+          color: '#991B1B',
+          border: '1px solid #F87171'
+        },
+        icon: '📍'
+      });
+      // Switch active tab on map to the first missing zone
+      setActivePickerZoneId(String(missingZones[0]._id || missingZones[0].id));
+      return;
+    }
+
     try {
-      const response = await adminVendorService.updateVendor(selectedVendor.id, editFormData);
+      // Transform zoneLocations map into array format for backend
+      const zoneLocationsArray = Object.entries(editFormData.zoneLocations || {})
+        .filter(([zid, loc]) => loc && isValidCoord(loc.lat, loc.lng))
+        .map(([zid, loc]) => ({
+          zoneId: zid,
+          lat: Number(loc.lat),
+          lng: Number(loc.lng),
+          address: loc.address || ''
+        }));
+
+      const firstLoc = zoneLocationsArray[0];
+
+      const payload = {
+        ...editFormData,
+        lat: firstLoc ? firstLoc.lat : editFormData.lat,
+        lng: firstLoc ? firstLoc.lng : editFormData.lng,
+        locationAddress: firstLoc ? (firstLoc.address || editFormData.locationAddress) : editFormData.locationAddress,
+        zoneLocations: zoneLocationsArray
+      };
+
+      const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
         const assignedZoneNames = zones
           .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id))
@@ -398,7 +499,14 @@ const AllVendors = () => {
                 currentLevel: editFormData.currentLevel, 
                 zoneId: editFormData.zoneIds?.[0] || null, 
                 zoneIds: editFormData.zoneIds || [],
-                zoneName: assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null 
+                zoneLocations: zoneLocationsArray,
+                zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
+                address: {
+                  ...(v.address || {}),
+                  ...(payload.locationAddress ? { fullAddress: payload.locationAddress } : {}),
+                  lat: payload.lat,
+                  lng: payload.lng
+                }
               }
             : v
         ));
@@ -901,7 +1009,7 @@ const AllVendors = () => {
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
         title="Edit Vendor Settings"
-        size="md"
+        size="lg"
       >
         <div className="space-y-6">
           {/* Active Status */}
@@ -988,18 +1096,62 @@ const AllVendors = () => {
             <p className="text-xs text-gray-500 mt-1">Check all the zones where this vendor should be able to receive booking requests.</p>
           </div>
 
-          {/* Business Location Pin */}
+          {/* Operating Location Pin (Multi-Zone Polygon-Aware Picker) */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">Business Location Pin</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-semibold text-gray-700">Vendor Operating Location Pin (Per-Zone)</label>
+              <span className="text-xs text-purple-600 font-medium">Auto-fitted to zone polygons</span>
+            </div>
+            <p className="text-xs text-gray-500 mb-2.5">
+              Set the vendor's location point in each assigned zone. Distance for booking dispatch and service sorting is calculated from the vendor's pin in that zone.
+            </p>
             <VendorLocationPicker
+              zones={zones}
+              selectedZoneIds={editFormData.zoneIds}
+              isAllZones={!editFormData.zoneIds || editFormData.zoneIds.length === 0}
+              zoneLocations={editFormData.zoneLocations || {}}
+              activeZoneIdProp={activePickerZoneId}
+              onActiveZoneChange={setActivePickerZoneId}
+              onZoneLocationChange={(zoneId, locData) => {
+                setEditFormData(prev => {
+                  const updatedLocations = {
+                    ...(prev.zoneLocations || {}),
+                    [zoneId]: locData
+                  };
+                  return {
+                    ...prev,
+                    zoneLocations: updatedLocations,
+                    lat: locData.lat !== null ? locData.lat : prev.lat,
+                    lng: locData.lng !== null ? locData.lng : prev.lng,
+                    locationAddress: locData.address || prev.locationAddress
+                  };
+                });
+              }}
+              onApplyPinToAllZones={(pinData) => {
+                setEditFormData(prev => {
+                  const targetZones = (!prev.zoneIds || prev.zoneIds.length === 0)
+                    ? zones
+                    : zones.filter(z => (prev.zoneIds || []).includes(z._id || z.id));
+                  
+                  const updatedLocations = { ...(prev.zoneLocations || {}) };
+                  targetZones.forEach(z => {
+                    const zid = String(z._id || z.id);
+                    updatedLocations[zid] = { ...pinData };
+                  });
+
+                  return {
+                    ...prev,
+                    zoneLocations: updatedLocations,
+                    lat: pinData.lat,
+                    lng: pinData.lng,
+                    locationAddress: pinData.address || prev.locationAddress
+                  };
+                });
+                toast.success('Pin applied to all assigned zones');
+              }}
               value={{ lat: editFormData.lat, lng: editFormData.lng, address: editFormData.locationAddress }}
               onChange={({ lat, lng, address }) => setEditFormData(prev => ({ ...prev, lat, lng, locationAddress: address }))}
             />
-            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
-              This only sets where the vendor is shown on the map and the distance used for sorting/notification text.
-              It does <strong>not</strong> change which bookings this vendor receives — that is decided entirely by
-              the zones checked above.
-            </p>
           </div>
 
           {/* Categories */}

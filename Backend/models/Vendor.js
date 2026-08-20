@@ -218,6 +218,25 @@ const vendorSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Zone'
   }],
+  zoneLocations: [{
+    zoneId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      required: true
+    },
+    lat: {
+      type: Number,
+      required: true
+    },
+    lng: {
+      type: Number,
+      required: true
+    },
+    address: {
+      type: String,
+      default: ''
+    }
+  }],
   approvalDate: {
     type: Date
   },
@@ -549,6 +568,18 @@ vendorSchema.pre('save', async function (next) {
  * alone, so their address-derived zone still works.
  */
 vendorSchema.pre('save', function (next) {
+  // If otherDocuments was stored as a legacy array in DB, convert to object
+  if (Array.isArray(this.otherDocuments)) {
+    const arr = this.otherDocuments;
+    this.otherDocuments = {
+      doc1: arr[0] || null,
+      doc2: arr[1] || null,
+      doc3: arr[2] || null,
+      doc4: arr[3] || null
+    };
+    this.markModified('otherDocuments');
+  }
+
   if (Array.isArray(this.zoneIds) && this.zoneIds.length > 0) {
     const assigned = this.zoneIds.map(z => String(z && z._id ? z._id : z));
     if (!this.zoneId || !assigned.includes(String(this.zoneId))) {

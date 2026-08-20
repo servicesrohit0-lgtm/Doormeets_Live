@@ -854,7 +854,7 @@ const reconcileVendorSubCategories = async (vendor) => {
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, gstin, lat, lng, locationAddress } = req.body;
+    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -863,6 +863,18 @@ const updateVendor = async (req, res) => {
         success: false,
         message: 'Vendor not found'
       });
+    }
+
+    if (zoneLocations !== undefined) {
+      const zLocArr = Array.isArray(zoneLocations) ? zoneLocations : [];
+      vendor.zoneLocations = zLocArr
+        .filter(zl => zl && (zl.zoneId || zl.zone) && Number.isFinite(parseFloat(zl.lat)) && Number.isFinite(parseFloat(zl.lng)))
+        .map(zl => ({
+          zoneId: zl.zoneId || zl.zone,
+          lat: parseFloat(zl.lat),
+          lng: parseFloat(zl.lng),
+          address: zl.address || ''
+        }));
     }
 
     // Admin-set business location (map pin). Deliberately does NOT touch zoneId/zoneIds —
@@ -883,14 +895,25 @@ const updateVendor = async (req, res) => {
         };
         vendor.geoLocation = { type: 'Point', coordinates: [parsedLng, parsedLat] };
       }
+    } else if (Array.isArray(vendor.zoneLocations) && vendor.zoneLocations.length > 0 && (!vendor.address?.lat || !vendor.address?.lng)) {
+      const firstZLoc = vendor.zoneLocations[0];
+      vendor.address = {
+        ...(vendor.address ? vendor.address.toObject?.() ?? vendor.address : {}),
+        ...(firstZLoc.address ? { fullAddress: firstZLoc.address } : {}),
+        lat: firstZLoc.lat,
+        lng: firstZLoc.lng
+      };
+      vendor.geoLocation = { type: 'Point', coordinates: [firstZLoc.lng, firstZLoc.lat] };
     }
 
     if (isActive !== undefined) {
-      const { setVendorAccountActiveStatus } = require('../../services/vendorOfflineService');
-      await setVendorAccountActiveStatus(id, Boolean(isActive));
-      // Reload vendor after account status side-effects (online/offline)
-      const refreshed = await Vendor.findById(id);
-      if (refreshed) Object.assign(vendor, refreshed.toObject());
+      vendor.isActive = Boolean(isActive);
+      if (!vendor.isActive) {
+        vendor.isOnline = false;
+        vendor.availability = 'OFFLINE';
+        vendor.availabilityStatus = 'OFFLINE';
+        vendor.lastSeenAt = new Date();
+      }
     }
 
     // Printed as "Business GSTIN" on the partner tax invoice; admin can correct what the vendor
@@ -940,7 +963,44 @@ const updateVendor = async (req, res) => {
       }
     }
 
-    await vendor.save();
+    // Ensure otherDocuments in DB is an object not an array to avoid Mongo error "Cannot create field 'doc1' in element {otherDocuments: []}"
+    if (Array.isArray(vendor.otherDocuments)) {
+      const arr = vendor.otherDocuments;
+      vendor.otherDocuments = {
+        doc1: arr[0] || null,
+        doc2: arr[1] || null,
+        doc3: arr[2] || null,
+        doc4: arr[3] || null
+      };
+      vendor.markModified('otherDocuments');
+    }
+
+    try {
+      await vendor.save();
+    } catch (saveErr) {
+      if (saveErr?.message?.includes('otherDocuments')) {
+        // Fix BSON type mismatch in collection directly and retry
+        await Vendor.collection.updateOne(
+          { _id: vendor._id },
+          { $set: { otherDocuments: { doc1: null, doc2: null, doc3: null, doc4: null } } }
+        );
+        await vendor.save();
+      } else {
+        throw saveErr;
+      }
+    }
+
+    // Perform post-save active/offline background sync if isActive was updated
+    if (isActive !== undefined) {
+      try {
+        const { ensureVendorOnlineIfAllowed } = require('../../services/vendorOfflineService');
+        if (vendor.isActive && ensureVendorOnlineIfAllowed) {
+          await ensureVendorOnlineIfAllowed(id);
+        }
+      } catch (syncErr) {
+        console.warn('Non-blocking vendor offline sync warning:', syncErr?.message || syncErr);
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -951,7 +1011,7 @@ const updateVendor = async (req, res) => {
     console.error('Update vendor error:', error);
     res.status(500).json({
       success: false,
-      message: 'Failed to update vendor'
+      message: error.message || 'Failed to update vendor'
     });
   }
 };

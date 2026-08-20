@@ -77,14 +77,13 @@ const AllVendors = () => {
           address: vendor.address || {},
           zoneName: typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null),
           approvalStatus: vendor.approvalStatus,
-          city: vendor.address?.city || 'Not specified',
           aadhar: vendor.aadhar?.number,
           pan: vendor.pan?.number,
           documents: {
             aadhar: vendor.aadhar?.document,
             aadharBack: vendor.aadhar?.backDocument,
             pan: vendor.pan?.document,
-            other: vendor.otherDocuments?.[0]
+            other: vendor.otherDocuments?.doc1
           },
           policeVerification: vendor.policeVerification,
           training: vendor.training,
@@ -669,7 +668,6 @@ const AllVendors = () => {
                           <p className="text-[10px] text-gray-500">{vendor.phone}</p>
                           <p className="text-[10px] text-gray-400">{vendor.email}</p>
                           <div className="flex items-center gap-1 mt-0.5">
-                            <span className="text-[10px] font-semibold text-blue-600">{vendor.city}</span>
                             {vendor.zoneName && (
                               <span className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
                                 📍 {vendor.zoneName}
@@ -867,10 +865,6 @@ const AllVendors = () => {
                 <div className={`text-sm font-semibold ${selectedVendor.isActive ? 'text-green-600' : 'text-red-600'}`}>
                   {selectedVendor.isActive ? 'Active' : 'Inactive'}
                 </div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">City</label>
-                <div className="text-gray-900">{selectedVendor.city}</div>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Assigned Service Zone</label>

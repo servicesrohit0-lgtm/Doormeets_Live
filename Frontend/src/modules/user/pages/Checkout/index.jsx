@@ -295,20 +295,12 @@ const Checkout = () => {
             setSlotsEndTime(response.settings?.slotsEndTime || '09:00 PM');
             setSlotIntervalGap(response.settings?.slotIntervalGap || 60);
 
-            if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-              setAddress(defaultAddr.addressLine1);
-              setHouseNumber(defaultAddr.addressLine2 || '');
-              setAddressDetails({
-                address: defaultAddr.addressLine1,
-                lat: defaultAddr.lat,
-                lng: defaultAddr.lng,
-                type: defaultAddr.type,
-                city: defaultAddr.city,
-                state: defaultAddr.state,
-                pincode: defaultAddr.pincode
-              });
-            } else if (localStorage.getItem('currentAddress')) {
+            // The location picked on Home (currentAddress) is what the customer is actively
+            // telling us "book for here right now" — it must win over a saved profile address,
+            // which is just whatever was on file from an earlier booking/signup and could be a
+            // different city entirely. Checking it first is what keeps this screen in sync with
+            // Home instead of silently reverting to a stale saved address underneath it.
+            if (localStorage.getItem('currentAddress')) {
               const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
@@ -323,6 +315,19 @@ const Checkout = () => {
                 city: '',
                 state: '',
                 pincode: pincodeMatch
+              });
+            } else if (response.user?.addresses?.length > 0) {
+              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              setAddress(defaultAddr.addressLine1);
+              setHouseNumber(defaultAddr.addressLine2 || '');
+              setAddressDetails({
+                address: defaultAddr.addressLine1,
+                lat: defaultAddr.lat,
+                lng: defaultAddr.lng,
+                type: defaultAddr.type,
+                city: defaultAddr.city,
+                state: defaultAddr.state,
+                pincode: defaultAddr.pincode
               });
             }
           } else {
@@ -354,21 +359,12 @@ const Checkout = () => {
             setSlotsEndTime(response.settings?.slotsEndTime || '09:00 PM');
             setSlotIntervalGap(response.settings?.slotIntervalGap || 60);
 
-            // Set Addresses (Prioritize saved addresses or localStorage current location)
-            if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-              setAddress(defaultAddr.addressLine1);
-              setHouseNumber(defaultAddr.addressLine2 || '');
-              setAddressDetails({
-                address: defaultAddr.addressLine1,
-                lat: defaultAddr.lat,
-                lng: defaultAddr.lng,
-                type: defaultAddr.type,
-                city: defaultAddr.city,
-                state: defaultAddr.state,
-                pincode: defaultAddr.pincode
-              });
-            } else if (localStorage.getItem('currentAddress')) {
+            // The location picked on Home (currentAddress) is what the customer is actively
+            // telling us "book for here right now" — it must win over a saved profile address,
+            // which is just whatever was on file from an earlier booking/signup and could be a
+            // different city entirely. Checking it first is what keeps this screen in sync with
+            // Home instead of silently reverting to a stale saved address underneath it.
+            if (localStorage.getItem('currentAddress')) {
               const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
@@ -383,6 +379,19 @@ const Checkout = () => {
                 city: '',
                 state: '',
                 pincode: pincodeMatch
+              });
+            } else if (response.user?.addresses?.length > 0) {
+              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              setAddress(defaultAddr.addressLine1);
+              setHouseNumber(defaultAddr.addressLine2 || '');
+              setAddressDetails({
+                address: defaultAddr.addressLine1,
+                lat: defaultAddr.lat,
+                lng: defaultAddr.lng,
+                type: defaultAddr.type,
+                city: defaultAddr.city,
+                state: defaultAddr.state,
+                pincode: defaultAddr.pincode
               });
             }
 

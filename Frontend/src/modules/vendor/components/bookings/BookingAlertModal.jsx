@@ -146,7 +146,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
   };
 
   return (
-    <div className="bg-white w-full sm:w-[320px] flex-none rounded-[2.5rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
+    // w-full used to overflow past the viewport here: it's a flex ITEM inside a
+    // no-explicit-width wrapper (`flex gap-4 m-auto`), which is itself inside the scrollable,
+    // px-8-padded carousel container below — "100%" had nothing reliable to resolve against, so
+    // the card (and its Accept/Decline buttons) could render wider than the screen with no
+    // visible way to scroll to them. Sizing directly off the viewport, minus that container's
+    // own horizontal padding, is what actually keeps it on-screen.
+    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2.5rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
       {/* Header Section */}
       <div className={`relative h-24 flex flex-col items-center justify-center transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-600 to-purple-700' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-600 to-indigo-700' : 'bg-gradient-to-br from-teal-600 to-emerald-700')}`}>
         <div className="absolute inset-0 opacity-10 pointer-events-none">

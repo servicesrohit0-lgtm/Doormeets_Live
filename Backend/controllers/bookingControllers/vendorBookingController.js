@@ -687,8 +687,18 @@ const acceptBooking = async (req, res) => {
 
       // Fallback to vendor stored location/address if live GPS not passed in request body
       if ((vLat === null || isNaN(vLat)) && vendorDoc) {
-        vLat = vendorDoc.location?.lat || vendorDoc.address?.lat || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[1] : null);
-        vLng = vendorDoc.location?.lng || vendorDoc.address?.lng || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[0] : null);
+        if (Array.isArray(vendorDoc.zoneLocations) && vendorDoc.zoneLocations.length > 0 && booking.zoneId) {
+          const bZoneIdStr = booking.zoneId.toString();
+          const matchedZLoc = vendorDoc.zoneLocations.find(zl => zl && zl.zoneId && (zl.zoneId.toString() === bZoneIdStr || (zl.zoneId._id && zl.zoneId._id.toString() === bZoneIdStr)));
+          if (matchedZLoc && Number.isFinite(matchedZLoc.lat) && Number.isFinite(matchedZLoc.lng)) {
+            vLat = matchedZLoc.lat;
+            vLng = matchedZLoc.lng;
+          }
+        }
+        if (vLat === null || isNaN(vLat)) {
+          vLat = vendorDoc.location?.lat || vendorDoc.address?.lat || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[1] : null);
+          vLng = vendorDoc.location?.lng || vendorDoc.address?.lng || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[0] : null);
+        }
       }
 
       const uLat = booking.address?.lat;

@@ -18,6 +18,7 @@ const getAllVendors = async (req, res) => {
       approvalStatus,
       isActive,
       categoryId,
+      bookingId,
       page = 1,
       limit = 20
     } = req.query;
@@ -45,6 +46,27 @@ const getAllVendors = async (req, res) => {
           ]
         }
       ];
+    }
+
+    // When the admin is picking someone to assign to a specific booking, only vendors who can
+    // actually do that booking should be listed — the same all-sub-categories rule auto-dispatch
+    // uses, so the list can never offer a vendor the assign endpoint would then reject.
+    if (bookingId) {
+      const booking = await Booking.findById(bookingId)
+        .select('requiredSubCategoryIds subCategoryId')
+        .lean();
+
+      if (booking) {
+        const subCategoryIds = (booking.requiredSubCategoryIds?.length > 0)
+          ? booking.requiredSubCategoryIds
+          : (booking.subCategoryId ? [booking.subCategoryId] : []);
+
+        const { buildSubCategoryCondition } = require('../../services/vendorMatchService');
+        const subCategoryCondition = await buildSubCategoryCondition(subCategoryIds);
+        if (subCategoryCondition) {
+          query.$and = [...(query.$and || []), subCategoryCondition];
+        }
+      }
     }
 
     // Search by name, email, phone, or business name
@@ -751,6 +773,75 @@ const deleteVendor = async (req, res) => {
   }
 };
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Bring a vendor's sub-category list back in line with the categories they actually hold.
+ *
+ * Two things go wrong without this, both of which decide whether a vendor receives work:
+ *
+ *  - Dropping a category used to leave its sub-categories behind. Harmless while sub-categories
+ *    were only a narrowing filter, but they are now an ALL-of requirement
+ *    (vendorMatchService.buildSubCategoryCondition), so the leftovers are dead weight that can
+ *    never match anything and make the admin screen lie about what the vendor covers.
+ *
+ *  - Adding a category granted nothing under it, so the vendor held a category they could not
+ *    receive a single booking for. A category with no sub-categories ticked is therefore read as
+ *    "all of them" — the same default vendor signup applies — since the alternative is a category
+ *    that silently does nothing. An admin narrowing a vendor ticks the specific ones instead.
+ *
+ * Categories may be stored as ObjectIds or as titles (see the Vendor model), so both are resolved.
+ */
+const reconcileVendorSubCategories = async (vendor) => {
+  const SubCategory = require('../../models/SubCategory');
+  const Category = require('../../models/Category');
+
+  const assignedCategories = [...new Set(
+    [...(vendor.service || []), ...(vendor.categories || [])].map(String).filter(Boolean)
+  )];
+
+  if (assignedCategories.length === 0) {
+    vendor.subCategories = [];
+    return;
+  }
+
+  const ids = assignedCategories.filter((v) => /^[0-9a-fA-F]{24}$/.test(v));
+  const titles = assignedCategories.filter((v) => !/^[0-9a-fA-F]{24}$/.test(v));
+
+  const categoryOr = [];
+  if (ids.length > 0) categoryOr.push({ _id: { $in: ids } });
+  if (titles.length > 0) {
+    categoryOr.push({ title: { $in: titles.map((t) => new RegExp(`^${escapeRegex(t.trim())}$`, 'i')) } });
+  }
+  if (categoryOr.length === 0) return;
+
+  const categoryDocs = await Category.find({ $or: categoryOr }).select('_id').lean();
+  if (categoryDocs.length === 0) return;
+
+  const subs = await SubCategory.find({ categoryId: { $in: categoryDocs.map((c) => c._id) } })
+    .select('_id categoryId title')
+    .lean();
+
+  const ticked = new Set((vendor.subCategories || []).map((s) => String(s).toLowerCase()));
+  const isTicked = (sub) =>
+    ticked.has(sub._id.toString().toLowerCase()) || ticked.has(String(sub.title).toLowerCase());
+
+  const byCategory = new Map();
+  subs.forEach((s) => {
+    const key = s.categoryId.toString();
+    if (!byCategory.has(key)) byCategory.set(key, []);
+    byCategory.get(key).push(s);
+  });
+
+  const resolved = [];
+  byCategory.forEach((list) => {
+    const picked = list.filter(isTicked);
+    (picked.length > 0 ? picked : list).forEach((s) => resolved.push(s._id.toString()));
+  });
+
+  vendor.subCategories = resolved;
+};
+
 /**
  * Update vendor (categories, status, and level)
  */
@@ -813,10 +904,19 @@ const updateVendor = async (req, res) => {
     
     if (service !== undefined) {
       vendor.service = Array.isArray(service) ? service : [service];
+      // `categories` is a legacy duplicate of `service` that vendor matching still reads
+      // (`$or: [{categories}, {service}]`). Only `service` was being written here, so removing a
+      // category from this screen left it behind on `categories` and the vendor kept receiving
+      // that category's bookings — the removal appeared to save and did nothing.
+      vendor.categories = vendor.service;
     }
 
     if (subCategories !== undefined) {
       vendor.subCategories = Array.isArray(subCategories) ? subCategories : [subCategories];
+    }
+
+    if (service !== undefined || subCategories !== undefined) {
+      await reconcileVendorSubCategories(vendor);
     }
 
     if (brands !== undefined) {

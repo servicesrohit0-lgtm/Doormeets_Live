@@ -107,6 +107,62 @@ const createBooking = async (req, res) => {
     const categoryId = service.categoryId || service.categoryIds?.[0];
     const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance').lean() : null;
 
+    // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
+    //
+    // A booking is one category's worth of work: checkout sends one card (one category) at a
+    // time, so a payload spanning two categories is a client bug and is rejected rather than
+    // silently dispatched to a vendor who only covers the first one.
+    //
+    // The sub-categories collected here become the booking's requiredSubCategoryIds — the vendor
+    // who receives it must be assigned all of them (see vendorMatchService.buildSubCategoryCondition).
+    // Resolved from the Service documents, never from the client, so a tampered or stale cart
+    // payload cannot widen the vendor pool.
+    let requiredSubCategoryIds = [];
+    let lineServiceMeta = [];
+    const lineServiceIds = Array.isArray(bookedItems)
+      ? Array.from(new Set(
+          bookedItems
+            .map((item) => {
+              const raw = item.serviceId;
+              if (!raw) return null;
+              return typeof raw === 'object' ? (raw._id || raw.id) : raw;
+            })
+            .filter(Boolean)
+            .map(String)
+        ))
+      : [];
+
+    if (lineServiceIds.length > 0) {
+      lineServiceMeta = await Service.find({ _id: { $in: lineServiceIds } })
+        .select('categoryId categoryIds subCategoryId title')
+        .lean();
+
+      const lineCategoryIds = new Set();
+      lineServiceMeta.forEach((svc) => {
+        const catId = svc.categoryId || svc.categoryIds?.[0];
+        if (catId) lineCategoryIds.add(catId.toString());
+        if (svc.subCategoryId) requiredSubCategoryIds.push(svc.subCategoryId.toString());
+      });
+
+      if (categoryId) lineCategoryIds.add(categoryId.toString());
+
+      if (lineCategoryIds.size > 1) {
+        return res.status(400).json({
+          success: false,
+          code: 'MIXED_CATEGORY_BOOKING',
+          message: 'A booking can only contain services from one category. Please book each category separately.'
+        });
+      }
+
+      requiredSubCategoryIds = Array.from(new Set(requiredSubCategoryIds));
+    }
+
+    // Older clients don't send per-line serviceIds; fall back to the primary service so those
+    // bookings keep matching exactly as they did before.
+    if (requiredSubCategoryIds.length === 0 && service.subCategoryId) {
+      requiredSubCategoryIds = [service.subCategoryId.toString()];
+    }
+
     // Calculate total value from booked items or fallback to service base price
     if (totalServiceValue === 0) {
       totalServiceValue = service.basePrice || 500;
@@ -261,6 +317,7 @@ const createBooking = async (req, res) => {
         categoryTitle: searchCategoryTitle,
         zone: resolvedBookingZone,
         brandName: targetBrandName,
+        requiredSubCategoryIds,
         isConsultation
       };
 
@@ -710,17 +767,33 @@ const createBooking = async (req, res) => {
     // PricingConfig row for vendor payout. Dropping it here doesn't just blank the display; a
     // variant-priced service silently falls through to the generic fallback payout instead of
     // the rate the customer's actual selection should have used.
-    const formattedBookedItems = (Array.isArray(bookedItems) && bookedItems.length > 0) ? bookedItems.map(item => ({
-      brandName: item.brandName || item.sectionTitle || item.brand || '', // Robust fallback
-      brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
-      card: item.card || item,
-      quantity: item.quantity || 1,
-      selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
-      // categoryTitle/category are display-only category labels the cart already carries per
-      // item (see buildCartItemData) — only used below to compute allServiceCategories, not
-      // stored on the item itself (bookedItems schema has no category field per line item).
-      _categoryLabel: item.categoryTitle || item.category || ''
-    })) : [];
+    const lineServiceMetaById = new Map(
+      (lineServiceMeta || []).map((svc) => [svc._id.toString(), svc])
+    );
+
+    const formattedBookedItems = (Array.isArray(bookedItems) && bookedItems.length > 0) ? bookedItems.map(item => {
+      const rawServiceId = item.serviceId
+        ? (typeof item.serviceId === 'object' ? (item.serviceId._id || item.serviceId.id) : item.serviceId)
+        : null;
+      const meta = rawServiceId ? lineServiceMetaById.get(String(rawServiceId)) : null;
+
+      return {
+        brandName: item.brandName || item.sectionTitle || item.brand || '', // Robust fallback
+        brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
+        card: item.card || item,
+        quantity: item.quantity || 1,
+        selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
+        // Resolved from the Service, not the client — this is what admin reassignment and
+        // re-broadcast re-derive vendor eligibility from.
+        serviceId: rawServiceId || null,
+        categoryId: meta?.categoryId || meta?.categoryIds?.[0] || null,
+        subCategoryId: meta?.subCategoryId || null,
+        // categoryTitle/category are display-only category labels the cart already carries per
+        // item (see buildCartItemData) — only used below to compute allServiceCategories, not
+        // stored on the item itself (bookedItems schema has no category field per line item).
+        _categoryLabel: item.categoryTitle || item.category || ''
+      };
+    }) : [];
 
     console.log('[CreateBooking] About to save with formatted items:', JSON.stringify(formattedBookedItems, null, 2));
 
@@ -808,6 +881,7 @@ const createBooking = async (req, res) => {
       serviceId,
       categoryId: finalCategory?._id || categoryId,
       subCategoryId: service.subCategoryId || null,
+      requiredSubCategoryIds,
       serviceName: service.title,
       serviceCategory: reqServiceCategory || finalCategory?.title || service.category || 'General',
       allServiceCategories,
@@ -1248,9 +1322,19 @@ const createBooking = async (req, res) => {
           console.error('[CreateBooking] Failed to create user notification:', usrNotifErr);
         }
 
-        // Clear cart — single atomic operation
-        await Cart.findOneAndUpdate({ userId }, { $set: { items: [] } });
-        console.log(`[CreateBooking][bg] Cart cleared for user ${userId}`);
+        // Remove only the lines this booking actually consumed. Checkout books one category at a
+        // time, so clearing the whole cart here would silently delete the customer's other
+        // categories the moment they booked the first one.
+        if (lineServiceIds.length > 0) {
+          await Cart.updateOne(
+            { userId },
+            { $pull: { items: { serviceId: { $in: lineServiceIds } } } }
+          );
+          console.log(`[CreateBooking][bg] Cleared ${lineServiceIds.length} booked line(s) from cart for user ${userId}`);
+        } else {
+          await Cart.findOneAndUpdate({ userId }, { $set: { items: [] } });
+          console.log(`[CreateBooking][bg] Cart cleared for user ${userId}`);
+        }
 
         // Send vendor notification if it was a direct booking (vendorId provided)
         if (vendorId) {

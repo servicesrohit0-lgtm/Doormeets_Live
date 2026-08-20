@@ -238,6 +238,10 @@ const BookingDetails = () => {
       if (categoryId) {
         params.categoryId = categoryId;
       }
+      // Scoping by booking makes the server drop vendors who don't cover every sub-service on
+      // this booking — the same rule auto-dispatch uses, so the list can't offer someone the
+      // assign call would then reject.
+      params.bookingId = id;
       const res = await adminVendorService.getAllVendors(params);
       if (res.success) {
         setVendors(res.data || []);
@@ -1013,7 +1017,9 @@ const BookingDetails = () => {
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
                     </div>
                   ) : nearbyVendors.length === 0 ? (
-                    <p className="text-xs text-gray-500 text-center py-12 italic">No vendors found in {bookingCity || 'same city'}.</p>
+                    <p className="text-xs text-gray-500 text-center py-12 italic px-4">
+                      No vendors in {bookingCity || 'same city'} cover every service in this booking.
+                    </p>
                   ) : (
                     nearbyVendors.map((vendor) => (
                       <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
@@ -1061,7 +1067,10 @@ const BookingDetails = () => {
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
                     </div>
                   ) : filteredVendors.length === 0 ? (
-                    <p className="text-xs text-gray-500 text-center py-12 italic">No vendors found.</p>
+                    <p className="text-xs text-gray-500 text-center py-12 italic px-4">
+                      No vendors cover every service in this booking. Only vendors assigned all of
+                      its sub-services can be assigned.
+                    </p>
                   ) : (
                     filteredVendors.map((vendor) => (
                       <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">

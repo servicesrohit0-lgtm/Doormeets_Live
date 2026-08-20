@@ -30,6 +30,22 @@ const toAssetUrl = (url) => {
   return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
 };
 
+/**
+ * Narrow the cart to the one category being checked out.
+ *
+ * Must resolve each item's category the same way the cart page groups them
+ * (`categoryTitle` first, then `category`) — matching on `category` alone silently dropped every
+ * line whose two labels differ, leaving the customer at an empty checkout.
+ */
+const filterItemsByCategory = (items, category) => {
+  if (!category) return items;
+  const target = category.toLowerCase().trim();
+  return items.filter((item) => {
+    const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+    return label === target;
+  });
+};
+
 const Checkout = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -371,15 +387,7 @@ const Checkout = () => {
             }
 
             // Set Cart Items
-            let items = response.cartItems || [];
-            console.log('[DEBUG] getCheckoutData items:', JSON.stringify(items, null, 2));
-            if (category) {
-              const normalizedCategory = category.toLowerCase().trim();
-              items = items.filter(item => {
-                const itemCat = (item.category || 'Other').toLowerCase().trim();
-                return itemCat === normalizedCategory;
-              });
-            }
+            let items = filterItemsByCategory(response.cartItems || [], category);
             setCartItems(items);
 
             // Fetch dynamic fields if there are items
@@ -440,15 +448,7 @@ const Checkout = () => {
       setLoading(true);
       const response = await cartService.getCart();
       if (response.success) {
-        let items = response.data || [];
-        if (category) {
-          const normalizedCategory = category.toLowerCase().trim();
-          items = items.filter(item => {
-            const itemCat = (item.category || 'Other').toLowerCase().trim();
-            return itemCat === normalizedCategory;
-          });
-        }
-        setCartItems(items);
+        setCartItems(filterItemsByCategory(response.data || [], category));
       } else {
         setCartItems([]);
       }
@@ -480,15 +480,7 @@ const Checkout = () => {
         // Reload cart and filter by category
         const cartResponse = await cartService.getCart();
         if (cartResponse.success) {
-          let items = cartResponse.data || [];
-          if (category) {
-            const normalizedCategory = category.toLowerCase().trim();
-            items = items.filter(item => {
-              const itemCat = (item.category || 'Other').toLowerCase().trim();
-              return itemCat === normalizedCategory;
-            });
-          }
-          setCartItems(items);
+          setCartItems(filterItemsByCategory(cartResponse.data || [], category));
         }
       } else {
         toast.error(response.message || 'Failed to update quantity');
@@ -551,6 +543,15 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // The server re-reads each line's Service to derive the sub-categories this booking
+        // needs, and dispatches only to vendors assigned all of them. Without a per-line
+        // serviceId it can only see the first item's sub-category and would offer the job to a
+        // vendor who covers just part of the card.
+        serviceId: typeof item.serviceId === 'object'
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId,
+        categoryId: item.categoryId || null,
+        categoryTitle: item.categoryTitle || item.category || '',
         // Which Service.variants[] entries this line includes (with per-variant quantity), so
         // the server pays out on the right Pricing Matrix row instead of guessing from the title.
         selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
@@ -922,6 +923,15 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // The server re-reads each line's Service to derive the sub-categories this booking
+        // needs, and dispatches only to vendors assigned all of them. Without a per-line
+        // serviceId it can only see the first item's sub-category and would offer the job to a
+        // vendor who covers just part of the card.
+        serviceId: typeof item.serviceId === 'object'
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId,
+        categoryId: item.categoryId || null,
+        categoryTitle: item.categoryTitle || item.category || '',
         // Which Service.variants[] entries this line includes (with per-variant quantity), so
         // the server pays out on the right Pricing Matrix row instead of guessing from the title.
         selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],

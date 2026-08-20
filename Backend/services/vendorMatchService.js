@@ -34,13 +34,11 @@ const zoneMatchCondition = (zoneId) => ({
 });
 
 /**
- * Sub-category and brand are NARROWING filters, not requirements. A vendor who has the
- * category assigned but left sub-categories (or brands) unselected is opting into all of
- * them — the same "empty = no restriction" convention this codebase uses for Category.zoneIds
- * and PromoCode.zoneIds.
+ * Brand stays a NARROWING filter: a vendor who has the category assigned but left brands
+ * unselected is opting into all of them — the same "empty = no restriction" convention this
+ * codebase uses for Category.zoneIds and PromoCode.zoneIds.
  *
- * Previously these were plain `{ $in: [...] }` requirements, so a vendor assigned a category
- * with no sub-categories ticked matched NOTHING and silently received zero bookings.
+ * Sub-category deliberately does NOT work this way — see buildSubCategoryCondition.
  */
 const unrestrictedOr = (field, values) => ({
   $or: [
@@ -49,6 +47,49 @@ const unrestrictedOr = (field, values) => ({
     { [field]: { $exists: false } }
   ]
 });
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * "This vendor is assigned EVERY sub-category the booking needs."
+ *
+ * A booking card holds every sub-service the customer picked out of one category (e.g. four
+ * Electrician sub-services in a single card). The vendor who receives it has to be able to do
+ * all four — a vendor assigned only two of them cannot fulfil the job, so they must not be
+ * offered it at all. That makes this an ALL-of requirement, not the any-of `$in` the other
+ * scopes use: each required sub-category contributes its own clause and they are $and-ed.
+ *
+ * Unlike brand, an EMPTY vendor.subCategories does not mean "all". A vendor with nothing ticked
+ * has no proven sub-category coverage, so they match nothing here. Sub-categories are assigned
+ * automatically at signup (every sub-category under the vendor's profession categories), so an
+ * empty array means an admin has explicitly cleared it.
+ *
+ * Vendor.subCategories is a [String] that legitimately holds either ObjectId strings or titles
+ * (see the model), so each clause accepts the id, the exact title, and a case-insensitive title
+ * match.
+ */
+const buildSubCategoryCondition = async (subCategoryIds) => {
+  const ids = Array.from(new Set(
+    (subCategoryIds || []).filter(Boolean).map((id) => id.toString())
+  ));
+  if (ids.length === 0) return null;
+
+  const SubCategory = require('../models/SubCategory');
+  const docs = await SubCategory.find({ _id: { $in: ids } }).select('title').lean();
+  const titleById = new Map(docs.map((d) => [d._id.toString(), d.title]));
+
+  const clauses = ids.map((id) => {
+    const values = [id];
+    const title = titleById.get(id);
+    if (title) {
+      values.push(title);
+      values.push(new RegExp(`^${escapeRegex(title.trim())}$`, 'i'));
+    }
+    return { subCategories: { $in: values } };
+  });
+
+  return clauses.length === 1 ? clauses[0] : { $and: clauses };
+};
 
 /**
  * The ordered eligibility conditions for a booking, each with a human label.
@@ -59,7 +100,7 @@ const unrestrictedOr = (field, values) => ({
  * a booking found nobody, that must be the first thing the log shows.
  */
 const buildEligibilityConditions = async ({
-  service, category, categoryTitle, zone, brandName
+  service, category, categoryTitle, zone, brandName, requiredSubCategoryIds
 }) => {
   const searchArray = [];
   if (categoryTitle) {
@@ -83,15 +124,16 @@ const buildEligibilityConditions = async ({
     }
   ];
 
-  if (service?.subCategoryId) {
-    const SubCategory = require('../models/SubCategory');
-    const subCatDoc = await SubCategory.findById(service.subCategoryId).select('title').lean();
-    const subCatSearch = [service.subCategoryId.toString()];
-    if (subCatDoc && subCatDoc.title) {
-      subCatSearch.push(subCatDoc.title);
-      subCatSearch.push(new RegExp(`^${subCatDoc.title.trim()}$`, 'i'));
-    }
-    conditions.push({ label: 'sub-category', condition: unrestrictedOr('subCategories', subCatSearch) });
+  // Every sub-category on the booking, not just the primary service's. requiredSubCategoryIds is
+  // resolved from each bookedItems line at booking creation; the service fallback keeps older
+  // bookings (and callers that only have a Service to hand) matching exactly as before.
+  const subCategoryIds = (Array.isArray(requiredSubCategoryIds) && requiredSubCategoryIds.length > 0)
+    ? requiredSubCategoryIds
+    : (service?.subCategoryId ? [service.subCategoryId] : []);
+
+  const subCategoryCondition = await buildSubCategoryCondition(subCategoryIds);
+  if (subCategoryCondition) {
+    conditions.push({ label: 'sub-category', condition: subCategoryCondition });
   }
 
   if (brandName) {
@@ -217,6 +259,8 @@ const formatZoneFunnel = (funnel, zoneName) => {
  * @param {string} [params.categoryTitle]    - fallback title when no Category doc
  * @param {Object} params.zone               - the resolved Zone doc (required)
  * @param {string} [params.brandName]        - comma-separated brand name(s)
+ * @param {Array}  [params.requiredSubCategoryIds] - every sub-category on the booking; the vendor
+ *                                            must be assigned ALL of them
  * @param {boolean} [params.isConsultation]
  * @returns {Promise<string[]>} de-duplicated vendor ids
  */
@@ -268,9 +312,75 @@ const findQualifiedVendorIds = async (params) => {
   return ids;
 };
 
+/**
+ * "Can THIS vendor serve THIS booking?" — the same category and sub-category rules
+ * findQualifiedVendorIds applies to auto-dispatch, asked about a single vendor.
+ *
+ * Admin manual assignment used to validate zone only, so an admin could hand a four-sub-service
+ * Electrician job to a vendor assigned just one of them — exactly the case auto-dispatch is
+ * careful to avoid. Reusing the same condition builders here means the two paths cannot drift.
+ *
+ * Zone is checked by the caller (it also has to check the acting admin's own zone scope, which
+ * is not a vendor-eligibility question).
+ *
+ * @returns {Promise<{eligible: boolean, reason?: string, missingSubCategories?: string[]}>}
+ */
+const checkVendorEligibilityForBooking = async (vendorId, booking) => {
+  const categorySearch = [];
+  if (booking.serviceCategory) {
+    categorySearch.push(new RegExp(`^${escapeRegex(String(booking.serviceCategory).trim())}$`, 'i'));
+  }
+  if (booking.categoryId) {
+    const catId = booking.categoryId._id || booking.categoryId;
+    categorySearch.push(catId.toString());
+    const groupCategories = await Category.find({
+      isGroupCategory: true,
+      mappedCategories: catId
+    }).select('_id').lean();
+    groupCategories.forEach((gc) => categorySearch.push(gc._id.toString()));
+  }
+
+  if (categorySearch.length > 0) {
+    const categoryMatch = await Vendor.exists({
+      _id: vendorId,
+      $or: [{ categories: { $in: categorySearch } }, { service: { $in: categorySearch } }]
+    });
+    if (!categoryMatch) {
+      return { eligible: false, reason: 'category' };
+    }
+  }
+
+  const subCategoryIds = (Array.isArray(booking.requiredSubCategoryIds) && booking.requiredSubCategoryIds.length > 0)
+    ? booking.requiredSubCategoryIds
+    : (booking.subCategoryId ? [booking.subCategoryId] : []);
+
+  const subCategoryCondition = await buildSubCategoryCondition(subCategoryIds);
+  if (subCategoryCondition) {
+    const subMatch = await Vendor.exists({ _id: vendorId, ...subCategoryCondition });
+    if (!subMatch) {
+      // Name the sub-services the vendor is missing so the admin sees why, rather than a flat
+      // "not eligible" they have to go cross-reference by hand.
+      const SubCategory = require('../models/SubCategory');
+      const [vendorDoc, subDocs] = await Promise.all([
+        Vendor.findById(vendorId).select('subCategories').lean(),
+        SubCategory.find({ _id: { $in: subCategoryIds } }).select('title').lean()
+      ]);
+      const assigned = new Set((vendorDoc?.subCategories || []).map((s) => String(s).toLowerCase()));
+      const missing = subDocs
+        .filter((d) => !assigned.has(d._id.toString().toLowerCase()) && !assigned.has(String(d.title).toLowerCase()))
+        .map((d) => d.title);
+      return { eligible: false, reason: 'sub-category', missingSubCategories: missing };
+    }
+  }
+
+  return { eligible: true };
+};
+
 module.exports = {
   findQualifiedVendorIds,
   zoneMatchCondition,
+  buildSubCategoryCondition,
+  checkVendorEligibilityForBooking,
   describeZoneFunnel,
   formatZoneFunnel
 };

@@ -6,7 +6,6 @@ import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import { publicCatalogService } from '../../../../services/catalogService';
 import { vendorAuthService } from '../../../../services/authService';
-import AddressSelectionModal from '../../../user/pages/Checkout/components/AddressSelectionModal';
 import { toast } from 'react-hot-toast';
 import { z } from "zod";
 import flutterBridge from '../../../../utils/flutterBridge';
@@ -17,7 +16,6 @@ const vendorProfileSchema = z.object({
   businessName: z.string().optional(),
   phone: z.string().regex(/^\+?[0-9]{10,13}$/, "Invalid phone number"),
   email: z.string().email("Invalid email address").optional().or(z.literal('')),
-  address: z.any().optional(),
   serviceCategories: z.any().optional(), // Relaxed validation for debugging
 });
 
@@ -37,7 +35,7 @@ const EditProfile = () => {
     businessName: '',
     phone: '',
     email: '',
-    address: '',
+    zoneName: null,
     serviceCategories: [], // Array for multiple selection
     profilePhoto: '', // URL
     aadharDocument: '', // URL
@@ -55,7 +53,6 @@ const EditProfile = () => {
   const [aadharFile, setAadharFile] = useState(null);
   const [otherDocFiles, setOtherDocFiles] = useState({ 1: null, 2: null, 3: null, 4: null });
   const [uploading, setUploading] = useState(false);
-  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
   // Load service categories from admin config (dynamic)
   const [categories, setCategories] = useState([]);
@@ -136,19 +133,11 @@ const EditProfile = () => {
         if (response.success && response.vendor) {
           const v = response.vendor;
 
-          let addressData = v.address;
-          if (typeof v.address === 'string') {
-            addressData = { fullAddress: v.address };
-          } else if (!v.address) {
-            addressData = {};
-          }
-
           setFormData({
             name: v.name || '',
             businessName: v.businessName || '',
             phone: v.phone || '',
             email: v.email || '',
-            address: addressData,
             zoneName: typeof v.zoneId === 'object' ? v.zoneId?.name : (v.zoneName || null),
             serviceCategories: Array.isArray(v.service) ? v.service : (v.service ? [v.service] : []),
             profilePhoto: v.profilePhoto || '',
@@ -171,19 +160,12 @@ const EditProfile = () => {
 
           if (Object.keys(storedData).length > 0) {
             // ... existing fallback logic ...
-            let addressData = storedData.address;
-            if (typeof storedData.address === 'string') {
-              addressData = { fullAddress: storedData.address };
-            } else if (!storedData.address) {
-              addressData = {};
-            }
-
             setFormData({
               name: storedData.name || '',
               businessName: storedData.businessName || '',
               phone: storedData.phone || '',
               email: storedData.email || '',
-              address: addressData,
+              zoneName: typeof storedData.zoneId === 'object' ? storedData.zoneId?.name : (storedData.zoneName || null),
               serviceCategory: storedData.service || storedData.serviceCategory || '',
               profilePhoto: storedData.profilePhoto || '',
               aadharDocument: storedData.aadharDocument || (storedData.aadhar && storedData.aadhar.document) || '',
@@ -200,40 +182,6 @@ const EditProfile = () => {
     };
     loadProfile();
   }, []);
-
-  const handleAddressSave = (houseNumber, location) => {
-    let city = '';
-    let state = '';
-    let pincode = '';
-    let addressLine2 = '';
-
-    // Parse Google Maps address components
-    if (location.components) {
-      location.components.forEach(comp => {
-        if (comp.types.includes('locality')) city = comp.long_name;
-        if (comp.types.includes('administrative_area_level_1')) state = comp.long_name;
-        if (comp.types.includes('postal_code')) pincode = comp.long_name;
-        if (comp.types.includes('sublocality')) addressLine2 = comp.long_name;
-      });
-    }
-
-    // Update FormData with structured address object
-    setFormData(prev => ({
-      ...prev,
-      address: {
-        ...(typeof prev.address === 'object' ? prev.address : {}),
-        fullAddress: location.address,
-        addressLine1: houseNumber, // House/Flat No
-        addressLine2: addressLine2, // Sublocality/Street
-        city: city,
-        state: state,
-        pincode: pincode,
-        lat: location.lat,
-        lng: location.lng
-      }
-    }));
-    setIsAddressModalOpen(false);
-  };
 
   // Upload file helper
   const uploadFile = async (file) => {
@@ -334,7 +282,6 @@ const EditProfile = () => {
       businessName: formData.businessName,
       phone: formData.phone,
       email: formData.email,
-      address: formData.address,
       serviceCategories: formData.serviceCategories,
     });
 
@@ -398,7 +345,6 @@ const EditProfile = () => {
       const payload = {
         name: formData.name,
         businessName: formData.businessName,
-        address: formData.address,
         serviceCategory: formData.serviceCategories,
         profilePhoto: photoUrl,
         aadharDocument: aadharUrl,
@@ -582,7 +528,8 @@ const EditProfile = () => {
             {errors.email && <p className="text-red-500 text-[11px] mt-1">{errors.email}</p>}
           </div>
 
-          {/* Address */}
+          {/* Operating Zone — address itself isn't shown/edited here; zone is admin-assigned,
+              not derived from a vendor-entered address (see ProfileDetails.jsx). */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
               <div
@@ -593,20 +540,8 @@ const EditProfile = () => {
               >
                 <FiMapPin className="w-4 h-4" style={{ color: themeColors.icon }} />
               </div>
-              <span>Address <span className="text-red-500">*</span></span>
+              <span>Operating Zone</span>
             </label>
-
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 mb-2">
-              <p className="text-sm font-medium text-gray-700">
-                {formData.address?.fullAddress ||
-                  (typeof formData.address === 'string' ? formData.address : '') ||
-                  `${formData.address?.addressLine1 || ''} ${formData.address?.city || ''}`
-                }
-              </p>
-              {!formData.address || (typeof formData.address === 'object' && !formData.address.fullAddress && !formData.address.addressLine1) ? (
-                <p className="text-xs text-gray-400 italic mt-1">No address set</p>
-              ) : null}
-            </div>
 
             <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -616,13 +551,11 @@ const EditProfile = () => {
                     Assigned Operating Zone: {formData.zoneName ? formData.zoneName : 'All Zones (Global)'}
                   </p>
                   <p className="text-[10.5px] text-purple-600 font-medium mt-0.5">
-                    Location & zone are managed by Admin and cannot be edited manually.
+                    Your operating zone is managed by Admin and cannot be edited manually.
                   </p>
                 </div>
               </div>
             </div>
-
-            {errors.address && <p className="text-red-500 text-sm mt-1">{errors.address}</p>}
           </div>
 
           {/* Service Category (Multi-Select) */}
@@ -830,22 +763,6 @@ const EditProfile = () => {
           </button>
         </div>
       </main>
-
-      <AddressSelectionModal
-        isOpen={isAddressModalOpen}
-        onClose={() => setIsAddressModalOpen(false)}
-        address={(typeof formData.address === 'object' ? formData.address?.fullAddress : formData.address) || ''}
-        houseNumber={(typeof formData.address === 'object' ? formData.address?.addressLine1 : '') || ''}
-        onHouseNumberChange={(val) => {
-          if (typeof formData.address === 'object') {
-            setFormData(prev => ({
-              ...prev,
-              address: { ...prev.address, addressLine1: val }
-            }));
-          }
-        }}
-        onSave={handleAddressSave}
-      />
 
       <BottomNav />
     </div>

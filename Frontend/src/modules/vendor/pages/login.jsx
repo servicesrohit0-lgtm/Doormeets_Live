@@ -212,7 +212,16 @@ const VendorLogin = () => {
           localStorage.setItem('vendorRefreshToken', response.refreshToken);
           localStorage.setItem('vendorData', JSON.stringify(response.vendor));
 
-          if (!response.vendor?.isSubscriptionActive) {
+          // approvalStatus can be 'approved' via an admin override while training was never
+          // completed (e.g. admin approved the vendor directly from the admin panel) — this
+          // check used to only look at approvalStatus, so that vendor would land straight on
+          // the dashboard/subscription screen and never see the training video/MCQ at all.
+          // VerificationPage.fetchStatus() already gates on training independently of
+          // approvalStatus; routing there instead of assuming "approved" means "done" is what
+          // actually gets them to it.
+          if (response.vendor?.trainingStatus !== 'completed') {
+            navigate('/vendor/verification', { replace: true });
+          } else if (!response.vendor?.isSubscriptionActive) {
             navigate('/vendor/subscription', { replace: true, state: { vendorId: response.vendor._id || response.vendor.id } });
             toast.success('Welcome Back! Please select your subscription plan.');
           } else {

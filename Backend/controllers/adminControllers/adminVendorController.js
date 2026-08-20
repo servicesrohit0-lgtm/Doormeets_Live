@@ -757,8 +757,14 @@ const deleteVendor = async (req, res) => {
       });
     }
 
-    // Super Admin deletes directly
-    await Vendor.findByIdAndDelete(id);
+    // Super Admin deletes directly — soft delete, not a hard delete: the Deleted Accounts
+    // Dashboard (admin/settings/deleted-accounts) reads Vendor.isDeleted to show the account
+    // plus its booking history, and lets an admin permanently purge it later. A hard delete here
+    // erased vendors with no trace and no way to review what they'd done before removal.
+    vendor.isDeleted = true;
+    vendor.deletedAt = new Date();
+    vendor.isActive = false;
+    await vendor.save();
 
     res.status(200).json({
       success: true,

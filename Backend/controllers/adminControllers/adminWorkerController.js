@@ -19,8 +19,9 @@ const getAllWorkers = async (req, res) => {
       limit = 20
     } = req.query;
 
-    // Build query
-    const query = {};
+    // Build query — exclude soft-deleted workers (see deleteWorker); they only surface in the
+    // Deleted Accounts Dashboard from here on.
+    const query = { isDeleted: { $ne: true } };
 
     // CITY ADMIN FILTER: Restrict workers to assigned cities only if user is CITY_ADMIN
     if (req.user && req.user.role === 'CITY_ADMIN') {
@@ -590,7 +591,14 @@ const deleteWorker = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const worker = await Worker.findByIdAndDelete(id);
+    // Soft delete — same reasoning as adminVendorController.deleteVendor: keeps the worker
+    // visible in the Deleted Accounts Dashboard with its booking history instead of a silent,
+    // unrecoverable hard delete.
+    const worker = await Worker.findByIdAndUpdate(id, {
+      isDeleted: true,
+      deletedAt: new Date(),
+      status: 'inactive'
+    });
 
     if (!worker) {
       return res.status(404).json({

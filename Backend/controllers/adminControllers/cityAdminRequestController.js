@@ -196,7 +196,14 @@ const approveRequest = async (req, res) => {
       const Vendor = require('../../models/Vendor');
       const vendorId = request.proposedData?.vendorId;
       if (vendorId) {
-        await Vendor.findByIdAndDelete(vendorId);
+        // Soft delete, matching adminVendorController.deleteVendor's direct-delete path — keeps
+        // the vendor (and its booking history) visible in the Deleted Accounts Dashboard instead
+        // of erasing it with no trace.
+        await Vendor.findByIdAndUpdate(vendorId, {
+          isDeleted: true,
+          deletedAt: new Date(),
+          isActive: false
+        });
       }
       modelName = 'Vendor';
       messageText = 'Request approved. Vendor deleted successfully.';

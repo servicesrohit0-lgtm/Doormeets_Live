@@ -2120,7 +2120,17 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         // for that one it genuinely is the intended, zone-independent price. This mirrors the
         // variant-pricing block below, which already filters out unpriced-for-zone variants
         // instead of falling back to a legacy field.
-        const anyPricingForService = await PricingConfig.exists({ serviceId, isActive: { $ne: false } });
+        // Base-level rows only (variantId: null) — matching the `pricing` lookup above. A
+        // service whose ONLY PricingConfig rows are variant-scoped (e.g. "With Casing" /
+        // "Without Casing", each independently priced) has no base price by design; it was
+        // wrongly caught here because .exists() matched those variant rows too, showing "not
+        // priced for your zone" even while the variant tiles below it displayed real prices for
+        // the same zone — the two blocks were disagreeing about whether this service is priced.
+        const anyPricingForService = await PricingConfig.exists({
+          serviceId,
+          isActive: { $ne: false },
+          $or: [{ variantId: null }, { variantId: { $exists: false } }]
+        });
         if (anyPricingForService) {
           resolvedService.basePrice = 0;
           resolvedService.pricePerMinute = 0;

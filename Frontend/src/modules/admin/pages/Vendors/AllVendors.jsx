@@ -24,6 +24,8 @@ const AllVendors = () => {
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
   const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '', lat: null, lng: null, locationAddress: '' });
+  const [togglingVendorId, setTogglingVendorId] = useState(null);
+  const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
   const navigate = useNavigate();
 
   // Load vendors from backend
@@ -238,6 +240,41 @@ const AllVendors = () => {
     } catch (error) {
       console.error('Error rejecting vendor:', error);
       toast.error('Failed to reject vendor. Please try again.');
+    }
+  };
+
+  const handleToggleActiveClick = (vendor) => {
+    setToggleConfirmVendor(vendor);
+  };
+
+  const handleToggleActiveConfirm = async () => {
+    if (!toggleConfirmVendor) return;
+    const vendor = toggleConfirmVendor;
+    const newActive = !vendor.isActive;
+
+    try {
+      setTogglingVendorId(vendor.id);
+      const response = await adminVendorService.toggleStatus(vendor.id, newActive);
+      if (response.success) {
+        setVendors(prev => prev.map(v =>
+          v.id === vendor.id
+            ? {
+                ...v,
+                isActive: newActive,
+                isOnline: newActive ? (response.data?.isOnline ?? v.isOnline) : false
+              }
+            : v
+        ));
+        toast.success(response.message || (newActive ? 'Vendor activated' : 'Vendor deactivated'));
+        setToggleConfirmVendor(null);
+      } else {
+        toast.error(response.message || 'Failed to update vendor status');
+      }
+    } catch (error) {
+      console.error('Error toggling vendor status:', error);
+      toast.error(error.response?.data?.message || 'Failed to update vendor status');
+    } finally {
+      setTogglingVendorId(null);
     }
   };
 
@@ -524,12 +561,23 @@ const AllVendors = () => {
                         <p className="text-[9px] text-gray-400 mt-1">{vendor.totalJobs || 0} Total Jobs</p>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.approvalStatus === 'approved' ? 'bg-green-50 text-green-700 border-green-100' :
-                          vendor.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700 border-red-100' :
-                          'bg-yellow-50 text-yellow-700 border-yellow-100'
-                          }`}>
-                          {vendor.approvalStatus === 'pending' ? 'Signup Only' : vendor.approvalStatus}
-                        </span>
+                        <div className="space-y-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.approvalStatus === 'approved' ? 'bg-green-50 text-green-700 border-green-100' :
+                            vendor.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700 border-red-100' :
+                            'bg-yellow-50 text-yellow-700 border-yellow-100'
+                            }`}>
+                            {vendor.approvalStatus === 'pending' ? 'Signup Only' : vendor.approvalStatus}
+                          </span>
+                          <div>
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${
+                              vendor.isActive !== false
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-gray-100 text-gray-600 border-gray-200'
+                            }`}>
+                              {vendor.isActive !== false ? 'Account Active' : 'Account Inactive'}
+                            </span>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
@@ -569,6 +617,26 @@ const AllVendors = () => {
                                 <FiX className="w-3.5 h-3.5" />
                               </button>
                             </>
+                          )}
+
+                          {/* Activate / Deactivate account */}
+                          {vendor.approvalStatus === 'approved' && (
+                            <button
+                              onClick={() => handleToggleActiveClick(vendor)}
+                              disabled={togglingVendorId === vendor.id}
+                              className={`p-1.5 rounded-lg transition-colors disabled:opacity-60 ${
+                                vendor.isActive !== false
+                                  ? 'text-orange-500 hover:bg-orange-50'
+                                  : 'text-green-600 hover:bg-green-50'
+                              }`}
+                              title={vendor.isActive !== false ? 'Deactivate vendor (force offline)' : 'Activate vendor'}
+                            >
+                              {togglingVendorId === vendor.id ? (
+                                <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <FiPower className="w-3.5 h-3.5" />
+                              )}
+                            </button>
                           )}
 
                           {/* Delete Vendor */}
@@ -999,6 +1067,61 @@ const AllVendors = () => {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Activate / Deactivate confirmation */}
+      <Modal
+        isOpen={!!toggleConfirmVendor}
+        onClose={() => !togglingVendorId && setToggleConfirmVendor(null)}
+        title={toggleConfirmVendor?.isActive !== false ? 'Deactivate Vendor' : 'Activate Vendor'}
+        size="sm"
+      >
+        {toggleConfirmVendor && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              {toggleConfirmVendor.isActive !== false ? (
+                <>
+                  Deactivate <span className="font-bold text-gray-900">{toggleConfirmVendor.name}</span>?
+                  They will be <span className="font-semibold text-red-600">forced offline</span> in their app immediately.
+                </>
+              ) : (
+                <>
+                  Activate <span className="font-bold text-gray-900">{toggleConfirmVendor.name}</span>?
+                  They will be able to go <span className="font-semibold text-green-600">online</span> in their app again.
+                </>
+              )}
+            </p>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setToggleConfirmVendor(null)}
+                disabled={!!togglingVendorId}
+                className="flex-1 px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleActiveConfirm}
+                disabled={!!togglingVendorId}
+                className={`flex-1 px-4 py-2.5 text-white rounded-xl font-semibold transition-colors disabled:opacity-60 flex items-center justify-center gap-2 ${
+                  toggleConfirmVendor.isActive !== false
+                    ? 'bg-orange-500 hover:bg-orange-600'
+                    : 'bg-green-600 hover:bg-green-700'
+                }`}
+              >
+                {togglingVendorId === toggleConfirmVendor.id ? (
+                  <>
+                    <FiLoader className="w-4 h-4 animate-spin" />
+                    Updating...
+                  </>
+                ) : (
+                  toggleConfirmVendor.isActive !== false ? 'Deactivate' : 'Activate'
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div >
   );

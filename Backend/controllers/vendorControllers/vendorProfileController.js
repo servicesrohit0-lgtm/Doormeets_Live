@@ -124,6 +124,7 @@ const getProfile = async (req, res) => {
         pan: vendor.pan || null,
         policeVerification: vendor.policeVerification || null,
         isOnline: vendor.isOnline || false,
+        isActive: vendor.isActive !== false,
         availability: vendor.availability || 'OFFLINE',
         level: vendor.level || 3,
         currentLevel: vendor.currentLevel || 'L3',
@@ -634,6 +635,14 @@ const updateStatus = async (req, res) => {
     const vendor = await Vendor.findById(vendorId);
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    if (!vendor.isActive) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Your account is inactive. Please contact support.'
+      });
     }
 
     const VendorOfflineRequest = require('../../models/VendorOfflineRequest');

@@ -270,6 +270,13 @@ exports.updateSettings = async (req, res, next) => {
       if (slotIntervalGap !== undefined) settings.slotIntervalGap = Number(slotIntervalGap);
 
       await settings.save();
+
+      if (slotsStartTime !== undefined || slotsEndTime !== undefined || slotIntervalGap !== undefined) {
+        try {
+          const { invalidateBookingSlotCache } = require('../../services/vendorOfflineService');
+          invalidateBookingSlotCache();
+        } catch (_) { /* non-critical */ }
+      }
     }
 
     // Propagate vendorCashLimit to all existing vendors if it was changed

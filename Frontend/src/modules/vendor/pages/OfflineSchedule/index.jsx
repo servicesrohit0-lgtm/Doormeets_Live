@@ -1,12 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FiCalendar, FiClock, FiAlertCircle,
-  FiRefreshCw, FiXCircle
+  FiRefreshCw, FiXCircle, FiPhone
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import Header from '../../components/layout/Header';
 import offlineRequestService from '../../services/offlineRequestService';
+import api from '../../../../services/api';
 import { vendorTheme as themeColors } from '../../../../theme';
 
 const STATUS_STYLE = {
@@ -30,31 +31,61 @@ export default function OfflineSchedule() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [data, setData] = useState({ requests: [], activeRequest: null, pendingCount: 0, today: '', minSelectableDate: '' });
+  const [data, setData] = useState({
+    requests: [],
+    activeRequest: null,
+    pendingCount: 0,
+    today: '',
+    minSelectableDate: '',
+    bookingSlots: [],
+    slotConfig: null
+  });
 
   const [type, setType] = useState('full_day');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('18:00');
+  const [startSlotIdx, setStartSlotIdx] = useState('');
+  const [endSlotIdx, setEndSlotIdx] = useState('');
   const [reason, setReason] = useState('');
+  const [supportPhone, setSupportPhone] = useState('');
 
+  const bookingSlots = data.bookingSlots || [];
   const minDate = data.minSelectableDate || '';
+
+  const endSlotOptions = useMemo(() => {
+    if (startSlotIdx === '') return bookingSlots;
+    const startIdx = parseInt(startSlotIdx, 10);
+    return bookingSlots.filter((_, idx) => idx >= startIdx);
+  }, [bookingSlots, startSlotIdx]);
+
+  useEffect(() => {
+    if (startSlotIdx === '' || endSlotIdx === '') return;
+    if (parseInt(endSlotIdx, 10) < parseInt(startSlotIdx, 10)) {
+      setEndSlotIdx(startSlotIdx);
+    }
+  }, [startSlotIdx, endSlotIdx]);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
       const res = await offlineRequestService.getAll();
       if (res.success) {
+        const slots = res.bookingSlots || [];
         setData({
           requests: res.requests || [],
           activeRequest: res.activeRequest || null,
           pendingCount: res.pendingCount || 0,
           today: res.today || '',
-          minSelectableDate: res.minSelectableDate || ''
+          minSelectableDate: res.minSelectableDate || '',
+          bookingSlots: slots,
+          slotConfig: res.slotConfig || null
         });
         setStartDate((prev) => prev || res.minSelectableDate || '');
         setEndDate((prev) => prev || res.minSelectableDate || '');
+        if (slots.length > 0) {
+          setStartSlotIdx((prev) => (prev !== '' ? prev : '0'));
+          setEndSlotIdx((prev) => (prev !== '' ? prev : String(Math.min(1, slots.length - 1))));
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load offline schedule');
@@ -68,14 +99,34 @@ export default function OfflineSchedule() {
   }, [load]);
 
   useEffect(() => {
+    api.get('/public/config').then((res) => {
+      const phone = res.data?.settings?.supportPhone || res.data?.data?.settings?.supportPhone;
+      if (phone) setSupportPhone(phone);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (type === 'hours' && startDate) setEndDate(startDate);
   }, [type, startDate]);
+
+  const selectedStartSlot = startSlotIdx !== '' ? bookingSlots[parseInt(startSlotIdx, 10)] : null;
+  const selectedEndSlot = endSlotIdx !== '' ? bookingSlots[parseInt(endSlotIdx, 10)] : null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!startDate || !endDate) {
       toast.error('Please select dates');
       return;
+    }
+    if (type === 'hours') {
+      if (!selectedStartSlot || !selectedEndSlot) {
+        toast.error('Please select start and end booking slots');
+        return;
+      }
+      if (parseInt(endSlotIdx, 10) < parseInt(startSlotIdx, 10)) {
+        toast.error('End slot cannot be before start slot');
+        return;
+      }
     }
     try {
       setSubmitting(true);
@@ -86,8 +137,8 @@ export default function OfflineSchedule() {
         reason: reason.trim()
       };
       if (type === 'hours') {
-        payload.startTime = startTime;
-        payload.endTime = endTime;
+        payload.startTime = selectedStartSlot.start;
+        payload.endTime = selectedEndSlot.end;
       }
       const res = await offlineRequestService.submit(payload);
       if (res.success) {
@@ -129,10 +180,34 @@ export default function OfflineSchedule() {
       <Header title="Schedule Offline" onBack={() => navigate(-1)} showOnlineToggle={false} />
 
       <div className="px-4 pt-20 space-y-5 max-w-lg mx-auto">
+        {/* Today cannot go offline — contact support */}
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <FiAlertCircle className="shrink-0 mt-0.5 text-amber-600 w-5 h-5" />
+            <div>
+              <p className="text-sm font-bold text-amber-900">Today ({data.today || '—'} IST) — offline not allowed</p>
+              <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                You cannot schedule yourself offline for today. For same-day offline, please contact support.
+              </p>
+              {supportPhone ? (
+                <a
+                  href={`tel:${supportPhone.replace(/\s/g, '')}`}
+                  className="inline-flex items-center gap-1.5 mt-2 text-xs font-bold text-amber-700 hover:text-amber-900"
+                >
+                  <FiPhone className="w-3.5 h-3.5" />
+                  Call Support: {supportPhone}
+                </a>
+              ) : (
+                <p className="text-xs font-bold text-amber-700 mt-2">Contact support via Help &amp; Support</p>
+              )}
+            </div>
+          </div>
+        </div>
+
         <div className="rounded-2xl border border-purple-100 bg-white p-4 shadow-sm">
           <p className="text-sm text-gray-600 leading-relaxed">
             You stay <span className="font-bold text-green-600">online</span> by default when you open the app.
-            To go offline, pick a <span className="font-semibold">future date</span> (not today). Admin must approve before it applies.
+            To go offline, pick a <span className="font-semibold">future date</span> (from tomorrow onwards). Admin must approve before it applies.
           </p>
           {inForcedOffline && (
             <p className="mt-3 text-sm font-semibold text-purple-700 flex items-start gap-2">
@@ -177,7 +252,7 @@ export default function OfflineSchedule() {
               className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
             />
             <p className="text-[10px] text-gray-400 mt-1">
-              Today ({data.today || '—'} IST) cannot be selected · earliest: {minDate || '—'}
+              Earliest selectable: {minDate || '—'} (tomorrow IST)
             </p>
           </div>
 
@@ -196,28 +271,67 @@ export default function OfflineSchedule() {
           )}
 
           {type === 'hours' && (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-gray-500 uppercase">Start time</label>
-                <input
-                  type="time"
-                  required
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-gray-500 uppercase">End time</label>
-                <input
-                  type="time"
-                  required
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
-                />
-              </div>
-            </div>
+            <>
+              {data.slotConfig && (
+                <p className="text-[10px] text-gray-500 bg-gray-50 rounded-lg px-3 py-2">
+                  Booking slots: {data.slotConfig.slotsStartTime} – {data.slotConfig.slotsEndTime}
+                  {' · '}{data.slotConfig.slotIntervalGap} min intervals
+                  {' '}(set by admin — updates automatically)
+                </p>
+              )}
+
+              {bookingSlots.length === 0 ? (
+                <p className="text-sm text-amber-600">No booking slots configured. Ask admin to set slots in Settings.</p>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase">Start slot</label>
+                    <select
+                      required
+                      value={startSlotIdx}
+                      onChange={(e) => setStartSlotIdx(e.target.value)}
+                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
+                    >
+                      {bookingSlots.map((slot, idx) => (
+                        <option key={`start-${slot.start}`} value={String(idx)}>
+                          {slot.displayRange}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase">End slot</label>
+                    <select
+                      required
+                      value={endSlotIdx}
+                      onChange={(e) => setEndSlotIdx(e.target.value)}
+                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
+                    >
+                      {endSlotOptions.map((slot) => {
+                        const idx = bookingSlots.indexOf(slot);
+                        return (
+                          <option key={`end-${slot.end}`} value={String(idx)}>
+                            {slot.displayRange}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      End slot must be same as or after start slot. You will be offline between the selected times.
+                    </p>
+                  </div>
+
+                  {selectedStartSlot && selectedEndSlot && (
+                    <div className="rounded-xl bg-purple-50 border border-purple-100 px-3 py-2 text-xs text-purple-800">
+                      <FiClock className="inline mr-1" />
+                      Offline window: <span className="font-bold">{selectedStartSlot.display}</span>
+                      {' → '}
+                      <span className="font-bold">{selectedEndSlot.displayRange.split(' - ')[1] || selectedEndSlot.end}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           <div>
@@ -234,7 +348,7 @@ export default function OfflineSchedule() {
 
           <button
             type="submit"
-            disabled={submitting || loading}
+            disabled={submitting || loading || (type === 'hours' && bookingSlots.length === 0)}
             className="w-full py-3 rounded-xl text-white font-bold text-sm disabled:opacity-60"
             style={{ backgroundColor: themeColors.button }}
           >

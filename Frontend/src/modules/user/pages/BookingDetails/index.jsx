@@ -1003,6 +1003,20 @@ const BookingDetails = () => {
                     );
                   })()}
                 </div>
+
+                {/* Instant booking arrival promise — mirrors the banner on BookingConfirmation,
+                    reading the same booking.timeSlot.end value reserved at checkout so the
+                    promise stays consistent everywhere it's shown. Hidden once the professional
+                    has actually reached/started, since "arrives within" no longer applies. */}
+                {booking.bookingType === 'instant' && booking.timeSlot?.end &&
+                  !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
+                    <div className="mx-3.5 md:mx-5 mb-3.5 md:mb-4 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
+                      <span className="text-yellow-500 text-sm">⚡</span>
+                      <p className="text-xs font-semibold text-yellow-700">
+                        Arrives within {booking.timeSlot.end}
+                      </p>
+                    </div>
+                )}
               </div>
             )}
 

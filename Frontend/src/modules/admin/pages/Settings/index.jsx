@@ -38,7 +38,6 @@ const AdminSettings = () => {
     bookingReminderMinutes: 60,
     isInstantBookingEnabled: true,
     instantBookingMarkup: 99,
-    instantBookingWaitTime: 45,
     instantBookingWindowHours: 4,
     showArrivalTime: true,
     slotsStartTime: '09:00 AM',
@@ -277,7 +276,6 @@ const AdminSettings = () => {
             bookingReminderMinutes: res.settings.bookingReminderMinutes !== undefined ? res.settings.bookingReminderMinutes : 60,
             isInstantBookingEnabled: res.settings.isInstantBookingEnabled !== undefined ? res.settings.isInstantBookingEnabled : true,
             instantBookingMarkup: res.settings.instantBookingMarkup !== undefined ? res.settings.instantBookingMarkup : 99,
-            instantBookingWaitTime: res.settings.instantBookingWaitTime !== undefined ? res.settings.instantBookingWaitTime : 45,
             instantBookingWindowHours: res.settings.instantBookingWindowHours !== undefined ? res.settings.instantBookingWindowHours : 4,
             showArrivalTime: res.settings.showArrivalTime !== undefined ? res.settings.showArrivalTime : true,
             slotsStartTime: res.settings.slotsStartTime || '09:00 AM',
@@ -1193,14 +1191,20 @@ const AdminSettings = () => {
                       slots for today — e.g. at 5 PM with this set to 4, today's slots only start
                       from 9 PM. Same value TimeSlotModal/Checkout already read as
                       instantBookingWindowHours; this control previously only existed on the
-                      separate /admin/bookings/instant page, which made it hard to find. */}
+                      separate /admin/bookings/instant page, which made it hard to find.
+                      This is also the ONE value that drives the "Arrives within X hours" promise
+                      shown to a customer who books Instant (Checkout, BookingConfirmation,
+                      BookingDetails), and the actual reserved booking window used downstream for
+                      vendor busy/conflict calculations — they all read this same setting so the
+                      promise and the reservation can never disagree. */}
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
                     <div>
-                      <p className="font-semibold text-gray-800">Same-Day Slot Buffer (Hours)</p>
+                      <p className="font-semibold text-gray-800">Booking Buffer (Hours)</p>
                       <p className="text-xs text-gray-500 mt-1">
-                        How many hours from now before a same-day time slot is shown to the
-                        customer. E.g. at 5 PM with 4 hours set, today's earliest visible slot is
-                        9 PM. Default: 4 hours.
+                        Controls two things: (1) how many hours from now before a same-day time
+                        slot is shown to the customer — e.g. at 5 PM with 4 hours set, today's
+                        earliest visible slot is 9 PM — and (2) the "Arrives within X hours"
+                        estimate + reserved window for Instant bookings. Default: 4 hours.
                       </p>
                     </div>
                     <div className="flex gap-2">
@@ -1220,46 +1224,6 @@ const AdminSettings = () => {
                             toast.success('Same-day slot buffer updated');
                           } catch {
                             toast.error('Failed to update slot buffer');
-                          }
-                        }}
-                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Drives BOTH the "Arrives in ~X mins" text shown to a customer picking
-                      Instant on checkout AND the actual booking window sent to the server (used
-                      downstream for vendor busy/conflict calculations) — Checkout/index.jsx used
-                      to hardcode that window to 45 mins regardless of this setting, so the two
-                      could disagree; both now read this same value, and until now there was no
-                      admin control for it at all — only instantBookingWindowHours (above) had one. */}
-                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
-                    <div>
-                      <p className="font-semibold text-gray-800">Instant Booking Arrival Estimate (Minutes)</p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Shown to the customer as "Arrives in ~X mins" when they choose Instant
-                        booking, and used as the actual reserved time window for that booking. Default: 45 minutes.
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="number"
-                        name="instantBookingWaitTime"
-                        value={financialSettings.instantBookingWaitTime ?? 45}
-                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, instantBookingWaitTime: Number(e.target.value) }))}
-                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
-                        min="5"
-                        step="5"
-                      />
-                      <button
-                        onClick={async () => {
-                          try {
-                            await updateSettings({ instantBookingWaitTime: financialSettings.instantBookingWaitTime });
-                            toast.success('Instant booking arrival estimate updated');
-                          } catch {
-                            toast.error('Failed to update arrival estimate');
                           }
                         }}
                         className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"

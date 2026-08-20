@@ -17,6 +17,7 @@ import {
   FiXCircle
 } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
+import { userAuthService } from '../../../../services/authService';
 import NotificationBell from '../../components/common/NotificationBell';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
 
@@ -98,6 +99,13 @@ const BookingConfirmation = () => {
   const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(!location.state?.noVendorsFound); // Respect passed state
   const [confirmDialog, setConfirmDialog] = useState(false);
+  const [showArrivalTime, setShowArrivalTime] = useState(true);
+
+  useEffect(() => {
+    userAuthService.getCheckoutData()
+      .then((response) => setShowArrivalTime(response?.settings?.showArrivalTime ?? true))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const loadBooking = async () => {
@@ -269,6 +277,18 @@ const BookingConfirmation = () => {
         </header>
 
         <main className="px-4 py-6">
+          {/* Instant booking arrival promise — driven by admin's instantBookingWindowHours
+              ("Booking Buffer") value baked into this exact booking's timeSlot.end at checkout,
+              gated by the admin's showArrivalTime toggle (InstantBookingSettings). */}
+          {booking?.bookingType === 'instant' && showArrivalTime && booking?.timeSlot?.end && (
+            <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-xl px-4 py-3 mb-4">
+              <span className="text-yellow-500 text-lg">⚡</span>
+              <p className="text-sm font-semibold text-yellow-700">
+                Your professional will arrive within {booking.timeSlot.end}
+              </p>
+            </div>
+          )}
+
           {/* Searching Animation - Show at top when searching for vendor */}
           {isSearching && (
             <div className="bg-white rounded-2xl shadow-md border border-gray-100 mb-4 overflow-hidden">

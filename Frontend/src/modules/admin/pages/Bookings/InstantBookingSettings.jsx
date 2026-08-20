@@ -11,8 +11,6 @@ const InstantBookingSettings = () => {
     isInstantBookingEnabled: true,
     instantBookingMarkup: 99,
     instantBookingVendorShare: 50,
-    instantBookingWaitTime: 45,
-    instantBookingWindowHours: 4,
     showArrivalTime: true
   });
 
@@ -25,8 +23,6 @@ const InstantBookingSettings = () => {
             isInstantBookingEnabled: res.settings.isInstantBookingEnabled !== undefined ? res.settings.isInstantBookingEnabled : true,
             instantBookingMarkup: res.settings.instantBookingMarkup !== undefined ? res.settings.instantBookingMarkup : 99,
             instantBookingVendorShare: res.settings.instantBookingVendorShare !== undefined ? res.settings.instantBookingVendorShare : 50,
-            instantBookingWaitTime: res.settings.instantBookingWaitTime !== undefined ? res.settings.instantBookingWaitTime : 45,
-            instantBookingWindowHours: res.settings.instantBookingWindowHours !== undefined ? res.settings.instantBookingWindowHours : 4,
             showArrivalTime: res.settings.showArrivalTime !== undefined ? res.settings.showArrivalTime : true
           });
         }
@@ -155,67 +151,25 @@ const InstantBookingSettings = () => {
               </div>
             </div>
 
-            {/* Wait Time with User Visibility Toggle */}
-            <div className="p-4 bg-gray-50 rounded-xl border border-gray-200/50 space-y-4">
+            {/* Show Arrival Time Toggle — the actual hours value now lives in
+                Settings → System Preferences → Booking Buffer (Hours), which drives both this
+                estimate and the Instant slot window; it's edited only there to avoid two admin
+                screens disagreeing on the same setting. */}
+            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-200/50">
               <div>
-                <p className="font-semibold text-gray-800">Estimated Arrival Wait Time (Minutes)</p>
-                <p className="text-xs text-gray-500 mt-1">Average wait time displayed to the user (e.g. 45 mins)</p>
+                <p className="text-sm font-semibold text-gray-700">Show Arrival Time to Customer</p>
+                <p className="text-[10px] text-gray-400 mt-1">
+                  Displays "Arrives within X hours" on checkout and booking screens. The number of
+                  hours is set in Settings → System Preferences → Booking Buffer (Hours).
+                </p>
               </div>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  value={config.instantBookingWaitTime}
-                  onChange={(e) => setConfig(prev => ({ ...prev, instantBookingWaitTime: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-yellow-500 bg-white"
-                  min="5"
-                />
-                <button
-                  onClick={() => handleSave('instantBookingWaitTime', config.instantBookingWaitTime)}
-                  disabled={saving['instantBookingWaitTime']}
-                  className="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
-                >
-                  {saving['instantBookingWaitTime'] ? 'Saving...' : 'Save'}
-                </button>
-              </div>
-
-              {/* Show/Hide Toggle */}
-              <div className="flex items-center justify-between pt-3 border-t border-gray-200/50">
-                <div>
-                  <p className="text-xs font-semibold text-gray-700">Show Arrival Time to Customer</p>
-                  <p className="text-[10px] text-gray-400">Display wait time estimation on user checkout screen</p>
-                </div>
-                <button
-                  onClick={() => handleToggle('showArrivalTime')}
-                  disabled={saving['showArrivalTime']}
-                  className={`relative w-10 h-6 rounded-full transition-all duration-300 ${config.showArrivalTime ? 'bg-yellow-500' : 'bg-gray-200'}`}
-                >
-                  <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${config.showArrivalTime ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-              </div>
-            </div>
-
-            {/* Instant Window hours */}
-            <div className="p-4 bg-gray-50 rounded-xl border border-gray-200/50 space-y-3">
-              <div>
-                <p className="font-semibold text-gray-800">Instant Window Buffer (Hours)</p>
-                <p className="text-xs text-gray-500 mt-1">Slots within this hour buffer from current time count as instant</p>
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  value={config.instantBookingWindowHours}
-                  onChange={(e) => setConfig(prev => ({ ...prev, instantBookingWindowHours: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-yellow-500 bg-white"
-                  min="1"
-                />
-                <button
-                  onClick={() => handleSave('instantBookingWindowHours', config.instantBookingWindowHours)}
-                  disabled={saving['instantBookingWindowHours']}
-                  className="px-4 py-2 bg-yellow-500 hover:bg-yellow-600 disabled:opacity-50 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap"
-                >
-                  {saving['instantBookingWindowHours'] ? 'Saving...' : 'Save'}
-                </button>
-              </div>
+              <button
+                onClick={() => handleToggle('showArrivalTime')}
+                disabled={saving['showArrivalTime']}
+                className={`relative w-10 h-6 rounded-full shrink-0 ml-4 transition-all duration-300 ${config.showArrivalTime ? 'bg-yellow-500' : 'bg-gray-200'}`}
+              >
+                <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${config.showArrivalTime ? 'translate-x-4' : 'translate-x-0'}`} />
+              </button>
             </div>
 
           </div>

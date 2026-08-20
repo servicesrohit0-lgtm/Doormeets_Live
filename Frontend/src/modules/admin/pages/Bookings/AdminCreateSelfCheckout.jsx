@@ -51,7 +51,6 @@ export default function AdminCreateSelfCheckout() {
 
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
-  const [instantBookingWaitTime, setInstantBookingWaitTime] = useState(45);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
   const [showArrivalTime, setShowArrivalTime] = useState(true);
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
@@ -82,7 +81,6 @@ export default function AdminCreateSelfCheckout() {
         const s = res.settings;
         setIsInstantBookingEnabled(s.isInstantBookingEnabled !== false);
         setInstantBookingMarkup(s.instantBookingMarkup ?? 99);
-        setInstantBookingWaitTime(s.instantBookingWaitTime ?? 45);
         setInstantBookingWindowHours(s.instantBookingWindowHours ?? 4);
         setShowArrivalTime(s.showArrivalTime !== false);
         setSlotsStartTime(s.slotsStartTime || '09:00 AM');
@@ -461,7 +459,7 @@ export default function AdminCreateSelfCheckout() {
         scheduledDate: scheduledDateIso,
         scheduledTime: isInstant ? 'ASAP' : draft.scheduledTime.trim(),
         timeSlot: isInstant
-          ? { start: 'Now', end: `${instantBookingWaitTime} mins` }
+          ? { start: 'Now', end: `${instantBookingWindowHours > 0 ? instantBookingWindowHours : 4} hour${(instantBookingWindowHours > 0 ? instantBookingWindowHours : 4) === 1 ? '' : 's'}` }
           : {
               start: draft.timeSlotStart.trim(),
               end: draft.timeSlotEnd.trim()
@@ -770,7 +768,7 @@ export default function AdminCreateSelfCheckout() {
 
           {bookingType === 'instant' && isInstantBookingEnabled ? (
             <p className="text-sm text-yellow-800 bg-yellow-50 border border-yellow-100 rounded-xl px-4 py-3">
-              Priority service{showArrivalTime ? ` — arrives in ~${instantBookingWaitTime} mins` : ''}.
+              Priority service{showArrivalTime ? ` — arrives within ${instantBookingWindowHours > 0 ? instantBookingWindowHours : 4} hour${(instantBookingWindowHours > 0 ? instantBookingWindowHours : 4) === 1 ? '' : 's'}` : ''}.
               {instantBookingMarkup > 0 ? ` +₹${instantBookingMarkup} surcharge.` : ''}
             </p>
           ) : (

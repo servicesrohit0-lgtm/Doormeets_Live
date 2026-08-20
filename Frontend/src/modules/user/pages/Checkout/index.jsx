@@ -99,9 +99,8 @@ const Checkout = () => {
   const [maxWalletUsagePercentage, setMaxWalletUsagePercentage] = useState(30);
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
-  const [instantBookingWaitTime, setInstantBookingWaitTime] = useState(45);
-  const [showArrivalTime, setShowArrivalTime] = useState(true);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
+  const [showArrivalTime, setShowArrivalTime] = useState(true);
   const [codAdvancePercentage, setCodAdvancePercentage] = useState(0);
   const [maxSearchTimeMinutes, setMaxSearchTimeMinutes] = useState(1); // From admin settings (1 min default)
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
@@ -271,9 +270,8 @@ const Checkout = () => {
               setBookingType('scheduled');
             }
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
-            setInstantBookingWaitTime(response.settings?.instantBookingWaitTime ?? 45);
-            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
+            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setCodAdvancePercentage(response.settings?.codAdvancePercentage || 0);
             // waveDuration is in seconds (e.g. 60 = 1 min); convert to minutes for frontend countdown
             setMaxSearchTimeMinutes(Math.max(1, Math.round((response.settings?.waveDuration || 60) / 60)));
@@ -331,9 +329,8 @@ const Checkout = () => {
               setBookingType('scheduled');
             }
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
-            setInstantBookingWaitTime(response.settings?.instantBookingWaitTime ?? 45);
-            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
+            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setCodAdvancePercentage(response.settings?.codAdvancePercentage || 0);
             // waveDuration is in seconds (e.g. 60 = 1 min); convert to minutes for frontend countdown
             setMaxSearchTimeMinutes(Math.max(1, Math.round((response.settings?.waveDuration || 60) / 60)));
@@ -582,13 +579,12 @@ const Checkout = () => {
         const now = new Date();
         finalDate = now;
         finalTime = "ASAP";
-        // Was hardcoded "45 mins" regardless of admin's instantBookingWaitTime setting — the
-        // customer-facing "Arrives in ~X mins" text already read that setting correctly, but the
-        // ACTUAL booking window sent to the server (used downstream for vendor busy/conflict
-        // calculations — see slotAvailabilityService.parseDurationMinutes) stayed at 45 no matter
-        // what admin configured, so the reserved window and the promise shown to the customer
-        // could disagree.
-        finalTimeSlot = { start: "Now", end: `${instantBookingWaitTime} mins` };
+        // The "arrives within" promise shown to the customer (Checkout, BookingConfirmation,
+        // BookingDetails) and the actual reserved window used downstream for vendor busy/conflict
+        // calculations (slotAvailabilityService.parseDurationMinutes) both read this same value,
+        // so admin's one buffer-hours knob is the single source of truth for both.
+        const bufferHrs = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+        finalTimeSlot = { start: "Now", end: `${bufferHrs} hour${bufferHrs === 1 ? '' : 's'}` };
       }
       const dynamicFieldsPayload = Object.keys(dynamicAnswers).map(key => {
         const field = dynamicFieldsConfig.find(f => f.name === key);
@@ -906,9 +902,9 @@ const Checkout = () => {
       if (bookingType === 'instant') {
         finalDate = new Date();
         finalTimeDisplay = "ASAP";
-        // See the other bookingType === 'instant' branch above — must stay in sync with admin's
-        // instantBookingWaitTime instead of a hardcoded 45.
-        timeSlotObj = { start: "Now", end: `${instantBookingWaitTime} mins` };
+        // See the other bookingType === 'instant' branch above — driven by instantBookingWindowHours.
+        const bufferHrs2 = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+        timeSlotObj = { start: "Now", end: `${bufferHrs2} hour${bufferHrs2 === 1 ? '' : 's'}` };
       } else {
         finalTimeDisplay = getTimeSlots().find(slot => slot.value === selectedTime)?.display || selectedTime;
       }
@@ -1691,6 +1687,8 @@ const Checkout = () => {
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
   const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
+  const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+  const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
   const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge);
   const pointsNeeded = Math.ceil(netBeforeLoyalty / loyaltyRedemptionRate);
   const maxLoyaltyRedeemable = Math.min(loyaltyPoints, pointsNeeded);
@@ -2615,7 +2613,7 @@ const Checkout = () => {
             )}
             {bookingType === 'instant' && isInstantBookingEnabled && (
               <p className="text-[10px] text-center text-yellow-700 font-medium mt-1 mb-1">
-                ⚡ Priority Service{showArrivalTime ? `: Arrives in ~${instantBookingWaitTime} mins` : ''} · +₹{instantBookingMarkup}
+                ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup}
               </p>
             )}
 
@@ -2881,7 +2879,7 @@ const Checkout = () => {
           )}
           {bookingType === 'instant' && isInstantBookingEnabled && (
             <p className="text-xs text-center text-yellow-700 font-medium mt-1 mb-1">
-              ⚡ Priority Service{showArrivalTime ? `: Professional arrives in ~${instantBookingWaitTime} mins` : ''} · +₹{instantBookingMarkup} surcharge
+              ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup} surcharge
             </p>
           )}
         </div>

@@ -464,6 +464,42 @@ const acceptBooking = async (req, res) => {
       });
     }
 
+    // Minimum Wallet Balance Check — MUST run before the atomic claim below. It used to run
+    // after: the claim already set vendorId/status on the booking, and this check's 400 reply on
+    // insufficient balance never rolled that back. So a vendor without enough credits silently
+    // "claimed" the booking on their way to being rejected — every other vendor who still had
+    // the pop-up open then got "already accepted by another vendor" on a job nobody had actually
+    // accepted. Checking here, before anything touches the booking, means a failed check never
+    // claims it, and the job stays open for the next vendor to accept.
+    const Vendor = require('../../models/Vendor');
+    const Category = require('../../models/Category');
+    const vendorDoc = await Vendor.findById(vendorId);
+    if (!vendorDoc) {
+      return res.status(404).json({ success: false, message: 'Vendor profile not found.' });
+    }
+
+    let minWalletBalanceRs = 0;
+    try {
+      const categoryDoc = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
+      if (categoryDoc && categoryDoc.minWalletBalance > 0) {
+        minWalletBalanceRs = categoryDoc.minWalletBalance;
+      }
+    } catch (err) {
+      console.error('Error fetching category minWalletBalance:', err);
+    }
+
+    const vendorCredits = vendorDoc.wallet?.credits || 0;
+
+    if (minWalletBalanceRs > 0) {
+      const requiredMinCredits = minWalletBalanceRs / 10;
+      if (vendorCredits < requiredMinCredits) {
+        return res.status(400).json({
+          success: false,
+          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
+        });
+      }
+    }
+
     // Atomically claim this booking RIGHT NOW — this single DB-level compare-and-swap is what
     // actually decides who wins when a broadcast wave notifies many vendors at once (e.g. 20
     // vendors get the pop-up simultaneously) and more than one taps Accept within the same
@@ -588,39 +624,11 @@ const acceptBooking = async (req, res) => {
       calculatedVendorShare = parseFloat((calculatedVendorShare + vendorInstantMarkupShare).toFixed(2));
     }
 
-    // Minimum Wallet Balance & Lead Deduction (Credits System)
-    const Vendor = require('../../models/Vendor');
-    const Category = require('../../models/Category');
-    const vendorDoc = await Vendor.findById(vendorId);
-    if (!vendorDoc) {
-      return res.status(404).json({ success: false, message: 'Vendor profile not found.' });
-    }
+    // Lead Deduction (Credits System) — the minimum-balance check itself now runs before the
+    // atomic claim below (see comment there); vendorDoc/minWalletBalanceRs/vendorCredits are
+    // already in scope from that earlier check.
 
-    // 1. Minimum Wallet Balance Check
-    let minWalletBalanceRs = 0;
-    try {
-      const categoryDoc = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
-      if (categoryDoc && categoryDoc.minWalletBalance > 0) {
-        minWalletBalanceRs = categoryDoc.minWalletBalance;
-      }
-    } catch (err) {
-      console.error('Error fetching category minWalletBalance:', err);
-    }
-
-    const vendorCredits = vendorDoc.wallet?.credits || 0;
-    
-    // Check if vendor has minimum required balance to accept
-    if (minWalletBalanceRs > 0) {
-      const requiredMinCredits = minWalletBalanceRs / 10;
-      if (vendorCredits < requiredMinCredits) {
-        return res.status(400).json({
-          success: false,
-          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
-        });
-      }
-    }
-
-    // 2. Deduction Logic (Capped at minWalletBalance) — summed across every booked item, not
+    // Deduction Logic (Capped at minWalletBalance) — summed across every booked item, not
     // just the first one. A booking with 2 packages (₹10 + ₹35 acceptance fee each) must charge
     // ₹45 (4.5 credits) total, not just the first package's ₹10 (1 credit).
     let acceptanceFee = 0;
@@ -664,7 +672,16 @@ const acceptBooking = async (req, res) => {
 
     if (requiredCreditsToDeduct > 0) {
       if (vendorCredits < requiredCreditsToDeduct) {
-        // Fallback check just in case, though minWalletBalance check usually covers this
+        // Fallback check — the minWalletBalance check above usually covers this, but a
+        // package/variant-specific acceptance fee can exceed a vendor's balance even when the
+        // category itself has no minWalletBalance set (so that earlier check never ran). This
+        // runs after the atomic claim, so — same reasoning as that check — a failure here must
+        // release the claim, or the booking is left permanently stuck on a vendor who was just
+        // told they can't afford it, invisible to every other vendor it was broadcast to.
+        await Booking.updateOne(
+          { _id: id },
+          { $set: { vendorId: claimResult.vendorId, status: claimResult.status } }
+        );
         return res.status(400).json({
           success: false,
           message: `Insufficient balance. You need ${requiredCreditsToDeduct} Credits to accept this lead.`

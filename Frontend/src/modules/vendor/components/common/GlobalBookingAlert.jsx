@@ -89,7 +89,13 @@ export default function GlobalBookingAlert() {
               const existingIds = new Set(pendingJobs.map(j => String(j.id || j._id)));
               let updated = false;
               serverJobs.forEach(sj => {
-                if (!existingIds.has(String(sj.id))) {
+                // A booking this vendor already declined stays 'searching' on the server —
+                // correctly, so it can still reach other vendors — but that meant this same
+                // poll kept re-adding it straight back into THIS vendor's own popup every 5s,
+                // since declining only cleared it from pendingJobs, which this loop is the one
+                // repopulating. ignoredBookingIds is the vendor's own explicit "I'm done with
+                // this one" list (set in handleRemoveBooking) and must be checked here too.
+                if (!existingIds.has(String(sj.id)) && !ignoredBookingIds.current.has(String(sj.id))) {
                   pendingJobs.unshift(sj);
                   updated = true;
                 }

@@ -38,10 +38,15 @@ const MCQTest = ({ onComplete = null }) => {
       setLoading(true);
       const res = await getTestQuestions();
       if (!res.success) throw new Error(res.message);
-      setQuestions(res.data || []);
-      // Use admin-configured time limit from backend (in minutes), convert to seconds
-      const timeLimitSecs = (res.timeLimitMinutes || 30) * 60;
-      setTimeLeft(timeLimitSecs);
+      const loadedQuestions = res.data || [];
+      setQuestions(loadedQuestions);
+      // Only start the countdown once there's actually something to answer — starting it against
+      // zero questions used to run the timer down to 00:00 and auto-fire handleSubmit with an
+      // empty answers array, which the backend rejects, on a loop.
+      if (loadedQuestions.length > 0) {
+        const timeLimitSecs = (res.timeLimitMinutes || 30) * 60;
+        setTimeLeft(timeLimitSecs);
+      }
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Failed to load test';
       toast.error(msg);
@@ -56,6 +61,7 @@ const MCQTest = ({ onComplete = null }) => {
   };
 
   const handleSubmit = useCallback(async () => {
+    if (questions.length === 0) return; // nothing to submit — see the empty-state screen below
     const answeredCount = Object.keys(answers).length;
     if (answeredCount < questions.length) {
       const unanswered = questions.length - answeredCount;
@@ -108,6 +114,32 @@ const MCQTest = ({ onComplete = null }) => {
         <div className="text-center">
           <div className={`w-14 h-14 border-4 border-t-transparent rounded-full animate-spin mx-auto mb-4 ${isEmbedded ? 'border-[#9634f7]' : 'border-purple-400'}`} />
           <p className={`text-base font-medium ${isEmbedded ? 'text-gray-600' : 'text-white'}`}>Preparing your test...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── No certification questions configured yet ───
+  // Distinct from checkpoint questions (linked to a specific video) — this pool needs its own
+  // unlinked questions (TrainingQuestion.videoId: null) or there's nothing to certify against.
+  if (questions.length === 0) {
+    const message = 'No certification test questions are available yet. Please contact admin.';
+    return isEmbedded ? (
+      <div className="bg-white rounded-2xl shadow-xl border border-gray-100 p-8 text-center">
+        <FiAlertCircle className="text-amber-500 mx-auto mb-3" size={32} />
+        <p className="text-gray-700 font-semibold">{message}</p>
+      </div>
+    ) : (
+      <div className="min-h-screen flex items-center justify-center px-4" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
+        <div className="max-w-md w-full bg-white/10 backdrop-blur-sm border border-white/20 rounded-3xl p-8 text-center">
+          <FiAlertCircle className="text-amber-400 mx-auto mb-4" size={36} />
+          <p className="text-white font-semibold mb-6">{message}</p>
+          <button
+            onClick={() => navigate('/vendor/training')}
+            className="w-full py-3 rounded-2xl font-bold text-white bg-white/10 border border-white/20 hover:bg-white/20 transition-all"
+          >
+            ← Back to Training
+          </button>
         </div>
       </div>
     );

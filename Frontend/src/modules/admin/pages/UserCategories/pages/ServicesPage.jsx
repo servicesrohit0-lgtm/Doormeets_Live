@@ -813,8 +813,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     templateType: '',
     allCities: true,
     cityIds: [],
-    rating: 4.5,
-    reviewCount: '1.2k'
+    rating: '',
+    reviewCount: ''
   });
 
   const handleImageUpload = async (e) => {
@@ -993,8 +993,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
         templateType: '',
         allCities: !srv.cityIds || srv.cityIds.length === 0,
         cityIds: srv.cityIds ? srv.cityIds.map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))) : [],
-        rating: srv.rating || 4.5,
-        reviewCount: srv.reviewCount || '1.2k'
+        rating: srv.rating || '',
+        reviewCount: srv.reviewCount || ''
       });
       // Derive serviceType from category template to make sure it is accurate
       const srvCatId = srv.categoryId?._id || srv.categoryId || '';

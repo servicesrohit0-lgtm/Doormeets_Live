@@ -111,6 +111,9 @@ const Header = memo(({
       if (code === 'OFFLINE_WINDOW_ACTIVE') {
         toast.error(error.response?.data?.message || 'You are in a scheduled offline window');
         navigate('/vendor/offline-schedule');
+      } else if (code === 'ACCOUNT_INACTIVE') {
+        toast.error(error.response?.data?.message || 'Your account is inactive. Contact support.');
+        setIsOnline(false);
       } else {
         console.error('Failed to toggle status:', error);
         toast.error(error.response?.data?.message || 'Failed to update status');

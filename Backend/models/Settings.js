@@ -345,6 +345,14 @@ const settingsSchema = new mongoose.Schema({
     default: 1, // default 1 hour before scheduled time
     min: 0
   },
+  // How long a booking can sit at visited/in_progress/work_done/final_settlement with no update
+  // before Vendor.updateWorkStatus stops counting it toward the vendor being "busy" — protects
+  // against one abandoned/stuck booking permanently locking a vendor out of new matches.
+  vendorStaleJobHours: {
+    type: Number,
+    default: 4,
+    min: 0.5
+  },
   // How long a vendor has to respond (accept/reject) to a reschedule request before it's
   // auto-treated as a rejection: vendor unassigned, booking re-broadcast to all eligible
   // vendors (including the original one) at the newly requested time.

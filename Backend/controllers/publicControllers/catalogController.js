@@ -2109,9 +2109,29 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         resolvedService.minimumMinutes = pricing.minimumMinutes;
         resolvedService.gstPercentage = pricing.gstPercentage || 18;
       } else {
-        resolvedService.basePrice = service.price || service.pricePerMinute || 0;
-        resolvedService.pricePerMinute = service.pricePerMinute || 0;
-        resolvedService.minimumMinutes = service.minimumMinutes || 30;
+        // A service actively managed via the Pricing Matrix (i.e. it has SOME PricingConfig
+        // rows, just none for the customer's own resolved zone) must not fall back to the
+        // Service document's flat legacy price field — that field predates zone pricing and is
+        // exactly what let this screen show, say, ₹99 while createBooking's own
+        // anyPricingForService/validPricingExists check (userBookingController.js) then rejected
+        // the same booking with "This service is not priced for your zone yet": the display and
+        // the actual booking check were consulting two different, disagreeing price sources.
+        // Only a service with NO Pricing Matrix rows at all still uses its flat price field —
+        // for that one it genuinely is the intended, zone-independent price. This mirrors the
+        // variant-pricing block below, which already filters out unpriced-for-zone variants
+        // instead of falling back to a legacy field.
+        const anyPricingForService = await PricingConfig.exists({ serviceId, isActive: { $ne: false } });
+        if (anyPricingForService) {
+          resolvedService.basePrice = 0;
+          resolvedService.pricePerMinute = 0;
+          resolvedService.minimumMinutes = service.minimumMinutes || 30;
+          resolvedService.isPriceDisclosed = false;
+          resolvedService.notPricedForZone = true;
+        } else {
+          resolvedService.basePrice = service.price || service.pricePerMinute || 0;
+          resolvedService.pricePerMinute = service.pricePerMinute || 0;
+          resolvedService.minimumMinutes = service.minimumMinutes || 30;
+        }
       }
     }
 

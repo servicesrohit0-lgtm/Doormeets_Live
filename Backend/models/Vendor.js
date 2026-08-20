@@ -565,28 +565,48 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
   const Booking = mongoose.model('Booking');
   const Settings = mongoose.model('Settings');
   
-  // Find all active bookings
+  // Find all active bookings. 'awaiting_next_visit' (a multi-visit booking between visits — see
+  // resetBookingForNextVisit in visitLifecycleService.js) is included alongside the single-visit
+  // statuses so its upcoming visit gets the SAME pre-buffer protection a regular 'confirmed'
+  // booking already gets below — without it, a multi-visit booking's next visit had NO advance
+  // busy window at all, so a different customer could book straight over it right up until the
+  // vendor physically tapped "Start Journey" that day.
   const activeJobs = await Booking.find({
     vendorId: vendorId,
-    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] }
   });
 
   const globalSettings = await Settings.findOne({ type: 'global' }).lean();
   const busyBufferHours = (globalSettings && globalSettings.vendorBusyBufferHours !== undefined)
     ? globalSettings.vendorBusyBufferHours
     : 1;
+  // A booking legitimately sitting at "visited"/"in_progress"/"work_done"/"final_settlement"
+  // should resolve within minutes (finish the job, collect payment) — not hours. But
+  // availability: 'AVAILABLE' is a hard requirement in locationService._buildVendorQuery, so a
+  // SINGLE booking that never got closed out (customer never entered the OTP, app closed
+  // mid-flow, a multi-visit intermediate visit left waiting on "Collect Payment" — see
+  // markIntermediateVisitWorkDone in visitLifecycleService.js) permanently locked that vendor
+  // out of every future booking match, even while genuinely online and free. Past this many
+  // hours with no update, treat it as abandoned rather than still in progress.
+  const staleJobHours = (globalSettings && globalSettings.vendorStaleJobHours !== undefined)
+    ? globalSettings.vendorStaleJobHours
+    : 4;
+  const staleJobMs = staleJobHours * 60 * 60 * 1000;
 
   let isBusy = false;
   const now = new Date();
 
   for (const job of activeJobs) {
     const status = job.status?.toLowerCase();
-    
-    // 1. If currently working on site, busy
+
+    // 1. If currently working on site, busy — unless the booking has been sitting untouched
+    // longer than the stale threshold, in which case it's treated as abandoned, not active.
     if (['visited', 'in_progress', 'work_done', 'final_settlement'].includes(status)) {
+      const lastUpdated = job.updatedAt ? new Date(job.updatedAt).getTime() : 0;
+      const isStale = lastUpdated > 0 && (now.getTime() - lastUpdated) > staleJobMs;
       // Only treat as busy if this was a self job (vendor doing it themselves)
       // If it was assigned to a worker, the vendor is not busy.
-      if (job.isSelfJob) {
+      if (job.isSelfJob && !isStale) {
         isBusy = true;
         break;
       }
@@ -601,11 +621,35 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
         const scheduledStart = resolveWindow(job.scheduledDate, job.timeSlot, job.scheduledTime).start;
         const busyBufferMs = busyBufferHours * 60 * 60 * 1000;
         const bufferBeforeStart = new Date(scheduledStart.getTime() - busyBufferMs);
-        
+
         if (now >= bufferBeforeStart) {
           isBusy = true;
           break;
         }
+      }
+    }
+
+    // 3. Multi-visit booking between visits: apply the same pre-buffer, but against the NEXT
+    // visit's own scheduledDate (BookingVisit) — job.scheduledDate is frozen at visit 1's date
+    // and never advances, so it cannot be used here the way it is for a plain 'confirmed' job.
+    if (status === 'awaiting_next_visit' && job.isSelfJob) {
+      try {
+        const BookingVisit = mongoose.model('BookingVisit');
+        const nextVisit = await BookingVisit.findOne({
+          bookingId: job._id,
+          visitNumber: Number(job.currentVisitNumber) || 1
+        }).select('scheduledDate').lean();
+
+        if (nextVisit?.scheduledDate) {
+          const busyBufferMs = busyBufferHours * 60 * 60 * 1000;
+          const bufferBeforeStart = new Date(new Date(nextVisit.scheduledDate).getTime() - busyBufferMs);
+          if (now >= bufferBeforeStart) {
+            isBusy = true;
+            break;
+          }
+        }
+      } catch (visitErr) {
+        console.error('[Vendor.updateWorkStatus] Failed to load next visit date:', visitErr);
       }
     }
   }

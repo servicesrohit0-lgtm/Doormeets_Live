@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiUser, FiEdit2, FiMapPin, FiPhone, FiMail, FiBriefcase } from 'react-icons/fi';
+import { FiUser, FiEdit2, FiPhone, FiMail, FiBriefcase } from 'react-icons/fi';
 import { vendorAuthService } from '../../../../services/authService';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
@@ -22,7 +22,6 @@ const ProfileDetails = () => {
     businessName: '',
     phone: '',
     email: '',
-    address: '',
     serviceCategory: '',
     profilePhoto: '',
   });
@@ -55,23 +54,12 @@ const ProfileDetails = () => {
         const storedData = { ...vendorProfile, ...localVendorData };
 
         if (Object.keys(storedData).length > 0) {
-          // Format address if object
-          let addressString = storedData.address;
-          if (typeof storedData.address === 'object' && storedData.address !== null) {
-            if (storedData.address.fullAddress) {
-              addressString = storedData.address.fullAddress;
-            } else {
-              addressString = `${storedData.address.addressLine1 || ''} ${storedData.address.addressLine2 || ''} ${storedData.address.city || ''} ${storedData.address.state || ''} ${storedData.address.pincode || ''}`.trim() || 'Not set';
-            }
-          }
-
           setProfile(prev => ({
             ...prev,
             name: storedData.name || 'Vendor Name',
             businessName: storedData.businessName || null,
             phone: storedData.phone || '',
             email: storedData.email || '',
-            address: addressString || 'Not set',
             serviceCategory: storedData.serviceCategory || storedData.service || '',
             profilePhoto: storedData.profilePhoto || ''
           }));
@@ -82,22 +70,11 @@ const ProfileDetails = () => {
         if (response.success) {
           const apiData = response.vendor;
 
-          // Format address
-          let formattedAddress = apiData.address;
-          if (typeof apiData.address === 'object' && apiData.address !== null) {
-            if (apiData.address.fullAddress) {
-              formattedAddress = apiData.address.fullAddress;
-            } else {
-              formattedAddress = `${apiData.address.addressLine1 || ''} ${apiData.address.addressLine2 || ''} ${apiData.address.city || ''} ${apiData.address.state || ''} ${apiData.address.pincode || ''}`.trim() || 'Not set';
-            }
-          }
-
           const newProfile = {
             name: apiData.name,
             businessName: apiData.businessName,
             phone: apiData.phone,
             email: apiData.email,
-            address: formattedAddress,
             serviceCategory: Array.isArray(apiData.service) ? apiData.service.join(', ') : (apiData.service || ''),
             profilePhoto: apiData.profilePhoto
           };
@@ -220,15 +197,6 @@ const ProfileDetails = () => {
                 </div>
               </div>
 
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center shrink-0" style={{ background: `${themeColors.icon}15` }}>
-                  <FiMapPin className="w-4 h-4" style={{ color: themeColors.icon }} />
-                </div>
-                <div className="flex-1 min-w-0 pt-0.5">
-                  <p className="text-[10px] md:text-xs text-gray-500 font-medium mb-0">Address</p>
-                  <p className="text-gray-900 font-bold text-xs md:text-sm leading-snug">{profile.address}</p>
-                </div>
-              </div>
             </div>
           </div>
 

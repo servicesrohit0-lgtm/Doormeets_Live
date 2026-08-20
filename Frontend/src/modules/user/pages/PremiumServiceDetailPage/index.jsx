@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiArrowLeft, FiHeart, FiShare2, FiShield, FiStar, FiClock, FiCheckCircle, FiSliders, FiInfo, FiUpload, FiPlus, FiMinus, FiX, FiFolder, FiChevronDown, FiChevronUp, FiChevronLeft, FiChevronRight, FiCheck, FiAward, FiSmile, FiShoppingBag, FiFileText } from 'react-icons/fi';
+import { FiArrowLeft, FiHeart, FiShare2, FiShield, FiStar, FiClock, FiCheckCircle, FiSliders, FiInfo, FiUpload, FiPlus, FiMinus, FiX, FiFolder, FiChevronDown, FiChevronUp, FiChevronLeft, FiChevronRight, FiCheck, FiAward, FiSmile, FiShoppingBag, FiFileText, FiAlertCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import Navbar from '../../components/premium/Navbar';
 import BottomCheckoutBar from '../../components/premium/BottomCheckoutBar';
@@ -826,6 +826,10 @@ const PremiumServiceDetailPage = () => {
 
   const handleAdd = async () => {
     if (!service) return;
+    if (service.notPricedForZone) {
+      toast.error("This service isn't priced for your zone yet. Please contact support.");
+      return;
+    }
 
     // Variant selection happens inline on the page, so the popup is intentionally off.
     // Kept behind an explicit flag rather than a bare `false &&` so it is not mistaken
@@ -1541,6 +1545,15 @@ const PremiumServiceDetailPage = () => {
           <p className="text-sm font-normal leading-relaxed pt-1" style={{ color: 'var(--text-secondary)' }}>
             {service.description}
           </p>
+
+          {service.notPricedForZone && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 dark:bg-red-950/20 dark:border-red-900/40 px-3.5 py-3">
+              <FiAlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-600" />
+              <p className="text-xs font-semibold text-red-700 dark:text-red-400">
+                This service isn't priced for your zone yet. Please contact support or check back later.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Service Groups Grid (e.g. Haircut, Massage, Shave etc.) */}

@@ -33,6 +33,7 @@ const AdminSettings = () => {
     loyaltyPointsEarningRate: 1,
     loyaltyPointsRedemptionRate: 1,
     vendorBusyBufferHours: 1,
+    vendorStaleJobHours: 4,
     rescheduleResponseTimeoutMinutes: 10,
     bookingReminderMinutes: 60,
     isInstantBookingEnabled: true,
@@ -271,6 +272,7 @@ const AdminSettings = () => {
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
             vendorBusyBufferHours: res.settings.vendorBusyBufferHours !== undefined ? res.settings.vendorBusyBufferHours : 1,
+            vendorStaleJobHours: res.settings.vendorStaleJobHours !== undefined ? res.settings.vendorStaleJobHours : 4,
             rescheduleResponseTimeoutMinutes: res.settings.rescheduleResponseTimeoutMinutes !== undefined ? res.settings.rescheduleResponseTimeoutMinutes : 10,
             bookingReminderMinutes: res.settings.bookingReminderMinutes !== undefined ? res.settings.bookingReminderMinutes : 60,
             isInstantBookingEnabled: res.settings.isInstantBookingEnabled !== undefined ? res.settings.isInstantBookingEnabled : true,
@@ -1227,6 +1229,46 @@ const AdminSettings = () => {
                     </div>
                   </div>
 
+                  {/* Drives BOTH the "Arrives in ~X mins" text shown to a customer picking
+                      Instant on checkout AND the actual booking window sent to the server (used
+                      downstream for vendor busy/conflict calculations) — Checkout/index.jsx used
+                      to hardcode that window to 45 mins regardless of this setting, so the two
+                      could disagree; both now read this same value, and until now there was no
+                      admin control for it at all — only instantBookingWindowHours (above) had one. */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Instant Booking Arrival Estimate (Minutes)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Shown to the customer as "Arrives in ~X mins" when they choose Instant
+                        booking, and used as the actual reserved time window for that booking. Default: 45 minutes.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="instantBookingWaitTime"
+                        value={financialSettings.instantBookingWaitTime ?? 45}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, instantBookingWaitTime: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="5"
+                        step="5"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ instantBookingWaitTime: financialSettings.instantBookingWaitTime });
+                            toast.success('Instant booking arrival estimate updated');
+                          } catch {
+                            toast.error('Failed to update arrival estimate');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
                     <div>
                       <p className="font-semibold text-gray-800">MCQ Test Time Limit (Minutes)</p>
@@ -1331,6 +1373,40 @@ const AdminSettings = () => {
                     <p className="text-[11px] text-orange-600 font-medium">
                       e.g. Set to <strong>2</strong> → vendor marked busy 2 hours before an 8 PM booking (from 6 PM onwards)
                     </p>
+                  </div>
+
+                  {/* Vendor Stale Job Hours */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Stuck Job Timeout (Hours)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        A booking sitting at "Visited" / "In Progress" / "Work Done" / "Final Settlement" this long with no update (customer never confirmed OTP, app closed mid-job, etc.) stops counting toward the vendor being busy — otherwise one stuck booking can permanently block them from every future job even while genuinely online and free. Default: 4 hours.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="vendorStaleJobHours"
+                        value={financialSettings.vendorStaleJobHours ?? 4}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, vendorStaleJobHours: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="0.5"
+                        step="0.5"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ vendorStaleJobHours: financialSettings.vendorStaleJobHours });
+                            toast.success('Stuck job timeout updated successfully');
+                          } catch (error) {
+                            toast.error('Failed to update stuck job timeout');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
                   </div>
 
                   {/* Reschedule Response Timeout */}

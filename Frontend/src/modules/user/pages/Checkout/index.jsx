@@ -582,7 +582,13 @@ const Checkout = () => {
         const now = new Date();
         finalDate = now;
         finalTime = "ASAP";
-        finalTimeSlot = { start: "Now", end: "45 mins" };
+        // Was hardcoded "45 mins" regardless of admin's instantBookingWaitTime setting — the
+        // customer-facing "Arrives in ~X mins" text already read that setting correctly, but the
+        // ACTUAL booking window sent to the server (used downstream for vendor busy/conflict
+        // calculations — see slotAvailabilityService.parseDurationMinutes) stayed at 45 no matter
+        // what admin configured, so the reserved window and the promise shown to the customer
+        // could disagree.
+        finalTimeSlot = { start: "Now", end: `${instantBookingWaitTime} mins` };
       }
       const dynamicFieldsPayload = Object.keys(dynamicAnswers).map(key => {
         const field = dynamicFieldsConfig.find(f => f.name === key);
@@ -900,7 +906,9 @@ const Checkout = () => {
       if (bookingType === 'instant') {
         finalDate = new Date();
         finalTimeDisplay = "ASAP";
-        timeSlotObj = { start: "Now", end: "45 mins" };
+        // See the other bookingType === 'instant' branch above — must stay in sync with admin's
+        // instantBookingWaitTime instead of a hardcoded 45.
+        timeSlotObj = { start: "Now", end: `${instantBookingWaitTime} mins` };
       } else {
         finalTimeDisplay = getTimeSlots().find(slot => slot.value === selectedTime)?.display || selectedTime;
       }

@@ -73,6 +73,7 @@ exports.updateSettings = async (req, res, next) => {
       // rendered and editable in the admin UI but never actually reached this destructure, so
       // saving it silently did nothing; fixed here alongside the two new fields.
       vendorBusyBufferHours,
+      vendorStaleJobHours,
       rescheduleResponseTimeoutMinutes,
       bookingReminderMinutes,
       isInstantBookingEnabled,
@@ -148,6 +149,7 @@ exports.updateSettings = async (req, res, next) => {
         referralRewardReferee: referralRewardReferee !== undefined ? Number(referralRewardReferee) : 100,
         maxWalletUsagePercentage: maxWalletUsagePercentage !== undefined ? Number(maxWalletUsagePercentage) : 30,
         vendorBusyBufferHours: vendorBusyBufferHours !== undefined ? Number(vendorBusyBufferHours) : undefined,
+        vendorStaleJobHours: vendorStaleJobHours !== undefined ? Number(vendorStaleJobHours) : undefined,
         rescheduleResponseTimeoutMinutes: rescheduleResponseTimeoutMinutes !== undefined ? Number(rescheduleResponseTimeoutMinutes) : undefined,
         bookingReminderMinutes: bookingReminderMinutes !== undefined ? Number(bookingReminderMinutes) : undefined,
         isInstantBookingEnabled: isInstantBookingEnabled !== undefined ? isInstantBookingEnabled : true,
@@ -243,6 +245,7 @@ exports.updateSettings = async (req, res, next) => {
       // Previously missing from this update path entirely — the admin UI's "Vendor Job Buffer
       // Time (Hours)" field looked editable but never actually persisted a change.
       if (vendorBusyBufferHours !== undefined) settings.vendorBusyBufferHours = Number(vendorBusyBufferHours);
+      if (vendorStaleJobHours !== undefined) settings.vendorStaleJobHours = Number(vendorStaleJobHours);
       if (rescheduleResponseTimeoutMinutes !== undefined) settings.rescheduleResponseTimeoutMinutes = Number(rescheduleResponseTimeoutMinutes);
       if (bookingReminderMinutes !== undefined) settings.bookingReminderMinutes = Number(bookingReminderMinutes);
       if (isInstantBookingEnabled !== undefined) settings.isInstantBookingEnabled = isInstantBookingEnabled;

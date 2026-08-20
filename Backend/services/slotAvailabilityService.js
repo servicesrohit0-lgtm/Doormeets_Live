@@ -119,6 +119,7 @@ const getBusyBufferMs = async () => {
 const loadDayContext = async (vendorIds, scheduledDate) => {
   const Booking = mongoose.model('Booking');
   const Worker = mongoose.model('Worker');
+  const BookingVisit = mongoose.model('BookingVisit');
 
   const ids = vendorIds.map((id) =>
     typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id
@@ -129,7 +130,7 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
   const endOfDay = new Date(scheduledDate);
   endOfDay.setHours(23, 59, 59, 999);
 
-  const [workers, bookings, busyBufferMs] = await Promise.all([
+  const [workers, bookings, awaitingVisitBookings, busyBufferMs] = await Promise.all([
     Worker.find({ vendorId: { $in: ids }, status: 'ONLINE', isDeleted: { $ne: true } })
       .select('_id vendorId').lean(),
     Booking.find({
@@ -137,8 +138,45 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
       status: { $in: ACTIVE_STATUSES },
       scheduledDate: { $gte: startOfDay, $lte: endOfDay }
     }).select('vendorId workerId scheduledDate scheduledTime timeSlot').lean(),
+    // Multi-visit bookings between visits (see resetBookingForNextVisit in
+    // visitLifecycleService.js): booking.scheduledDate is frozen at visit 1's date and never
+    // advances, so these can never match the range filter above on their own — the upcoming
+    // visit's own BookingVisit.scheduledDate is what actually determines whether it lands on
+    // the requested day. Without this, a different customer could book straight into a slot
+    // already committed to an in-progress multi-visit booking.
+    Booking.find({
+      vendorId: { $in: ids },
+      status: 'awaiting_next_visit'
+    }).select('vendorId workerId currentVisitNumber').lean(),
     getBusyBufferMs()
   ]);
+
+  let awaitingVisitAsBookings = [];
+  if (awaitingVisitBookings.length > 0) {
+    const visits = await BookingVisit.find({
+      bookingId: { $in: awaitingVisitBookings.map((b) => b._id) },
+      scheduledDate: { $gte: startOfDay, $lte: endOfDay }
+    }).select('bookingId visitNumber scheduledDate').lean();
+    const visitByBookingId = new Map(visits.map((v) => [String(v.bookingId), v]));
+
+    awaitingVisitAsBookings = awaitingVisitBookings
+      .map((b) => {
+        const visit = visitByBookingId.get(String(b._id));
+        // Only the visit that's actually NEXT counts — a booking can carry BookingVisit docs for
+        // later visits that happen to share this calendar day with nothing due yet.
+        if (!visit || visit.visitNumber !== (Number(b.currentVisitNumber) || 1)) return null;
+        return {
+          vendorId: b.vendorId,
+          workerId: b.workerId,
+          scheduledDate: visit.scheduledDate,
+          scheduledTime: null,
+          timeSlot: null
+        };
+      })
+      .filter(Boolean);
+  }
+
+  const allBookings = [...bookings, ...awaitingVisitAsBookings];
 
   const workersByVendor = new Map();
   const bookingsByVendor = new Map();
@@ -150,7 +188,7 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
     const key = String(w.vendorId);
     if (workersByVendor.has(key)) workersByVendor.get(key).push(String(w._id));
   }
-  for (const b of bookings) {
+  for (const b of allBookings) {
     const key = String(b.vendorId);
     if (bookingsByVendor.has(key)) bookingsByVendor.get(key).push(b);
   }

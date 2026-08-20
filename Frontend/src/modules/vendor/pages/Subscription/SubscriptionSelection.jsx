@@ -217,6 +217,18 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
                   <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">₹{plan.price}</span>
                   <span className="text-slate-500 font-medium text-xs">/{plan.duration} days</span>
                 </div>
+                {/* Razorpay actually charges price + 18% GST (see subscriptionController.createOrder)
+                    — this card used to only show the base price, so the amount the vendor was
+                    charged never matched what they saw here. */}
+                {(() => {
+                  const gstAmount = Math.round(plan.price * 0.18 * 100) / 100;
+                  const totalAmount = plan.price + gstAmount;
+                  return (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      +18% GST (₹{gstAmount}) · Total payable <span className="font-bold text-slate-700">₹{totalAmount}</span>
+                    </p>
+                  );
+                })()}
                 {plan.description && (
                   <p className="mt-2 text-slate-500 text-xs leading-normal">{plan.description}</p>
                 )}

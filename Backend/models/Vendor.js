@@ -164,9 +164,14 @@ const vendorSchema = new mongoose.Schema({
     uppercase: true,
     default: null
   },
-  otherDocuments: [{
-    type: String // Cloudinary URLs
-  }],
+  // 4 generic, optional document slots — collected on VerificationPage at signup, or later from
+  // EditProfile if a vendor skipped them.
+  otherDocuments: {
+    doc1: { type: String, default: null },
+    doc2: { type: String, default: null },
+    doc3: { type: String, default: null },
+    doc4: { type: String, default: null }
+  },
   policeVerification: {
     status: {
       type: String,

@@ -42,6 +42,47 @@ const canAttemptTest = (vendor) => {
   return { allowed: false, waitHours, nextAttemptAt: vendor.training.nextAttemptAllowedAt };
 };
 
+/**
+ * Sequential video-lock + checkpoint state for one vendor. The first video is always unlocked;
+ * each following video stays locked until the previous one is fully watched AND — if it has a
+ * checkpoint quiz (a TrainingQuestion with videoId pointing at it) — that checkpoint has been
+ * submitted. Checkpoint questions are excluded from the final certification pool (see
+ * getTestQuestions's videoId: null filter), so this never touches L1/L2/L3 scoring.
+ */
+const computeVideoSequenceState = async (vendorId) => {
+  const videos = await TrainingVideo.find({ isActive: true }).sort({ order: 1, createdAt: 1 });
+
+  const latestAttempt = await TrainingAttempt.findOne({ vendorId })
+    .sort({ createdAt: -1 })
+    .select('videoWatchData checkpointsCompleted');
+
+  const watchedVideoIds = new Set(
+    (latestAttempt?.videoWatchData || [])
+      .filter(v => v.fullyWatched)
+      .map(v => v.videoId.toString())
+  );
+  const checkpointDoneIds = new Set(
+    (latestAttempt?.checkpointsCompleted || []).map(c => c.videoId.toString())
+  );
+  const checkpointVideoIds = new Set(
+    (await TrainingQuestion.distinct('videoId', { isActive: true, videoId: { $ne: null } }))
+      .map(id => id.toString())
+  );
+
+  let prevReady = true;
+  const states = videos.map((v) => {
+    const id = v._id.toString();
+    const isWatched = watchedVideoIds.has(id);
+    const hasCheckpoint = checkpointVideoIds.has(id);
+    const checkpointDone = checkpointDoneIds.has(id);
+    const locked = !prevReady;
+    prevReady = isWatched && (!hasCheckpoint || checkpointDone);
+    return { videoId: id, isWatched, hasCheckpoint, checkpointDone, locked };
+  });
+
+  return { states, byId: new Map(states.map(s => [s.videoId, s])) };
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // CONTROLLERS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -96,27 +137,31 @@ const getTrainingVideos = async (req, res) => {
       .sort({ order: 1, createdAt: 1 })
       .select('-createdBy -totalViews');
 
-    // Get latest attempt to check video watch data
-    const latestAttempt = await TrainingAttempt.findOne({
-      vendorId: req.user.id
-    }).sort({ createdAt: -1 }).select('videoWatchData');
+    const { byId } = await computeVideoSequenceState(req.user.id);
 
-    const watchedVideoIds = new Set(
-      (latestAttempt?.videoWatchData || [])
-        .filter(v => v.fullyWatched)
-        .map(v => v.videoId.toString())
-    );
+    const videosWithProgress = videos.map(v => {
+      const state = byId.get(v._id.toString()) || {};
+      return {
+        ...v.toObject(),
+        isWatched: !!state.isWatched,
+        hasCheckpoint: !!state.hasCheckpoint,
+        checkpointDone: !!state.checkpointDone,
+        locked: !!state.locked
+      };
+    });
 
-    const videosWithProgress = videos.map(v => ({
-      ...v.toObject(),
-      isWatched: watchedVideoIds.has(v._id.toString())
-    }));
+    const requiredVideos = videos.filter(v => v.isRequired);
+    const canTakeTest = requiredVideos.every(v => {
+      const state = byId.get(v._id.toString());
+      return state && state.isWatched && (!state.hasCheckpoint || state.checkpointDone);
+    });
 
     res.status(200).json({
       success: true,
       data: videosWithProgress,
-      totalRequired: videos.filter(v => v.isRequired).length,
-      totalWatched: watchedVideoIds.size
+      totalRequired: requiredVideos.length,
+      totalWatched: requiredVideos.filter(v => byId.get(v._id.toString())?.isWatched).length,
+      canTakeTest
     });
   } catch (error) {
     console.error('[Training] getTrainingVideos error:', error);
@@ -140,6 +185,18 @@ const markVideoWatched = async (req, res) => {
     const video = await TrainingVideo.findById(videoId);
     if (!video || !video.isActive) {
       return res.status(404).json({ success: false, message: 'Training video not found' });
+    }
+
+    // Sequential lock — reject watching a video whose predecessor isn't done yet. Defense in
+    // depth: the frontend already hides/disables locked videos, but this is what actually
+    // enforces it.
+    const { byId: lockStateById } = await computeVideoSequenceState(req.user.id);
+    const lockState = lockStateById.get(videoId.toString());
+    if (lockState?.locked) {
+      return res.status(403).json({
+        success: false,
+        message: 'Complete the previous video (and its checkpoint quiz, if any) first.'
+      });
     }
 
     // Increment view count (async, non-blocking)
@@ -192,19 +249,16 @@ const markVideoWatched = async (req, res) => {
       });
     }
 
-    // Count all required videos and how many the vendor has watched
+    // Recompute overall sequence state now that this watch was recorded
+    const { byId } = await computeVideoSequenceState(req.user.id);
     const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true }).select('_id');
-    const watchedRequired = await TrainingAttempt.aggregate([
-      { $match: { vendorId: require('mongoose').Types.ObjectId.createFromHexString(req.user.id) } },
-      { $sort: { createdAt: -1 } },
-      { $limit: 1 },
-      { $unwind: '$videoWatchData' },
-      { $match: { 'videoWatchData.fullyWatched': true } },
-      { $count: 'watched' }
-    ]);
-
-    const watchedCount = watchedRequired[0]?.watched || 0;
     const requiredCount = allRequiredVideos.length;
+    const watchedCount = allRequiredVideos.filter(v => byId.get(v._id.toString())?.isWatched).length;
+    const canTakeTest = allRequiredVideos.every(v => {
+      const s = byId.get(v._id.toString());
+      return s && s.isWatched && (!s.hasCheckpoint || s.checkpointDone);
+    });
+    const updatedState = byId.get(videoId.toString());
 
     res.status(200).json({
       success: true,
@@ -212,14 +266,150 @@ const markVideoWatched = async (req, res) => {
       data: {
         videoId,
         fullyWatched: watchEntry.fullyWatched,
+        hasCheckpoint: !!updatedState?.hasCheckpoint,
+        checkpointDone: !!updatedState?.checkpointDone,
         totalRequired: requiredCount,
         totalWatched: watchedCount,
-        canTakeTest: watchedCount >= requiredCount
+        canTakeTest
       }
     });
   } catch (error) {
     console.error('[Training] markVideoWatched error:', error);
     res.status(500).json({ success: false, message: 'Failed to record video progress' });
+  }
+};
+
+/**
+ * GET /api/vendors/training/videos/:videoId/checkpoint
+ * Checkpoint quiz for one video (TrainingQuestion docs whose videoId points at it). Vendor must
+ * have reached the video (not locked) to fetch it.
+ */
+const getCheckpointQuestions = async (req, res) => {
+  try {
+    const { videoId } = req.params;
+
+    const video = await TrainingVideo.findById(videoId);
+    if (!video || !video.isActive) {
+      return res.status(404).json({ success: false, message: 'Training video not found' });
+    }
+
+    const { byId } = await computeVideoSequenceState(req.user.id);
+    const state = byId.get(videoId.toString());
+    if (!state || state.locked) {
+      return res.status(403).json({ success: false, message: 'Watch this video first.' });
+    }
+
+    if (state.checkpointDone) {
+      const latestAttempt = await TrainingAttempt.findOne({ vendorId: req.user.id })
+        .sort({ createdAt: -1 })
+        .select('checkpointsCompleted');
+      const record = latestAttempt?.checkpointsCompleted?.find(
+        c => c.videoId.toString() === videoId.toString()
+      );
+      return res.status(200).json({
+        success: true,
+        alreadyCompleted: true,
+        data: [],
+        result: record ? { totalQuestions: record.totalQuestions, correctAnswers: record.correctAnswers } : null
+      });
+    }
+
+    const questions = await TrainingQuestion.find({ videoId, isActive: true })
+      .select('-createdBy -totalAnswered -totalCorrect -__v');
+
+    if (questions.length === 0) {
+      return res.status(200).json({ success: true, alreadyCompleted: false, data: [] });
+    }
+
+    const shuffled = questions
+      .sort(() => Math.random() - 0.5)
+      .map(q => ({
+        _id: q._id,
+        question: q.question,
+        difficulty: q.difficulty,
+        options: q.options.map((opt, idx) => ({ text: opt.text, index: idx }))
+      }));
+
+    res.status(200).json({ success: true, alreadyCompleted: false, data: shuffled });
+  } catch (error) {
+    console.error('[Training] getCheckpointQuestions error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch checkpoint questions' });
+  }
+};
+
+/**
+ * POST /api/vendors/training/videos/:videoId/checkpoint
+ * Body: { answers: [{ questionId, selectedOptionIndex }] }
+ * Submitting unlocks the next video regardless of score — correctness is recorded on
+ * TrainingAttempt.checkpointsCompleted for admin visibility only, it is never a pass/fail gate.
+ */
+const submitCheckpoint = async (req, res) => {
+  try {
+    const { videoId } = req.params;
+    const { answers = [] } = req.body;
+
+    const video = await TrainingVideo.findById(videoId);
+    if (!video || !video.isActive) {
+      return res.status(404).json({ success: false, message: 'Training video not found' });
+    }
+
+    const { byId } = await computeVideoSequenceState(req.user.id);
+    const state = byId.get(videoId.toString());
+    if (!state || state.locked) {
+      return res.status(403).json({ success: false, message: 'Watch this video first.' });
+    }
+
+    const questions = await TrainingQuestion.find({ videoId, isActive: true });
+    const questionMap = new Map(questions.map(q => [q._id.toString(), q]));
+
+    let correctAnswers = 0;
+    for (const ans of answers) {
+      const q = questionMap.get(String(ans.questionId));
+      if (!q) continue;
+      const selectedIndex = parseInt(ans.selectedOptionIndex);
+      if (q.options[selectedIndex]?.isCorrect === true) correctAnswers++;
+    }
+
+    const checkpointEntry = {
+      videoId,
+      completedAt: new Date(),
+      totalQuestions: questions.length,
+      correctAnswers
+    };
+
+    let progressAttempt = await TrainingAttempt.findOne({ vendorId: req.user.id, completedAt: null });
+    if (!progressAttempt) {
+      progressAttempt = await TrainingAttempt.create({
+        vendorId: req.user.id,
+        attemptNumber: 0,
+        score: 0,
+        totalQuestions: 0,
+        correctAnswers: 0,
+        levelAssigned: 'L3',
+        videoWatchData: [],
+        checkpointsCompleted: [checkpointEntry],
+        completedAt: null
+      });
+    } else {
+      const existingIdx = progressAttempt.checkpointsCompleted.findIndex(
+        c => c.videoId.toString() === videoId.toString()
+      );
+      if (existingIdx >= 0) {
+        progressAttempt.checkpointsCompleted[existingIdx] = checkpointEntry;
+      } else {
+        progressAttempt.checkpointsCompleted.push(checkpointEntry);
+      }
+      await progressAttempt.save();
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Checkpoint recorded',
+      data: { videoId, totalQuestions: questions.length, correctAnswers }
+    });
+  } catch (error) {
+    console.error('[Training] submitCheckpoint error:', error);
+    res.status(500).json({ success: false, message: 'Failed to submit checkpoint' });
   }
 };
 
@@ -242,8 +432,9 @@ const getTestQuestions = async (req, res) => {
       });
     }
 
-    // Fetch all active questions (randomize order)
-    const questions = await TrainingQuestion.find({ isActive: true })
+    // Fetch all active questions NOT tied to a specific video's checkpoint — those are covered
+    // separately in getCheckpointQuestions and must never leak into the final certification pool.
+    const questions = await TrainingQuestion.find({ isActive: true, videoId: null })
       .select('-createdBy -totalAnswered -totalCorrect -__v');
 
     if (questions.length === 0) {
@@ -383,6 +574,7 @@ const submitTest = async (req, res) => {
       completedAt: null
     });
     const videoWatchData = inProgressAttempt?.videoWatchData || [];
+    const checkpointsCompleted = inProgressAttempt?.checkpointsCompleted || [];
 
     // Delete in-progress placeholder and create final attempt
     if (inProgressAttempt) {
@@ -398,6 +590,7 @@ const submitTest = async (req, res) => {
       levelAssigned,
       answers: evaluatedAnswers,
       videoWatchData,
+      checkpointsCompleted,
       completedAt: new Date(),
       isActivatingAttempt: passed && vendor.training.status !== 'completed'
     });
@@ -511,6 +704,8 @@ module.exports = {
   getTrainingStatus,
   getTrainingVideos,
   markVideoWatched,
+  getCheckpointQuestions,
+  submitCheckpoint,
   getTestQuestions,
   submitTest
 };

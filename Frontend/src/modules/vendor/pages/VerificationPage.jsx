@@ -21,6 +21,7 @@ import { configService } from '../../../services/configService';
 import LogoLoader from '../../../components/common/LogoLoader';
 import SubscriptionSelection from './Subscription/SubscriptionSelection'; // Reusing existing component
 import MCQTest from './Training/MCQTest'; // Import MCQ Test
+import CheckpointQuiz from '../components/training/CheckpointQuiz';
 import { useSocket } from '../../../context/SocketContext';
 
 const VerificationPage = () => {
@@ -36,6 +37,11 @@ const VerificationPage = () => {
   const [aadharBack, setAadharBack] = useState('');
   const [panNumber, setPanNumber] = useState('');
   const [panDoc, setPanDoc] = useState('');
+  // 4 generic, optional documents — skippable here, fillable later from Edit Profile.
+  const [otherDoc1, setOtherDoc1] = useState('');
+  const [otherDoc2, setOtherDoc2] = useState('');
+  const [otherDoc3, setOtherDoc3] = useState('');
+  const [otherDoc4, setOtherDoc4] = useState('');
   const [pvMethod, setPvMethod] = useState('self'); // 'self' or 'admin'
   const [submittingDocs, setSubmittingDocs] = useState(false);
 
@@ -48,6 +54,9 @@ const VerificationPage = () => {
   const [videos, setVideos] = useState([]);
   const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
   const [videoWatched, setVideoWatched] = useState(false);
+  // Video whose checkpoint quiz is currently shown — sequential: the next video/step stays put
+  // until this closes.
+  const [checkpointVideoId, setCheckpointVideoId] = useState(null);
 
   // State for tracking overall step
   const [step, setStep] = useState(1);
@@ -282,6 +291,12 @@ const extractYouTubeId = (url) => {
           setPanNumber(vendorData.pan.number || '');
           setPanDoc(vendorData.pan.document || '');
         }
+        if (vendorData.otherDocuments) {
+          setOtherDoc1(vendorData.otherDocuments.doc1 || '');
+          setOtherDoc2(vendorData.otherDocuments.doc2 || '');
+          setOtherDoc3(vendorData.otherDocuments.doc3 || '');
+          setOtherDoc4(vendorData.otherDocuments.doc4 || '');
+        }
         if (vendorData.policeVerification) {
           setPoliceDoc(vendorData.policeVerification.documentUrl || '');
           setPvMethod(vendorData.policeVerification.method || 'self');
@@ -340,13 +355,16 @@ const extractYouTubeId = (url) => {
                 const activeIdx = unwatchedIdx !== -1 ? unwatchedIdx : 0;
                 setCurrentVideoIndex(activeIdx);
                 setVideo(allVideos[activeIdx]);
-                const totalRequired = videoRes.data.totalRequired || 0;
-                const totalWatched = videoRes.data.totalWatched || 0;
-                if (totalRequired === 0 || totalWatched >= totalRequired) {
-                  hasWatchedVideo = true;
-                } else {
-                  hasWatchedVideo = false;
-                }
+
+                // A video already watched but whose checkpoint quiz wasn't submitted yet — show
+                // that instead of dropping the vendor straight into the next video's player.
+                const pendingCheckpoint = allVideos.find(v => v.isWatched && v.hasCheckpoint && !v.checkpointDone);
+                if (pendingCheckpoint) setCheckpointVideoId(pendingCheckpoint._id);
+
+                // canTakeTest already accounts for both watched videos AND their checkpoint
+                // quizzes (see trainingController.computeVideoSequenceState) — single source
+                // of truth instead of re-deriving it from totalRequired/totalWatched here.
+                hasWatchedVideo = !!videoRes.data.canTakeTest;
               } else {
                 hasWatchedVideo = true;
               }
@@ -452,6 +470,11 @@ const extractYouTubeId = (url) => {
         aadharBackDocument: aadharBack,
         panNumber,
         panDocument: panDoc,
+        // All 4 optional — only sent when the vendor actually chose to upload one here.
+        ...(otherDoc1 ? { otherDocument1: otherDoc1 } : {}),
+        ...(otherDoc2 ? { otherDocument2: otherDoc2 } : {}),
+        ...(otherDoc3 ? { otherDocument3: otherDoc3 } : {}),
+        ...(otherDoc4 ? { otherDocument4: otherDoc4 } : {}),
         policeVerificationMethod: pvMethod
       });
 
@@ -530,39 +553,59 @@ const extractYouTubeId = (url) => {
     }
   };
 
+  // Moves on to the next video (or MCQ test if this was the last one) — called directly after a
+  // video with no checkpoint quiz, or after handleCheckpointComplete for one that has one.
+  const advanceAfterVideo = () => {
+    const nextUnwatchedIdx = videos.findIndex((v, i) => i > currentVideoIndex && v.isRequired && !v.isWatched);
+    if (nextUnwatchedIdx !== -1) {
+      setCurrentVideoIndex(nextUnwatchedIdx);
+      setVideo(videos[nextUnwatchedIdx]);
+      setCanSubmitVideo(false);
+      setSecondsLeft(videos[nextUnwatchedIdx]?.durationSeconds || 30);
+      toast.success(`Moving to Video ${nextUnwatchedIdx + 1} of ${videos.length}`);
+    } else if (currentVideoIndex < videos.length - 1) {
+      // Move to next sequential video
+      const nextIdx = currentVideoIndex + 1;
+      setCurrentVideoIndex(nextIdx);
+      setVideo(videos[nextIdx]);
+      setCanSubmitVideo(videos[nextIdx]?.isWatched || false);
+      setSecondsLeft(videos[nextIdx]?.durationSeconds || 30);
+      toast.success(`Moving to Video ${nextIdx + 1} of ${videos.length}`);
+    } else {
+      setVideoWatched(true);
+      setStep(4); // Move to MCQ Test
+      toast.success('All training videos completed. Moving to MCQ Test.');
+    }
+  };
+
   const handleVideoWatched = async () => {
     try {
       const currentVid = videos[currentVideoIndex] || video;
       if (currentVid) {
-        await api.post('/vendors/training/watch', { videoId: currentVid._id, fullyWatched: true });
+        const res = await api.post('/vendors/training/watch', { videoId: currentVid._id, fullyWatched: true });
         setVideos(prev => prev.map((v, i) => i === currentVideoIndex ? { ...v, isWatched: true } : v));
-      }
+        toast.success('Video completed!');
 
-      // Find if there is another unwatched video
-      const nextUnwatchedIdx = videos.findIndex((v, i) => i > currentVideoIndex && v.isRequired && !v.isWatched);
-      if (nextUnwatchedIdx !== -1) {
-        setCurrentVideoIndex(nextUnwatchedIdx);
-        setVideo(videos[nextUnwatchedIdx]);
-        setCanSubmitVideo(false);
-        setSecondsLeft(videos[nextUnwatchedIdx]?.durationSeconds || 30);
-        toast.success(`Video completed! Moving to Video ${nextUnwatchedIdx + 1} of ${videos.length}`);
-      } else if (currentVideoIndex < videos.length - 1) {
-        // Move to next sequential video
-        const nextIdx = currentVideoIndex + 1;
-        setCurrentVideoIndex(nextIdx);
-        setVideo(videos[nextIdx]);
-        setCanSubmitVideo(videos[nextIdx]?.isWatched || false);
-        setSecondsLeft(videos[nextIdx]?.durationSeconds || 30);
-        toast.success(`Moving to Video ${nextIdx + 1} of ${videos.length}`);
-      } else {
-        setVideoWatched(true);
-        setStep(4); // Move to MCQ Test
-        toast.success('All training videos completed. Moving to MCQ Test.');
+        if (res.data?.data?.hasCheckpoint && !res.data.data.checkpointDone) {
+          setCheckpointVideoId(currentVid._id);
+          return; // Wait for the checkpoint quiz before moving on
+        }
       }
+      advanceAfterVideo();
     } catch (error) {
-      console.error('Failed to mark video watched', error);
-      toast.error('Failed to update training status. Please try again.');
+      if (error.response?.status === 403) {
+        toast.error(error.response?.data?.message || 'Complete the previous video first.');
+      } else {
+        console.error('Failed to mark video watched', error);
+        toast.error('Failed to update training status. Please try again.');
+      }
     }
+  };
+
+  const handleCheckpointComplete = () => {
+    setVideos(prev => prev.map(v => v._id === checkpointVideoId ? { ...v, checkpointDone: true } : v));
+    setCheckpointVideoId(null);
+    advanceAfterVideo();
   };
 
   const handleSubscriptionComplete = () => {
@@ -770,10 +813,47 @@ const extractYouTubeId = (url) => {
                 </div>
               </div>
 
-              {/* Police Verification Option Selection */}
+              {/* Other Documents — fully optional, skippable here and fillable later from
+                  Edit Profile if left blank. Generic slots (no fixed document type), same
+                  base64-upload pattern as Aadhaar/PAN above. */}
               <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
                 <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">3</span>
+                  Other Documents <span className="text-gray-400 font-medium normal-case">(Optional)</span>
+                </h3>
+                <p className="text-xs text-gray-500 -mt-2">
+                  Upload any additional documents now, or skip and add them later from your Profile.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { value: otherDoc1, setter: setOtherDoc1, label: 'Other Document 1' },
+                    { value: otherDoc2, setter: setOtherDoc2, label: 'Other Document 2' },
+                    { value: otherDoc3, setter: setOtherDoc3, label: 'Other Document 3' },
+                    { value: otherDoc4, setter: setOtherDoc4, label: 'Other Document 4' }
+                  ].map(({ value, setter, label }) => (
+                    <div key={label}>
+                      <label className="block text-[10px] font-semibold text-gray-600 mb-1.5">{label}</label>
+                      {value ? (
+                        <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-square bg-gray-50 flex items-center justify-center">
+                          <img src={value} alt={label} className="w-full h-full object-cover" />
+                          <button type="button" onClick={() => setter('')} className="absolute top-1.5 right-1.5 p-1 bg-red-600 text-white rounded-full hover:bg-red-700 transition text-[10px] leading-none">✕</button>
+                        </div>
+                      ) : (
+                        <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition aspect-square flex flex-col items-center justify-center p-2 text-center cursor-pointer">
+                          <FiUploadCloud className="text-xl text-gray-400 mb-1" />
+                          <span className="text-[9px] text-gray-500 font-bold">Upload</span>
+                          <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, setter)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Police Verification Option Selection */}
+              <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
+                <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">4</span>
                   Police Verification Preferences
                 </h3>
                 <p className="text-xs text-gray-500 mb-4">
@@ -953,119 +1033,129 @@ const extractYouTubeId = (url) => {
                 : 'Please watch the training video before taking the MCQ test.'}
             </p>
 
-            {/* Video Selector Pills for Multiple Videos */}
-            {videos.length > 1 && (
-              <div className="flex items-center justify-start sm:justify-center gap-2 mb-4 sm:mb-6 overflow-x-auto pb-2 px-1 scrollbar-none max-w-full">
-                {videos.map((v, idx) => (
+            {checkpointVideoId ? (
+              <CheckpointQuiz videoId={checkpointVideoId} onComplete={handleCheckpointComplete} />
+            ) : (
+              <>
+                {/* Video Selector Pills for Multiple Videos */}
+                {videos.length > 1 && (
+                  <div className="flex items-center justify-start sm:justify-center gap-2 mb-4 sm:mb-6 overflow-x-auto pb-2 px-1 scrollbar-none max-w-full">
+                    {videos.map((v, idx) => (
+                      <button
+                        key={v._id || idx}
+                        type="button"
+                        disabled={v.locked}
+                        onClick={() => {
+                          if (v.locked) return;
+                          setCurrentVideoIndex(idx);
+                          setVideo(videos[idx]);
+                          setCanSubmitVideo(v.isWatched || false);
+                          setSecondsLeft(v.durationSeconds || 30);
+                        }}
+                        className={`shrink-0 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                          v.locked
+                            ? 'bg-gray-50 text-gray-300 cursor-not-allowed'
+                            : idx === currentVideoIndex
+                            ? 'bg-[#B33A35] text-white shadow-md cursor-pointer'
+                            : v.isWatched
+                            ? 'bg-green-100 text-green-700 border border-green-200 cursor-pointer'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200 cursor-pointer'
+                        }`}
+                      >
+                        <span>Video {idx + 1}</span>
+                        {v.isWatched && <FiCheckCircle className="text-green-600 inline" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div
+                  ref={videoContainerRef}
+                  className="aspect-video bg-gray-900 rounded-xl overflow-hidden relative group flex items-center justify-center mb-6 sm:mb-8"
+                >
+                  {/* Fullscreen Button */}
                   <button
-                    key={v._id || idx}
+                    type="button"
+                    onClick={toggleFullScreen}
+                    className="absolute top-3 right-3 z-30 p-2 bg-black/60 hover:bg-black/80 text-white rounded-xl backdrop-blur-md transition-all cursor-pointer shadow-lg"
+                    title={isFullscreen ? "Exit Fullscreen" : "Full Screen"}
+                  >
+                    {isFullscreen ? <FiMinimize className="w-4 h-4" /> : <FiMaximize className="w-4 h-4" />}
+                  </button>
+
+                  {video?.videoUrl ? (
+                    extractYouTubeId(video.videoUrl) ? (
+                      <div id="yt-player" key={extractYouTubeId(video.videoUrl)} className="w-full h-full" />
+                    ) : (
+                      <video
+                        key={video.videoUrl}
+                        src={video.videoUrl}
+                        controls
+                        className="w-full h-full object-cover"
+                        onEnded={handleVideoWatched}
+                        onTimeUpdate={handleTimeUpdate}
+                        onRateChange={handleRateChange}
+                      />
+                    )
+                  ) : (
+                    <>
+                      <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
+                        <button
+                          onClick={(e) => {
+                            handleVideoWatched();
+                            toggleFullScreen(e);
+                          }}
+                          className="w-14 h-14 sm:w-16 sm:h-16 bg-white/20 hover:bg-white/40 rounded-full flex items-center justify-center backdrop-blur-sm transition-all transform hover:scale-110"
+                        >
+                          <FiPlayCircle className="text-white text-3xl sm:text-4xl" />
+                        </button>
+                      </div>
+                      <img
+                        src={video?.thumbnailUrl || "https://images.unsplash.com/photo-1600880292203-757bb62b4baf?ixlib=rb-1.2.1&auto=format&fit=crop&w=1000&q=80"}
+                        alt="Training Video Thumbnail"
+                        className="w-full h-full object-cover opacity-60"
+                      />
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                  <button
                     type="button"
                     onClick={() => {
-                      setCurrentVideoIndex(idx);
-                      setVideo(videos[idx]);
-                      setCanSubmitVideo(v.isWatched || false);
-                      setSecondsLeft(v.durationSeconds || 30);
+                      if (currentVideoIndex > 0) {
+                        const prevIdx = currentVideoIndex - 1;
+                        setCurrentVideoIndex(prevIdx);
+                        setVideo(videos[prevIdx]);
+                      } else {
+                        setStep(2);
+                      }
                     }}
-                    className={`shrink-0 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                      idx === currentVideoIndex
-                        ? 'bg-[#B33A35] text-white shadow-md'
-                        : v.isWatched
-                        ? 'bg-green-100 text-green-700 border border-green-200'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                    }`}
+                    className="w-full sm:w-auto px-5 py-3 border border-gray-200 text-gray-600 rounded-xl font-bold hover:bg-gray-50 transition cursor-pointer flex items-center justify-center gap-1.5 text-xs"
                   >
-                    <span>Video {idx + 1}</span>
-                    {v.isWatched && <FiCheckCircle className="text-green-600 inline" />}
+                    <FiArrowLeft /> {currentVideoIndex > 0 ? `Previous Video` : 'Back'}
                   </button>
-                ))}
-              </div>
+                  {(() => {
+                    const currentVid = videos[currentVideoIndex] || video;
+                    const isCurrentWatched = Boolean(currentVid?.isWatched || canSubmitVideo);
+                    const isTimerRunning = secondsLeft > 0 && !isCurrentWatched;
+
+                    return (
+                      <button
+                        type="button"
+                        disabled={isTimerRunning}
+                        onClick={handleVideoWatched}
+                        className="w-full sm:w-auto py-3 px-6 sm:px-8 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow-lg cursor-pointer active:scale-95 text-xs flex items-center justify-center gap-1.5 text-center"
+                      >
+                        {currentVideoIndex < videos.length - 1
+                          ? (isTimerRunning ? `Watched Video (${secondsLeft}s)` : `Next Video (${currentVideoIndex + 2}/${videos.length}) →`)
+                          : (isTimerRunning ? `Watched Video (${secondsLeft}s)` : "Complete Training & Take MCQ Test")}
+                      </button>
+                    );
+                  })()}
+                </div>
+              </>
             )}
-
-            <div
-              ref={videoContainerRef}
-              className="aspect-video bg-gray-900 rounded-xl overflow-hidden relative group flex items-center justify-center mb-6 sm:mb-8"
-            >
-              {/* Fullscreen Button */}
-              <button
-                type="button"
-                onClick={toggleFullScreen}
-                className="absolute top-3 right-3 z-30 p-2 bg-black/60 hover:bg-black/80 text-white rounded-xl backdrop-blur-md transition-all cursor-pointer shadow-lg"
-                title={isFullscreen ? "Exit Fullscreen" : "Full Screen"}
-              >
-                {isFullscreen ? <FiMinimize className="w-4 h-4" /> : <FiMaximize className="w-4 h-4" />}
-              </button>
-
-              {video?.videoUrl ? (
-                extractYouTubeId(video.videoUrl) ? (
-                  <div id="yt-player" key={extractYouTubeId(video.videoUrl)} className="w-full h-full" />
-                ) : (
-                  <video
-                    key={video.videoUrl}
-                    src={video.videoUrl}
-                    controls
-                    className="w-full h-full object-cover"
-                    onEnded={handleVideoWatched}
-                    onTimeUpdate={handleTimeUpdate}
-                    onRateChange={handleRateChange}
-                  />
-                )
-              ) : (
-                <>
-                  <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
-                    <button
-                      onClick={(e) => {
-                        handleVideoWatched();
-                        toggleFullScreen(e);
-                      }}
-                      className="w-14 h-14 sm:w-16 sm:h-16 bg-white/20 hover:bg-white/40 rounded-full flex items-center justify-center backdrop-blur-sm transition-all transform hover:scale-110"
-                    >
-                      <FiPlayCircle className="text-white text-3xl sm:text-4xl" />
-                    </button>
-                  </div>
-                  <img
-                    src={video?.thumbnailUrl || "https://images.unsplash.com/photo-1600880292203-757bb62b4baf?ixlib=rb-1.2.1&auto=format&fit=crop&w=1000&q=80"}
-                    alt="Training Video Thumbnail"
-                    className="w-full h-full object-cover opacity-60"
-                  />
-                </>
-              )}
-            </div>
-
-            <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  if (currentVideoIndex > 0) {
-                    const prevIdx = currentVideoIndex - 1;
-                    setCurrentVideoIndex(prevIdx);
-                    setVideo(videos[prevIdx]);
-                  } else {
-                    setStep(2);
-                  }
-                }}
-                className="w-full sm:w-auto px-5 py-3 border border-gray-200 text-gray-600 rounded-xl font-bold hover:bg-gray-50 transition cursor-pointer flex items-center justify-center gap-1.5 text-xs"
-              >
-                <FiArrowLeft /> {currentVideoIndex > 0 ? `Previous Video` : 'Back'}
-              </button>
-              {(() => {
-                const currentVid = videos[currentVideoIndex] || video;
-                const isCurrentWatched = Boolean(currentVid?.isWatched || canSubmitVideo);
-                const isTimerRunning = secondsLeft > 0 && !isCurrentWatched;
-
-                return (
-                  <button
-                    type="button"
-                    disabled={isTimerRunning}
-                    onClick={handleVideoWatched}
-                    className="w-full sm:w-auto py-3 px-6 sm:px-8 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow-lg cursor-pointer active:scale-95 text-xs flex items-center justify-center gap-1.5 text-center"
-                  >
-                    {currentVideoIndex < videos.length - 1
-                      ? (isTimerRunning ? `Watched Video (${secondsLeft}s)` : `Next Video (${currentVideoIndex + 2}/${videos.length}) →`)
-                      : (isTimerRunning ? `Watched Video (${secondsLeft}s)` : "Complete Training & Take MCQ Test")}
-                  </button>
-                );
-              })()}
-            </div>
           </div>
         )}
 

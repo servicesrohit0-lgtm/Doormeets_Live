@@ -12,6 +12,8 @@ const {
   getTrainingStatus,
   getTrainingVideos,
   markVideoWatched,
+  getCheckpointQuestions,
+  submitCheckpoint,
   getTestQuestions,
   submitTest
 } = require('../../controllers/vendorControllers/trainingController');
@@ -27,6 +29,12 @@ router.get('/videos', getTrainingVideos);
 
 // POST /api/vendors/training/watch — record video watch progress
 router.post('/watch', markVideoWatched);
+
+// GET /api/vendors/training/videos/:videoId/checkpoint — checkpoint quiz for one video
+router.get('/videos/:videoId/checkpoint', getCheckpointQuestions);
+
+// POST /api/vendors/training/videos/:videoId/checkpoint — submit checkpoint answers
+router.post('/videos/:videoId/checkpoint', submitCheckpoint);
 
 // GET /api/vendors/training/test — get MCQ questions (shuffled)
 router.get('/test', getTestQuestions);

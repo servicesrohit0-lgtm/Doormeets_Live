@@ -42,9 +42,21 @@ const listVideos = async (req, res) => {
 
     const total = await TrainingVideo.countDocuments(query);
 
+    // Checkpoint-question count per video, so the admin UI can show "N checkpoint questions"
+    // per video without an N+1 call per row.
+    const counts = await TrainingQuestion.aggregate([
+      { $match: { isActive: true, videoId: { $ne: null } } },
+      { $group: { _id: '$videoId', count: { $sum: 1 } } }
+    ]);
+    const countByVideoId = new Map(counts.map(c => [c._id.toString(), c.count]));
+    const videosWithCounts = videos.map(v => ({
+      ...v.toObject(),
+      checkpointQuestionCount: countByVideoId.get(v._id.toString()) || 0
+    }));
+
     res.status(200).json({
       success: true,
-      data: videos,
+      data: videosWithCounts,
       pagination: { page: parseInt(page), limit: parseInt(limit), total, pages: Math.ceil(total / limit) }
     });
   } catch (error) {

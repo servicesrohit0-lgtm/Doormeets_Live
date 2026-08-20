@@ -41,12 +41,19 @@ const EditProfile = () => {
     serviceCategories: [], // Array for multiple selection
     profilePhoto: '', // URL
     aadharDocument: '', // URL
+    // 4 generic, optional documents — URL once uploaded, blank if the vendor skipped them at
+    // signup (VerificationPage) and hasn't added them here yet.
+    otherDocument1: '',
+    otherDocument2: '',
+    otherDocument3: '',
+    otherDocument4: '',
     serviceRange: 10,
   });
 
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [aadharFile, setAadharFile] = useState(null);
+  const [otherDocFiles, setOtherDocFiles] = useState({ 1: null, 2: null, 3: null, 4: null });
   const [uploading, setUploading] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
@@ -146,6 +153,10 @@ const EditProfile = () => {
             serviceCategories: Array.isArray(v.service) ? v.service : (v.service ? [v.service] : []),
             profilePhoto: v.profilePhoto || '',
             aadharDocument: v.aadharDocument || (v.aadhar && v.aadhar.document) || '',
+            otherDocument1: v.otherDocuments?.doc1 || '',
+            otherDocument2: v.otherDocuments?.doc2 || '',
+            otherDocument3: v.otherDocuments?.doc3 || '',
+            otherDocument4: v.otherDocuments?.doc4 || '',
             serviceRange: v.settings?.serviceRange || 10,
           });
 
@@ -176,6 +187,10 @@ const EditProfile = () => {
               serviceCategory: storedData.service || storedData.serviceCategory || '',
               profilePhoto: storedData.profilePhoto || '',
               aadharDocument: storedData.aadharDocument || (storedData.aadhar && storedData.aadhar.document) || '',
+              otherDocument1: storedData.otherDocuments?.doc1 || '',
+              otherDocument2: storedData.otherDocuments?.doc2 || '',
+              otherDocument3: storedData.otherDocuments?.doc3 || '',
+              otherDocument4: storedData.otherDocuments?.doc4 || '',
             });
           }
         }
@@ -269,6 +284,17 @@ const EditProfile = () => {
     }
   };
 
+  const handleOtherDocChange = (slot, e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        alert('File size should be less than 5MB');
+        return;
+      }
+      setOtherDocFiles(prev => ({ ...prev, [slot]: file }));
+    }
+  };
+
   const handleInputChange = (field, value) => {
     setFormData(prev => ({
       ...prev,
@@ -348,7 +374,26 @@ const EditProfile = () => {
         }
       }
 
-      // Prepare payload to match backend structure
+      // Upload any of the 4 optional "other" documents that were (re)selected here
+      const otherDocUrls = {
+        otherDocument1: formData.otherDocument1,
+        otherDocument2: formData.otherDocument2,
+        otherDocument3: formData.otherDocument3,
+        otherDocument4: formData.otherDocument4
+      };
+      for (const slot of [1, 2, 3, 4]) {
+        const file = otherDocFiles[slot];
+        if (!file) continue;
+        try {
+          otherDocUrls[`otherDocument${slot}`] = await uploadFile(file);
+        } catch (err) {
+          console.error(`Other document ${slot} upload failed:`, err);
+          alert(`Failed to upload Other Document ${slot}`);
+          setUploading(false);
+          return;
+        }
+      }
+
       // Prepare payload to match backend structure
       const payload = {
         name: formData.name,
@@ -357,6 +402,7 @@ const EditProfile = () => {
         serviceCategory: formData.serviceCategories,
         profilePhoto: photoUrl,
         aadharDocument: aadharUrl,
+        ...otherDocUrls,
         serviceRange: formData.serviceRange
       };
 
@@ -706,6 +752,57 @@ const EditProfile = () => {
               </div>
             </div>
             {errors.aadharDocument && <p className="text-red-500 text-sm mt-1">{errors.aadharDocument}</p>}
+          </div>
+
+          {/* Other Documents — optional, fills in whatever was skipped at signup */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+              <div
+                className="p-2 rounded-lg"
+                style={{
+                  background: `linear-gradient(135deg, ${themeColors.icon}25 0%, ${themeColors.icon}15 100%)`,
+                }}
+              >
+                <FiUpload className="w-4 h-4" style={{ color: themeColors.icon }} />
+              </div>
+              <span>Other Documents <span className="text-gray-400 font-normal">(Optional)</span></span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {[1, 2, 3, 4].map((slot) => {
+                const file = otherDocFiles[slot];
+                const url = formData[`otherDocument${slot}`];
+                return (
+                  <div key={slot} className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                      onChange={(e) => handleOtherDocChange(slot, e)}
+                    />
+                    <div className="flex flex-col items-center pointer-events-none">
+                      {file ? (
+                        <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
+                          <FiUpload className="w-4 h-4" />
+                          <span className="truncate max-w-[90px]">{file.name}</span>
+                        </div>
+                      ) : url ? (
+                        <div className="flex flex-col items-center gap-1 w-full">
+                          <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
+                            <img src={url} alt={`Other Document ${slot}`} className="w-full h-full object-cover" />
+                          </div>
+                          <span className="text-xs text-blue-500 underline">Replace</span>
+                        </div>
+                      ) : (
+                        <>
+                          <FiUpload className="w-5 h-5 text-gray-400 mb-1" />
+                          <span className="text-xs text-gray-500 font-medium">Document {slot}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
         </div>

@@ -122,6 +122,7 @@ const getProfile = async (req, res) => {
         profilePhoto: vendor.profilePhoto || null,
         aadhar: vendor.aadhar || null,
         pan: vendor.pan || null,
+        otherDocuments: vendor.otherDocuments || null,
         policeVerification: vendor.policeVerification || null,
         isOnline: vendor.isOnline || false,
         isActive: vendor.isActive !== false,
@@ -156,7 +157,7 @@ const updateProfile = async (req, res) => {
     }
 
     const vendorId = req.user.id;
-    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin } = req.body;
+    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4 } = req.body;
 
     console.log('Update Vendor Profile Body:', JSON.stringify(req.body, null, 2));
 
@@ -343,6 +344,21 @@ const updateProfile = async (req, res) => {
       }
     }
 
+    // 4 generic, optional document slots — same base64-or-URL handling as Aadhar/PAN above.
+    // Fully optional: a vendor may leave any/all of these blank at signup and fill them in later
+    // from EditProfile, so each slot is only touched when actually provided.
+    const otherDocsInput = { doc1: otherDocument1, doc2: otherDocument2, doc3: otherDocument3, doc4: otherDocument4 };
+    for (const [slot, value] of Object.entries(otherDocsInput)) {
+      if (!value) continue;
+      let docUrl = value;
+      if (docUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(docUrl, { folder: 'vendors/documents' });
+        if (uploadRes.success) docUrl = uploadRes.url;
+      }
+      vendor.otherDocuments = vendor.otherDocuments || {};
+      vendor.otherDocuments[slot] = docUrl;
+    }
+
     await vendor.save();
 
     // Auto-assign to City Admins if city is set/updated
@@ -425,7 +441,11 @@ const updateProfile = async (req, res) => {
         skills: vendor.skills,
         settings: vendor.settings,
         isOnline: vendor.isOnline || false,
-        availability: vendor.availability || 'OFFLINE'
+        availability: vendor.availability || 'OFFLINE',
+        aadhar: vendor.aadhar || null,
+        pan: vendor.pan || null,
+        otherDocuments: vendor.otherDocuments || null,
+        policeVerification: vendor.policeVerification || null
       }
     });
   } catch (error) {

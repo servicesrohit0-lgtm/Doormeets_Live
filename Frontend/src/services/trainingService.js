@@ -34,6 +34,25 @@ export const markVideoWatched = async (videoId, watchedSeconds = 0, fullyWatched
 };
 
 /**
+ * Get the checkpoint quiz questions for one video (shuffled, correct answers hidden)
+ */
+export const getCheckpointQuestions = async (videoId) => {
+  const { data } = await api.get(`${BASE}/videos/${videoId}/checkpoint`);
+  return data;
+};
+
+/**
+ * Submit a video's checkpoint quiz answers. Submitting unlocks the next video regardless of
+ * score — correctness is recorded for admin visibility only.
+ * @param {string} videoId
+ * @param {Array} answers — [{ questionId, selectedOptionIndex }]
+ */
+export const submitCheckpoint = async (videoId, answers) => {
+  const { data } = await api.post(`${BASE}/videos/${videoId}/checkpoint`, { answers });
+  return data;
+};
+
+/**
  * Get MCQ test questions (shuffled, correct answers hidden)
  */
 export const getTestQuestions = async () => {

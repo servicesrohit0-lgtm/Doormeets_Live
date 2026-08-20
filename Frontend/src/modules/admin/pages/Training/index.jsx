@@ -199,12 +199,15 @@ const VideosTab = () => {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex justify-between items-center mb-2">
         <p className="text-gray-500 text-sm">{videos.length} training videos</p>
         <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
           <FiPlus size={16} /> Add Video
         </button>
       </div>
+      <p className="text-gray-400 text-xs mb-6">
+        Vendors watch these in strict order (by Sequence position) — a video stays locked until the one before it is finished and its checkpoint quiz, if any, is submitted. Add checkpoint questions from the MCQ Questions tab and link them to a video.
+      </p>
 
       <div className="space-y-4">
         {videos.map(video => (
@@ -220,8 +223,11 @@ const VideosTab = () => {
                   {!video.isActive && <span className="text-xs bg-red-100 text-red-700 font-semibold border border-red-200 rounded-full px-2.5 py-0.5">Inactive</span>}
                 </div>
               </div>
-              <p className="text-gray-500 text-sm mt-1 font-medium">Duration: {Math.floor(video.durationSeconds / 60)}m · Views: {video.totalViews} · Order: {video.order}</p>
+              <p className="text-gray-500 text-sm mt-1 font-medium">Duration: {Math.floor(video.durationSeconds / 60)}m · Views: {video.totalViews} · Sequence position: {video.order}</p>
               <p className="text-gray-400 text-xs mt-1 truncate max-w-md">{video.videoUrl}</p>
+              <span className={`inline-block mt-2 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${video.checkpointQuestionCount > 0 ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>
+                {video.checkpointQuestionCount > 0 ? `${video.checkpointQuestionCount} checkpoint question${video.checkpointQuestionCount === 1 ? '' : 's'}` : 'No checkpoint quiz'}
+              </span>
             </div>
             <div className="flex gap-2 flex-shrink-0">
               <button onClick={() => openEdit(video)} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors">
@@ -360,6 +366,7 @@ const VideosTab = () => {
 // ────────────────────── QUESTIONS TAB ──────────────────────
 const QuestionsTab = () => {
   const [questions, setQuestions] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingQ, setEditingQ] = useState(null);
@@ -368,6 +375,7 @@ const QuestionsTab = () => {
     question: '',
     explanation: '',
     difficulty: 'medium',
+    videoId: '',
     options: [
       { text: '', isCorrect: true },
       { text: '', isCorrect: false },
@@ -377,7 +385,10 @@ const QuestionsTab = () => {
   });
   const [form, setForm] = useState(emptyForm());
 
-  useEffect(() => { loadQuestions(); }, []);
+  useEffect(() => {
+    loadQuestions();
+    listVideos().then(res => setVideos(res.data || [])).catch(() => {});
+  }, []);
 
   const loadQuestions = async () => {
     try {
@@ -388,10 +399,10 @@ const QuestionsTab = () => {
     finally { setLoading(false); }
   };
 
-  const openCreate = () => { setEditingQ(null); setForm(emptyForm()); setShowModal(true); };
+  const openCreate = (presetVideoId = '') => { setEditingQ(null); setForm({ ...emptyForm(), videoId: presetVideoId }); setShowModal(true); };
   const openEdit = (q) => {
     setEditingQ(q);
-    setForm({ question: q.question, explanation: q.explanation, difficulty: q.difficulty, options: q.options.map(o => ({ text: o.text, isCorrect: o.isCorrect })) });
+    setForm({ question: q.question, explanation: q.explanation, difficulty: q.difficulty, videoId: q.videoId?._id || q.videoId || '', options: q.options.map(o => ({ text: o.text, isCorrect: o.isCorrect })) });
     setShowModal(true);
   };
 
@@ -401,9 +412,10 @@ const QuestionsTab = () => {
 
   const handleSave = async () => {
     if (!form.question || form.options.some(o => !o.text)) return toast.error('All fields required');
+    const payload = { ...form, videoId: form.videoId || null };
     try {
-      if (editingQ) { await updateQuestion(editingQ._id, form); toast.success('Question updated'); }
-      else { await createQuestion(form); toast.success('Question created'); }
+      if (editingQ) { await updateQuestion(editingQ._id, payload); toast.success('Question updated'); }
+      else { await createQuestion(payload); toast.success('Question created'); }
       setShowModal(false);
       loadQuestions();
     } catch (e) { toast.error(e.response?.data?.message || 'Save failed'); }
@@ -440,7 +452,18 @@ const QuestionsTab = () => {
               </div>
               <div className="flex-1 min-w-0 pt-1">
                 <p className="text-gray-900 text-base font-bold text-left leading-snug">{q.question}</p>
-                <span className={`inline-block mt-2 text-xs font-bold px-2.5 py-0.5 rounded-full border capitalize ${DIFF_COLORS[q.difficulty]}`}>{q.difficulty}</span>
+                <div className="flex items-center gap-2 flex-wrap mt-2">
+                  <span className={`inline-block text-xs font-bold px-2.5 py-0.5 rounded-full border capitalize ${DIFF_COLORS[q.difficulty]}`}>{q.difficulty}</span>
+                  {q.videoId ? (
+                    <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-purple-50 text-purple-700 border-purple-200">
+                      Checkpoint for: {q.videoId.title || 'video'}
+                    </span>
+                  ) : (
+                    <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-gray-50 text-gray-500 border-gray-200">
+                      Final certification test
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" onClick={e => { e.stopPropagation(); openEdit(q); }} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors cursor-pointer">
@@ -526,6 +549,21 @@ const QuestionsTab = () => {
                 rows={2}
                 className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none resize-none transition-all"
               />
+            </div>
+
+            <div>
+              <label className="block text-gray-700 text-sm font-bold mb-1.5">Link to video (optional)</label>
+              <p className="text-gray-400 text-xs mb-2">Leave blank to keep this in the final certification test pool. Link it to a video to make it a checkpoint quiz question shown right after that video.</p>
+              <select
+                value={form.videoId}
+                onChange={e => setForm(f => ({ ...f, videoId: e.target.value }))}
+                className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
+              >
+                <option value="">— Final certification test (default) —</option>
+                {videos.map(v => (
+                  <option key={v._id} value={v._id}>Checkpoint for: {v.title}</option>
+                ))}
+              </select>
             </div>
 
             <div>

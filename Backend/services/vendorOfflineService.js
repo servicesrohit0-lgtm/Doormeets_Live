@@ -1,5 +1,10 @@
 const Vendor = require('../models/Vendor');
 const VendorOfflineRequest = require('../models/VendorOfflineRequest');
+const { generateSlots } = require('../utils/slotUtils');
+
+let cachedSlotConfig = null;
+let cachedSlotConfigAt = 0;
+const SLOT_CONFIG_TTL_MS = 60_000;
 
 const IST_TZ = 'Asia/Kolkata';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,6 +41,45 @@ const getMinSelectableDateString = () => {
   const utc = new Date(Date.UTC(y, m - 1, d + 1));
   const parts = getISTCalendarParts(utc);
   return `${parts.year}-${parts.month}-${parts.day}`;
+};
+
+/** Admin booking slots — cached briefly; admin settings changes reflect within ~1 min */
+const getAdminBookingSlotConfig = async () => {
+  const now = Date.now();
+  if (cachedSlotConfig && (now - cachedSlotConfigAt) < SLOT_CONFIG_TTL_MS) {
+    return cachedSlotConfig;
+  }
+  const Settings = require('../models/Settings');
+  const settings = await Settings.findOne({ type: 'global' })
+    .select('slotsStartTime slotsEndTime slotIntervalGap')
+    .lean();
+  const slotsStartTime = settings?.slotsStartTime || '09:00 AM';
+  const slotsEndTime = settings?.slotsEndTime || '09:00 PM';
+  const slotIntervalGap = settings?.slotIntervalGap || 60;
+  const slots = generateSlots(slotsStartTime, slotsEndTime, slotIntervalGap);
+  cachedSlotConfig = { slotsStartTime, slotsEndTime, slotIntervalGap, slots };
+  cachedSlotConfigAt = now;
+  return cachedSlotConfig;
+};
+
+const invalidateBookingSlotCache = () => {
+  cachedSlotConfig = null;
+  cachedSlotConfigAt = 0;
+};
+
+const validateSlotTimes = (startTime, endTime, slots) => {
+  const startIdx = slots.findIndex((s) => s.start === startTime);
+  if (startIdx === -1) {
+    return { ok: false, message: 'Start slot must be a valid booking slot start time.' };
+  }
+  const endIdx = slots.findIndex((s) => s.end === endTime);
+  if (endIdx === -1) {
+    return { ok: false, message: 'End slot must be a valid booking slot end time.' };
+  }
+  if (endIdx < startIdx) {
+    return { ok: false, message: 'End slot cannot be before the start slot.' };
+  }
+  return { ok: true, startIdx, endIdx };
 };
 
 const formatWindowLabel = (doc) => {
@@ -148,6 +192,9 @@ const validatePayload = async (vendorId, payload, excludeRequestId = null) => {
     if (startTime >= endTime) {
       return { ok: false, message: 'End time must be after start time.' };
     }
+    const slotConfig = await getAdminBookingSlotConfig();
+    const slotCheck = validateSlotTimes(startTime, endTime, slotConfig.slots);
+    if (!slotCheck.ok) return slotCheck;
   } else if (type === 'full_day') {
     const daySpan = Math.ceil((buildISTInstant(endDate, '23:59', true) - buildISTInstant(startDate, '00:00')) / (24 * 60 * 60 * 1000));
     if (daySpan > 31) {
@@ -227,7 +274,37 @@ const releaseOffline = async (vendorId) => {
   return true;
 };
 
+const setVendorAccountActiveStatus = async (vendorId, isActive) => {
+  const vendor = await Vendor.findById(vendorId);
+  if (!vendor) return null;
+
+  vendor.isActive = isActive;
+
+  if (!isActive) {
+    vendor.isOnline = false;
+    vendor.availability = 'OFFLINE';
+    vendor.availabilityStatus = 'OFFLINE';
+    vendor.lastSeenAt = new Date();
+    await vendor.save();
+    await syncVendorRedis(vendorId, false, 'OFFLINE');
+    return vendor;
+  }
+
+  await vendor.save();
+  await ensureVendorOnlineIfAllowed(vendorId);
+  return await Vendor.findById(vendorId);
+};
+
 const ensureVendorOnlineIfAllowed = async (vendorId) => {
+  const vendorCheck = await Vendor.findById(vendorId).select('isActive').lean();
+  if (vendorCheck && !vendorCheck.isActive) {
+    await Vendor.findByIdAndUpdate(vendorId, {
+      $set: { isOnline: false, availability: 'OFFLINE', availabilityStatus: 'OFFLINE' }
+    });
+    await syncVendorRedis(vendorId, false, 'OFFLINE');
+    return { changed: true, isOnline: false, reason: 'account_inactive' };
+  }
+
   const now = new Date();
   const activeWindow = await VendorOfflineRequest.findOne({
     vendorId,
@@ -273,7 +350,7 @@ const ensureVendorOnlineIfAllowed = async (vendorId) => {
 
 const getVendorOfflineSummary = async (vendorId) => {
   const now = new Date();
-  const [requests, activeRequest] = await Promise.all([
+  const [requests, activeRequest, slotConfig] = await Promise.all([
     VendorOfflineRequest.find({ vendorId })
       .sort({ createdAt: -1 })
       .limit(20)
@@ -284,7 +361,8 @@ const getVendorOfflineSummary = async (vendorId) => {
       windowEnd: { $gt: now }
     })
       .sort({ windowStart: 1 })
-      .lean()
+      .lean(),
+    getAdminBookingSlotConfig()
   ]);
 
   const pendingCount = requests.filter((r) => r.status === 'pending').length;
@@ -297,7 +375,18 @@ const getVendorOfflineSummary = async (vendorId) => {
     nextApproved: nextApproved ? formatRequest(nextApproved) : null,
     today: getTodayDateString(),
     minSelectableDate: getMinSelectableDateString(),
-    timezone: IST_TZ
+    timezone: IST_TZ,
+    bookingSlots: slotConfig.slots.map((s) => ({
+      start: s.start,
+      end: s.end,
+      display: s.display,
+      displayRange: s.displayRange
+    })),
+    slotConfig: {
+      slotsStartTime: slotConfig.slotsStartTime,
+      slotsEndTime: slotConfig.slotsEndTime,
+      slotIntervalGap: slotConfig.slotIntervalGap
+    }
   };
 };
 
@@ -408,11 +497,14 @@ const adminReview = async ({ requestId, action, adminId, adminNote }) => {
 module.exports = {
   getTodayDateString,
   getMinSelectableDateString,
+  getAdminBookingSlotConfig,
+  invalidateBookingSlotCache,
   resolveWindow,
   validatePayload,
   formatRequest,
   applyOffline,
   releaseOffline,
+  setVendorAccountActiveStatus,
   ensureVendorOnlineIfAllowed,
   getVendorOfflineSummary,
   processScheduledOfflineWindows,

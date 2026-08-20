@@ -193,7 +193,7 @@ const getDashboardStats = async (req, res) => {
       
       const [globalSettingsResult, vendorProfileResult] = await Promise.all([
         Settings.findOne({ type: 'global' }).lean(),
-        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isSubscriptionActive currentLevel').lean()
+        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel').lean()
       ]);
       
       globalSettings = globalSettingsResult;
@@ -207,6 +207,9 @@ const getDashboardStats = async (req, res) => {
         ]);
         if (onlineResult.changed && vendorProfile) {
           vendorProfile.isOnline = onlineResult.isOnline;
+        }
+        if (vendorProfile && vendorProfile.isActive === false) {
+          vendorProfile.isOnline = false;
         }
         vendorProfile = vendorProfile || {};
         vendorProfile.offlineSchedule = offlineSummary;

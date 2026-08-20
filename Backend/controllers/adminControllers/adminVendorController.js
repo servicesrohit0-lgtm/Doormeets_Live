@@ -652,7 +652,7 @@ const getVendorPaymentsSummary = async (req, res) => {
 const toggleVendorStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive } = req.body; // Expecting { isActive: true/false }
+    const { isActive } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -663,16 +663,13 @@ const toggleVendorStatus = async (req, res) => {
       });
     }
 
-    vendor.isActive = isActive;
-    await vendor.save();
-
-    // Log the action (optional but recommended)
-    // console.log(`Vendor ${vendor._id} status changed to ${isActive}`);
+    const { setVendorAccountActiveStatus } = require('../../services/vendorOfflineService');
+    const updated = await setVendorAccountActiveStatus(id, Boolean(isActive));
 
     res.status(200).json({
       success: true,
       message: `Vendor ${isActive ? 'activated' : 'deactivated'} successfully`,
-      data: vendor
+      data: updated
     });
   } catch (error) {
     console.error('Toggle vendor status error:', error);
@@ -792,7 +789,11 @@ const updateVendor = async (req, res) => {
     }
 
     if (isActive !== undefined) {
-      vendor.isActive = isActive;
+      const { setVendorAccountActiveStatus } = require('../../services/vendorOfflineService');
+      await setVendorAccountActiveStatus(id, Boolean(isActive));
+      // Reload vendor after account status side-effects (online/offline)
+      const refreshed = await Vendor.findById(id);
+      if (refreshed) Object.assign(vendor, refreshed.toObject());
     }
 
     // Printed as "Business GSTIN" on the partner tax invoice; admin can correct what the vendor

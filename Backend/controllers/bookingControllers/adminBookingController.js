@@ -668,6 +668,27 @@ const assignVendor = async (req, res) => {
       });
     }
 
+    // Service scope — the same category + all-sub-categories rule auto-dispatch applies. Without
+    // this an admin could assign a vendor who covers only part of the booked card, which is the
+    // one thing the customer-facing matching is built to prevent.
+    const { checkVendorEligibilityForBooking } = require('../../services/vendorMatchService');
+    const eligibility = await checkVendorEligibilityForBooking(vendor._id, booking);
+    if (!eligibility.eligible) {
+      const vendorLabel = vendor.businessName || vendor.name;
+      const message = eligibility.reason === 'category'
+        ? `${vendorLabel} is not assigned the "${booking.serviceCategory}" category.`
+        : `${vendorLabel} does not cover all services in this booking${
+            eligibility.missingSubCategories?.length
+              ? ` — missing: ${eligibility.missingSubCategories.join(', ')}`
+              : ''
+          }.`;
+      return res.status(400).json({
+        success: false,
+        code: 'VENDOR_NOT_ELIGIBLE',
+        message
+      });
+    }
+
     // Update booking details
     booking.vendorId = vendor._id;
     booking.status = 'requested'; // Set to requested, so vendor gets accept/decline popup

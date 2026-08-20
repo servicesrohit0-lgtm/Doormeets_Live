@@ -52,6 +52,24 @@ const PremiumCartPage = () => {
     }, {});
   }, [cartItems]);
 
+  const lineTotal = (item) =>
+    (item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1);
+
+  // Each category is booked on its own, so every card shows the amount that card alone will
+  // charge — a single combined total would misrepresent what any one "Book" press costs.
+  const categoryTotals = useMemo(() => {
+    const totals = {};
+    Object.entries(groupedItems).forEach(([category, items]) => {
+      totals[category] = {
+        amount: items.reduce((sum, item) => sum + lineTotal(item), 0),
+        count: items.reduce((sum, item) => sum + (item.serviceCount || 1), 0)
+      };
+    });
+    return totals;
+  }, [groupedItems]);
+
+  const categoryNames = Object.keys(groupedItems);
+
   const itemCount = cartItems.reduce((sum, item) => sum + (item.serviceCount || 1), 0);
 
   const total = useMemo(() =>
@@ -72,12 +90,16 @@ const PremiumCartPage = () => {
 
   const savings = Math.max(0, originalTotal - total);
 
-  const handleCheckout = () => {
-    if (!cartItems.length) {
-      toast.error('Your cart is empty');
+  // One category = one booking. A single job must be fulfillable by a single vendor, and no
+  // vendor is assigned every category, so an Electrician card and a Carpenter card are booked
+  // (and paid for) separately rather than merged into one request nobody can accept.
+  const handleCategoryCheckout = (category) => {
+    const items = groupedItems[category] || [];
+    if (!items.length) {
+      toast.error('No items in this category');
       return;
     }
-    navigate('/user/checkout');
+    navigate('/user/checkout', { state: { category } });
   };
 
   return (
@@ -165,6 +187,13 @@ const PremiumCartPage = () => {
                     >
                       {category}
                     </p>
+                    <span
+                      className="ml-auto text-[9px] sm:text-[10px] font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {categoryTotals[category]?.count || 0}{' '}
+                      {(categoryTotals[category]?.count || 0) === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
 
                   {/* Items */}
@@ -426,6 +455,29 @@ const PremiumCartPage = () => {
                       </div>
                     ))}
                   </div>
+
+                  {/* Per-category checkout — this card books on its own */}
+                  <div
+                    className="px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[10px] sm:text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {category} total
+                      </p>
+                      <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+                        ₹{categoryTotals[category]?.amount || 0}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCategoryCheckout(category)}
+                      className="shrink-0 px-4 py-2 sm:px-6 sm:py-2.5 rounded-lg text-xs sm:text-sm font-bold text-white transition-all active:scale-[0.98] hover:opacity-90"
+                      style={{ backgroundColor: 'var(--primary)' }}
+                    >
+                      Book {category}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -441,7 +493,7 @@ const PremiumCartPage = () => {
               }}
             >
               <h2 className="text-sm sm:text-base font-bold mb-2 sm:mb-3" style={{ color: 'var(--text-primary)' }}>
-                Payment summary
+                Cart summary
               </h2>
               <div className="space-y-2 sm:space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -462,12 +514,29 @@ const PremiumCartPage = () => {
                     </span>
                   </div>
                 )}
+
+                <div className="border-t pt-2 sm:pt-2.5 space-y-1.5" style={{ borderColor: 'var(--border)' }}>
+                  <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    Books as {categoryNames.length} {categoryNames.length === 1 ? 'booking' : 'separate bookings'}
+                  </p>
+                  {categoryNames.map((name) => (
+                    <div key={name} className="flex items-center justify-between">
+                      <span className="text-xs sm:text-sm truncate pr-2" style={{ color: 'var(--text-secondary)' }}>
+                        {name}
+                      </span>
+                      <span className="text-xs sm:text-sm font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
+                        ₹{categoryTotals[name]?.amount || 0}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
                 <div
                   className="border-t pt-2 sm:pt-2.5 flex items-center justify-between"
                   style={{ borderColor: 'var(--border)' }}
                 >
                   <span className="text-xs sm:text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    Total amount
+                    Cart total
                   </span>
                   <span className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
                     ₹{total}
@@ -476,15 +545,20 @@ const PremiumCartPage = () => {
               </div>
             </div>
 
-            {/* Continue / Order button */}
-            <button
-              type="button"
-              onClick={handleCheckout}
-              className="w-full py-2.5 sm:py-3.5 rounded-lg text-sm font-bold text-white transition-all active:scale-[0.98] hover:opacity-90"
-              style={{ backgroundColor: 'var(--primary)' }}
-            >
-              Continue
-            </button>
+            {categoryNames.length > 1 && (
+              <div
+                className="rounded-xl border p-3 text-[11px] sm:text-xs leading-relaxed"
+                style={{
+                  backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : '#F0F4FF',
+                  borderColor: isDark ? 'rgba(99,102,241,0.15)' : '#DBEAFE',
+                  color: 'var(--text-secondary)'
+                }}
+              >
+                Each category is handled by a different specialist, so you book and pay for them
+                one at a time. Use the <span className="font-semibold">Book</span> button on a card
+                to check out that category.
+              </div>
+            )}
             </div>
           </div>
         )}

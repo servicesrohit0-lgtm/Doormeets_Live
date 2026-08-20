@@ -474,6 +474,9 @@ class BookingScheduler {
         categoryTitle: finalCategory ? finalCategory.title : null,
         zone: bookingZone,
         brandName: booking.brandName,
+        // Re-dispatch has to demand the same full sub-category coverage the original search did,
+        // or a vendor who covers only part of the booking could pick it up on the second pass.
+        requiredSubCategoryIds: booking.requiredSubCategoryIds,
         isConsultation: booking.isConsultation
       });
 

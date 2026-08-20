@@ -153,11 +153,18 @@ export const CartProvider = ({ children }) => {
     }
   }, [fetchCart]);
 
-  // Remove all items from a category
+  // Remove all items from a category. Resolves each item's category the same way the cart page
+  // groups them (categoryTitle first) — matching on `category` alone left the just-booked lines
+  // sitting in the cart whenever an item's two labels differed.
   const removeCategoryItems = useCallback(async (category) => {
+    const target = String(category || '').toLowerCase().trim();
+
     // Optimistic update
     setCartItems(prev => {
-      const filtered = prev.filter(item => item.category !== category);
+      const filtered = prev.filter(item => {
+        const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+        return label !== target;
+      });
       setCartCount(filtered.length);
       return filtered;
     });

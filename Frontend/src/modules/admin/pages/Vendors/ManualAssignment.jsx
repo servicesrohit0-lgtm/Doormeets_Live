@@ -34,12 +34,18 @@ const ManualAssignment = () => {
     }
   };
 
-  const fetchVendors = async (categoryId) => {
+  const fetchVendors = async (categoryId, bookingId) => {
     try {
       setVendorsLoading(true);
       const params = { limit: 1000 };
       if (categoryId) {
         params.categoryId = categoryId;
+      }
+      // Scoping by booking makes the server drop vendors who don't cover every sub-service on
+      // this booking — the same rule auto-dispatch uses, so the list can't offer someone the
+      // assign call would then reject.
+      if (bookingId) {
+        params.bookingId = bookingId;
       }
       const res = await adminVendorService.getAllVendors(params);
       if (res.success) {
@@ -74,7 +80,7 @@ const ManualAssignment = () => {
     setSelectedBookingId(bookingId);
     const booking = bookings.find(b => b._id === bookingId);
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
-    fetchVendors(categoryId);
+    fetchVendors(categoryId, bookingId);
     setShowAssignModal(true);
   };
 

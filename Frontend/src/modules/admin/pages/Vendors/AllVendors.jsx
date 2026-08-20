@@ -332,6 +332,53 @@ const AllVendors = () => {
     }
   };
 
+  /**
+   * Ticking a category grants every sub-service under it; unticking takes them all back.
+   *
+   * Sub-categories decide dispatch now — a booking only reaches a vendor assigned ALL of its
+   * sub-services — so a category held with nothing under it can never receive a single booking.
+   * Granting the full set up front makes the default state useful and keeps the screen honest
+   * about what the vendor actually covers; narrowing is then a matter of unticking the ones they
+   * don't do. Leaving stale sub-categories behind on removal would be just as misleading.
+   */
+  const handleToggleCategory = async (category, checked) => {
+    const categoryId = category.id || category._id;
+
+    let subs = subCategoriesData[categoryId];
+    if (!subs) {
+      try {
+        const response = await subCategoryService.getAll({ categoryId });
+        subs = response.success ? (response.subcategories || response.data || []) : [];
+        setSubCategoriesData(prev => ({ ...prev, [categoryId]: subs }));
+      } catch (err) {
+        console.error('Error fetching subcategories:', err);
+        subs = [];
+      }
+    }
+
+    const subIds = subs.map(s => s._id);
+    const subTitles = subs.map(s => s.title);
+
+    setEditFormData(prev => {
+      const withoutThisCategory = prev.subCategories.filter(
+        s => !subIds.includes(s) && !subTitles.includes(s)
+      );
+      return checked
+        ? {
+            ...prev,
+            service: [...prev.service, categoryId],
+            subCategories: [...withoutThisCategory, ...subIds]
+          }
+        : {
+            ...prev,
+            service: prev.service.filter(
+              s => s !== category.title && s !== category.id && s !== category._id
+            ),
+            subCategories: withoutThisCategory
+          };
+    });
+  };
+
   const handleUpdateVendor = async () => {
     try {
       const response = await adminVendorService.updateVendor(selectedVendor.id, editFormData);
@@ -966,13 +1013,7 @@ const AllVendors = () => {
                       <input
                         type="checkbox"
                         checked={editFormData.service.includes(category.title) || editFormData.service.includes(category.id) || editFormData.service.includes(category._id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setEditFormData(prev => ({ ...prev, service: [...prev.service, category.id || category._id] }));
-                          } else {
-                            setEditFormData(prev => ({ ...prev, service: prev.service.filter(s => s !== category.title && s !== category.id && s !== category._id) }));
-                          }
-                        }}
+                        onChange={(e) => handleToggleCategory(category, e.target.checked)}
                         className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
                       />
                       <span className="text-sm font-semibold text-gray-800">{category.title}</span>
@@ -990,7 +1031,10 @@ const AllVendors = () => {
                     <div className="pl-6 pr-2 pb-3 bg-gray-50/50 space-y-4 border-t border-gray-50 pt-2">
                       {/* SubCategories */}
                       <div>
-                        <p className="text-xs font-semibold text-gray-500 mb-2">Sub Categories</p>
+                        <p className="text-xs font-semibold text-gray-500">Sub Categories</p>
+                        <p className="text-[11px] text-gray-400 mb-2">
+                          A booking only reaches this vendor if they are ticked for <strong>every</strong> sub-service on it.
+                        </p>
                         <div className="space-y-1.5 pl-2">
                           {(subCategoriesData[category.id || category._id] || []).map(subCat => (
                             <label key={subCat._id} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 hover:text-gray-900">

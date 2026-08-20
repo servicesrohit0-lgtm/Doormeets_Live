@@ -140,11 +140,39 @@ const bookingSchema = new mongoose.Schema({
     ref: 'PaintingConsultation',
     default: null
   },
+  // Every distinct SubCategory across bookedItems. A booking is dispatched only to vendors who
+  // are assigned ALL of these — a customer who put four Electrician sub-services in one card
+  // must get a vendor who does all four, not one who happens to cover the first line item.
+  // Resolved server-side from each line's Service, never trusted from the client.
+  requiredSubCategoryIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'SubCategory',
+    index: true
+  }],
+
   // Booked Items (Brand > Card snapshot)
   bookedItems: [{
     brandName: { type: String, default: '' },
     brandIcon: { type: String, default: null },
     serviceName: { type: String, default: '' },
+    // The Service this line came from, and the SubCategory that Service belongs to. Recorded per
+    // line so vendor eligibility can be re-derived for this booking at any point (admin reassign,
+    // re-broadcast) without re-reading the whole catalog.
+    serviceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Service',
+      default: null
+    },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
+      default: null
+    },
+    subCategoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SubCategory',
+      default: null
+    },
     // Which Service.variants[] entries this line includes, and how many of each. Recorded so
     // vendor payout can look up the right PricingConfig rows: a variant-based service
     // (MULTI_VISIT) has one pricing row per variant per zone, and matching on card.title alone

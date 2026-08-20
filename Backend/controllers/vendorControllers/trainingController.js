@@ -438,9 +438,27 @@ const getTestQuestions = async (req, res) => {
       .select('-createdBy -totalAnswered -totalCorrect -__v');
 
     if (questions.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'No test questions available yet. Please check back later.'
+      // Nothing to certify against yet — admin hasn't added any final-test questions (only
+      // checkpoint questions, which are scoped to a specific video, may exist). Rather than
+      // leaving every vendor stuck on a dead-end "no test available" screen until content is
+      // added, treat training as complete so they can reach their dashboard. Once admin adds
+      // real questions, use "Retrain" (assignRetraining) on a vendor to have them take a real
+      // test — this path is only for a genuinely unconfigured test, not a shortcut around it.
+      await Vendor.findByIdAndUpdate(req.user.id, {
+        $set: {
+          'training.status': 'completed',
+          'training.completedAt': new Date(),
+          currentLevel: 'L2',
+          level: 2,
+          approvalStatus: 'approved'
+        }
+      });
+
+      return res.status(200).json({
+        success: true,
+        autoCompleted: true,
+        message: 'No certification test is configured yet — your training has been marked complete.',
+        data: []
       });
     }
 

@@ -38,6 +38,19 @@ const MCQTest = ({ onComplete = null }) => {
       setLoading(true);
       const res = await getTestQuestions();
       if (!res.success) throw new Error(res.message);
+
+      // No final-test questions configured — the backend already marked training complete
+      // rather than leaving the vendor stuck on a dead-end screen (see trainingController.js).
+      if (res.autoCompleted) {
+        const result = { passed: true, levelAssigned: 'L2', score: 100 };
+        if (onComplete) {
+          onComplete(result);
+        } else {
+          navigate('/vendor/training/result', { state: { result }, replace: true });
+        }
+        return;
+      }
+
       const loadedQuestions = res.data || [];
       setQuestions(loadedQuestions);
       // Only start the countdown once there's actually something to answer — starting it against

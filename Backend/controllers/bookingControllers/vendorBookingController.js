@@ -138,10 +138,18 @@ const getVendorBookings = async (req, res) => {
           assignedAt: 1,
           brandName: 1,
           brandIcon: 1,
+          brandId: 1,
           expiresAt: 1,
           vendorId: 1,
           notifiedVendors: 1,
-          potentialVendors: 1
+          potentialVendors: 1,
+          // Only needed to compute requiredCredits for open offers below — see the mapping
+          // right after this query.
+          bookedItems: 1,
+          dynamicFields: 1,
+          zoneId: 1,
+          cityId: 1,
+          categoryId: 1
         })
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -155,6 +163,26 @@ const getVendorBookings = async (req, res) => {
       { path: 'userId', select: 'name', options: { lean: true } },
       { path: 'workerId', select: 'name phone', options: { lean: true } }
     ]);
+
+    // Open offers (unassigned, still searching/requested) are what GlobalBookingAlert.jsx's
+    // polling fallback turns into the same request pop-up the socket push shows — so it needs
+    // the same requiredCredits + location shape notifyVendors sends over the socket, or the
+    // pop-up renders with "Address N/A" and no credit info depending on which path happened to
+    // deliver it first. Scoped to just these rows since the credit computation isn't free and
+    // every other tab (in-progress/completed/assigned) has no use for it.
+    const openOffers = bookings.filter(b =>
+      !b.vendorId && [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED].includes(b.status)
+    );
+    if (openOffers.length > 0) {
+      const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
+      await Promise.all(openOffers.map(async (b) => {
+        b.requiredCredits = await getRequiredCreditsForBooking(b);
+        b.location = {
+          address: b.address?.addressLine1 || 'Location shared',
+          distance: null
+        };
+      }));
+    }
 
     res.status(200).json({
       success: true,

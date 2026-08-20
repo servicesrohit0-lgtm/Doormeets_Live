@@ -341,8 +341,7 @@ const createBooking = async (req, res) => {
           checkCashLimit: paymentMethod === 'cash',
           scheduledDate: scheduledDate,
           timeSlot: timeSlot,
-          scheduledTime: scheduledTime,
-          minWalletBalance: category?.minWalletBalance || 0
+          scheduledTime: scheduledTime
         };
 
         console.log(`[CreateBooking] Searching for ${qualifiedVendorIds.length} specific vendors in zone...`);

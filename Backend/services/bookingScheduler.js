@@ -36,6 +36,62 @@ const IDLE_INTERVAL_MS = 30000;   // Poll every 30s when no active bookings (cir
 // Helper not needed anymore for count-based logic
 // We use booking.potentialVendors.filter(v => v.wave === currentWave)
 
+/**
+ * How many wallet credits a vendor needs to ACCEPT this booking — the acceptance fee, resolved
+ * the same way vendorBookingController's accept handler checks it, divided into credits (₹10 =
+ * 1 credit). A pure function of the booking, not tied to the scheduler instance, so it can be
+ * shared by both places that need to show it to a vendor before they've accepted anything:
+ * the live socket push (notifyVendors below) and the REST polling fallback
+ * (vendorBookingController.getVendorBookings) that GlobalBookingAlert.jsx falls back to when a
+ * socket event is missed. Those two used to build the alert payload differently — the REST path
+ * never computed this at all — so the same request could show full details (address, required
+ * credits) or a near-empty card depending on which path happened to deliver it.
+ */
+const getRequiredCreditsForBooking = async (populatedBooking) => {
+  let requiredCredits = 0;
+  try {
+    const PricingConfig = require('../models/PricingConfig');
+    if (!populatedBooking.serviceId) return 0;
+    const serviceIdStr = populatedBooking.serviceId._id
+      ? populatedBooking.serviceId._id.toString()
+      : populatedBooking.serviceId.toString();
+    const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
+    const { resolvePricingRow } = require('../utils/pricingResolver');
+    const pricing = resolvePricingRow(pricings, populatedBooking);
+    let acceptanceFee = 0;
+    try {
+      const Service = require('../models/Service');
+      const serviceDoc = await Service.findById(serviceIdStr).select('serviceType packages serviceGroups variants').lean();
+      acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, populatedBooking.bookedItems);
+      if (acceptanceFee === 0) {
+        acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, populatedBooking.dynamicFields, pricings, {
+          zoneId: populatedBooking.zoneId,
+          cityId: populatedBooking.cityId,
+          brandId: populatedBooking.brandId
+        });
+      }
+    } catch (err) {
+      console.error('[BookingScheduler] Error checking sub-package acceptance fee:', err);
+    }
+
+    if (acceptanceFee === 0) {
+      acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
+    }
+    if (acceptanceFee === 0 && populatedBooking.categoryId) {
+      const Category = require('../models/Category');
+      const catId = populatedBooking.categoryId._id || populatedBooking.categoryId;
+      const cat = await Category.findById(catId).select('minWalletBalance').lean();
+      if (cat && cat.minWalletBalance > 0) {
+        acceptanceFee = cat.minWalletBalance;
+      }
+    }
+    requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
+  } catch (priceErr) {
+    console.error('[BookingScheduler] Error calculating required credits:', priceErr);
+  }
+  return requiredCredits;
+};
+
 class BookingScheduler {
   constructor(io) {
     this.io = io;
@@ -269,47 +325,7 @@ class BookingScheduler {
   }
 
   async _getRequiredCredits(populatedBooking) {
-    let requiredCredits = 0;
-    try {
-      const PricingConfig = require('../models/PricingConfig');
-      if (!populatedBooking.serviceId) return 0;
-      const serviceIdStr = populatedBooking.serviceId._id
-        ? populatedBooking.serviceId._id.toString()
-        : populatedBooking.serviceId.toString();
-      const pricings = await PricingConfig.find({ serviceId: serviceIdStr });
-      const { resolvePricingRow } = require('../utils/pricingResolver');
-      const pricing = resolvePricingRow(pricings, populatedBooking);
-      let acceptanceFee = 0;
-      try {
-        const Service = require('../models/Service');
-        const serviceDoc = await Service.findById(serviceIdStr).select('serviceType packages serviceGroups variants').lean();
-        acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, populatedBooking.bookedItems);
-        if (acceptanceFee === 0) {
-          acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, populatedBooking.dynamicFields, pricings, {
-            zoneId: populatedBooking.zoneId,
-            cityId: populatedBooking.cityId,
-            brandId: populatedBooking.brandId
-          });
-        }
-      } catch (err) {
-        console.error('[BookingScheduler] Error checking sub-package acceptance fee:', err);
-      }
-
-      if (acceptanceFee === 0) {
-        acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-      }
-      if (acceptanceFee === 0 && populatedBooking.categoryId) {
-        const Category = require('../models/Category');
-        const cat = await Category.findById(populatedBooking.categoryId).select('minWalletBalance').lean();
-        if (cat && cat.minWalletBalance > 0) {
-          acceptanceFee = cat.minWalletBalance;
-        }
-      }
-      requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
-    } catch (priceErr) {
-      console.error('[BookingScheduler] Error calculating required credits:', priceErr);
-    }
-    return requiredCredits;
+    return getRequiredCreditsForBooking(populatedBooking);
   }
 
   async notifyVendors(booking, vendors) {
@@ -499,8 +515,7 @@ class BookingScheduler {
           checkCashLimit: booking.paymentMethod === 'cash',
           scheduledDate: booking.scheduledDate,
           timeSlot: booking.timeSlot,
-          scheduledTime: booking.scheduledTime,
-          minWalletBalance: finalCategory?.minWalletBalance || 0
+          scheduledTime: booking.scheduledTime
         };
         nearbyVendors = await findNearbyVendors(bookingLocation, 10, vendorFilters);
       }
@@ -619,4 +634,4 @@ const initializeScheduler = (io) => {
 
 const getScheduler = () => schedulerInstance;
 
-module.exports = { BookingScheduler, initializeScheduler, getScheduler };
+module.exports = { BookingScheduler, initializeScheduler, getScheduler, getRequiredCreditsForBooking };

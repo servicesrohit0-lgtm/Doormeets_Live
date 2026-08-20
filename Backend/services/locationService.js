@@ -74,11 +74,10 @@ const geocodeAddress = async (address) => {
 
 const _buildVendorQuery = (filters = {}) => {
   const { VENDOR_STATUS } = require('../utils/constants');
-  
+
   const checkCashLimit = filters.checkCashLimit;
   const serviceCategory = filters.service;
-  const minWalletBalance = Number(filters.minWalletBalance) || 0;
-  
+
   const queryFilters = { ...filters };
   delete queryFilters.checkCashLimit;
   delete queryFilters.service;
@@ -99,10 +98,12 @@ const _buildVendorQuery = (filters = {}) => {
     ...queryFilters
   };
 
-  if (minWalletBalance > 0) {
-    const requiredCredits = minWalletBalance / 10;
-    baseQuery['wallet.credits'] = { $gte: requiredCredits };
-  }
+  // Category.minWalletBalance used to also gate DISPATCH here — a vendor below the balance
+  // never even saw the request. That's wrong: the request should reach every vendor who's
+  // eligible (category/sub-category/zone) and online; only whether they can ACCEPT it should
+  // depend on their wallet balance. That check already exists, correctly, in
+  // vendorBookingController.js's accept handler ("Please recharge your wallet..."). Filtering
+  // it here too just meant some eligible online vendors silently never got notified at all.
 
   if (filters.city) {
     baseQuery['address.city'] = { $regex: new RegExp(filters.city, 'i') };

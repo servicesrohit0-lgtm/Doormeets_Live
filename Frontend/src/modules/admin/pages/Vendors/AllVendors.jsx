@@ -75,7 +75,14 @@ const AllVendors = () => {
           zoneIds: vendor.zoneIds || [],
           zoneLocations: vendor.zoneLocations || [],
           address: vendor.address || {},
-          zoneName: typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null),
+          // The admin's zoneIds[] assignment wins outright over the legacy single zoneId (same
+          // precedence as vendorMatchService.zoneMatchCondition) — this used to only ever read
+          // zoneId, so a vendor assigned 3 zones showed just 1 badge here (whichever zone
+          // happened to be zoneId), looking like the other 2 had silently vanished on refresh
+          // when in fact all 3 were saved correctly; the list just never displayed them.
+          zoneName: Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0
+            ? vendor.zoneIds.map(z => (typeof z === 'object' ? z?.name : null)).filter(Boolean).join(', ')
+            : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
           aadhar: vendor.aadhar?.number,
           pan: vendor.pan?.number,
@@ -667,8 +674,14 @@ const AllVendors = () => {
                           </div>
                           <p className="text-[10px] text-gray-500">{vendor.phone}</p>
                           <p className="text-[10px] text-gray-400">{vendor.email}</p>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            {vendor.zoneName && (
+                          <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                            {Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0 ? (
+                              vendor.zoneIds.map(z => (typeof z === 'object' ? z : null)).filter(Boolean).map(z => (
+                                <span key={z._id} className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
+                                  📍 {z.name}
+                                </span>
+                              ))
+                            ) : vendor.zoneName && (
                               <span className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
                                 📍 {vendor.zoneName}
                               </span>

@@ -183,6 +183,8 @@ export const ensureIds = (catalog) => {
       isGroupCategory: Boolean(c.isGroupCategory),
       mappedCategories: Array.isArray(c.mappedCategories) ? c.mappedCategories : [],
       minWalletBalance: c.minWalletBalance || 0,
+      minCartAmount: c.minCartAmount || 0,
+      minCartServiceCharge: c.minCartServiceCharge || 0,
       sacCode: c.sacCode || "",
     })),
     services: (catalog.services || []).map((s) => ({

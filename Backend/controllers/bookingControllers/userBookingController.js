@@ -105,7 +105,7 @@ const createBooking = async (req, res) => {
 
     // 2. Fetch Category if exists
     const categoryId = service.categoryId || service.categoryIds?.[0];
-    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance').lean() : null;
+    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge').lean() : null;
 
     // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
     //
@@ -634,6 +634,36 @@ const createBooking = async (req, res) => {
       }
     }
 
+    // Calculate Minimum-Cart charge (category-wise, Category.minCartAmount / minCartServiceCharge).
+    // totalServiceValue — the sum of bookedItems computed at the top of this function, i.e. what
+    // the customer actually put in the cart, untouched by promo/voucher/instant — is what gets
+    // judged against the category's minimum. A booking is always allowed below the minimum; this
+    // only changes what it costs, never blocks it. Plan-covered bookings are exempt, same as the
+    // instant markup below.
+    //
+    // There is no separate "top-up" charge: once the cart is below the minimum, the item itself
+    // is simply billed at the minimum amount (calculateMinCartCharge's effectiveBase) instead of
+    // its own lower total, plus the flat service charge. gapToMinimum below is only the internal
+    // arithmetic needed to bridge finalAmount (which isn't literally totalServiceValue at this
+    // point — it went through its own basePrice/discount/tax path above) up to that effective
+    // base; it is never stored or shown on its own.
+    let minCartApplied = false;
+    let minCartServiceCharge = 0;
+    if (!usePlanBenefits) {
+      const { calculateMinCartCharge } = require('../../utils/minCartPricing');
+      const minCart = calculateMinCartCharge({
+        cartTotal: totalServiceValue,
+        minCartAmount: category?.minCartAmount,
+        minCartServiceCharge: category?.minCartServiceCharge
+      });
+      minCartApplied = minCart.applies;
+      minCartServiceCharge = minCart.serviceCharge;
+      if (minCartApplied) {
+        const gapToMinimum = parseFloat((minCart.effectiveBase - totalServiceValue).toFixed(2));
+        finalAmount = parseFloat((finalAmount + gapToMinimum + minCartServiceCharge).toFixed(2));
+      }
+    }
+
     // Calculate Instant Booking Surcharge
     let instantMarkupCharged = 0;
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit') {
@@ -891,6 +921,8 @@ const createBooking = async (req, res) => {
       bookingType: bookingType || 'scheduled',
       isConsultation: isConsultation || service.isConsultation || false,
       instantMarkupCharged,
+      minCartApplied,
+      minCartServiceCharge,
 
       description: service.description,
       serviceImages: service.images || [],

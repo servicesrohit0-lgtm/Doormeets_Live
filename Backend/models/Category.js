@@ -98,6 +98,20 @@ const categorySchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // Minimum cart value for this category. 0 = disabled (no minimum enforced). Below this, a
+  // booking is still allowed but the customer's total is topped up to this amount and
+  // minCartServiceCharge is added — see userBookingController.createBooking.
+  minCartAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  // Flat fee charged only when the cart is below minCartAmount.
+  minCartServiceCharge: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   homeOrder: {
     type: Number,
     default: 0,

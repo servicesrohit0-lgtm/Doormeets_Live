@@ -1014,8 +1014,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           // Also trigger a full reload to be safe/sync
           window.dispatchEvent(new Event('vendorJobsUpdated'));
 
-          // Check if this update is a payment success, if so, trigger reload for fresh state
+          // Check if this update is a payment success, if so, trigger reload for fresh state.
+          // PAYMENT_STATUS.SUCCESS (Backend/utils/constants.js) is the lowercase 'success' —
+          // paymentController's addon-payment socket emit sends exactly that, so the uppercase
+          // 'SUCCESS'/'paid' checks here never matched it and this toast silently never fired
+          // for an addon payment (the booking data itself still updated fine via the merge
+          // above, which isn't gated by this check — just the "payment received" toast was
+          // missing, making a paid addon look unconfirmed to the vendor).
           const isPaymentSuccess =
+            data.paymentStatus === 'success' ||
             data.paymentStatus === 'SUCCESS' ||
             data.paymentStatus === 'paid' ||
             data.type === 'payment_success';

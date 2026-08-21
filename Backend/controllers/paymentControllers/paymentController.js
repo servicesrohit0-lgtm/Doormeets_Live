@@ -285,6 +285,18 @@ const verifyPaymentWebhook = async (req, res) => {
     const bill = await VendorBill.findOne({ bookingId: booking._id });
 
     try {
+      // Mark the bill paid on every successful payment that reaches here — this used to only
+      // happen inside the invoice-generation block below, which runs at most once per booking
+      // (guarded by booking.invoiceGenerated). A later addon payment arrived with that flag
+      // already true, so the whole block — the only place bill.status ever became 'paid' — was
+      // skipped: booking.paymentStatus/totalAmount updated correctly and the money was genuinely
+      // charged, but the bill record itself stayed on whatever status it had before.
+      if (bill && bill.status !== 'paid') {
+        bill.status = 'paid';
+        bill.paidAt = new Date();
+        await bill.save();
+      }
+
       if (!booking.invoiceGenerated && booking.vendorId) {
         const { generateVendorInvoice, generatePlatformInvoice } = require('../../services/invoiceService');
         const transactionGroupId = `TXN-GRP-${booking.bookingNumber || booking._id}`;

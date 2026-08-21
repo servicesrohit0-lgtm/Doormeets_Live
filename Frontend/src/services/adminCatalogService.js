@@ -58,8 +58,10 @@ export const adminCatalogService = {
     return response.data;
   },
 
-  getServiceDynamicDetails: async (serviceId, { cityId } = {}) => {
-    const qs = cityId ? `?cityId=${cityId}` : '';
+  getServiceDynamicDetails: async (serviceId, { cityId, lat, lng, zoneId } = {}) => {
+    const queryParams = new URLSearchParams();
+    appendLocation(queryParams, { lat, lng, zoneId, cityId });
+    const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
     const response = await api.get(`/public/services/${serviceId}/dynamic-details${qs}`);
     return response.data;
   },

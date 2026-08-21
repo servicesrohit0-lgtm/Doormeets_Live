@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import { FiArrowLeft, FiClock, FiEdit2, FiMapPin, FiPackage } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -29,6 +29,8 @@ import VendorSearchModal from '../../../user/pages/Checkout/components/VendorSea
 
 export default function AdminCreateSelfCheckout() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const selectedCategoryName = location.state?.category || null;
   const { draft, hydrated, patchDraft, clearDraft, discardPersistedDraft } = useAdminCreateBookingDraft();
 
   const [loading, setLoading] = useState(false);
@@ -61,9 +63,18 @@ export default function AdminCreateSelfCheckout() {
   const prevServiceIdRef = useRef(null);
   const leavingForManageRef = useRef(false);
 
-  const cartItems = draft.cartItems || [];
+  const allCartItems = draft.cartItems || [];
+  const cartItems = useMemo(() => {
+    if (!selectedCategoryName) return allCartItems;
+    const target = selectedCategoryName.toLowerCase().trim();
+    return allCartItems.filter((item) => {
+      const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+      return label === target;
+    });
+  }, [allCartItems, selectedCategoryName]);
+
   const primaryCartItem = cartItems[0] || null;
-  const serviceId = draft.serviceId || deriveServiceIdFromCart(cartItems);
+  const serviceId = useMemo(() => deriveServiceIdFromCart(cartItems), [cartItems]);
   const dynamicAnswers = draft.dynamicAnswers || {};
   const displayPhone = sanitizeIndianPhone(draft.userPhone);
   const displayName = sanitizeUserName(draft.userName);
@@ -360,11 +371,27 @@ export default function AdminCreateSelfCheckout() {
   const goToManage = useCallback((bookingId) => {
     if (!bookingId || leavingForManageRef.current) return;
     leavingForManageRef.current = true;
-    discardPersistedDraft();
-    clearDraft();
+    const all = draft.cartItems || [];
+    const remainingItems = all.filter((item) => {
+      const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+      return selectedCategoryName ? label !== selectedCategoryName.toLowerCase().trim() : false;
+    });
+    if (remainingItems.length > 0) {
+      patchDraft({
+        cartItems: remainingItems,
+        serviceId: deriveServiceIdFromCart(remainingItems),
+        selectedTimeSlot: '',
+        scheduledTime: '',
+        timeSlotStart: '',
+        timeSlotEnd: ''
+      });
+    } else {
+      discardPersistedDraft();
+      clearDraft();
+    }
     setShowVendorModal(false);
     navigate(`/admin/bookings/${bookingId}/manage`, { replace: true });
-  }, [clearDraft, discardPersistedDraft, navigate]);
+  }, [clearDraft, discardPersistedDraft, draft.cartItems, selectedCategoryName, patchDraft, navigate]);
 
   const handleProceed = async () => {
     if (!isValidUserName(draft.userName)) {
@@ -475,7 +502,7 @@ export default function AdminCreateSelfCheckout() {
         applyWallet: false,
         redeemLoyaltyPoints: false,
         isConsultation: !!primaryCartItem?.isConsultation,
-        serviceCategory: primaryCartItem?.categoryTitle || draft.selectedCategory?.title || 'General',
+        serviceCategory: selectedCategoryName || primaryCartItem?.categoryTitle || draft.selectedCategory?.title || 'General',
         categoryIcon: primaryCartItem?.categoryIcon || null,
         brandName: primaryCartItem?.sectionTitle || '',
         brandIcon: primaryCartItem?.sectionIcon || null,
@@ -503,8 +530,24 @@ export default function AdminCreateSelfCheckout() {
       }
 
       setBookingRequest(created);
-      // Booking exists now — drop persisted form so Create Booking opens empty.
-      discardPersistedDraft();
+      // Remove only the checked-out category items from draft cart
+      const all = draft.cartItems || [];
+      const remainingItems = all.filter((item) => {
+        const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+        return selectedCategoryName ? label !== selectedCategoryName.toLowerCase().trim() : false;
+      });
+      if (remainingItems.length > 0) {
+        patchDraft({
+          cartItems: remainingItems,
+          serviceId: deriveServiceIdFromCart(remainingItems),
+          selectedTimeSlot: '',
+          scheduledTime: '',
+          timeSlotStart: '',
+          timeSlotEnd: ''
+        });
+      } else {
+        discardPersistedDraft();
+      }
 
       const immediateStatus = String(created.status || '').toLowerCase();
       if (created.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
@@ -710,7 +753,14 @@ export default function AdminCreateSelfCheckout() {
             <FiArrowLeft className="w-5 h-5 text-gray-700" />
           </button>
           <div>
-            <h1 className="text-lg font-bold text-gray-900">Checkout</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold text-gray-900">Checkout</h1>
+              {selectedCategoryName && (
+                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  {selectedCategoryName}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-gray-500">
               COD booking for {displayName || 'user'}{displayPhone ? ` · ${displayPhone}` : ''}
             </p>

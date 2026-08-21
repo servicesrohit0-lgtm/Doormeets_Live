@@ -92,12 +92,19 @@ export const updateCartItemQuantity = (cartItems, index, delta) => {
 
   const unit = item.unitPrice || (item.price / (item.serviceCount || 1));
   const next = [...cartItems];
-  next[index] = {
+  const updatedItem = {
     ...item,
     serviceCount: nextCount,
     unitPrice: unit,
     price: unit * nextCount
   };
+  if (Array.isArray(item.selectedVariants) && item.selectedVariants.length > 0) {
+    updatedItem.selectedVariants = item.selectedVariants.map(v => ({
+      ...v,
+      quantity: nextCount
+    }));
+  }
+  next[index] = updatedItem;
   return next;
 };
 

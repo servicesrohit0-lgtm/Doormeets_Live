@@ -171,13 +171,15 @@ const AdminHeatmap = () => {
     demand: true,
     gaps: true,
     zones: true,
-    vendors: true
+    vendors: true,
+    users: true
   });
 
   const [panel, setPanel] = useState('zones');
   const [selectedCell, setSelectedCell] = useState(null);
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [selectedZone, setSelectedZone] = useState(null);
+  const [selectedUser, setSelectedUser] = useState(null);
   const mapRef = useRef(null);
   const hasFitBounds = useRef(false);
 
@@ -225,6 +227,7 @@ const AdminHeatmap = () => {
         setSelectedCell(null);
         setSelectedVendor(null);
         setSelectedZone(null);
+        setSelectedUser(null);
       } else {
         toast.error(res.message || 'Failed to load heatmap');
       }
@@ -243,6 +246,7 @@ const AdminHeatmap = () => {
   const summary = data?.summary;
   const cells = useMemo(() => data?.cells || [], [data]);
   const vendors = useMemo(() => data?.vendors || [], [data]);
+  const heatmapUsers = useMemo(() => data?.users || [], [data]);
   const gaps = useMemo(() => data?.gaps || [], [data]);
   const zones = useMemo(() => data?.zones || [], [data]);
 
@@ -259,7 +263,7 @@ const AdminHeatmap = () => {
   // whatever the admin has panned to.
   useEffect(() => {
     if (!isLoaded || !mapRef.current || hasFitBounds.current) return;
-    const points = [...cells, ...vendors];
+    const points = [...cells, ...vendors, ...heatmapUsers];
     const zonePaths = zones.flatMap(ringToPath);
     if (points.length === 0 && zonePaths.length === 0) return;
 
@@ -268,7 +272,7 @@ const AdminHeatmap = () => {
     zonePaths.forEach((p) => bounds.extend(p));
     mapRef.current.fitBounds(bounds, 48);
     hasFitBounds.current = true;
-  }, [isLoaded, cells, vendors, zones]);
+  }, [isLoaded, cells, vendors, heatmapUsers, zones]);
 
   const focusPoint = (point, zoom = 13) => {
     if (!mapRef.current || !point) return;
@@ -279,6 +283,7 @@ const AdminHeatmap = () => {
   const focusCell = (cell) => {
     setSelectedZone(null);
     setSelectedVendor(null);
+    setSelectedUser(null);
     setSelectedCell(cell);
     focusPoint({ lat: cell.lat, lng: cell.lng });
   };
@@ -286,6 +291,7 @@ const AdminHeatmap = () => {
   const focusZone = (zone) => {
     setSelectedCell(null);
     setSelectedVendor(null);
+    setSelectedUser(null);
     const path = ringToPath(zone);
     setSelectedZone({ ...zone, centroid: pathCentroid(path) });
     if (mapRef.current && path.length) {
@@ -294,6 +300,16 @@ const AdminHeatmap = () => {
       mapRef.current.fitBounds(bounds, 64);
     }
   };
+
+  // The admin picking a zone in the filter dropdown re-fetches the report scoped to just that
+  // zone (`zoneDocs` on the backend narrows to it), so as soon as that narrower `zones` array
+  // lands, pan/zoom the map straight to its boundary instead of leaving whatever view was already
+  // showing. Clearing the filter goes back to "all zones" and this simply stops firing.
+  useEffect(() => {
+    if (!isLoaded || !mapRef.current || !filters.zoneId) return;
+    const zone = zones.find((z) => String(z._id) === String(filters.zoneId));
+    if (zone) focusZone(zone);
+  }, [filters.zoneId, zones, isLoaded]);
 
   const heatPoints = useMemo(
     () => cells.map((c) => ({ lat: c.lat, lng: c.lng, weight: c.bookings })),
@@ -477,13 +493,20 @@ const AdminHeatmap = () => {
       </div>
 
       {/* KPI row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-4">
         <StatCard
           icon={FiUsers}
           tone="blue"
           label="Vendors"
           value={summary?.totalVendors ?? '—'}
           sub={summary ? `${summary.servingVendors} serving a zone · ${summary.onlineVendors} online` : ''}
+        />
+        <StatCard
+          icon={FiMapPin}
+          tone="amber"
+          label="Users mapped"
+          value={summary?.mappedUsers?.toLocaleString('en-IN') ?? '—'}
+          sub={filters.zoneId ? 'Default address, in the selected zone' : 'Default address on file'}
         />
         <StatCard
           icon={FiLayers}
@@ -542,6 +565,9 @@ const AdminHeatmap = () => {
               <LayerToggle active={layers.vendors} onClick={() => setLayers((l) => ({ ...l, vendors: !l.vendors }))} color="#2563eb">
                 Vendors
               </LayerToggle>
+              <LayerToggle active={layers.users} onClick={() => setLayers((l) => ({ ...l, users: !l.users }))} color="#eab308">
+                Users
+              </LayerToggle>
             </div>
           </div>
 
@@ -555,7 +581,7 @@ const AdminHeatmap = () => {
                 zoom={11}
                 options={MAP_OPTIONS}
                 onLoad={onMapLoad}
-                onClick={() => { setSelectedCell(null); setSelectedVendor(null); setSelectedZone(null); }}
+                onClick={() => { setSelectedCell(null); setSelectedVendor(null); setSelectedZone(null); setSelectedUser(null); }}
               >
                 {/* Zone coverage — drawn as a BOUNDARY, not a filled block.
                     A zone and a demand-gap cell can both be "critical", and a filled zone in the
@@ -622,11 +648,32 @@ const AdminHeatmap = () => {
                   <Marker
                     key={vendor._id}
                     position={{ lat: vendor.lat, lng: vendor.lng }}
-                    onClick={() => { setSelectedVendor(vendor); setSelectedCell(null); setSelectedZone(null); }}
+                    onClick={() => { setSelectedVendor(vendor); setSelectedCell(null); setSelectedZone(null); setSelectedUser(null); }}
                     icon={{
                       path: window.google.maps.SymbolPath.CIRCLE,
                       scale: 5.5,
                       fillColor: vendor.isOnline ? '#2563eb' : '#64748b',
+                      fillOpacity: 1,
+                      strokeColor: '#ffffff',
+                      strokeWeight: 1.5
+                    }}
+                    zIndex={5}
+                  />
+                ))}
+
+                {/* User pins — each customer's own DEFAULT address, plotted straight from their
+                    account setting rather than any one booking, so it stays in sync the moment
+                    they change it and a fresh report is pulled. When a zone filter is active the
+                    backend has already limited this list to that zone's users. */}
+                {layers.users && heatmapUsers.map((user) => (
+                  <Marker
+                    key={user._id}
+                    position={{ lat: user.lat, lng: user.lng }}
+                    onClick={() => { setSelectedUser(user); setSelectedCell(null); setSelectedZone(null); setSelectedVendor(null); }}
+                    icon={{
+                      path: window.google.maps.SymbolPath.CIRCLE,
+                      scale: 5,
+                      fillColor: '#eab308',
                       fillOpacity: 1,
                       strokeColor: '#ffffff',
                       strokeWeight: 1.5
@@ -657,12 +704,41 @@ const AdminHeatmap = () => {
                   </InfoWindow>
                 )}
 
+                {selectedUser && (
+                  <InfoWindow
+                    position={{ lat: selectedUser.lat, lng: selectedUser.lng }}
+                    onCloseClick={() => setSelectedUser(null)}
+                  >
+                    <div className="min-w-[180px]">
+                      <p className="font-bold text-slate-800 text-xs m-0">
+                        {selectedUser.name || 'Unnamed user'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+                        {[
+                          selectedUser.address?.addressLine1,
+                          selectedUser.address?.addressLine2,
+                          selectedUser.address?.city,
+                          selectedUser.address?.state,
+                          selectedUser.address?.pincode
+                        ].filter(Boolean).join(', ') || 'No default address on file'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 m-0 mt-0.5">
+                        Zone: <b>{selectedUser.zone ? selectedUser.zone.name : 'outside every zone'}</b>
+                      </p>
+                      {selectedUser.phone && (
+                        <p className="text-[10px] text-slate-400 m-0 mt-0.5">{selectedUser.phone}</p>
+                      )}
+                    </div>
+                  </InfoWindow>
+                )}
+
                 {selectedZone?.centroid && (
                   <InfoWindow position={selectedZone.centroid} onCloseClick={() => setSelectedZone(null)}>
                     <div className="min-w-[200px]">
                       <p className="font-bold text-slate-800 text-xs m-0">{selectedZone.name}</p>
                       <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-600">
                         <p className="m-0">Vendors assigned: <b>{selectedZone.vendors}</b></p>
+                        <p className="m-0">Users (default address): <b className="text-amber-600">{selectedZone.users ?? 0}</b></p>
                         <p className="m-0">Bookings: <b>{selectedZone.bookings}</b> · unserved <b className="text-red-600">{selectedZone.unserved}</b></p>
                         {selectedZone.bookingsPerVendor !== null && (
                           <p className="m-0">Load: <b>{selectedZone.bookingsPerVendor}</b> per vendor</p>
@@ -747,6 +823,9 @@ const AdminHeatmap = () => {
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-full bg-blue-600 border border-white ring-1 ring-slate-200" /> Vendor home location
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full ring-1 ring-slate-200" style={{ backgroundColor: '#eab308', border: '1px solid white' }} /> User default address
             </span>
           </div>
         </div>
@@ -836,12 +915,16 @@ const AdminHeatmap = () => {
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 mt-2.5">
+                    <div className="grid grid-cols-4 gap-2 mt-2.5">
                       <div>
                         <p className="text-[9px] uppercase font-bold text-slate-400">Vendors</p>
                         <p className={`text-sm font-bold ${zone.vendors === 0 ? 'text-red-600' : 'text-slate-800'}`}>
                           {zone.vendors}
                         </p>
+                      </div>
+                      <div>
+                        <p className="text-[9px] uppercase font-bold text-slate-400">Users</p>
+                        <p className="text-sm font-bold text-amber-600">{zone.users ?? 0}</p>
                       </div>
                       <div>
                         <p className="text-[9px] uppercase font-bold text-slate-400">Bookings</p>

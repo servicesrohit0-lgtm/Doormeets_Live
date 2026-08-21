@@ -410,10 +410,12 @@ const PremiumServiceDetailPage = () => {
 
   const renderVariantsList = () => {
     if (variants.length === 0) return null;
+    // Lowest price first, so the cheapest variant is always the first card the user sees.
+    const sortedVariants = [...variants].sort((a, b) => (Number(a.extraPrice) || 0) - (Number(b.extraPrice) || 0));
     return (
       <div className="w-full px-0 my-3">
         <div className="flex gap-2.5 overflow-x-auto scrollbar-hide scroll-smooth pb-3 pt-1">
-          {variants.map((variant, idx) => {
+          {sortedVariants.map((variant, idx) => {
             // Reads straight off the real cart now that updateVariantQuantity commits
             // immediately — not the old local-only selectedVariants staging.
             const variantCartTitle = `${service?.title || ''} - ${variant.title}`;
@@ -2764,7 +2766,9 @@ const PremiumServiceDetailPage = () => {
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Available Options:</h4>
                   <div className="space-y-3 max-h-[305px] md:max-h-[365px] overflow-y-auto pr-1 scrollbar-hide">
-                    {activeCategoryModal.items?.map((item) => {
+                    {[...(activeCategoryModal.items || [])]
+                      .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
+                      .map((item) => {
                       const cartItem = cartItems.find(entry => entry.title === item.title && String(getCartItemServiceId(entry)) === String(service?._id || service?.id));
                       const qty = cartItem ? (cartItem.serviceCount || 1) : 0;
                       return item.imageUrl ? (

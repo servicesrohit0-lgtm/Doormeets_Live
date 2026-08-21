@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react'; // Updated index to .jsx
-import { BrowserRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import AppRoutes from './routes';
 import { SocketProvider } from './context/SocketContext';
@@ -12,10 +12,19 @@ import { initializePushNotifications, setupForegroundNotificationHandler } from 
 // Component to handle scroll to top on route change
 const ScrollToTop = () => {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
 
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    // Only force scroll-to-top on a genuine forward navigation (clicking into a new page).
+    // A POP — browser/in-app Back (or Forward) — used to hit this same effect and get yanked
+    // back to (0,0) regardless, wiping out exactly the scroll position (e.g. next to the
+    // variant a user just booked) they were returning to. The browser's own scroll restoration
+    // (history.scrollRestoration defaults to 'auto', never overridden here) already puts them
+    // back where they were on a POP — this just has to stop fighting it.
+    if (navigationType !== 'POP') {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, navigationType]);
 
   return null;
 };

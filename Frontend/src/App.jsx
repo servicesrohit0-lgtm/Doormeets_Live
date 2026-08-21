@@ -9,22 +9,46 @@ import { LocationPermissionChecker } from './components/common';
 import BidAlertModal from './modules/user/components/booking/BidAlertModal';
 import { initializePushNotifications, setupForegroundNotificationHandler } from './services/pushNotificationService';
 
-// Component to handle scroll to top on route change
+// pathname+search -> last known scrollY, kept for the life of the tab (module scope, not
+// component state, so it survives this component's own re-mounts).
+const scrollPositions = new Map();
+
+// Handles both directions of scroll on route change: jump to top on a genuine forward
+// navigation (clicking into a new page), and restore the exact prior position on a POP
+// (browser/in-app Back or Forward).
+//
+// The browser's OWN native scroll restoration (history.scrollRestoration, default 'auto') does
+// NOT reliably do this for an SPA route change — no real document navigation happens, so there's
+// nothing for the browser to restore against, and simply not fighting it (as this used to do)
+// left every Back press dumping the user at the top regardless. So the position is tracked and
+// restored by hand instead: saved continuously while scrolling on the page being left, and
+// re-applied a few times after landing back on it, since that page may still be fetching its
+// own data and not be tall enough to scroll to the saved offset on the very first attempt.
 const ScrollToTop = () => {
-  const { pathname } = useLocation();
+  const location = useLocation();
   const navigationType = useNavigationType();
+  const key = `${location.pathname}${location.search}`;
 
   useEffect(() => {
-    // Only force scroll-to-top on a genuine forward navigation (clicking into a new page).
-    // A POP — browser/in-app Back (or Forward) — used to hit this same effect and get yanked
-    // back to (0,0) regardless, wiping out exactly the scroll position (e.g. next to the
-    // variant a user just booked) they were returning to. The browser's own scroll restoration
-    // (history.scrollRestoration defaults to 'auto', never overridden here) already puts them
-    // back where they were on a POP — this just has to stop fighting it.
-    if (navigationType !== 'POP') {
+    const handleScroll = () => { scrollPositions.set(key, window.scrollY); };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [key]);
+
+  useEffect(() => {
+    if (navigationType === 'POP' && scrollPositions.has(key)) {
+      const savedY = scrollPositions.get(key);
+      let attempts = 0;
+      const tryRestore = () => {
+        window.scrollTo(0, savedY);
+        attempts += 1;
+        if (attempts < 6) setTimeout(tryRestore, 100);
+      };
+      tryRestore();
+    } else {
       window.scrollTo(0, 0);
     }
-  }, [pathname, navigationType]);
+  }, [location.pathname, location.search, navigationType]);
 
   return null;
 };

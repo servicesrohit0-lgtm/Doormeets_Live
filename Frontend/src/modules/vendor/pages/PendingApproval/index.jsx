@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiClock, FiLogOut, FiArrowLeft, FiX } from 'react-icons/fi';
+import { FiClock, FiLogOut, FiArrowLeft, FiX, FiPhone, FiMail } from 'react-icons/fi';
 import Logo from '../../../../components/common/Logo';
 import { themeColors } from '../../../../theme';
 import { getRegistrationStatus } from '../../services/authService';
+import { configService } from '../../../../services/configService';
+import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 
 const PendingApproval = () => {
   const navigate = useNavigate();
@@ -11,7 +13,17 @@ const PendingApproval = () => {
   const isRejected = location.state?.status === 'REJECTED' || location.state?.status === 'rejected' || location.state?.rejected;
   const isTrainingPending = location.state?.status === 'TRAINING_PENDING' || location.state?.status === 'training_pending';
   const reason = location.state?.reason || 'Your application did not meet our requirements.';
-  
+  // Only 'admin' (vendor asked admin to run their police verification) gets the longer estimate
+  // below — a vendor who verified themselves keeps the original 24-48 hour message unchanged.
+  const [pvMethod, setPvMethod] = useState(null);
+  const [supportPhone, setSupportPhone] = useState('');
+
+  useEffect(() => {
+    configService.getSettings().then(res => {
+      if (res?.settings?.supportPhone) setSupportPhone(res.settings.supportPhone);
+    }).catch(() => {});
+  }, []);
+
   const brandColor = '#B33A35';
 
   useEffect(() => {
@@ -33,6 +45,9 @@ const PendingApproval = () => {
         const response = await getRegistrationStatus(vendorId);
         if (response.success && response.vendor) {
           const status = response.vendor.approvalStatus?.toLowerCase();
+          if (response.vendor.policeVerification?.method) {
+            setPvMethod(response.vendor.policeVerification.method);
+          }
           if (status === 'approved' && !hasNotified) {
             hasNotified = true;
             const toast = (await import('react-hot-toast')).toast;
@@ -108,6 +123,8 @@ const PendingApproval = () => {
                 <p className={`text-[11px] sm:text-xs ${isRejected ? 'text-red-700' : 'text-red-800'}`}>
                   {isRejected ? (
                     <><strong>Reason:</strong> {reason}</>
+                  ) : pvMethod === 'admin' ? (
+                    <>Since admin is handling your police verification, approval usually takes <strong>7 to 10 days</strong>. We will notify you once it's complete.</>
                   ) : (
                     <>Approval usually takes <strong>24-48 hours</strong>. We will notify you once it's complete.</>
                   )}
@@ -130,8 +147,14 @@ const PendingApproval = () => {
           </div>
         </div>
 
-        <p className="mt-3 text-center text-xs text-gray-500">
-          Need help? <a href="mailto:support@Doormeets.in" className="font-bold text-[#B33A35] hover:underline">Contact Support</a>
+        <p className="mt-3 text-center text-xs text-gray-500 flex items-center justify-center gap-2 flex-wrap">
+          <span>Need help?</span>
+          <a href="mailto:support@Doormeets.in" className="inline-flex items-center gap-1 font-bold text-[#B33A35] hover:underline">
+            <FiMail className="w-3.5 h-3.5" /> Contact Support
+          </a>
+          <a href={`tel:${getCleanSupportPhone(supportPhone)}`} className="inline-flex items-center gap-1 font-bold text-[#B33A35] hover:underline">
+            <FiPhone className="w-3.5 h-3.5" /> Call Us
+          </a>
         </p>
       </div>
     </div>

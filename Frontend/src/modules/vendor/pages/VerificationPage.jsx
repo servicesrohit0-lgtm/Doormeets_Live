@@ -297,9 +297,17 @@ const extractYouTubeId = (url) => {
           setOtherDoc3(vendorData.otherDocuments.doc3 || '');
           setOtherDoc4(vendorData.otherDocuments.doc4 || '');
         }
+        // currentPvMethod, not the pvMethod state var, drives the routing decision below.
+        // setPvMethod() doesn't take effect until the next render, so on a fresh app open —
+        // where the pvMethod state is still its useState('self') default — reading pvMethod
+        // here read that stale 'self' default instead of this vendor's real 'admin' choice,
+        // sending every admin-process vendor into the Step 2 upload screen (with its "Admin
+        // Processing Active" card) instead of straight through to /vendor/pending-approval,
+        // every single time they reopened the app.
+        const currentPvMethod = vendorData.policeVerification?.method || 'self';
         if (vendorData.policeVerification) {
           setPoliceDoc(vendorData.policeVerification.documentUrl || '');
-          setPvMethod(vendorData.policeVerification.method || 'self');
+          setPvMethod(currentPvMethod);
         }
 
         const pvStatus = vendorData.policeVerification?.status || 'pending';
@@ -312,7 +320,7 @@ const extractYouTubeId = (url) => {
           setStep(1);
         }
         // Step 2: Aadhaar/PAN are done, but Police Verification document is missing or not submitted
-        else if (!hasPV && pvMethod === 'self') {
+        else if (!hasPV && currentPvMethod === 'self') {
           setStep(2);
         }
         // If documents submitted (hasPV or pvMethod === admin), but vendor is NOT yet approved by Admin

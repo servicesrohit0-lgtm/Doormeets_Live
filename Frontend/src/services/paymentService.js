@@ -6,9 +6,13 @@ import api from './api';
  */
 
 export const paymentService = {
-  // Create Razorpay order for booking payment
-  createOrder: async (bookingId, paymentMethod = 'online') => {
-    const response = await api.post('/payments/create-order', { bookingId, paymentMethod });
+  // Create Razorpay order for booking payment.
+  // `bookingGroupId` settles every booking of a multi-category checkout with a single order;
+  // pass a plain bookingId for an ordinary single booking.
+  createOrder: async (bookingId, paymentMethod = 'online', bookingGroupId = null) => {
+    const response = await api.post('/payments/create-order', bookingGroupId
+      ? { bookingGroupId, paymentMethod }
+      : { bookingId, paymentMethod });
     return response.data;
   },
 
@@ -41,8 +45,10 @@ export const paymentService = {
   },
 
   // Confirm Pay at Home option
-  confirmPayAtHome: async (bookingId) => {
-    const response = await api.post('/payments/pay-at-home', { bookingId });
+  confirmPayAtHome: async (bookingId, bookingGroupId = null) => {
+    const response = await api.post('/payments/pay-at-home', bookingGroupId
+      ? { bookingGroupId }
+      : { bookingId });
     return response.data;
   },
 

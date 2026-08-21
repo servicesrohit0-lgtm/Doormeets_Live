@@ -41,7 +41,10 @@ const {
   getBillByBookingId
 } = require('../../controllers/vendorControllers/vendorBillController');
 const { getVendorWorkers } = require('../../controllers/vendorControllers/vendorWorkerController');
-const { adminCreateSelfBookingForUser } = require('../../controllers/bookingControllers/adminUserBookingController');
+const {
+  adminCreateSelfBookingForUser,
+  adminCreateSelfBookingGroupForUser
+} = require('../../controllers/bookingControllers/adminUserBookingController');
 const { getSlotAvailability } = require('../../controllers/bookingControllers/userBookingController');
 const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
 const VendorPartsCatalog = require('../../models/VendorPartsCatalog');
@@ -93,6 +96,24 @@ const adminCreateSelfBookingValidation = [
   body('timeSlot.end').if((value, { req }) => req.body.bookingType !== 'instant').trim().notEmpty().withMessage('Time slot end is required')
 ];
 
+// Multi-category admin checkout. Same rules as above minus the single top-level `serviceId` — a
+// payload spanning several categories has no one service to name, so the group controller derives
+// each booking's service from its own category bucket.
+const adminCreateSelfBookingGroupValidation = [
+  body('userName').trim().notEmpty().withMessage('User name is required').isLength({ min: 2, max: 60 }).withMessage('User name must be 2-60 characters'),
+  body('userPhone').trim().notEmpty().withMessage('User phone is required'),
+  body('bookedItems').isArray({ min: 1 }).withMessage('At least one booked item is required'),
+  body('address.addressLine1').trim().notEmpty().withMessage('Address line 1 is required'),
+  body('address.city').trim().notEmpty().withMessage('City is required'),
+  body('address.state').trim().notEmpty().withMessage('State is required'),
+  body('address.pincode').trim().notEmpty().withMessage('Pincode is required'),
+  body('bookingType').optional().isIn(['scheduled', 'instant']),
+  body('scheduledDate').if((value, { req }) => req.body.bookingType !== 'instant').isISO8601().withMessage('Valid scheduled date is required'),
+  body('scheduledTime').if((value, { req }) => req.body.bookingType !== 'instant').trim().notEmpty().withMessage('Scheduled time is required'),
+  body('timeSlot.start').if((value, { req }) => req.body.bookingType !== 'instant').trim().notEmpty().withMessage('Time slot start is required'),
+  body('timeSlot.end').if((value, { req }) => req.body.bookingType !== 'instant').trim().notEmpty().withMessage('Time slot end is required')
+];
+
 const manage = [authenticate, isAdmin, adminAsBookingVendor];
 
 // ── Read-only admin booking views ──────────────────────────────────────────
@@ -118,6 +139,15 @@ router.post(
   isAdmin,
   adminCreateSelfBookingValidation,
   adminCreateSelfBookingForUser
+);
+
+// Same, but for a cart spanning several categories -> one booking per category, one payment.
+router.post(
+  '/bookings/create-self-group',
+  authenticate,
+  isAdmin,
+  adminCreateSelfBookingGroupValidation,
+  adminCreateSelfBookingGroupForUser
 );
 
 // ── Admin booking operations (vendor parity) ─────────────────────────────────

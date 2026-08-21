@@ -90,16 +90,17 @@ const PremiumCartPage = () => {
 
   const savings = Math.max(0, originalTotal - total);
 
-  // One category = one booking. A single job must be fulfillable by a single vendor, and no
-  // vendor is assigned every category, so an Electrician card and a Carpenter card are booked
-  // (and paid for) separately rather than merged into one request nobody can accept.
-  const handleCategoryCheckout = (category) => {
-    const items = groupedItems[category] || [];
-    if (!items.length) {
-      toast.error('No items in this category');
+  // One category still = one booking — a single job has to be fulfillable by a single vendor, and
+  // no vendor covers every category. What is shared is the CHECKOUT: address, slot and payment are
+  // entered once for the whole cart, and the server then creates one booking per category (see
+  // bookingGroupController). Navigating without a `category` in state is what puts the checkout
+  // into that group mode; passing one keeps the original single-category flow.
+  const handleCheckoutAll = () => {
+    if (!cartItems.length) {
+      toast.error('Your cart is empty');
       return;
     }
-    navigate('/user/checkout', { state: { category } });
+    navigate('/user/checkout');
   };
 
   return (
@@ -456,27 +457,18 @@ const PremiumCartPage = () => {
                     ))}
                   </div>
 
-                  {/* Per-category checkout — this card books on its own */}
+                  {/* This card's own subtotal. There is no per-card Book button any more — the
+                      whole cart checks out together from the summary panel. */}
                   <div
                     className="px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
                     style={{ borderColor: 'var(--border)' }}
                   >
-                    <div className="min-w-0">
-                      <p className="text-[10px] sm:text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {category} total
-                      </p>
-                      <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                        ₹{categoryTotals[category]?.amount || 0}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCategoryCheckout(category)}
-                      className="shrink-0 px-4 py-2 sm:px-6 sm:py-2.5 rounded-lg text-xs sm:text-sm font-bold text-white transition-all active:scale-[0.98] hover:opacity-90"
-                      style={{ backgroundColor: 'var(--primary)' }}
-                    >
-                      Book {category}
-                    </button>
+                    <p className="text-[10px] sm:text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      {category} total
+                    </p>
+                    <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+                      ₹{categoryTotals[category]?.amount || 0}
+                    </p>
                   </div>
                 </div>
               ))}
@@ -517,7 +509,9 @@ const PremiumCartPage = () => {
 
                 <div className="border-t pt-2 sm:pt-2.5 space-y-1.5" style={{ borderColor: 'var(--border)' }}>
                   <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                    Books as {categoryNames.length} {categoryNames.length === 1 ? 'booking' : 'separate bookings'}
+                    {categoryNames.length === 1
+                      ? 'Books as 1 booking'
+                      : `One payment · ${categoryNames.length} separate bookings`}
                   </p>
                   {categoryNames.map((name) => (
                     <div key={name} className="flex items-center justify-between">
@@ -545,6 +539,15 @@ const PremiumCartPage = () => {
               </div>
             </div>
 
+            <button
+              type="button"
+              onClick={handleCheckoutAll}
+              className="w-full mb-3 px-4 py-3 sm:py-3.5 rounded-xl text-sm sm:text-base font-bold text-white transition-all active:scale-[0.98] hover:opacity-90 shadow-md"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              Book All · ₹{total}
+            </button>
+
             {categoryNames.length > 1 && (
               <div
                 className="rounded-xl border p-3 text-[11px] sm:text-xs leading-relaxed"
@@ -554,9 +557,9 @@ const PremiumCartPage = () => {
                   color: 'var(--text-secondary)'
                 }}
               >
-                Each category is handled by a different specialist, so you book and pay for them
-                one at a time. Use the <span className="font-semibold">Book</span> button on a card
-                to check out that category.
+                Book everything in one go and pay once. Each category is still handled by its own
+                specialist, so it becomes {categoryNames.length} separate bookings you can track —
+                and cancel — individually.
               </div>
             )}
             </div>

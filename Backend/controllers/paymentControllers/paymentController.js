@@ -23,12 +23,17 @@ const createPaymentOrder = async (req, res) => {
     }
 
     const userId = req.user.id;
-    const { bookingId, paymentMethod } = req.body;
+    const { bookingId, bookingGroupId, paymentMethod } = req.body;
 
-    // Get booking
-    const booking = await Booking.findOne({ _id: bookingId, userId });
+    // A multi-category checkout produces several independent bookings that the customer settles
+    // with ONE payment, so the order is raised against the whole group. Everything below then
+    // works on a list — a plain single booking is simply a list of one, which keeps the original
+    // behaviour bit-for-bit identical.
+    const bookings = bookingGroupId
+      ? await Booking.find({ bookingGroupId, userId })
+      : await Booking.find({ _id: bookingId, userId });
 
-    if (!booking) {
+    if (bookings.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Booking not found'
@@ -36,28 +41,39 @@ const createPaymentOrder = async (req, res) => {
     }
 
     if (paymentMethod) {
-      booking.paymentMethod = paymentMethod;
-      await booking.save();
+      for (const b of bookings) {
+        b.paymentMethod = paymentMethod;
+        await b.save();
+      }
     }
 
-    // Check if payment already done (except when finalAmount > totalAmount, which means addon payment is pending)
-    const isAddonPending = (booking.paymentStatus === PAYMENT_STATUS.SUCCESS || booking.paymentStatus === 'completed' || booking.paymentStatus === 'paid') && booking.finalAmount > booking.totalAmount;
-    if ((booking.paymentStatus === PAYMENT_STATUS.SUCCESS || booking.paymentStatus === 'completed') && !isAddonPending) {
-      return res.status(400).json({
-        success: false,
-        message: 'Payment already completed for this booking'
-      });
-    }
+    // Per-booking order amount, using exactly the rules a single booking already used:
+    // an addon top-up, a COD advance, or the full amount.
+    let orderAmount = 0;
+    const payableBookings = [];
+    for (const booking of bookings) {
+      const isAddonPending = (booking.paymentStatus === PAYMENT_STATUS.SUCCESS || booking.paymentStatus === 'completed' || booking.paymentStatus === 'paid') && booking.finalAmount > booking.totalAmount;
+      const isSettled = (booking.paymentStatus === PAYMENT_STATUS.SUCCESS || booking.paymentStatus === 'completed') && !isAddonPending;
 
-    // Calculate final order amount (fully pre-paid online vs COD partial advance payment vs addon payment)
-    let orderAmount = booking.finalAmount;
-    if (isAddonPending) {
-      orderAmount = parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2));
-    } else if (booking.paymentMethod === 'pay_at_home') {
-      if (booking.codAdvanceAmount > 0) {
-        orderAmount = booking.codAdvanceAmount;
-      } else {
-        orderAmount = 0;
+      if (isSettled) {
+        // In a group, an already-paid sibling is skipped rather than failing the whole payment.
+        if (bookingGroupId) continue;
+        return res.status(400).json({
+          success: false,
+          message: 'Payment already completed for this booking'
+        });
+      }
+
+      let amountForBooking = booking.finalAmount;
+      if (isAddonPending) {
+        amountForBooking = parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2));
+      } else if (booking.paymentMethod === 'pay_at_home') {
+        amountForBooking = booking.codAdvanceAmount > 0 ? booking.codAdvanceAmount : 0;
+      }
+
+      if (amountForBooking > 0) {
+        orderAmount = parseFloat((orderAmount + amountForBooking).toFixed(2));
+        payableBookings.push(booking);
       }
     }
 
@@ -68,16 +84,20 @@ const createPaymentOrder = async (req, res) => {
       });
     }
 
+    const primary = payableBookings[0];
+    const receipt = bookingGroupId ? `GRP-${bookingGroupId.slice(-12)}` : primary.bookingNumber;
+
     // Create Razorpay order
     console.log('Creating Razorpay order with amount:', orderAmount);
     const orderResult = await createOrder(
       orderAmount,
       'INR',
-      booking.bookingNumber,
+      receipt,
       {
-        bookingId: booking._id.toString(),
+        bookingId: primary._id.toString(),
+        bookingGroupId: bookingGroupId || '',
         userId: userId.toString(),
-        bookingNumber: booking.bookingNumber
+        bookingNumber: primary.bookingNumber
       }
     );
 
@@ -92,9 +112,12 @@ const createPaymentOrder = async (req, res) => {
       });
     }
 
-    // Update booking with Razorpay order ID
-    booking.razorpayOrderId = orderResult.orderId;
-    await booking.save();
+    // Stamp the SAME order id on every booking this payment settles — that shared id is what
+    // lets verifyPaymentWebhook find and settle all of them from one Razorpay callback.
+    for (const booking of payableBookings) {
+      booking.razorpayOrderId = orderResult.orderId;
+      await booking.save();
+    }
 
     res.status(200).json({
       success: true,
@@ -104,7 +127,9 @@ const createPaymentOrder = async (req, res) => {
         amount: orderResult.amount / 100, // Convert back to rupees
         currency: orderResult.currency,
         key: process.env.RAZORPAY_KEY_ID,
-        bookingId: booking._id
+        bookingId: primary._id,
+        bookingGroupId: bookingGroupId || null,
+        bookingCount: payableBookings.length
       }
     });
   } catch (error) {
@@ -138,16 +163,21 @@ const verifyPaymentWebhook = async (req, res) => {
       });
     }
 
-    // Find booking by Razorpay order ID
-    const booking = await Booking.findOne({ razorpayOrderId: razorpay_order_id });
+    // Find every booking this order settles. A multi-category checkout pays for its bookings with
+    // a single Razorpay order, so the same order id is stamped on all of them (see
+    // createPaymentOrder) and one callback has to settle each one individually — each keeps its
+    // own status transition, Transaction row, invoice, commission run and notifications. An
+    // ordinary single booking is just a list of one, so its behaviour is unchanged.
+    const bookings = await Booking.find({ razorpayOrderId: razorpay_order_id });
 
-    if (!booking) {
+    if (bookings.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Booking not found'
       });
     }
 
+    const settleBooking = async (booking) => {
     // Update booking payment status
     const isAddonPayment = booking.finalAmount > booking.totalAmount;
     const addonAmount = isAddonPayment ? parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2)) : 0;
@@ -386,10 +416,21 @@ const verifyPaymentWebhook = async (req, res) => {
         priority: 'high'
       });
     }
+    };
+
+    // Settled one at a time so a failure on one booking can't leave the rest of a paid group
+    // silently unsettled — the money has already been taken at this point.
+    for (const booking of bookings) {
+      await settleBooking(booking);
+    }
 
     res.status(200).json({
       success: true,
-      message: 'Payment verified successfully'
+      message: 'Payment verified successfully',
+      data: {
+        bookingCount: bookings.length,
+        bookingGroupId: bookings[0].bookingGroupId || null
+      }
     });
   } catch (error) {
     console.error('Verify payment error:', error);
@@ -758,22 +799,26 @@ const getPaymentHistory = async (req, res) => {
 const confirmPayAtHome = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { bookingId } = req.body;
+    const { bookingId, bookingGroupId } = req.body;
 
-    const booking = await Booking.findOne({ _id: bookingId, userId });
+    // One "pay at home" confirmation can cover every booking of a multi-category checkout; a
+    // single booking is a list of one, so the original behaviour is unchanged.
+    const bookings = bookingGroupId
+      ? await Booking.find({ bookingGroupId, userId })
+      : await Booking.find({ _id: bookingId, userId });
 
-    if (!booking) {
+    if (bookings.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Booking not found'
       });
     }
 
+    const confirmOne = async (booking) => {
     if (booking.paymentStatus === PAYMENT_STATUS.SUCCESS) {
-      return res.status(400).json({
-        success: false,
-        message: 'Payment already completed for this booking'
-      });
+      // In a group, an already-settled sibling is skipped rather than failing the whole call.
+      if (bookingGroupId) return;
+      throw Object.assign(new Error('Payment already completed for this booking'), { statusCode: 400 });
     }
 
     const isWorkDone = booking.status === BOOKING_STATUS.WORK_DONE;
@@ -815,13 +860,21 @@ const confirmPayAtHome = async (req, res) => {
     } catch (sockErr) {
       console.error('Socket emission error:', sockErr);
     }
+    };
+
+    for (const booking of bookings) {
+      await confirmOne(booking);
+    }
 
     res.status(200).json({
       success: true,
       message: 'Booking confirmed with Pay at Home option',
-      data: booking
+      data: bookings.length === 1 ? bookings[0] : bookings
     });
   } catch (error) {
+    if (error?.statusCode === 400) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
     console.error('Confirm Pay at Home error:', error);
     res.status(500).json({
       success: false,

@@ -12,6 +12,14 @@ export const adminSelfBookingService = {
     return response.data;
   },
 
+  // Multi-category admin checkout: one request -> one booking per category, sharing a
+  // bookingGroupId so a single payment settles all of them. Falls back to the plain
+  // single-booking response shape when the cart holds only one category.
+  createSelfBookingGroupForUser: async (payload) => {
+    const response = await api.post('/admin/bookings/create-self-group', payload);
+    return response.data;
+  },
+
   getSlotAvailability: async ({ serviceId, date, lat, lng, brandName, isConsultation }) => {
     const response = await api.post('/admin/bookings/slot-availability', {
       serviceId,

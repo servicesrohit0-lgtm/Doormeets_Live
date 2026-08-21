@@ -33,6 +33,15 @@ export const bookingService = {
     return response.data;
   },
 
+  // Multi-category checkout: one request -> one booking per category, sharing a bookingGroupId so
+  // a single payment settles all of them. The server falls back to the plain single-booking
+  // response shape when the cart turns out to hold only one category.
+  createGroup: async (bookingData) => {
+    const response = await api.post('/users/bookings/group', bookingData);
+    apiCache.clear();
+    return response.data;
+  },
+
   // Get user bookings with filters (SWR: stale data shown instantly, background refresh if expired)
   getUserBookings: async (params = {}) => {
     const queryParams = new URLSearchParams();

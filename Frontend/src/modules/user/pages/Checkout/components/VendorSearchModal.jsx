@@ -15,7 +15,11 @@ const VendorSearchModal = ({
   onCancelSearch,
   bookingDeadline,
   bookingCreatedAt, // Used to drive the same 3-minute Cancel-window as BookingDetails/the backend
-  maxSearchTimeMinutes = 10 // Total search time from settings (default 10 min)
+  maxSearchTimeMinutes = 10, // Total search time from settings (default 10 min)
+  // The OTHER bookings created by the same multi-category checkout. This modal only ever tracks
+  // the first one; these are listed so the customer can see the rest are being worked on too
+  // rather than assuming only one of their categories was booked. Empty for a single booking.
+  backgroundBookings = []
 }) => {
   const [dots, setDots] = useState('.');
   const [timeLeft, setTimeLeft] = useState('');
@@ -184,6 +188,36 @@ const VendorSearchModal = ({
                 <span className="text-gray-800 font-bold tabular-nums">{searchTimeLeft || `${maxSearchTimeMinutes}:00`}</span>
               </span>
             </div>
+
+            {/* Sibling categories from the same checkout, each with its own vendor search running */}
+            {backgroundBookings.length > 0 && (
+              <div className="w-full mb-5 rounded-2xl border border-gray-100 bg-gray-50/70 px-4 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-gray-400 mb-2">
+                  Also booking ({backgroundBookings.length})
+                </p>
+                <div className="space-y-1.5">
+                  {backgroundBookings.map((b) => {
+                    const status = String(b.status || '').toLowerCase();
+                    const done = status === 'accepted' || status === 'assigned';
+                    const failed = status === 'no_vendors' || status === 'cancelled' || status === 'rejected';
+                    return (
+                      <div key={b._id} className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-semibold text-gray-600 truncate">
+                          {b.serviceCategory || b.serviceName || 'Service'}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                            done ? 'text-emerald-600' : failed ? 'text-red-500' : 'text-gray-400'
+                          }`}
+                        >
+                          {done ? 'Accepted' : failed ? 'Needs admin' : 'Searching'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Total Search Info */}
             <p className="text-[10px] text-gray-300 font-normal mb-6 uppercase tracking-widest text-center">

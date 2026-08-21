@@ -557,6 +557,10 @@ const settingsSchema = new mongoose.Schema({
   levelConfig: {
     L3: {
       badge: { type: String, default: 'Bronze Partner' },
+      // Uploaded badge image URL — when set, the vendor-facing badge shows this image instead of
+      // the plain color-tinted text chip. `color` still drives the level's broader page theming
+      // (backgrounds/borders on MyLevel etc.), just no longer doubles as "the badge's color".
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 3 (Beginner)' },
       color: { type: String, default: '#D97706' },
       desc: { type: String, default: 'You are currently on Level 3. Complete more jobs and maintain high ratings to upgrade your level.' },
@@ -574,6 +578,7 @@ const settingsSchema = new mongoose.Schema({
     },
     L2: {
       badge: { type: String, default: 'Silver Partner' },
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 2 (Professional)' },
       color: { type: String, default: '#0D9488' },
       desc: { type: String, default: 'Great job! You are a Level 2 partner. Keep providing excellent service to climb to the top Level 1.' },
@@ -591,6 +596,7 @@ const settingsSchema = new mongoose.Schema({
     },
     L1: {
       badge: { type: String, default: 'Gold Elite Partner' },
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 1 (Expert)' },
       color: { type: String, default: '#EAB308' },
       desc: { type: String, default: 'Congratulations! You are a Level 1 Elite partner. You receive the highest preference in matching and premium job bookings.' },

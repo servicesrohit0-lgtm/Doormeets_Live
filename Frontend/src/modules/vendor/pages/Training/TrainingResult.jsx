@@ -119,6 +119,7 @@ const TrainingResult = () => {
     label: adminInfo?.badge || adminInfo?.name || staticLevel.label,
     message: adminInfo?.desc || staticLevel.message,
     color: adminInfo?.color || staticLevel.color,
+    badgeImage: adminInfo?.badgeImage || '',
   };
 
   return (
@@ -140,7 +141,11 @@ const TrainingResult = () => {
 
             {/* Level Badge */}
             <div className={`inline-flex items-center gap-2 mt-4 px-5 py-2 rounded-full text-white font-bold text-sm shadow-lg ${level.badge}`}>
-              <FiAward size={16} />
+              {level.badgeImage ? (
+                <img src={level.badgeImage} alt={level.label} className="w-4 h-4 object-contain rounded-full" />
+              ) : (
+                <FiAward size={16} />
+              )}
               {level.label}
             </div>
 

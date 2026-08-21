@@ -186,6 +186,7 @@ const AdminSettings = () => {
   const [levelConfigSettings, setLevelConfigSettings] = useState({
     L3: {
       badge: 'Bronze Partner',
+      badgeImage: '',
       name: 'Level 3 (Beginner)',
       color: '#D97706',
       desc: 'You are currently on Level 3. Complete more jobs and maintain high ratings to upgrade your level.',
@@ -200,6 +201,7 @@ const AdminSettings = () => {
     },
     L2: {
       badge: 'Silver Partner',
+      badgeImage: '',
       name: 'Level 2 (Professional)',
       color: '#0D9488',
       desc: 'Great job! You are a Level 2 partner. Keep providing excellent service to climb to the top Level 1.',
@@ -214,6 +216,7 @@ const AdminSettings = () => {
     },
     L1: {
       badge: 'Gold Elite Partner',
+      badgeImage: '',
       name: 'Level 1 (Expert)',
       color: '#EAB308',
       desc: 'Congratulations! You are a Level 1 Elite partner. You receive the highest preference in matching and premium job bookings.',
@@ -2168,7 +2171,7 @@ const AdminSettings = () => {
               </div>
 
               <form onSubmit={handleLevelsSave} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
                     <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Title</label>
                     <input
@@ -2201,22 +2204,31 @@ const AdminSettings = () => {
                       className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Color Hex Code</label>
-                    <input
-                      type="text"
-                      value={levelConfigSettings[activeLevelTab].color}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                </div>
+
+                {/* Badge Image — replaces the old hex-code color picker. Whatever image admin
+                    uploads here is exactly what the vendor sees as their level badge; the color
+                    field still exists underneath (drives this level's page-theme accent) but is
+                    no longer surfaced as a separate control here. */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Image</label>
+                  <div className="max-w-xs">
+                    <ImageUploader
+                      value={levelConfigSettings[activeLevelTab].badgeImage || ''}
+                      onChange={(url) => {
                         setLevelConfigSettings((prev) => ({
                           ...prev,
-                          [activeLevelTab]: { ...prev[activeLevelTab], color: val }
+                          [activeLevelTab]: { ...prev[activeLevelTab], badgeImage: url }
                         }));
                       }}
-                      required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      accent="indigo"
+                      objectFit="contain"
+                      previewHeight="h-28"
+                      hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
+                      maxSizeMb={2}
                     />
                   </div>
+                  <p className="text-[10px] text-gray-400 mt-1">Shown on the vendor's level badge for {levelConfigSettings[activeLevelTab].name}. Leave blank to keep the default text-only badge.</p>
                 </div>
 
                 <div>

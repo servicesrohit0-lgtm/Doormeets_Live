@@ -23,7 +23,7 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
+  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', gstin: '', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
   const [activePickerZoneId, setActivePickerZoneId] = useState(null);
   const [togglingVendorId, setTogglingVendorId] = useState(null);
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
@@ -353,6 +353,7 @@ const AllVendors = () => {
       brands: Array.isArray(vendor.brands) ? vendor.brands : [],
       currentLevel: vendor.currentLevel || 'L3',
       vendorType: vendor.vendorType || 'unregistered',
+      gstin: vendor.gstin || '',
       zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : '',
       zoneIds: existingZoneIds,
       zoneLocations: zLocMap,
@@ -513,6 +514,7 @@ const AllVendors = () => {
                 brands: editFormData.brands, 
                 currentLevel: editFormData.currentLevel,
                 vendorType: editFormData.vendorType,
+                gstin: editFormData.gstin,
                 zoneId: editFormData.zoneIds?.[0] || null,
                 zoneIds: editFormData.zoneIds || [],
                 zoneLocations: zoneLocationsArray,
@@ -904,6 +906,14 @@ const AllVendors = () => {
                   {selectedVendor.zoneName ? `📍 ${selectedVendor.zoneName}` : 'All Zones (Global)'}
                 </div>
               </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">GSTIN</label>
+                <div className="text-gray-900">{selectedVendor.gstin || 'Not provided'}</div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Type</label>
+                <div className="text-gray-900 capitalize">{selectedVendor.vendorType || 'unregistered'}</div>
+              </div>
             </div>
 
             {/* Training Test Results */}
@@ -1122,6 +1132,21 @@ const AllVendors = () => {
               <option value="composite">Composite Vendor</option>
             </select>
             <p className="text-xs text-gray-500 mt-1">Overrides the vendor's own registration choice. Determines which GST % (set in Settings) applies to their payouts going forward.</p>
+          </div>
+
+          {/* GSTIN — vendor enters this at signup (or Edit Profile); admin can correct it here.
+              Printed as "Business GSTIN" on the partner tax invoice. */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">GSTIN</label>
+            <input
+              type="text"
+              maxLength={15}
+              value={editFormData.gstin}
+              onChange={(e) => setEditFormData(prev => ({ ...prev, gstin: e.target.value.toUpperCase().slice(0, 15) }))}
+              placeholder="15-character GSTIN (optional)"
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-xs font-semibold uppercase"
+            />
+            <p className="text-xs text-gray-500 mt-1">Shown on the vendor's tax invoice. Leave blank to omit it.</p>
           </div>
 
           {/* Assigned Service Zones (Multi-Select) */}

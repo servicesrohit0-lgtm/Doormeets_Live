@@ -1,0 +1,205 @@
+name: CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - vishal
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend:
+    name: Backend CI
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: Backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Run backend tests
+        run: |
+          if [ -d "tests" ] && find tests -type f \( -name "*.test.js" -o -name "*.test.mjs" -o -name "*.test.cjs" \) -print -quit 2>/dev/null | grep -q .; then
+            echo "Backend tests found. Running tests..."
+            find tests -type f \( -name "*.test.js" -o -name "*.test.mjs" -o -name "*.test.cjs" \) -print0 | xargs -0 node --test
+          else
+            echo "No backend test files found. Skipping backend tests."
+          fi
+
+  frontend:
+    name: Frontend CI
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+  deploy:
+    name: Production Deploy
+    runs-on: ubuntu-latest
+    needs:
+      - backend
+      - frontend
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Deploy to Production VPS over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+
+          # Create .ssh directory with secure permissions
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          # Configure known_hosts from pre-configured trusted secret for host verification
+          if [ -z "${VPS_SSH_KNOWN_HOSTS:-}" ]; then
+            echo "ERROR: VPS_SSH_KNOWN_HOSTS secret is not configured. Host key verification requires a trusted host key."
+            exit 1
+          fi
+          printf "%s\n" "${VPS_SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+          # Setup private key securely in temporary file
+          SSH_KEY_FILE=$(mktemp ~/.ssh/deploy_key.XXXXXX)
+          chmod 600 "${SSH_KEY_FILE}"
+          printf "%s\n" "${VPS_SSH_KEY}" > "${SSH_KEY_FILE}"
+
+          # Ensure private key is deleted on exit
+          trap 'rm -f "${SSH_KEY_FILE}"' EXIT
+
+          echo "Connecting to production VPS and executing deployment..."
+
+          ssh -i "${SSH_KEY_FILE}" -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" 'bash -s' << 'EOF'
+            set -euo pipefail
+
+            APP_DIR="/home/doormeets/apps/Doormeets"
+            BACKEND_DIR="${APP_DIR}/Backend"
+            FRONTEND_DIR="${APP_DIR}/Frontend"
+
+            echo "=== [Step 1] Checking VPS git working tree ==="
+            cd "${APP_DIR}"
+
+            # Verify no unexpected local modifications to tracked files
+            if [ -n "$(git status --porcelain -uno)" ]; then
+              echo "ERROR: Local tracked modifications detected on VPS in ${APP_DIR}."
+              git status --short -uno
+              exit 1
+            fi
+
+            echo "=== [Step 2] Fetching origin/main ==="
+            git fetch origin main
+
+            echo "=== [Step 3] Updating working tree to origin/main ==="
+            # Safe reset on tracked files; untracked production files (Backend/.env, Frontend/.env) are preserved (no git clean)
+            git reset --hard origin/main
+
+            echo "=== [Step 4] Deploying Frontend ==="
+            cd "${FRONTEND_DIR}"
+            echo "Installing frontend dependencies (npm ci)..."
+            npm ci
+
+            echo "Building frontend..."
+            npm run build
+
+            echo "Verifying Frontend dist directory..."
+            if [ ! -d "${FRONTEND_DIR}/dist" ] || [ -z "$(ls -A "${FRONTEND_DIR}/dist")" ]; then
+              echo "ERROR: Frontend dist directory is missing or empty."
+              exit 1
+            fi
+            echo "Frontend build verified successfully."
+
+            echo "=== [Step 5] Deploying Backend ==="
+            cd "${BACKEND_DIR}"
+            echo "Installing backend dependencies (npm ci)..."
+            npm ci
+
+            echo "=== [Step 6] Reloading PM2 process ==="
+            pm2 reload doormeets-backend --update-env
+
+            echo "=== [Step 7] Verifying PM2 process status ==="
+            pm2 list
+            pm2 describe doormeets-backend
+
+            STATUS=$(pm2 jlist | node -e '
+              const list = JSON.parse(require("fs").readFileSync(0, "utf-8"));
+              const proc = list.find(p => p.name === "doormeets-backend");
+              if (!proc) {
+                console.log("NOT_FOUND");
+              } else {
+                console.log(proc.pm2_env.status);
+              }
+            ')
+
+            if [ "${STATUS}" != "online" ]; then
+              echo "ERROR: PM2 process doormeets-backend status is \"${STATUS}\", expected \"online\"."
+              exit 1
+            fi
+            echo "PM2 process is online."
+
+            echo "=== [Step 8] Verifying production health endpoint ==="
+            echo "Verifying production health endpoint..."
+            MAX_RETRIES=10
+            COUNT=0
+            HEALTH_URL="https://doormeets.com/health"
+
+            while [ $COUNT -lt $MAX_RETRIES ]; do
+              if curl -s -f "${HEALTH_URL}" > /dev/null; then
+                echo "Health check succeeded: ${HEALTH_URL}"
+                break
+              fi
+              COUNT=$((COUNT + 1))
+              echo "Waiting for health check (attempt ${COUNT}/${MAX_RETRIES})..."
+              sleep 2
+            done
+
+            if [ $COUNT -eq $MAX_RETRIES ]; then
+              echo "ERROR: Health check failed after ${MAX_RETRIES} attempts on ${HEALTH_URL}"
+              exit 1
+            fi
+
+            echo "Production health check passed."
+
+            echo "=== Deployment completed successfully! ==="
+          EOF

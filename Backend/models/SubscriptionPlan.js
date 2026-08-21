@@ -24,9 +24,13 @@ const subscriptionPlanSchema = new mongoose.Schema({
     type: String,
     trim: true
   }],
-  isPopular: {
-    type: Boolean,
-    default: false
+  // Free-text badge shown on the vendor-facing plan card (e.g. "MOST POPULAR", "BEST VALUE") —
+  // admin types whatever they want here; empty means no badge at all. Replaces the old isPopular
+  // boolean, which only ever produced the one fixed "MOST POPULAR" label.
+  badgeText: {
+    type: String,
+    trim: true,
+    default: ''
   },
   status: {
     type: String,

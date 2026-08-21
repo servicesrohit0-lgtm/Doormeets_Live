@@ -202,12 +202,12 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
             <div 
               key={plan._id}
               className={`relative bg-white rounded-2xl shadow-lg p-4 sm:p-5 border transition-all duration-300 flex flex-col ${
-                plan.isPopular ? 'border-[#B33A35] scale-102 z-10' : 'border-slate-100 hover:border-slate-200'
+                plan.badgeText ? 'border-[#B33A35] scale-102 z-10' : 'border-slate-100 hover:border-slate-200'
               }`}
             >
-              {plan.isPopular && (
-                <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#B33A35] text-white px-3 py-0.5 rounded-full text-[11px] font-bold shadow-md uppercase tracking-wider">
-                  MOST POPULAR
+              {plan.badgeText && (
+                <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#B33A35] text-white px-3 py-0.5 rounded-full text-[11px] font-bold shadow-md uppercase tracking-wider whitespace-nowrap">
+                  {plan.badgeText}
                 </div>
               )}
 

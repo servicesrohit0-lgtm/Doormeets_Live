@@ -105,7 +105,10 @@ const VendorSubscriptionManagement = () => {
         description: plan.description || '',
         features: Array.isArray(plan.features) ? plan.features.join(', ') : plan.features || '',
         isActive: plan.isActive === true || (plan.isActive !== false && plan.status !== 'hide'),
-        isPopular: !!plan.isPopular
+        // Legacy plans only ever had the isPopular boolean (always meaning the fixed "MOST
+        // POPULAR" label) — carry that over as a starting value so editing one doesn't silently
+        // drop its badge, but from here on the actual text is whatever admin types.
+        badgeText: plan.badgeText || (plan.isPopular ? 'MOST POPULAR' : '')
       });
     } else {
       setCurrentPlan(null);
@@ -116,7 +119,7 @@ const VendorSubscriptionManagement = () => {
         description: '',
         features: '',
         isActive: true,
-        isPopular: false
+        badgeText: ''
       });
     }
     setIsModalOpen(true);
@@ -520,27 +523,19 @@ const VendorSubscriptionManagement = () => {
                 </div>
               </div>
 
-              <div 
-                onClick={() => setFormData(prev => ({ ...prev, isPopular: !prev.isPopular }))}
-                className="flex items-center justify-between p-3.5 bg-amber-50/50 rounded-xl border border-amber-200 cursor-pointer select-none hover:bg-amber-100/50 transition-all"
-              >
-                <div>
-                  <span className="text-sm font-bold text-gray-800 block">
-                    Mark as "Most Popular"
-                  </span>
-                  <span className="text-xs text-gray-500">Display "MOST POPULAR" highlighted badge on vendor plans</span>
-                </div>
-                <div
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    formData.isPopular ? 'bg-amber-500' : 'bg-gray-300'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      formData.isPopular ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </div>
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200">
+                <label className="text-sm font-bold text-gray-800 block mb-1">
+                  Highlight Badge (Optional)
+                </label>
+                <span className="text-xs text-gray-500 block mb-2">Shown on the vendor plan card exactly as typed — leave blank for no badge.</span>
+                <input
+                  type="text"
+                  value={formData.badgeText || ''}
+                  onChange={(e) => setFormData(prev => ({ ...prev, badgeText: e.target.value }))}
+                  placeholder="e.g. MOST POPULAR, BEST VALUE"
+                  maxLength={30}
+                  className="w-full px-3 py-2 text-sm border border-amber-200 rounded-lg outline-none focus:border-amber-500 bg-white"
+                />
               </div>
 
               <div className="pt-4 flex gap-3">

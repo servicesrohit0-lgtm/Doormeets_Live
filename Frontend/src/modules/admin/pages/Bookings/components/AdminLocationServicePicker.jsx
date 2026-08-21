@@ -152,12 +152,14 @@ export default function AdminLocationServicePicker({
     try {
       const res = await adminCatalogService.getCategories({ lat, lng, zoneId });
       const list = res?.success && Array.isArray(res.categories) ? res.categories : [];
-      const mapped = list.map((cat) => ({
-        id: cat.id || cat._id,
-        title: cat.title,
-        icon: toAssetUrl(cat.icon || cat.homeIconUrl),
-        description: cat.description || ''
-      }));
+      const mapped = list
+        .filter((cat) => cat.isGroupCategory !== true)
+        .map((cat) => ({
+          id: cat.id || cat._id,
+          title: cat.title,
+          icon: toAssetUrl(cat.icon || cat.homeIconUrl),
+          description: cat.description || ''
+        }));
       setCategories(mapped);
       if (mapped.length) {
         setActiveCategory((prev) => {

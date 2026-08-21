@@ -44,26 +44,43 @@ export default function OfflineSchedule() {
   const [type, setType] = useState('full_day');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [startSlotIdx, setStartSlotIdx] = useState('');
-  const [endSlotIdx, setEndSlotIdx] = useState('');
+  // Multi-select — vendor taps individual slot buttons (same grid style as the user-side "Select
+  // Time Slot" picker) instead of one contiguous start/end range. Holds the selected slots' `start`
+  // values (e.g. '10:00').
+  const [selectedSlots, setSelectedSlots] = useState([]);
   const [reason, setReason] = useState('');
   const [supportPhone, setSupportPhone] = useState('');
 
   const bookingSlots = data.bookingSlots || [];
   const minDate = data.minSelectableDate || '';
 
-  const endSlotOptions = useMemo(() => {
-    if (startSlotIdx === '') return bookingSlots;
-    const startIdx = parseInt(startSlotIdx, 10);
-    return bookingSlots.filter((_, idx) => idx >= startIdx);
-  }, [bookingSlots, startSlotIdx]);
+  const toggleSlot = (start) => {
+    setSelectedSlots((prev) => (prev.includes(start) ? prev.filter((s) => s !== start) : [...prev, start]));
+  };
 
-  useEffect(() => {
-    if (startSlotIdx === '' || endSlotIdx === '') return;
-    if (parseInt(endSlotIdx, 10) < parseInt(startSlotIdx, 10)) {
-      setEndSlotIdx(startSlotIdx);
+  // Preview of the contiguous windows the current picks will collapse into (adjacent picks merge)
+  // — mirrors groupSlotStartsIntoRanges on the backend, purely for the "Offline window(s)" preview.
+  const previewRanges = useMemo(() => {
+    const indices = selectedSlots
+      .map((s) => bookingSlots.findIndex((slot) => slot.start === s))
+      .filter((idx) => idx !== -1)
+      .sort((a, b) => a - b);
+    const ranges = [];
+    let rangeStart = null;
+    let prev = null;
+    for (const idx of indices) {
+      if (rangeStart === null) rangeStart = idx;
+      else if (idx !== prev + 1) {
+        ranges.push({ start: bookingSlots[rangeStart].display, end: bookingSlots[prev].displayRange.split(' - ')[1] || bookingSlots[prev].end });
+        rangeStart = idx;
+      }
+      prev = idx;
     }
-  }, [startSlotIdx, endSlotIdx]);
+    if (rangeStart !== null) {
+      ranges.push({ start: bookingSlots[rangeStart].display, end: bookingSlots[prev].displayRange.split(' - ')[1] || bookingSlots[prev].end });
+    }
+    return ranges;
+  }, [selectedSlots, bookingSlots]);
 
   const load = useCallback(async () => {
     try {
@@ -82,10 +99,6 @@ export default function OfflineSchedule() {
         });
         setStartDate((prev) => prev || res.minSelectableDate || '');
         setEndDate((prev) => prev || res.minSelectableDate || '');
-        if (slots.length > 0) {
-          setStartSlotIdx((prev) => (prev !== '' ? prev : '0'));
-          setEndSlotIdx((prev) => (prev !== '' ? prev : String(Math.min(1, slots.length - 1))));
-        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load offline schedule');
@@ -109,41 +122,37 @@ export default function OfflineSchedule() {
     if (type === 'hours' && startDate) setEndDate(startDate);
   }, [type, startDate]);
 
-  const selectedStartSlot = startSlotIdx !== '' ? bookingSlots[parseInt(startSlotIdx, 10)] : null;
-  const selectedEndSlot = endSlotIdx !== '' ? bookingSlots[parseInt(endSlotIdx, 10)] : null;
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!startDate || !endDate) {
       toast.error('Please select dates');
       return;
     }
-    if (type === 'hours') {
-      if (!selectedStartSlot || !selectedEndSlot) {
-        toast.error('Please select start and end booking slots');
-        return;
-      }
-      if (parseInt(endSlotIdx, 10) < parseInt(startSlotIdx, 10)) {
-        toast.error('End slot cannot be before start slot');
-        return;
-      }
+    if (type === 'hours' && selectedSlots.length === 0) {
+      toast.error('Please select at least one slot');
+      return;
     }
     try {
       setSubmitting(true);
-      const payload = {
-        type,
-        startDate,
-        endDate: type === 'hours' ? startDate : endDate,
-        reason: reason.trim()
-      };
+      let res;
       if (type === 'hours') {
-        payload.startTime = selectedStartSlot.start;
-        payload.endTime = selectedEndSlot.end;
+        res = await offlineRequestService.submitBatch({
+          startDate,
+          slotStarts: selectedSlots,
+          reason: reason.trim()
+        });
+      } else {
+        res = await offlineRequestService.submit({
+          type,
+          startDate,
+          endDate,
+          reason: reason.trim()
+        });
       }
-      const res = await offlineRequestService.submit(payload);
       if (res.success) {
         toast.success(res.message || 'Request submitted');
         setReason('');
+        setSelectedSlots([]);
         await load();
       }
     } catch (err) {
@@ -285,48 +294,48 @@ export default function OfflineSchedule() {
               ) : (
                 <div className="space-y-3">
                   <div>
-                    <label className="text-xs font-bold text-gray-500 uppercase">Start slot</label>
-                    <select
-                      required
-                      value={startSlotIdx}
-                      onChange={(e) => setStartSlotIdx(e.target.value)}
-                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
-                    >
-                      {bookingSlots.map((slot, idx) => (
-                        <option key={`start-${slot.start}`} value={String(idx)}>
-                          {slot.displayRange}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-gray-500 uppercase">End slot</label>
-                    <select
-                      required
-                      value={endSlotIdx}
-                      onChange={(e) => setEndSlotIdx(e.target.value)}
-                      className="mt-1 w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white"
-                    >
-                      {endSlotOptions.map((slot) => {
-                        const idx = bookingSlots.indexOf(slot);
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-gray-500 uppercase">Select slot(s)</label>
+                      {selectedSlots.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSlots([])}
+                          className="text-[11px] font-bold text-purple-600 hover:text-purple-800"
+                        >
+                          Clear ({selectedSlots.length})
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-0.5 mb-2">
+                      Tap any slots you will NOT be available for — pick as many as you need, they don't have to be next to each other.
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {bookingSlots.map((slot) => {
+                        const isSelected = selectedSlots.includes(slot.start);
                         return (
-                          <option key={`end-${slot.end}`} value={String(idx)}>
-                            {slot.displayRange}
-                          </option>
+                          <button
+                            key={slot.start}
+                            type="button"
+                            onClick={() => toggleSlot(slot.start)}
+                            className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                              isSelected
+                                ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
+                                : 'bg-white border-gray-200 text-gray-700 hover:border-purple-300'
+                            }`}
+                          >
+                            {slot.display}
+                          </button>
                         );
                       })}
-                    </select>
-                    <p className="text-[10px] text-gray-400 mt-1">
-                      End slot must be same as or after start slot. You will be offline between the selected times.
-                    </p>
+                    </div>
                   </div>
 
-                  {selectedStartSlot && selectedEndSlot && (
-                    <div className="rounded-xl bg-purple-50 border border-purple-100 px-3 py-2 text-xs text-purple-800">
-                      <FiClock className="inline mr-1" />
-                      Offline window: <span className="font-bold">{selectedStartSlot.display}</span>
-                      {' → '}
-                      <span className="font-bold">{selectedEndSlot.displayRange.split(' - ')[1] || selectedEndSlot.end}</span>
+                  {previewRanges.length > 0 && (
+                    <div className="rounded-xl bg-purple-50 border border-purple-100 px-3 py-2 text-xs text-purple-800 space-y-1">
+                      <p className="font-bold flex items-center gap-1"><FiClock /> Offline window{previewRanges.length > 1 ? 's' : ''}:</p>
+                      {previewRanges.map((r, i) => (
+                        <p key={i}>{r.start} → {r.end}</p>
+                      ))}
                     </div>
                   )}
                 </div>

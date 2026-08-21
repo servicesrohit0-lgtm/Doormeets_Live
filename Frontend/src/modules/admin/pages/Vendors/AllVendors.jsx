@@ -706,12 +706,21 @@ const AllVendors = () => {
                             className="text-[10px] text-blue-600 font-medium mt-0.5 line-clamp-2"
                             title={Array.isArray(vendor.resolvedService) ? vendor.resolvedService.join(', ') : vendor.resolvedService}
                           >
-                            {Array.isArray(vendor.resolvedService) 
-                              ? (vendor.resolvedService.length > 3 
-                                  ? `${vendor.resolvedService.slice(0, 3).join(', ')} + ${vendor.resolvedService.length - 3} more` 
-                                  : vendor.resolvedService.join(', ')) 
+                            {Array.isArray(vendor.resolvedService)
+                              ? (vendor.resolvedService.length > 3
+                                  ? `${vendor.resolvedService.slice(0, 3).join(', ')} + ${vendor.resolvedService.length - 3} more`
+                                  : vendor.resolvedService.join(', '))
                               : (vendor.resolvedService || 'No service')}
                           </p>
+                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${
+                            vendor.vendorType === 'registered'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
+                              : vendor.vendorType === 'composite'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-gray-50 text-gray-500 border-gray-200'
+                          }`}>
+                            {vendor.vendorType === 'registered' ? '✓ Registered' : vendor.vendorType === 'composite' ? 'Composite' : 'Unregistered'}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-3">

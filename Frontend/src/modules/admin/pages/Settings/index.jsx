@@ -994,24 +994,10 @@ const AdminSettings = () => {
                         className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
                       <p className="text-[10px] text-gray-400 mt-1">GST applied to Platform Commission</p>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Vendor CGST (%)</label>
-                        <input type="number" name="vendorCgstPercentage" value={financialSettings.vendorCgstPercentage} onChange={handleFinancialChange}
-                          min="0" max="100" step="0.1"
-                          className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Vendor SGST (%)</label>
-                        <input type="number" name="vendorSgstPercentage" value={financialSettings.vendorSgstPercentage} onChange={handleFinancialChange}
-                          min="0" max="100" step="0.1"
-                          className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
-                      </div>
-                    </div>
 
                     <div className="md:col-span-2 pt-2 border-t border-gray-100">
                       <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Vendor Tax by Registration Type</label>
-                      <p className="text-[10px] text-gray-400 mb-3">Total GST % deducted from a vendor's own payout (split 50/50 into CGST+SGST) — depends on which type the vendor is (set per-vendor in All Vendors).</p>
+                      <p className="text-[10px] text-gray-400 mb-3">Total GST % deducted from a vendor's own payout (split 50/50 into CGST+SGST) — every vendor is one of these 3 types (set per-vendor in All Vendors), so this replaces the old flat rate above for all vendors.</p>
                       <div className="grid grid-cols-3 gap-3">
                         <div>
                           <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Unregistered (%)</label>

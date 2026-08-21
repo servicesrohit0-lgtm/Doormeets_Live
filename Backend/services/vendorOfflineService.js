@@ -236,6 +236,38 @@ const validatePayload = async (vendorId, payload, excludeRequestId = null) => {
   };
 };
 
+/**
+ * Turns a set of individually-picked slot start times (e.g. vendor multi-selects 10:00, 11:00,
+ * 2:00 PM from the grid) into the fewest contiguous {startTime, endTime} windows — adjacent
+ * picks merge into one window, a gap starts a new one. Each resulting window becomes its own
+ * VendorOfflineRequest row (the schema only ever stored one contiguous range per request).
+ */
+const groupSlotStartsIntoRanges = (slotStarts, slots) => {
+  const indices = slotStarts
+    .map((start) => slots.findIndex((s) => s.start === start))
+    .filter((idx) => idx !== -1)
+    .sort((a, b) => a - b);
+
+  const uniqueIndices = [...new Set(indices)];
+  const ranges = [];
+  let rangeStart = null;
+  let prev = null;
+
+  for (const idx of uniqueIndices) {
+    if (rangeStart === null) {
+      rangeStart = idx;
+    } else if (idx !== prev + 1) {
+      ranges.push({ startTime: slots[rangeStart].start, endTime: slots[prev].end });
+      rangeStart = idx;
+    }
+    prev = idx;
+  }
+  if (rangeStart !== null) {
+    ranges.push({ startTime: slots[rangeStart].start, endTime: slots[prev].end });
+  }
+  return ranges;
+};
+
 const syncVendorRedis = async (vendorId, isOnline, availability) => {
   try {
     const { setVendorOnline, setVendorAvailability } = require('./redisService');
@@ -501,6 +533,7 @@ module.exports = {
   invalidateBookingSlotCache,
   resolveWindow,
   validatePayload,
+  groupSlotStartsIntoRanges,
   formatRequest,
   applyOffline,
   releaseOffline,

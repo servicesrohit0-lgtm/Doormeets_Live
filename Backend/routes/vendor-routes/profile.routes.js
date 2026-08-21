@@ -7,6 +7,7 @@ const { getProfile, updateProfile, updateAddress, updateLocation, updateStatus }
 const {
   getMyOfflineRequests,
   submitOfflineRequest,
+  submitOfflineRequestBatch,
   cancelMyOfflineRequest
 } = require('../../controllers/vendorControllers/vendorOfflineRequestController');
 const { triggerVendorSOS } = require('../../controllers/userControllers/sosController');
@@ -39,8 +40,15 @@ const offlineRequestValidation = [
   body('reason').optional().trim().isLength({ max: 500 })
 ];
 
+const offlineRequestBatchValidation = [
+  body('startDate').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('startDate must be YYYY-MM-DD'),
+  body('slotStarts').isArray({ min: 1 }).withMessage('Select at least one slot'),
+  body('reason').optional().trim().isLength({ max: 500 })
+];
+
 router.get('/offline-requests', authenticate, isVendor, getMyOfflineRequests);
 router.post('/offline-requests', authenticate, isVendor, offlineRequestValidation, submitOfflineRequest);
+router.post('/offline-requests/batch', authenticate, isVendor, offlineRequestBatchValidation, submitOfflineRequestBatch);
 router.delete('/offline-requests/:id', authenticate, isVendor, cancelMyOfflineRequest);
 
 router.post('/profile/sos', authenticate, isVendor, triggerVendorSOS);

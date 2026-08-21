@@ -12,6 +12,12 @@ const offlineRequestService = {
     return response.data;
   },
 
+  /** Multi-select "Specific hours" submission — one or more individually-picked slots for one date */
+  submitBatch: async (payload) => {
+    const response = await api.post('/vendors/offline-requests/batch', payload);
+    return response.data;
+  },
+
   cancelPending: async (id) => {
     const response = await api.delete(`/vendors/offline-requests/${id}`);
     return response.data;

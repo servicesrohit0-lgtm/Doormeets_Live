@@ -120,6 +120,7 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
   const Booking = mongoose.model('Booking');
   const Worker = mongoose.model('Worker');
   const BookingVisit = mongoose.model('BookingVisit');
+  const VendorOfflineRequest = mongoose.model('VendorOfflineRequest');
 
   const ids = vendorIds.map((id) =>
     typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id
@@ -130,7 +131,7 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
   const endOfDay = new Date(scheduledDate);
   endOfDay.setHours(23, 59, 59, 999);
 
-  const [workers, bookings, awaitingVisitBookings, busyBufferMs] = await Promise.all([
+  const [workers, bookings, awaitingVisitBookings, busyBufferMs, offlineWindows] = await Promise.all([
     Worker.find({ vendorId: { $in: ids }, status: 'ONLINE', isDeleted: { $ne: true } })
       .select('_id vendorId').lean(),
     Booking.find({
@@ -148,7 +149,18 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
       vendorId: { $in: ids },
       status: 'awaiting_next_visit'
     }).select('vendorId workerId currentVisitNumber').lean(),
-    getBusyBufferMs()
+    getBusyBufferMs(),
+    // A vendor's own scheduled offline time (see OfflineSchedule.jsx / vendorOfflineService.js) —
+    // 'approved' covers a future window that hasn't started yet (still visible to booking
+    // matching right now, unlike vendor.isOnline which only flips when the window actually
+    // starts), 'active' covers one currently in progress. Rejected/cancelled/completed/pending
+    // don't block — pending hasn't been approved by admin yet.
+    VendorOfflineRequest.find({
+      vendorId: { $in: ids },
+      status: { $in: ['approved', 'active'] },
+      windowStart: { $lte: endOfDay },
+      windowEnd: { $gte: startOfDay }
+    }).select('vendorId windowStart windowEnd').lean()
   ]);
 
   let awaitingVisitAsBookings = [];
@@ -180,9 +192,11 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
 
   const workersByVendor = new Map();
   const bookingsByVendor = new Map();
+  const offlineWindowsByVendor = new Map();
   for (const id of vendorIds) {
     workersByVendor.set(String(id), []);
     bookingsByVendor.set(String(id), []);
+    offlineWindowsByVendor.set(String(id), []);
   }
   for (const w of workers) {
     const key = String(w.vendorId);
@@ -192,8 +206,12 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
     const key = String(b.vendorId);
     if (bookingsByVendor.has(key)) bookingsByVendor.get(key).push(b);
   }
+  for (const w of offlineWindows) {
+    const key = String(w.vendorId);
+    if (offlineWindowsByVendor.has(key)) offlineWindowsByVendor.get(key).push(w);
+  }
 
-  return { workersByVendor, bookingsByVendor, busyBufferMs };
+  return { workersByVendor, bookingsByVendor, offlineWindowsByVendor, busyBufferMs };
 };
 
 /**
@@ -202,6 +220,14 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
  */
 const isVendorFreeForWindow = (vendorId, ctx, requestedStart, requestedEnd) => {
   const key = String(vendorId);
+
+  // A scheduled offline window blocks the whole business for its duration — unlike a booking,
+  // it isn't one worker's job, so it isn't just one identity out of the pool; no identity is
+  // available for that window at all.
+  const offlineWindows = ctx.offlineWindowsByVendor?.get(key) || [];
+  const isOffline = offlineWindows.some((w) => requestedStart < w.windowEnd && w.windowStart < requestedEnd);
+  if (isOffline) return false;
+
   const workerIds = ctx.workersByVendor.get(key) || [];
   const dayBookings = ctx.bookingsByVendor.get(key) || [];
 

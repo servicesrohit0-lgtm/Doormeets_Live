@@ -18,6 +18,12 @@ const AdminSettings = () => {
     serviceGstPercentage: 18,
     vendorCgstPercentage: 2.5,
     vendorSgstPercentage: 2.5,
+    // Total GST % actually charged to a vendor's own payout, by registration type — split 50/50
+    // into CGST+SGST at computation time (commissionService.getVendorTaxPercents). Replaces the
+    // single vendorCgstPercentage/vendorSgstPercentage pair above for real tax calculation now
+    // that the rate depends on which vendor (registered/unregistered/composite), not which
+    // service they perform.
+    vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 },
     partsGstPercentage: 18,
     servicePayoutPercentage: 90,
     partsPayoutPercentage: 100,
@@ -257,6 +263,11 @@ const AdminSettings = () => {
             serviceGstPercentage: res.settings.serviceGstPercentage ?? 18,
             vendorCgstPercentage: res.settings.vendorCgstPercentage ?? 2.5,
             vendorSgstPercentage: res.settings.vendorSgstPercentage ?? 2.5,
+            vendorTaxRatesByType: {
+              unregistered: res.settings.vendorTaxRatesByType?.unregistered ?? 5,
+              registered: res.settings.vendorTaxRatesByType?.registered ?? 5,
+              composite: res.settings.vendorTaxRatesByType?.composite ?? 5
+            },
             partsGstPercentage: res.settings.partsGstPercentage ?? 18,
             servicePayoutPercentage: res.settings.servicePayoutPercentage ?? 90,
             partsPayoutPercentage: res.settings.partsPayoutPercentage ?? 100,
@@ -381,6 +392,13 @@ const AdminSettings = () => {
     setFinancialSettings(prev => ({
       ...prev,
       [name]: Number(value)
+    }));
+  };
+
+  const handleVendorTaxTypeChange = (type, value) => {
+    setFinancialSettings(prev => ({
+      ...prev,
+      vendorTaxRatesByType: { ...prev.vendorTaxRatesByType, [type]: Number(value) }
     }));
   };
 
@@ -991,6 +1009,33 @@ const AdminSettings = () => {
                       </div>
                     </div>
 
+                    <div className="md:col-span-2 pt-2 border-t border-gray-100">
+                      <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Vendor Tax by Registration Type</label>
+                      <p className="text-[10px] text-gray-400 mb-3">Total GST % deducted from a vendor's own payout (split 50/50 into CGST+SGST) — depends on which type the vendor is (set per-vendor in All Vendors).</p>
+                      <div className="grid grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Unregistered (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.unregistered}
+                            onChange={(e) => handleVendorTaxTypeChange('unregistered', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Registered (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.registered}
+                            onChange={(e) => handleVendorTaxTypeChange('registered', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Composite (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.composite}
+                            onChange={(e) => handleVendorTaxTypeChange('composite', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
+                      </div>
+                    </div>
 
                   </div>
                   <div className="flex justify-end pt-2">

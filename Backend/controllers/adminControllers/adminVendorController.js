@@ -854,7 +854,7 @@ const reconcileVendorSubCategories = async (vendor) => {
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress } = req.body;
+    const { isActive, service, subCategories, brands, currentLevel, vendorType, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -920,6 +920,13 @@ const updateVendor = async (req, res) => {
     // entered. Empty clears it, so an unregistered partner leaves the field blank on the invoice.
     if (gstin !== undefined) {
       vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    }
+
+    // Admin override of the vendor's own registration-status choice — drives which of
+    // Settings.vendorTaxRatesByType applies to this vendor's payouts from here on
+    // (commissionService.getVendorTaxPercents). Does not touch past/already-settled bookings.
+    if (vendorType !== undefined && ['unregistered', 'registered', 'composite'].includes(vendorType)) {
+      vendor.vendorType = vendorType;
     }
 
     if (zoneIds !== undefined) {

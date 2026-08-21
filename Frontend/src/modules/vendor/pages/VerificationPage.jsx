@@ -42,6 +42,12 @@ const VerificationPage = () => {
   const [otherDoc2, setOtherDoc2] = useState('');
   const [otherDoc3, setOtherDoc3] = useState('');
   const [otherDoc4, setOtherDoc4] = useState('');
+  // Optional "I am GST Registered" checkbox — only when checked does the certificate upload
+  // appear/become required. Drives Vendor.vendorType (unregistered vs registered), which admin
+  // can later override from All Vendors.
+  const [isGstRegistered, setIsGstRegistered] = useState(false);
+  const [gstNumber, setGstNumber] = useState('');
+  const [gstCertificate, setGstCertificate] = useState('');
   const [pvMethod, setPvMethod] = useState('self'); // 'self' or 'admin'
   const [submittingDocs, setSubmittingDocs] = useState(false);
 
@@ -297,6 +303,9 @@ const extractYouTubeId = (url) => {
           setOtherDoc3(vendorData.otherDocuments.doc3 || '');
           setOtherDoc4(vendorData.otherDocuments.doc4 || '');
         }
+        if (vendorData.vendorType === 'registered') setIsGstRegistered(true);
+        if (vendorData.gstin) setGstNumber(vendorData.gstin);
+        if (vendorData.gstCertificate) setGstCertificate(vendorData.gstCertificate);
         // currentPvMethod, not the pvMethod state var, drives the routing decision below.
         // setPvMethod() doesn't take effect until the next render, so on a fresh app open —
         // where the pvMethod state is still its useState('self') default — reading pvMethod
@@ -468,6 +477,10 @@ const extractYouTubeId = (url) => {
       toast.error('Please upload your PAN card document');
       return;
     }
+    if (isGstRegistered && !gstCertificate) {
+      toast.error('Please upload your GST Registration Certificate');
+      return;
+    }
 
     setSubmittingDocs(true);
     try {
@@ -483,6 +496,8 @@ const extractYouTubeId = (url) => {
         ...(otherDoc2 ? { otherDocument2: otherDoc2 } : {}),
         ...(otherDoc3 ? { otherDocument3: otherDoc3 } : {}),
         ...(otherDoc4 ? { otherDocument4: otherDoc4 } : {}),
+        isGstRegistered,
+        ...(isGstRegistered ? { gstin: gstNumber, gstCertificate } : {}),
         policeVerificationMethod: pvMethod
       });
 
@@ -858,10 +873,59 @@ const extractYouTubeId = (url) => {
                 </div>
               </div>
 
-              {/* Police Verification Option Selection */}
+              {/* GST Registration — optional checkbox; only when checked does the certificate
+                  upload appear/become required. Determines the vendor's tax bracket (admin can
+                  set a different GST % for registered/unregistered/composite vendors). */}
               <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
                 <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">4</span>
+                  GST Registration <span className="text-gray-400 font-medium normal-case">(Optional)</span>
+                </h3>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isGstRegistered}
+                    onChange={(e) => setIsGstRegistered(e.target.checked)}
+                    className="w-4 h-4 rounded border-gray-300 text-[#B33A35] focus:ring-[#B33A35]"
+                  />
+                  <span className="text-xs font-semibold text-gray-700">I am GST Registered</span>
+                </label>
+                {isGstRegistered && (
+                  <div className="space-y-3 pt-1">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Number <span className="text-gray-400 font-medium normal-case">(Optional)</span></label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        value={gstNumber}
+                        onChange={(e) => setGstNumber(e.target.value.toUpperCase().slice(0, 15))}
+                        placeholder="15-character GSTIN"
+                        className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all bg-white uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Registration Certificate</label>
+                      {gstCertificate ? (
+                        <div className="relative rounded-xl overflow-hidden border border-gray-200 max-w-sm aspect-[16/9] bg-gray-50 flex items-center justify-center">
+                          <img src={gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                          <button type="button" onClick={() => setGstCertificate('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
+                        </div>
+                      ) : (
+                        <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition max-w-sm aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                          <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
+                          <span className="text-xs text-gray-600 font-bold">Upload GST Certificate</span>
+                          <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, gstCertificate ? undefined : setGstCertificate)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Police Verification Option Selection */}
+              <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
+                <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">5</span>
                   Police Verification Preferences
                 </h3>
                 <p className="text-xs text-gray-500 mb-4">

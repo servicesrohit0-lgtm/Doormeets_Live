@@ -11,6 +11,13 @@ const subscriptionPlanSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  // Optional "was" price shown struck-through next to `price` on the vendor plan card
+  // (e.g. originalPrice: 1000, price: 700 -> "₹1000 ₹700"). Leave 0/blank for no strike-through.
+  originalPrice: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
   duration: {
     type: Number,
     required: true, // in days

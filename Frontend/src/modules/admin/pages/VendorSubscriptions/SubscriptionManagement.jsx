@@ -31,6 +31,7 @@ const VendorSubscriptionManagement = () => {
   const [formData, setFormData] = useState({
     name: '',
     price: '',
+    originalPrice: '',
     duration: '',
     description: '',
     features: '',
@@ -101,6 +102,7 @@ const VendorSubscriptionManagement = () => {
       setFormData({
         name: plan.name,
         price: plan.price,
+        originalPrice: plan.originalPrice || '',
         duration: plan.duration,
         description: plan.description || '',
         features: Array.isArray(plan.features) ? plan.features.join(', ') : plan.features || '',
@@ -115,6 +117,7 @@ const VendorSubscriptionManagement = () => {
       setFormData({
         name: '',
         price: '',
+        originalPrice: '',
         duration: '',
         description: '',
         features: '',
@@ -129,6 +132,7 @@ const VendorSubscriptionManagement = () => {
     e.preventDefault();
     const data = {
       ...formData,
+      originalPrice: formData.originalPrice === '' ? 0 : Number(formData.originalPrice),
       status: formData.isActive ? 'active' : 'hide',
       features: typeof formData.features === 'string' ? formData.features.split(',').map(f => f.trim()).filter(f => f !== '') : formData.features
     };
@@ -271,7 +275,10 @@ const VendorSubscriptionManagement = () => {
                       {plan.isActive ? 'ACTIVE' : 'INACTIVE'}
                     </button>
                   </div>
-                  <div className="flex items-baseline gap-1">
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    {plan.originalPrice > plan.price && (
+                      <span className="text-lg font-semibold text-gray-400 line-through">₹{plan.originalPrice}</span>
+                    )}
                     <span className="text-3xl font-extrabold text-gray-900">₹{plan.price}</span>
                     <span className="text-gray-500 text-sm">/ {plan.duration} days</span>
                   </div>
@@ -454,17 +461,28 @@ const VendorSubscriptionManagement = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1">Price (₹)</label>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Price (₹) — what vendor pays</label>
                   <input
                     type="number"
                     required
                     value={formData.price}
                     onChange={(e) => setFormData({...formData, price: e.target.value})}
                     className="w-full px-4 py-2 rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#347989] outline-none"
-                    placeholder="999"
+                    placeholder="700"
                   />
                 </div>
                 <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Original Price (₹) <span className="font-normal text-gray-400">(optional)</span></label>
+                  <input
+                    type="number"
+                    value={formData.originalPrice}
+                    onChange={(e) => setFormData({...formData, originalPrice: e.target.value})}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#347989] outline-none"
+                    placeholder="1000"
+                  />
+                  <span className="text-[11px] text-gray-400 mt-1 block">Shown struck-through next to Price to show a discount. Leave blank for none.</span>
+                </div>
+                <div className="col-span-2">
                   <label className="block text-sm font-semibold text-gray-700 mb-1">Duration (Days)</label>
                   <input
                     type="number"

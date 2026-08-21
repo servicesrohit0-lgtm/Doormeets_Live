@@ -45,6 +45,11 @@ const EditProfile = () => {
     otherDocument2: '',
     otherDocument3: '',
     otherDocument4: '',
+    // GST registration — editable here if skipped/unchecked at signup. Once checked, a
+    // certificate becomes required to save.
+    isGstRegistered: false,
+    gstin: '',
+    gstCertificate: '',
     serviceRange: 10,
   });
 
@@ -52,6 +57,7 @@ const EditProfile = () => {
   const [photoFile, setPhotoFile] = useState(null);
   const [aadharFile, setAadharFile] = useState(null);
   const [otherDocFiles, setOtherDocFiles] = useState({ 1: null, 2: null, 3: null, 4: null });
+  const [gstCertFile, setGstCertFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
   // Load service categories from admin config (dynamic)
@@ -146,6 +152,9 @@ const EditProfile = () => {
             otherDocument2: v.otherDocuments?.doc2 || '',
             otherDocument3: v.otherDocuments?.doc3 || '',
             otherDocument4: v.otherDocuments?.doc4 || '',
+            isGstRegistered: v.vendorType === 'registered',
+            gstin: v.gstin || '',
+            gstCertificate: v.gstCertificate || '',
             serviceRange: v.settings?.serviceRange || 10,
           });
 
@@ -173,6 +182,9 @@ const EditProfile = () => {
               otherDocument2: storedData.otherDocuments?.doc2 || '',
               otherDocument3: storedData.otherDocuments?.doc3 || '',
               otherDocument4: storedData.otherDocuments?.doc4 || '',
+              isGstRegistered: storedData.vendorType === 'registered',
+              gstin: storedData.gstin || '',
+              gstCertificate: storedData.gstCertificate || '',
             });
           }
         }
@@ -240,6 +252,17 @@ const EditProfile = () => {
         return;
       }
       setOtherDocFiles(prev => ({ ...prev, [slot]: file }));
+    }
+  };
+
+  const handleGstCertChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        alert('File size should be less than 5MB');
+        return;
+      }
+      setGstCertFile(file);
     }
   };
 
@@ -341,6 +364,24 @@ const EditProfile = () => {
         }
       }
 
+      // Upload the GST certificate if a new one was selected
+      if (formData.isGstRegistered && !gstCertFile && !formData.gstCertificate) {
+        alert('Please upload your GST Registration Certificate');
+        setUploading(false);
+        return;
+      }
+      let gstCertUrl = formData.gstCertificate;
+      if (gstCertFile) {
+        try {
+          gstCertUrl = await uploadFile(gstCertFile);
+        } catch (err) {
+          console.error('GST certificate upload failed:', err);
+          alert('Failed to upload GST Registration Certificate');
+          setUploading(false);
+          return;
+        }
+      }
+
       // Prepare payload to match backend structure
       const payload = {
         name: formData.name,
@@ -349,6 +390,9 @@ const EditProfile = () => {
         profilePhoto: photoUrl,
         aadharDocument: aadharUrl,
         ...otherDocUrls,
+        isGstRegistered: formData.isGstRegistered,
+        gstin: formData.gstin,
+        ...(formData.isGstRegistered ? { gstCertificate: gstCertUrl } : {}),
         serviceRange: formData.serviceRange
       };
 
@@ -736,6 +780,60 @@ const EditProfile = () => {
                 );
               })}
             </div>
+          </div>
+
+          {/* GST Registration — editable here if left unchecked/skipped at signup */}
+          <div>
+            <label className="flex items-center gap-2.5 mb-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={formData.isGstRegistered}
+                onChange={(e) => handleInputChange('isGstRegistered', e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300"
+                style={{ accentColor: themeColors.icon }}
+              />
+              <span className="text-sm font-semibold text-gray-700">I am GST Registered <span className="text-gray-400 font-normal">(Optional)</span></span>
+            </label>
+            {formData.isGstRegistered && (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={formData.gstin}
+                  onChange={(e) => handleInputChange('gstin', e.target.value.toUpperCase().slice(0, 15))}
+                  placeholder="GST Number (Optional)"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 uppercase"
+                />
+                <div className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50 max-w-[200px]">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    onChange={handleGstCertChange}
+                  />
+                  <div className="flex flex-col items-center pointer-events-none">
+                    {gstCertFile ? (
+                      <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
+                        <FiUpload className="w-4 h-4" />
+                        <span className="truncate max-w-[120px]">{gstCertFile.name}</span>
+                      </div>
+                    ) : formData.gstCertificate ? (
+                      <div className="flex flex-col items-center gap-1 w-full">
+                        <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
+                          <img src={formData.gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                        </div>
+                        <span className="text-xs text-blue-500 underline">Replace</span>
+                      </div>
+                    ) : (
+                      <>
+                        <FiUpload className="w-5 h-5 text-gray-400 mb-1" />
+                        <span className="text-xs text-gray-500 font-medium">GST Certificate</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
         </div>

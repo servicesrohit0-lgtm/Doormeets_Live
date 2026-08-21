@@ -164,6 +164,20 @@ const vendorSchema = new mongoose.Schema({
     uppercase: true,
     default: null
   },
+  // GST registration certificate — uploaded at signup only when the vendor checks "I am GST
+  // Registered"; stays null for unregistered/composite vendors.
+  gstCertificate: {
+    type: String,
+    default: null
+  },
+  // Drives which of Settings.vendorTaxRatesByType applies to this vendor's own SGST/CGST
+  // liability (see commissionService.getVendorTaxPercents) — set by the vendor's own checkbox
+  // choice at registration, and overridable by admin afterwards from All Vendors.
+  vendorType: {
+    type: String,
+    enum: ['unregistered', 'registered', 'composite'],
+    default: 'unregistered'
+  },
   // 4 generic, optional document slots — collected on VerificationPage at signup, or later from
   // EditProfile if a vendor skipped them.
   otherDocuments: {

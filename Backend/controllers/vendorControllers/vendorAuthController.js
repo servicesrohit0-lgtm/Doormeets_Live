@@ -138,6 +138,19 @@ const verifyLogin = async (req, res) => {
     if (vendor) {
       // EXISTING VENDOR
 
+      // Lazily expire the subscription right here so a vendor who logs in fresh after their
+      // `duration`-day plan has run out gets routed straight to the subscription page, instead
+      // of landing on the dashboard first and only getting bounced once they hit a
+      // checkSubscription-gated API call.
+      if (vendor.isSubscriptionActive && vendor.subscription?.endDate && new Date(vendor.subscription.endDate) < new Date()) {
+        vendor.isSubscriptionActive = false;
+        if (vendor.subscription) vendor.subscription.status = 'expired';
+        await Vendor.findByIdAndUpdate(vendor._id, {
+          isSubscriptionActive: false,
+          'subscription.status': 'expired'
+        });
+      }
+
       // Check status checks (Login Logic)
       if (vendor.approvalStatus === VENDOR_STATUS.REJECTED) {
         return res.status(200).json({

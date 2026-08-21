@@ -31,6 +31,9 @@ exports.updateSettings = async (req, res, next) => {
       visitedCharges,
       serviceGstPercentage,
       partsGstPercentage,
+      vendorCgstPercentage,
+      vendorSgstPercentage,
+      vendorTaxRatesByType,
       servicePayoutPercentage,
       partsPayoutPercentage,
       tdsPercentage,
@@ -166,7 +169,10 @@ exports.updateSettings = async (req, res, next) => {
         shopReferralRewardVendor: shopReferralRewardVendor !== undefined ? Number(shopReferralRewardVendor) : 50,
         shopReferralQrCodeUrl: shopReferralQrCodeUrl !== undefined ? shopReferralQrCodeUrl : '',
         levelConfig: levelConfig !== undefined ? levelConfig : undefined,
-        cancellationPageConfig: cancellationPageConfig !== undefined ? cancellationPageConfig : undefined
+        cancellationPageConfig: cancellationPageConfig !== undefined ? cancellationPageConfig : undefined,
+        vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
+        vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
+        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined
       });
     } else {
       // Update fields if provided
@@ -179,6 +185,17 @@ exports.updateSettings = async (req, res, next) => {
       if (platformFeePercentage !== undefined) settings.platformFeePercentage = platformFeePercentage;
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
+      // Was never wired into this update path — the admin "Vendor CGST/SGST" fields (and the new
+      // per-registration-type rates) looked editable but never actually persisted.
+      if (vendorCgstPercentage !== undefined) settings.vendorCgstPercentage = Number(vendorCgstPercentage);
+      if (vendorSgstPercentage !== undefined) settings.vendorSgstPercentage = Number(vendorSgstPercentage);
+      if (vendorTaxRatesByType !== undefined) {
+        settings.vendorTaxRatesByType = {
+          unregistered: vendorTaxRatesByType.unregistered !== undefined ? Number(vendorTaxRatesByType.unregistered) : settings.vendorTaxRatesByType?.unregistered ?? 5,
+          registered: vendorTaxRatesByType.registered !== undefined ? Number(vendorTaxRatesByType.registered) : settings.vendorTaxRatesByType?.registered ?? 5,
+          composite: vendorTaxRatesByType.composite !== undefined ? Number(vendorTaxRatesByType.composite) : settings.vendorTaxRatesByType?.composite ?? 5
+        };
+      }
       if (razorpayKeyId !== undefined) settings.razorpayKeyId = razorpayKeyId;
       if (razorpayKeySecret !== undefined) settings.razorpayKeySecret = razorpayKeySecret;
       if (razorpayWebhookSecret !== undefined) settings.razorpayWebhookSecret = razorpayWebhookSecret;

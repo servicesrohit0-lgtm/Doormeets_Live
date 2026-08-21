@@ -23,7 +23,7 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
+  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
   const [activePickerZoneId, setActivePickerZoneId] = useState(null);
   const [togglingVendorId, setTogglingVendorId] = useState(null);
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
@@ -90,8 +90,16 @@ const AllVendors = () => {
             aadhar: vendor.aadhar?.document,
             aadharBack: vendor.aadhar?.backDocument,
             pan: vendor.pan?.document,
-            other: vendor.otherDocuments?.doc1
+            // All 4 optional "Other Document" slots — the view/edit modal used to only ever
+            // receive doc1 here, so a vendor's doc2/3/4 uploads never showed up for admin at all.
+            other1: vendor.otherDocuments?.doc1,
+            other2: vendor.otherDocuments?.doc2,
+            other3: vendor.otherDocuments?.doc3,
+            other4: vendor.otherDocuments?.doc4,
+            gstCertificate: vendor.gstCertificate
           },
+          gstin: vendor.gstin || null,
+          vendorType: vendor.vendorType || 'unregistered',
           policeVerification: vendor.policeVerification,
           training: vendor.training,
           currentLevel: vendor.currentLevel,
@@ -344,6 +352,7 @@ const AllVendors = () => {
       subCategories: Array.isArray(vendor.subCategories) ? vendor.subCategories : [],
       brands: Array.isArray(vendor.brands) ? vendor.brands : [],
       currentLevel: vendor.currentLevel || 'L3',
+      vendorType: vendor.vendorType || 'unregistered',
       zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : '',
       zoneIds: existingZoneIds,
       zoneLocations: zLocMap,
@@ -502,8 +511,9 @@ const AllVendors = () => {
                 service: editFormData.service, 
                 subCategories: editFormData.subCategories, 
                 brands: editFormData.brands, 
-                currentLevel: editFormData.currentLevel, 
-                zoneId: editFormData.zoneIds?.[0] || null, 
+                currentLevel: editFormData.currentLevel,
+                vendorType: editFormData.vendorType,
+                zoneId: editFormData.zoneIds?.[0] || null,
                 zoneIds: editFormData.zoneIds || [],
                 zoneLocations: zoneLocationsArray,
                 zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
@@ -978,7 +988,48 @@ const AllVendors = () => {
                     </button>
                   </div>
                 )}
+                {[1, 2, 3, 4].map(n => selectedVendor.documents[`other${n}`] && (
+                  <div key={n}>
+                    <label className="block text-xs text-gray-600 mb-2">Other Document {n}</label>
+                    <img
+                      src={selectedVendor.documents[`other${n}`]}
+                      alt={`Other Document ${n}`}
+                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents[`other${n}`], `Other_Document_${n}_${selectedVendor.name || 'Vendor'}.jpg`)}
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      <FiDownload className="w-4 h-4" />
+                      Download
+                    </button>
+                  </div>
+                ))}
+                {selectedVendor.documents.gstCertificate && (
+                  <div>
+                    <label className="block text-xs text-gray-600 mb-2">GST Certificate{selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}</label>
+                    <img
+                      src={selectedVendor.documents.gstCertificate}
+                      alt="GST Certificate"
+                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.gstCertificate, `GST_Certificate_${selectedVendor.name || 'Vendor'}.jpg`)}
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      <FiDownload className="w-4 h-4" />
+                      Download
+                    </button>
+                  </div>
+                )}
               </div>
+              {!selectedVendor.documents.aadhar && !selectedVendor.documents.aadharBack && !selectedVendor.documents.pan &&
+                !selectedVendor.documents.other1 && !selectedVendor.documents.other2 && !selectedVendor.documents.other3 && !selectedVendor.documents.other4 &&
+                !selectedVendor.documents.gstCertificate && (
+                <p className="text-sm text-gray-400">No documents uploaded yet.</p>
+              )}
             </div>
 
             {(selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
@@ -1046,6 +1097,22 @@ const AllVendors = () => {
               <option value="L3">Level 3 — Basic / Beginner (Under 50% Rating)</option>
             </select>
             <p className="text-xs text-gray-500 mt-1">Directly upgrades/downgrades vendor ranking level manually.</p>
+          </div>
+
+          {/* Vendor Registration Type — overrides whatever the vendor picked at signup; drives
+              which of Settings > Financial Configuration's 3 tax rates applies to their payouts. */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Type (Tax Category)</label>
+            <select
+              value={editFormData.vendorType}
+              onChange={(e) => setEditFormData(prev => ({ ...prev, vendorType: e.target.value }))}
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-xs font-semibold"
+            >
+              <option value="unregistered">Unregistered</option>
+              <option value="registered">Registered</option>
+              <option value="composite">Composite Vendor</option>
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Overrides the vendor's own registration choice. Determines which GST % (set in Settings) applies to their payouts going forward.</p>
           </div>
 
           {/* Assigned Service Zones (Multi-Select) */}

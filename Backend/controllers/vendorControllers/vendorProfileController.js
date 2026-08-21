@@ -123,6 +123,9 @@ const getProfile = async (req, res) => {
         aadhar: vendor.aadhar || null,
         pan: vendor.pan || null,
         otherDocuments: vendor.otherDocuments || null,
+        gstin: vendor.gstin || null,
+        gstCertificate: vendor.gstCertificate || null,
+        vendorType: vendor.vendorType || 'unregistered',
         policeVerification: vendor.policeVerification || null,
         isOnline: vendor.isOnline || false,
         isActive: vendor.isActive !== false,
@@ -157,7 +160,7 @@ const updateProfile = async (req, res) => {
     }
 
     const vendorId = req.user.id;
-    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4 } = req.body;
+    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4, isGstRegistered, gstCertificate } = req.body;
 
     console.log('Update Vendor Profile Body:', JSON.stringify(req.body, null, 2));
 
@@ -291,6 +294,26 @@ const updateProfile = async (req, res) => {
     // string must clear it rather than store "" so the invoice omits the line entirely.
     if (gstin !== undefined) {
       vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    }
+
+    // GST-registered checkbox at registration/profile-edit — sets the vendor's tax bracket
+    // (commissionService.getVendorTaxPercents) and, when checked, requires+stores the
+    // certificate. Unchecking never happens from this screen once submitted, but is handled
+    // defensively anyway (clears vendorType back to 'unregistered').
+    if (isGstRegistered !== undefined) {
+      const registered = isGstRegistered === true || isGstRegistered === 'true';
+      vendor.vendorType = registered ? 'registered' : 'unregistered';
+      if (!registered) {
+        vendor.gstCertificate = null;
+      }
+    }
+    if (gstCertificate) {
+      let certUrl = gstCertificate;
+      if (certUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(certUrl, { folder: 'vendors/documents' });
+        if (uploadRes.success) certUrl = uploadRes.url;
+      }
+      vendor.gstCertificate = certUrl;
     }
     // If aadharDocument/aadharBackDocument exists and is not empty, update it
     if (aadharDocument || aadharBackDocument || aadharNumber || req.body.aadharName) {

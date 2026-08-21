@@ -213,7 +213,10 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
 
               <div className="mb-3">
                 <h3 className="text-lg font-bold text-slate-900 mb-1">{plan.name}</h3>
-                <div className="flex items-baseline gap-1">
+                <div className="flex items-baseline gap-1.5 flex-wrap">
+                  {plan.originalPrice > plan.price && (
+                    <span className="text-sm sm:text-base font-semibold text-slate-400 line-through">₹{plan.originalPrice}</span>
+                  )}
                   <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">₹{plan.price}</span>
                   <span className="text-slate-500 font-medium text-xs">/{plan.duration} days</span>
                 </div>

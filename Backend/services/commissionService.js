@@ -19,6 +19,20 @@ const splitMarginGst = (grossMargin, gstPct, gstIncluded) => {
 
 const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
+// A vendor's own SGST/CGST liability is driven by their registration status
+// (Vendor.vendorType), not by the service they perform — three vendors doing the same job pay
+// different tax depending on whether they're GST-registered, unregistered, or under the
+// composite scheme. Admin sets one total-tax % per type in Settings.vendorTaxRatesByType; it's
+// split 50/50 into CGST+SGST here, matching how every other GST figure in this system is split.
+const VENDOR_TYPE_TAX_DEFAULTS = { unregistered: 5, registered: 5, composite: 5 };
+const getVendorTaxPercents = (vendorType, settings) => {
+  const type = (vendorType === 'registered' || vendorType === 'composite') ? vendorType : 'unregistered';
+  const rates = settings?.vendorTaxRatesByType || {};
+  const totalPct = Number(rates[type] ?? VENDOR_TYPE_TAX_DEFAULTS[type]) || 0;
+  const half = r2(totalPct / 2);
+  return { cgstPct: half, sgstPct: half, totalPct };
+};
+
 /**
  * The vendor-side deduction pipeline, in the order the platform applies it:
  *
@@ -534,8 +548,7 @@ async function processBookingCompletion(bookingId) {
 
         // Payout configuration (currentLevel / levelCommPct resolved above the branch)
         const platformCommPct = pricing ? (pricing.platformCommission ?? 0) : 0;
-        const sgstPct = pricing ? (pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-        const cgstPct = pricing ? (pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+        const { sgstPct, cgstPct } = getVendorTaxPercents(vendorDocForLevel?.vendorType, settings);
 
         const rates = { sgstPct, cgstPct, platformCommPct, levelCommPct };
 
@@ -584,8 +597,7 @@ async function processBookingCompletion(bookingId) {
         // No Price Matrix row for this service, so there is no vendorPayoutBase to run the full
         // pipeline on. The vendor's instant share is still taxed and level-commissioned here, so
         // it is treated the same way as in the Price Matrix branch above.
-        const fbSgstPct = pricing ? (pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-        const fbCgstPct = pricing ? (pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+        const { sgstPct: fbSgstPct, cgstPct: fbCgstPct } = getVendorTaxPercents(vendorDocForLevel?.vendorType, settings);
         const fbRates = {
           sgstPct: fbSgstPct,
           cgstPct: fbCgstPct,
@@ -772,5 +784,6 @@ module.exports = {
   applyVendorDeductions,
   sumDeductions,
   splitMarginGst,
-  buildTaxBreakdown
+  buildTaxBreakdown,
+  getVendorTaxPercents
 };

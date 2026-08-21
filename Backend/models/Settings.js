@@ -35,6 +35,16 @@ const settingsSchema = new mongoose.Schema({
     min: 0,
     max: 100
   },
+  // Per-registration-type total GST % actually applied to a vendor's payout (split 50/50 into
+  // CGST+SGST at computation time — see commissionService.getVendorTaxPercents). Replaces the
+  // old single vendorCgstPercentage/vendorSgstPercentage pair (kept above for backward
+  // compatibility / legacy per-service PricingConfig display only) now that tax depends on which
+  // vendor (their registration status), not which service they perform.
+  vendorTaxRatesByType: {
+    unregistered: { type: Number, default: 5, min: 0, max: 100 },
+    registered: { type: Number, default: 5, min: 0, max: 100 },
+    composite: { type: Number, default: 5, min: 0, max: 100 }
+  },
   servicePayoutPercentage: {
     type: Number,
     default: 90, // Vendor gets 90% of service base price

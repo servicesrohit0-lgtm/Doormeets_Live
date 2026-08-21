@@ -1,12 +1,14 @@
 const Booking = require('../../models/Booking');
 const Vendor = require('../../models/Vendor');
 const Zone = require('../../models/Zone');
+const User = require('../../models/User');
 const { BOOKING_STATUS, VENDOR_STATUS } = require('../../utils/constants');
 const {
   getBookingQueryFilter,
   getVendorQueryFilter,
   getAdminZoneScope
 } = require('../../utils/adminFilterHelper');
+const { polygonArea } = require('../../services/zoneService');
 
 /**
  * Supply / demand heatmap for the admin panel.
@@ -41,6 +43,7 @@ const MAX_CELL_KM = 25;
 const MAX_CELLS_RETURNED = 4000;
 const MAX_GAPS_RETURNED = 100;
 const MAX_VENDOR_PINS = 3000;
+const MAX_USER_PINS = 3000;
 // Ceiling on cells tested while measuring zone area. Exceeding it coarsens the measuring grid
 // rather than melting the box — a state-sized polygon at 1 km resolution is millions of cells.
 const AREA_RASTER_BUDGET = 400_000;
@@ -350,6 +353,75 @@ const getHeatmapOverview = async (req, res) => {
     const vendorsWithoutZone = eligibleVendors.filter((v) => !hasAnyZoneAssignment(v)).length;
     const unmappedVendors = eligibleVendors.length - vendorPins.length;
 
+    // ── Users — plotted at their own DEFAULT address, not the address a booking happened to use.
+    // `zoneDocs` is already narrowed to the single selected zone when `zoneId` is passed, so
+    // testing each user's point against it doubles as the "only this zone's users" filter the
+    // admin asked for — no separate query path needed for the filtered vs. unfiltered case.
+    const userDocs = await User.find(
+      { 'addresses.0': { $exists: true } },
+      { name: 1, phone: 1, addresses: 1 }
+    ).lean();
+
+    const userPins = [];
+    const zoneUserCounts = new Map();
+    for (const user of userDocs) {
+      if (userPins.length >= MAX_USER_PINS) break;
+      const addresses = user.addresses || [];
+      if (addresses.length === 0) continue;
+      const defaultAddr = addresses.find((a) => a.isDefault) || addresses[0];
+
+      const lat = toNumber(defaultAddr.lat);
+      const lng = toNumber(defaultAddr.lng);
+      if (lat === null || lng === null) continue;
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+
+      // Zones NEST in this data (a city zone drawn inside a state-wide one), so a point can sit
+      // inside more than one polygon at once. Collecting every match and ranking by area — same
+      // rule zoneService.findZoneByLocation uses for the live dispatcher — instead of taking
+      // whichever zone happens to come first in query order keeps a user's zone attribution here
+      // consistent with the zone their own bookings would actually resolve into.
+      const containingZones = zoneDocs.filter((zone) => {
+        const rings = zone.coordinates?.coordinates;
+        return rings && pointInZone(lng, lat, rings);
+      });
+      let matchedZone = null;
+      if (containingZones.length > 0) {
+        matchedZone = [...containingZones].sort((a, b) => {
+          const areaDiff = polygonArea(a) - polygonArea(b);
+          if (areaDiff !== 0) return areaDiff;
+          const orderDiff = (a.displayOrder || 0) - (b.displayOrder || 0);
+          if (orderDiff !== 0) return orderDiff;
+          return String(a._id).localeCompare(String(b._id));
+        })[0];
+      }
+
+      // A specific zone is selected (zoneDocs holds only that one zone) — only plot users whose
+      // default address actually falls inside it, exactly like the vendor-supply query above.
+      if (zoneId && !matchedZone) continue;
+
+      if (matchedZone) {
+        const zoneKey = String(matchedZone._id);
+        zoneUserCounts.set(zoneKey, (zoneUserCounts.get(zoneKey) || 0) + 1);
+      }
+
+      userPins.push({
+        _id: user._id,
+        name: user.name || null,
+        phone: user.phone || null,
+        lat,
+        lng,
+        address: {
+          addressLine1: defaultAddr.addressLine1 || null,
+          addressLine2: defaultAddr.addressLine2 || null,
+          city: defaultAddr.city || null,
+          state: defaultAddr.state || null,
+          pincode: defaultAddr.pincode || null,
+          type: defaultAddr.type || 'home'
+        },
+        zone: matchedZone ? { _id: matchedZone._id, name: matchedZone.name } : null
+      });
+    }
+
     // ── Demand grid ───────────────────────────────────────────────────────────────
     const cellKm = clamp(toNumber(requestedCellKm) || DEFAULT_CELL_KM, MIN_CELL_KM, MAX_CELL_KM);
     // Longitude degrees are narrower away from the equator, so the step is widened by 1/cos(lat)
@@ -582,6 +654,7 @@ const getHeatmapOverview = async (req, res) => {
           coordinates: zone.coordinates,
           areaKm2: Math.round(measureZoneArea([zone]).areaKm2),
           vendors,
+          users: zoneUserCounts.get(id) || 0,
           bookings: stats.bookings,
           unserved: stats.unserved,
           revenue: Math.round(stats.revenue),
@@ -632,6 +705,7 @@ const getHeatmapOverview = async (req, res) => {
           servingVendors: servingVendorIds.size,
           vendorsWithoutZone,
           unmappedVendors,
+          mappedUsers: userPins.length,
           zonesTotal: activeZones.length,
           zonesStaffed: staffedZones.length,
           coverageAreaKm2: Math.round(coverage.areaKm2),
@@ -654,6 +728,7 @@ const getHeatmapOverview = async (req, res) => {
             Math.ceil(totals.unzonedBookings / targetLoad)
         },
         vendors: vendorPins,
+        users: userPins,
         cells: merged,
         gaps,
         hotspots,

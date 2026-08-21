@@ -122,6 +122,11 @@ const Checkout = () => {
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
+  // Category-wise minimum cart config (Category.minCartAmount / minCartServiceCharge). Read off
+  // the checked-out category's own populated categoryId doc once cart items load — 0 means no
+  // minimum set for this category, matching the backend's "0 = disabled" convention.
+  const [minCartAmount, setMinCartAmount] = useState(0);
+  const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
 
   const handleApplyPromo = async () => {
     if (!promoCode.trim()) {
@@ -443,6 +448,29 @@ const Checkout = () => {
 
     fetchData();
   }, [category, plan]);
+
+  // The checked-out cart is always one category (filterItemsByCategory), so every line shares the
+  // same categoryId — reading the minimum-cart config off the first item's populated categoryId
+  // covers every load path (initial fetch, plan checkout, post-update refetch) without duplicating
+  // this in each of those call sites.
+  //
+  // Only overwrite state when the field is actually PRESENT on the response (`!== undefined`),
+  // never merely truthy-object-shaped. A quantity change reloads the cart through a different
+  // endpoint than the initial page load, and if that endpoint's categoryId populate ever forgets
+  // to select minCartAmount/minCartServiceCharge, catDoc is still a populated object — just one
+  // missing these two fields — and blindly zeroing them out here silently dropped the charge from
+  // the screen (until a full reload hit the endpoint that does select them). Only cartItems
+  // actually emptying (checkout redirects away in that case anyway) should zero this out.
+  useEffect(() => {
+    const catDoc = cartItems[0]?.categoryId;
+    if (catDoc && typeof catDoc === 'object') {
+      if (catDoc.minCartAmount !== undefined) setMinCartAmount(Number(catDoc.minCartAmount) || 0);
+      if (catDoc.minCartServiceCharge !== undefined) setMinCartServiceCharge(Number(catDoc.minCartServiceCharge) || 0);
+    } else if (cartItems.length === 0) {
+      setMinCartAmount(0);
+      setMinCartServiceCharge(0);
+    }
+  }, [cartItems]);
 
   useEffect(() => {
     // Only redirect if there's no fetch error and cart is genuinely empty
@@ -1708,7 +1736,19 @@ const Checkout = () => {
   const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
   const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
   const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
-  const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge);
+  // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
+  // exactly, including the `!plan` exemption matching the server's `!usePlanBenefits` check) —
+  // display-only preview, the server independently recomputes and enforces this from
+  // Category.minCartAmount, never trusting this number from the client.
+  //
+  // There is no separate "top-up" line shown to the customer: below the minimum, the cart is
+  // simply billed at the minimum itself (that's what the gap silently bridges) plus the flat
+  // service charge, folded into a single "Minimum Cart Charge" row further down.
+  const minCartApplied = !plan && minCartAmount > 0 && itemTotal < minCartAmount;
+  const minCartGap = minCartApplied ? parseFloat((minCartAmount - itemTotal).toFixed(2)) : 0;
+  const minCartCharge = minCartApplied ? minCartServiceCharge : 0;
+  const minCartTotalCharge = parseFloat((minCartGap + minCartCharge).toFixed(2));
+  const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge + minCartTotalCharge);
   const pointsNeeded = Math.ceil(netBeforeLoyalty / loyaltyRedemptionRate);
   const maxLoyaltyRedeemable = Math.min(loyaltyPoints, pointsNeeded);
   const loyaltyDiscount = useLoyaltyPoints ? (maxLoyaltyRedeemable * loyaltyRedemptionRate) : 0;
@@ -2753,6 +2793,21 @@ const Checkout = () => {
                   <span className="text-yellow-500">⚡</span> Instant Booking Fee
                 </span>
                 <span className="text-sm font-bold text-yellow-600">+₹{instantSurcharge.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+
+            {/* Minimum Cart Charge — one combined line, no separate "top-up" row. Below the
+                category's minimum, this bills the cart at that minimum plus the flat service
+                fee. Hidden once the cart already meets the minimum. */}
+            {minCartApplied && (
+              <div>
+                <div className="flex justify-between items-center" style={{ color: 'var(--text-primary)' }}>
+                  <span className="text-sm font-medium">Minimum Cart Charge</span>
+                  <span className="text-sm font-bold">+₹{minCartTotalCharge.toLocaleString('en-IN')}</span>
+                </div>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  This category needs a minimum cart of ₹{minCartAmount.toLocaleString('en-IN')}. Add more items to skip this charge.
+                </p>
               </div>
             )}
 

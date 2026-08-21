@@ -7,6 +7,7 @@ import { toast } from 'react-hot-toast';
 import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBookingDraft';
 import { adminSelfBookingService } from '../../../../services/adminSelfBookingService';
 import { adminBookingService } from '../../../../services/adminBookingService';
+import { categoryService } from '../../../../services/catalogService';
 import { getSettings } from '../../services/settingsService';
 import api from '../../../../services/api';
 import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
@@ -59,6 +60,13 @@ export default function AdminCreateSelfCheckout() {
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
   const [maxSearchTimeMinutes, setMaxSearchTimeMinutes] = useState(1);
+  // Category-wise minimum cart (Category.minCartAmount / minCartServiceCharge) — same charge
+  // userBookingController.createBooking applies for a normal user checkout. adminCreateSelfBookingForUser
+  // impersonates the user and calls that exact same function, so the backend already enforces
+  // this for admin-created bookings; this state only powers the preview below so the admin sees
+  // the real total before submitting instead of being surprised by it afterwards.
+  const [minCartAmount, setMinCartAmount] = useState(0);
+  const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
 
   const prevServiceIdRef = useRef(null);
   const leavingForManageRef = useRef(false);
@@ -81,7 +89,15 @@ export default function AdminCreateSelfCheckout() {
   const bookingType = draft.bookingType === 'instant' ? 'instant' : 'scheduled';
   const { itemCount, total, originalTotal, savings } = useMemo(() => getCartTotals(cartItems), [cartItems]);
   const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? Number(instantBookingMarkup) || 0 : 0;
-  const payableTotal = total + instantSurcharge;
+  // Mirrors calculateMinCartCharge (Backend/utils/minCartPricing.js) exactly — display-only, the
+  // server independently recomputes and enforces this from Category.minCartAmount. No separate
+  // "top-up" line: below the minimum, the cart is billed at that minimum plus the flat service
+  // charge, folded into one "Minimum cart charge" row further down.
+  const minCartApplied = minCartAmount > 0 && total < minCartAmount;
+  const minCartGap = minCartApplied ? parseFloat((minCartAmount - total).toFixed(2)) : 0;
+  const minCartCharge = minCartApplied ? minCartServiceCharge : 0;
+  const minCartTotalCharge = parseFloat((minCartGap + minCartCharge).toFixed(2));
+  const payableTotal = total + instantSurcharge + minCartTotalCharge;
 
   useEffect(() => {
     let mounted = true;
@@ -108,6 +124,36 @@ export default function AdminCreateSelfCheckout() {
     return () => { mounted = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The draft cart is built client-side from public catalog picks (AdminLocationServicePicker),
+  // so its categoryId is a bare id string, never the populated Category doc — unlike the user
+  // checkout page, which gets it pre-populated from the cart API. categoryService.getAll() is the
+  // admin's own category list (already includes minCartAmount/minCartServiceCharge), matched by
+  // id first and falling back to title for older draft items saved before categoryId existed.
+  const checkoutCategoryId = primaryCartItem?.categoryId || null;
+  const checkoutCategoryTitle = selectedCategoryName || primaryCartItem?.categoryTitle || primaryCartItem?.category || null;
+  useEffect(() => {
+    let mounted = true;
+    if (!checkoutCategoryId && !checkoutCategoryTitle) {
+      setMinCartAmount(0);
+      setMinCartServiceCharge(0);
+      return;
+    }
+    (async () => {
+      try {
+        const res = await categoryService.getAll();
+        if (!mounted || !res?.success) return;
+        const list = res.categories || [];
+        const match = list.find((c) => String(c.id) === String(checkoutCategoryId))
+          || list.find((c) => (c.title || '').toLowerCase().trim() === (checkoutCategoryTitle || '').toLowerCase().trim());
+        setMinCartAmount(Number(match?.minCartAmount) || 0);
+        setMinCartServiceCharge(Number(match?.minCartServiceCharge) || 0);
+      } catch (err) {
+        console.error('[AdminCreateSelfCheckout] Failed to load category min-cart config:', err);
+      }
+    })();
+    return () => { mounted = false; };
+  }, [checkoutCategoryId, checkoutCategoryTitle]);
 
   useEffect(() => {
     if (!hydrated || leavingForManageRef.current) return;
@@ -882,6 +928,17 @@ export default function AdminCreateSelfCheckout() {
                 <span>Instant booking fee</span>
                 <span>+₹{instantSurcharge}</span>
               </div>
+            )}
+            {minCartApplied && (
+              <>
+                <div className="flex justify-between text-gray-700">
+                  <span>Minimum cart charge</span>
+                  <span>+₹{minCartTotalCharge}</span>
+                </div>
+                <p className="text-xs text-gray-500">
+                  This category needs a minimum cart of ₹{minCartAmount}. Add more items to skip this charge.
+                </p>
+              </>
             )}
             <div className="flex justify-between font-bold text-gray-900 pt-2 border-t border-gray-100">
               <span>Total payable</span>

@@ -73,6 +73,8 @@ const getAllCategories = async (req, res) => {
         isGroupCategory: cat.isGroupCategory || false,
         mappedCategories: (cat.mappedCategories || []).map(id => (id && typeof id === 'object') ? id.toString() : String(id)),
         minWalletBalance: cat.minWalletBalance || 0,
+        minCartAmount: cat.minCartAmount || 0,
+        minCartServiceCharge: cat.minCartServiceCharge || 0,
         sacCode: cat.sacCode || null,
         createdAt: cat.createdAt,
         updatedAt: cat.updatedAt
@@ -137,6 +139,9 @@ const getCategoryById = async (req, res) => {
         categoryType: category.categoryType,
         vendorId: category.vendorId,
         interestedCount: category.interestedUsers ? category.interestedUsers.length : 0,
+        minWalletBalance: category.minWalletBalance || 0,
+        minCartAmount: category.minCartAmount || 0,
+        minCartServiceCharge: category.minCartServiceCharge || 0,
         sacCode: category.sacCode || null,
         createdAt: category.createdAt,
         updatedAt: category.updatedAt
@@ -207,6 +212,8 @@ const createCategory = async (req, res) => {
       isGroupCategory,
       mappedCategories,
       minWalletBalance,
+      minCartAmount,
+      minCartServiceCharge,
       sacCode
     } = req.body;
 
@@ -277,6 +284,8 @@ const createCategory = async (req, res) => {
         existingCategory.enablePricingMatrix = enablePricingMatrix !== undefined ? Boolean(enablePricingMatrix) : true;
         existingCategory.createdBy = req.user.id;
         existingCategory.minWalletBalance = minWalletBalance !== undefined ? Number(minWalletBalance) : 0;
+        existingCategory.minCartAmount = minCartAmount !== undefined ? Number(minCartAmount) : 0;
+        existingCategory.minCartServiceCharge = minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : 0;
         if (sacCode !== undefined) existingCategory.sacCode = sacCode || null;
         
         await existingCategory.save();
@@ -305,7 +314,9 @@ const createCategory = async (req, res) => {
             sacCode: existingCategory.sacCode || null,
             createdAt: existingCategory.createdAt,
             updatedAt: existingCategory.updatedAt,
-            minWalletBalance: existingCategory.minWalletBalance
+            minWalletBalance: existingCategory.minWalletBalance,
+            minCartAmount: existingCategory.minCartAmount || 0,
+            minCartServiceCharge: existingCategory.minCartServiceCharge || 0
           }
         });
       }
@@ -349,6 +360,8 @@ const createCategory = async (req, res) => {
       isGroupCategory: isGroupCategory !== undefined ? Boolean(isGroupCategory) : false,
       mappedCategories: Array.isArray(mappedCategories) ? mappedCategories : [],
       minWalletBalance: minWalletBalance !== undefined ? Number(minWalletBalance) : 0,
+      minCartAmount: minCartAmount !== undefined ? Number(minCartAmount) : 0,
+      minCartServiceCharge: minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : 0,
       sacCode: sacCode || null
     });
 
@@ -386,6 +399,8 @@ const createCategory = async (req, res) => {
         isGroupCategory: category.isGroupCategory || false,
         mappedCategories: (category.mappedCategories || []).map(id => id.toString()),
         minWalletBalance: category.minWalletBalance || 0,
+        minCartAmount: category.minCartAmount || 0,
+        minCartServiceCharge: category.minCartServiceCharge || 0,
         sacCode: category.sacCode || null,
         createdAt: category.createdAt,
         updatedAt: category.updatedAt
@@ -465,6 +480,8 @@ const updateCategory = async (req, res) => {
       isGroupCategory,
       mappedCategories,
       minWalletBalance,
+      minCartAmount,
+      minCartServiceCharge,
       sacCode
     } = req.body;
 
@@ -541,6 +558,14 @@ const updateCategory = async (req, res) => {
       category.minWalletBalance = Number(minWalletBalance);
       category.markModified('minWalletBalance');
     }
+    if (minCartAmount !== undefined) {
+      category.minCartAmount = Number(minCartAmount);
+      category.markModified('minCartAmount');
+    }
+    if (minCartServiceCharge !== undefined) {
+      category.minCartServiceCharge = Number(minCartServiceCharge);
+      category.markModified('minCartServiceCharge');
+    }
     if (sacCode !== undefined) {
       category.sacCode = sacCode || null;
       category.markModified('sacCode');
@@ -566,6 +591,8 @@ const updateCategory = async (req, res) => {
     // Also do a direct DB update to guarantee minWalletBalance and sacCode are persisted
     const directUpdate = {};
     if (minWalletBalance !== undefined) directUpdate.minWalletBalance = Number(minWalletBalance);
+    if (minCartAmount !== undefined) directUpdate.minCartAmount = Number(minCartAmount);
+    if (minCartServiceCharge !== undefined) directUpdate.minCartServiceCharge = Number(minCartServiceCharge);
     if (sacCode !== undefined) directUpdate.sacCode = sacCode || null;
     if (Object.keys(directUpdate).length > 0) {
       await Category.updateOne({ _id: id }, { $set: directUpdate });
@@ -611,6 +638,8 @@ const updateCategory = async (req, res) => {
         isGroupCategory: savedCategory.isGroupCategory || false,
         mappedCategories: (savedCategory.mappedCategories || []).map(id => id.toString()),
         minWalletBalance: savedCategory.minWalletBalance || 0,
+        minCartAmount: savedCategory.minCartAmount || 0,
+        minCartServiceCharge: savedCategory.minCartServiceCharge || 0,
         sacCode: savedCategory.sacCode || null,
         createdAt: savedCategory.createdAt,
         updatedAt: savedCategory.updatedAt

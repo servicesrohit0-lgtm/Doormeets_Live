@@ -223,6 +223,19 @@ const bookingSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Category-wise minimum-cart enforcement (Category.minCartAmount / minCartServiceCharge).
+  // When the cart was below the category's minimum, the item itself was billed at that minimum
+  // (no separate "top-up" line) and minCartServiceCharge — a flat fee — was added on top.
+  // minCartApplied is false, and minCartServiceCharge 0, when the cart already met the minimum
+  // or the category has no minimum set.
+  minCartApplied: {
+    type: Boolean,
+    default: false
+  },
+  minCartServiceCharge: {
+    type: Number,
+    default: 0
+  },
   penalty: {
     type: Number,
     default: 0,

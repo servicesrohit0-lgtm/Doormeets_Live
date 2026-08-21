@@ -17,9 +17,22 @@ const {
 } = require('../../controllers/paymentControllers/paymentController');
 
 // Validation rules
-const createOrderValidation = [
-  body('bookingId').isMongoId().withMessage('Valid booking ID is required')
+//
+// A multi-category checkout settles all of its bookings with one payment, so these endpoints
+// accept EITHER a single bookingId or the bookingGroupId that ties those bookings together.
+// Exactly one of the two must be present.
+const bookingOrGroupValidation = [
+  body('bookingId').optional().isMongoId().withMessage('Valid booking ID is required'),
+  body('bookingGroupId').optional().isString().trim().notEmpty().withMessage('Valid booking group ID is required'),
+  body().custom((_value, { req }) => {
+    if (!req.body.bookingId && !req.body.bookingGroupId) {
+      throw new Error('Either bookingId or bookingGroupId is required');
+    }
+    return true;
+  })
 ];
+
+const createOrderValidation = bookingOrGroupValidation;
 
 const verifyPaymentValidation = [
   body('razorpay_order_id').trim().notEmpty().withMessage('Order ID is required'),
@@ -41,7 +54,7 @@ router.post('/create-order', authenticate, isUser, createOrderValidation, create
 router.post('/verify', authenticate, isUser, verifyPaymentValidation, verifyPaymentWebhook);
 router.post('/wallet', authenticate, isUser, walletPaymentValidation, processWalletPayment);
 router.post('/refund', authenticate, isUser, refundValidation, processRefund);
-router.post('/pay-at-home', authenticate, isUser, walletPaymentValidation, confirmPayAtHome);
+router.post('/pay-at-home', authenticate, isUser, bookingOrGroupValidation, confirmPayAtHome);
 router.post('/confirm-cash', authenticate, isVendor, walletPaymentValidation, confirmCashCollection);
 router.get('/history', authenticate, isUser, getPaymentHistory);
 router.post('/plan/create-order', authenticate, isUser, createPlanOrder);

@@ -61,7 +61,10 @@ export default function AdminCreateSelfCart() {
     });
   };
 
-  const handleCategoryCheckout = (categoryName) => {
+  // The whole cart checks out at once, exactly as it now does in the customer app: one address,
+  // one slot, one payment — and the server then creates one booking per category. Navigating
+  // without a `category` in state is what puts the admin checkout into that group mode.
+  const handleCheckoutAll = () => {
     const phone = sanitizeIndianPhone(draft.userPhone);
     if (!isValidUserName(draft.userName)) {
       toast.error('Please enter customer name on the previous page');
@@ -79,9 +82,11 @@ export default function AdminCreateSelfCart() {
       toast.error('Please enter valid 6-digit pincode on the previous page');
       return;
     }
-    navigate('/admin/bookings/create-self/checkout', {
-      state: { category: categoryName }
-    });
+    if (!cartItems.length) {
+      toast.error('Cart is empty');
+      return;
+    }
+    navigate('/admin/bookings/create-self/checkout');
   };
 
   if (!hydrated) {
@@ -247,23 +252,19 @@ export default function AdminCreateSelfCart() {
                       })}
                     </div>
 
-                    {/* Category Action Buttons */}
-                    <div className="px-4 py-3 bg-gray-50/50 border-t border-gray-100 flex gap-3">
+                    {/* Category footer — no per-category Book button any more; the whole cart
+                        checks out together from the sticky bar below. */}
+                    <div className="px-4 py-3 bg-gray-50/50 border-t border-gray-100 flex items-center justify-between gap-3">
                       <button
                         type="button"
                         onClick={() => handleAddServices(category, categoryId)}
-                        className="flex-1 py-2.5 px-4 rounded-xl border border-gray-300 bg-white text-xs md:text-sm font-bold text-gray-700 hover:bg-gray-50 transition-all cursor-pointer"
+                        className="py-2.5 px-4 rounded-xl border border-gray-300 bg-white text-xs md:text-sm font-bold text-gray-700 hover:bg-gray-50 transition-all cursor-pointer"
                       >
                         + Add Services
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCategoryCheckout(category)}
-                        className="flex-1 py-2.5 px-4 rounded-xl text-xs md:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-all cursor-pointer"
-                        style={{ backgroundColor: '#4f46e5' }}
-                      >
-                        Book {category} (₹{categoryTotal})
-                      </button>
+                      <p className="text-xs md:text-sm font-bold text-gray-900 shrink-0">
+                        {category} total ₹{categoryTotal.toLocaleString('en-IN')}
+                      </p>
                     </div>
                   </div>
                 );
@@ -272,6 +273,28 @@ export default function AdminCreateSelfCart() {
           </div>
         )}
       </div>
+
+      {/* One checkout for the whole cart — becomes one booking per category server-side. */}
+      {cartItems.length > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-gray-200 shadow-[0_-2px_12px_rgba(0,0,0,0.06)]">
+          <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs text-gray-500 font-semibold">
+                {categoryEntries.length} {categoryEntries.length === 1 ? 'category' : 'categories'} · {itemCount} {itemCount === 1 ? 'service' : 'services'}
+              </p>
+              <p className="text-base font-bold text-gray-900">₹{total.toLocaleString('en-IN')}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCheckoutAll}
+              className="shrink-0 py-3 px-8 rounded-xl text-sm font-bold text-white shadow-sm hover:opacity-95 transition-all cursor-pointer"
+              style={{ backgroundColor: '#4f46e5' }}
+            >
+              Book All
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

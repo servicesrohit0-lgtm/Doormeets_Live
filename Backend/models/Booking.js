@@ -236,6 +236,15 @@ const bookingSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Set when several bookings were created together from one multi-category checkout: they share
+  // this id so a single payment can cover all of them, while each stays a fully independent
+  // booking (own vendor, own status, own cancellation/refund). null for every single-category
+  // booking, so all pre-existing queries and flows are untouched.
+  bookingGroupId: {
+    type: String,
+    default: null,
+    index: true
+  },
   penalty: {
     type: Number,
     default: 0,

@@ -923,6 +923,9 @@ const createBooking = async (req, res) => {
       instantMarkupCharged,
       minCartApplied,
       minCartServiceCharge,
+      // Only set when this booking is one of several created together by createBookingGroup —
+      // null for every ordinary single-category booking.
+      bookingGroupId: req.body.bookingGroupId || null,
 
       description: service.description,
       serviceImages: service.images || [],
@@ -1036,9 +1039,11 @@ const createBooking = async (req, res) => {
         scheduledTime: booking.scheduledTime,
         address: booking.address,
         serviceName: booking.serviceName,
+        serviceCategory: booking.serviceCategory,
         categoryIcon: booking.categoryIcon,
         brandName: booking.brandName,
         brandIcon: booking.brandIcon,
+        bookingGroupId: booking.bookingGroupId || null,
         expiresAt: booking.expiresAt,
         createdAt: booking.createdAt
       }
@@ -1713,29 +1718,12 @@ const cancelBooking = async (req, res) => {
       refundMessage = 'Booking cancelled successfully.';
     }
 
-    // Update User Wallet
+    // Update User Wallet — shared with the "paid but no vendor could be found" path so both
+    // refund through identical logic. Only ever returns THIS booking's own money, which is what
+    // keeps a cancelled booking from touching its siblings in a multi-category checkout.
     if (refundAmount > 0) {
-      const User = require('../../models/User');
-      const Transaction = require('../../models/Transaction');
-
-      const user = await User.findById(userId);
-      if (user) {
-        user.wallet.balance = (user.wallet.balance || 0) + refundAmount;
-        await user.save();
-
-        await Transaction.create({
-          userId: user._id,
-          type: 'refund',
-          amount: refundAmount,
-          status: 'completed',
-          paymentMethod: 'wallet',
-          description: `Refund for booking #${booking.bookingNumber} (${booking.serviceName || 'Service'})`,
-          bookingId: booking._id,
-          balanceAfter: user.wallet.balance
-        });
-
-        booking.paymentStatus = PAYMENT_STATUS.REFUNDED;
-      }
+      const { refundBookingToWallet } = require('../../utils/bookingRefund');
+      refundAmount = await refundBookingToWallet(booking);
     }
 
     // Refund vendor acceptance fee (lead fee) on cancellation

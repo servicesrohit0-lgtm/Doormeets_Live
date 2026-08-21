@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiPlus, FiEdit2, FiTrash2, FiPercent, FiX, FiTag, FiBarChart2, FiClock, FiExternalLink } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiPercent, FiX, FiTag, FiBarChart2, FiClock, FiExternalLink, FiSearch } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
@@ -23,6 +23,9 @@ const PromoManagement = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentPromo, setCurrentPromo] = useState(null);
   const [saving, setSaving] = useState(false);
+  // Free-text filter for the Restricted Service picker — the catalog can run to hundreds of
+  // services, which is unusable as a bare dropdown. Kept out of formData so it is never submitted.
+  const [serviceSearch, setServiceSearch] = useState('');
 
   const [formData, setFormData] = useState({
     code: '',
@@ -152,6 +155,9 @@ const PromoManagement = () => {
         isActive: true
       });
     }
+    // Start each open with an unfiltered list — a stale filter from the previous promo would
+    // hide the service this one actually needs.
+    setServiceSearch('');
     setIsModalOpen(true);
   };
 
@@ -688,6 +694,19 @@ const PromoManagement = () => {
 
                 {formData.appliesTo === 'service' && (() => {
                   const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
+                  const query = serviceSearch.trim().toLowerCase();
+                  // Matches the same two things the option itself shows — service title and its
+                  // category — so whatever the admin can read in the list is what they can search.
+                  const visibleServices = query
+                    ? services.filter(srv => (
+                        `${srv.title || ''} ${srv.categoryId?.title || ''}`.toLowerCase().includes(query)
+                      ))
+                    : services;
+                  // A filtered-out selection must stay in the list, or the native select would fall
+                  // back to the placeholder and silently misrepresent what is actually saved.
+                  const optionServices = (selectedService && !visibleServices.some(srv => (srv._id || srv.id) === formData.serviceId))
+                    ? [selectedService, ...visibleServices]
+                    : visibleServices;
                   return (
                     <div className="pt-2">
                       <div className="flex justify-between items-center mb-1">
@@ -698,19 +717,47 @@ const PromoManagement = () => {
                           </span>
                         )}
                       </div>
+                      <div className="relative mb-2">
+                        <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={serviceSearch}
+                          onChange={(e) => setServiceSearch(e.target.value)}
+                          placeholder="Search services by name or category..."
+                          className="w-full pl-9 pr-8 p-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                        {serviceSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setServiceSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 cursor-pointer"
+                            title="Clear search"
+                          >
+                            <FiX className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {/* While filtering, the matches render as an expanded list rather than a
+                          collapsed dropdown, so results are visible without a second click. */}
                       <select
                         className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                         value={formData.serviceId}
                         onChange={(e) => setFormData({...formData, serviceId: e.target.value})}
                         required
+                        size={query ? Math.min(Math.max(optionServices.length + 1, 2), 8) : undefined}
                       >
                         <option value="">-- Choose Service --</option>
-                        {services.map(srv => (
+                        {optionServices.map(srv => (
                           <option key={srv._id || srv.id} value={srv._id || srv.id}>
                             {srv.title} ({srv.categoryId?.title || 'Category'})
                           </option>
                         ))}
                       </select>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        {query
+                          ? `${visibleServices.length} of ${services.length} services match "${serviceSearch.trim()}"`
+                          : `${services.length} services available`}
+                      </p>
                     </div>
                   );
                 })()}

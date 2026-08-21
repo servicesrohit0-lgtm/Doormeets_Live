@@ -65,8 +65,9 @@ export default function AdminCreateSelfCheckout() {
   // impersonates the user and calls that exact same function, so the backend already enforces
   // this for admin-created bookings; this state only powers the preview below so the admin sees
   // the real total before submitting instead of being surprised by it afterwards.
-  const [minCartAmount, setMinCartAmount] = useState(0);
-  const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
+  // Keyed by lowercased category title. A multi-category checkout has to price each category
+  // against ITS OWN minimum, so this is a map rather than the single pair it used to be.
+  const [minCartConfigByCategory, setMinCartConfigByCategory] = useState({});
 
   const prevServiceIdRef = useRef(null);
   const leavingForManageRef = useRef(false);
@@ -89,14 +90,44 @@ export default function AdminCreateSelfCheckout() {
   const bookingType = draft.bookingType === 'instant' ? 'instant' : 'scheduled';
   const { itemCount, total, originalTotal, savings } = useMemo(() => getCartTotals(cartItems), [cartItems]);
   const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? Number(instantBookingMarkup) || 0 : 0;
+
+  // No category in the route state means "Book All": every category in the draft cart checks out
+  // together and the server turns it into one booking per category.
+  const isGroupMode = !selectedCategoryName;
+
+  // One bucket per category — this is the same split the server performs, so the preview below
+  // shows the customer's real per-booking numbers instead of one blended figure.
+  const categoryBuckets = useMemo(() => {
+    const buckets = new Map();
+    for (const item of cartItems) {
+      const title = item.categoryTitle || item.category || 'Other';
+      const key = title.toLowerCase().trim();
+      if (!buckets.has(key)) buckets.set(key, { key, title, items: [], subtotal: 0 });
+      const bucket = buckets.get(key);
+      bucket.items.push(item);
+      const unit = item.unitPrice || (item.price / (item.serviceCount || 1));
+      bucket.subtotal = parseFloat((bucket.subtotal + unit * (item.serviceCount || 1)).toFixed(2));
+    }
+    return [...buckets.values()];
+  }, [cartItems]);
+
   // Mirrors calculateMinCartCharge (Backend/utils/minCartPricing.js) exactly — display-only, the
   // server independently recomputes and enforces this from Category.minCartAmount. No separate
-  // "top-up" line: below the minimum, the cart is billed at that minimum plus the flat service
-  // charge, folded into one "Minimum cart charge" row further down.
-  const minCartApplied = minCartAmount > 0 && total < minCartAmount;
-  const minCartGap = minCartApplied ? parseFloat((minCartAmount - total).toFixed(2)) : 0;
-  const minCartCharge = minCartApplied ? minCartServiceCharge : 0;
-  const minCartTotalCharge = parseFloat((minCartGap + minCartCharge).toFixed(2));
+  // "top-up" line: below its minimum, a category is billed at that minimum plus the flat service
+  // charge. Each booking is judged against its own minimum; the rows are then summed for the one
+  // combined amount the customer pays. The instant surcharge stays a single per-checkout fee.
+  const minCartRows = useMemo(() => categoryBuckets.map((bucket) => {
+    const cfg = minCartConfigByCategory[bucket.key] || {};
+    const minAmount = Number(cfg.minCartAmount) || 0;
+    const applied = minAmount > 0 && bucket.subtotal < minAmount;
+    const gap = applied ? parseFloat((minAmount - bucket.subtotal).toFixed(2)) : 0;
+    const charge = applied ? (Number(cfg.minCartServiceCharge) || 0) : 0;
+    return { ...bucket, minCartAmount: minAmount, applied, totalCharge: parseFloat((gap + charge).toFixed(2)) };
+  }), [categoryBuckets, minCartConfigByCategory]);
+
+  const minCartTotalCharge = parseFloat(
+    minCartRows.reduce((sum, r) => sum + r.totalCharge, 0).toFixed(2)
+  );
   const payableTotal = total + instantSurcharge + minCartTotalCharge;
 
   useEffect(() => {
@@ -130,13 +161,16 @@ export default function AdminCreateSelfCheckout() {
   // checkout page, which gets it pre-populated from the cart API. categoryService.getAll() is the
   // admin's own category list (already includes minCartAmount/minCartServiceCharge), matched by
   // id first and falling back to title for older draft items saved before categoryId existed.
-  const checkoutCategoryId = primaryCartItem?.categoryId || null;
-  const checkoutCategoryTitle = selectedCategoryName || primaryCartItem?.categoryTitle || primaryCartItem?.category || null;
+  //
+  // One fetch covers every category in the cart, so a multi-category checkout still costs a
+  // single request no matter how many categories it holds.
+  const categoryLookupKey = categoryBuckets
+    .map((b) => `${b.key}:${b.items[0]?.categoryId || ''}`)
+    .join('|');
   useEffect(() => {
     let mounted = true;
-    if (!checkoutCategoryId && !checkoutCategoryTitle) {
-      setMinCartAmount(0);
-      setMinCartServiceCharge(0);
+    if (categoryBuckets.length === 0) {
+      setMinCartConfigByCategory({});
       return;
     }
     (async () => {
@@ -144,16 +178,24 @@ export default function AdminCreateSelfCheckout() {
         const res = await categoryService.getAll();
         if (!mounted || !res?.success) return;
         const list = res.categories || [];
-        const match = list.find((c) => String(c.id) === String(checkoutCategoryId))
-          || list.find((c) => (c.title || '').toLowerCase().trim() === (checkoutCategoryTitle || '').toLowerCase().trim());
-        setMinCartAmount(Number(match?.minCartAmount) || 0);
-        setMinCartServiceCharge(Number(match?.minCartServiceCharge) || 0);
+        const next = {};
+        for (const bucket of categoryBuckets) {
+          const bucketCategoryId = bucket.items[0]?.categoryId || null;
+          const match = list.find((c) => String(c.id) === String(bucketCategoryId))
+            || list.find((c) => (c.title || '').toLowerCase().trim() === bucket.key);
+          next[bucket.key] = {
+            minCartAmount: Number(match?.minCartAmount) || 0,
+            minCartServiceCharge: Number(match?.minCartServiceCharge) || 0
+          };
+        }
+        setMinCartConfigByCategory(next);
       } catch (err) {
         console.error('[AdminCreateSelfCheckout] Failed to load category min-cart config:', err);
       }
     })();
     return () => { mounted = false; };
-  }, [checkoutCategoryId, checkoutCategoryTitle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryLookupKey]);
 
   useEffect(() => {
     if (!hydrated || leavingForManageRef.current) return;
@@ -494,6 +536,16 @@ export default function AdminCreateSelfCheckout() {
         const qty = item.serviceCount || 1;
         const unit = Number(item.unitPrice) || (Number(item.price) / qty) || 0;
         return {
+          // Per-line service/category identity. The server re-reads each line's Service to derive
+          // the sub-categories a booking needs (so it only reaches vendors who cover all of them)
+          // and, in a multi-category checkout, to decide which booking the line belongs to.
+          // Without it the group controller cannot split the cart at all.
+          serviceId: typeof item.serviceId === 'object'
+            ? (item.serviceId?._id || item.serviceId?.id)
+            : item.serviceId,
+          categoryId: item.categoryId || null,
+          categoryTitle: item.categoryTitle || item.category || '',
+          categoryIcon: item.categoryIcon || item.icon || null,
           brandName: item.sectionTitle || item.brandName || '',
           brandIcon: item.sectionIcon || null,
           selectedVariants: item.selectedVariants || [],
@@ -556,7 +608,12 @@ export default function AdminCreateSelfCheckout() {
         dynamicFields: mergedDynamicFields
       };
 
-      const res = await adminSelfBookingService.createSelfBookingForUser(payload);
+      // Group mode splits the cart into one booking per category server-side; single-category
+      // checkout keeps using the original endpoint and response shape.
+      const res = isGroupMode
+        ? await adminSelfBookingService.createSelfBookingGroupForUser(payload)
+        : await adminSelfBookingService.createSelfBookingForUser(payload);
+
       if (!res?.success && !res?._id && !res?.data?._id) {
         toast.error(res?.message || 'Failed to create booking');
         setShowVendorModal(false);
@@ -565,7 +622,10 @@ export default function AdminCreateSelfCheckout() {
         return;
       }
 
-      const created = res.data || res.booking || res;
+      // The group endpoint answers with `bookings[]`; everything downstream tracks the first one,
+      // exactly as it always tracked the single booking.
+      const createdBookings = Array.isArray(res.bookings) && res.bookings.length > 0 ? res.bookings : null;
+      const created = createdBookings ? createdBookings[0] : (res.data || res.booking || res);
       const bookingId = created._id || res?._id;
       if (!bookingId) {
         toast.error('Booking created but bookingId not found in response');
@@ -929,17 +989,17 @@ export default function AdminCreateSelfCheckout() {
                 <span>+₹{instantSurcharge}</span>
               </div>
             )}
-            {minCartApplied && (
-              <>
+            {minCartRows.filter((r) => r.applied).map((row) => (
+              <div key={row.key}>
                 <div className="flex justify-between text-gray-700">
-                  <span>Minimum cart charge</span>
-                  <span>+₹{minCartTotalCharge}</span>
+                  <span>Minimum cart charge{minCartRows.length > 1 ? ` · ${row.title}` : ''}</span>
+                  <span>+₹{row.totalCharge}</span>
                 </div>
                 <p className="text-xs text-gray-500">
-                  This category needs a minimum cart of ₹{minCartAmount}. Add more items to skip this charge.
+                  {row.title} needs a minimum cart of ₹{row.minCartAmount}. Add more items to skip this charge.
                 </p>
-              </>
-            )}
+              </div>
+            ))}
             <div className="flex justify-between font-bold text-gray-900 pt-2 border-t border-gray-100">
               <span>Total payable</span>
               <span>

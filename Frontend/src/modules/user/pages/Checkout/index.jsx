@@ -51,6 +51,10 @@ const Checkout = () => {
   const location = useLocation();
   const category = location.state?.category || null;
   const plan = location.state?.plan || null;
+  // Arriving from the cart's "Book All" carries no category, which is what puts this page into
+  // group mode: the whole cart checks out at once and the server splits it into one booking per
+  // category. Arriving with a category (or a plan) keeps the original single-booking flow intact.
+  const isGroupMode = !category && !plan;
   const { fetchCart: fetchCartGlobal, clearCart: clearCartGlobal, removeCategoryItems: removeCategoryGlobal } = useCart();
   const socket = useSocket();
 
@@ -76,6 +80,12 @@ const Checkout = () => {
   const [currentStep, setCurrentStep] = useState('details'); // 'details' | 'searching' | 'waiting' | 'accepted' | 'payment'
   const [acceptedVendor, setAcceptedVendor] = useState(null);
   const [bookingRequest, setBookingRequest] = useState(null);
+  // Group mode only. `bookingRequest` stays the FIRST booking so the existing search modal keeps
+  // working unchanged; these are every booking the checkout produced, tracked so the socket
+  // handlers can resolve each one and the UI can report the ones still searching in the
+  // background. `bookingGroupId` is what the single combined payment is raised against.
+  const [groupBookings, setGroupBookings] = useState([]);
+  const [bookingGroupId, setBookingGroupId] = useState(null);
   const [searchingVendors, setSearchingVendors] = useState(false);
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'pay_at_home'
@@ -634,7 +644,11 @@ const Checkout = () => {
         };
       });
 
-      const response = await bookingService.create({
+      // In group mode the server buckets bookedItems by each line's real category and creates one
+      // booking per bucket; otherwise this is the untouched single-booking call.
+      const submitBooking = isGroupMode ? bookingService.createGroup : bookingService.create;
+
+      const response = await submitBooking({
         bookingType, // 'instant' or 'scheduled'
         serviceId,
         address: {
@@ -687,25 +701,35 @@ const Checkout = () => {
       });
 
       if (response.success) {
-        setBookingRequest(response.data);
+        // The group endpoint answers with `bookings[]` + `bookingGroupId`; a single booking (or a
+        // group-mode cart that turned out to hold one category) answers with `data`. Normalising
+        // here lets everything below stay written against one booking plus an optional list.
+        const createdBookings = Array.isArray(response.bookings) && response.bookings.length > 0
+          ? response.bookings
+          : [response.data];
+        const primaryBooking = createdBookings[0];
+
+        setBookingRequest(primaryBooking);
+        setGroupBookings(createdBookings);
+        setBookingGroupId(response.bookingGroupId || null);
 
         if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
           setShowVendorModal(false);
           setSearchingVendors(false);
           setCurrentStep('details');
-          await handleUpfrontPayment(response.data);
+          await handleUpfrontPayment(primaryBooking, response.bookingGroupId || null);
           return;
         }
 
         // If the backend returns an assigned vendor immediately (rare but possible)
         // Status arrives lowercase from the API; comparing against 'ACCEPTED'/'ASSIGNED'
         // meant this branch never ran and an already-assigned booking fell through to 'waiting'.
-        const immediateStatus = String(response.data.status || '').toLowerCase();
-        if (response.data.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
+        const immediateStatus = String(primaryBooking.status || '').toLowerCase();
+        if (primaryBooking.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
           setCurrentStep('accepted');
           setAcceptedVendor({
-            ...(response.data.vendorId || {}),
-            price: response.data.finalAmount || amountToPay,
+            ...(primaryBooking.vendorId || {}),
+            price: primaryBooking.finalAmount || amountToPay,
             distance: 'within 5km', // default
             estimatedTime: '15-30 min'
           });
@@ -755,6 +779,20 @@ const Checkout = () => {
     socket.on('connect_error', (err) => {
     });
 
+    // In group mode every booking of the checkout emits its own events. The FIRST booking drives
+    // the foreground modal exactly as a single booking always has; the rest are recorded against
+    // groupBookings so the "still searching in the background" line stays accurate and a sibling's
+    // event is never mistaken for the foreground booking's.
+    const isBackgroundBooking = (id) =>
+      String(id) !== String(bookingRequest?._id) &&
+      groupBookings.some((b) => String(b._id) === String(id));
+
+    const updateGroupBookingStatus = (id, status) => {
+      setGroupBookings((prev) => prev.map((b) => (
+        String(b._id) === String(id) ? { ...b, status } : b
+      )));
+    };
+
     socket.on('new_bid_received', (data) => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         setBids(prev => {
@@ -795,6 +833,11 @@ const Checkout = () => {
           setShowVendorModal(false);
           navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
         }, 2000);
+      } else if (isBackgroundBooking(data.bookingId)) {
+        // A sibling category found its professional while this one is still searching — record it
+        // and say so, but never steal the foreground modal away from the booking it belongs to.
+        updateGroupBookingStatus(data.bookingId, 'accepted');
+        toast.success(`${data.vendor?.businessName || 'A professional'} accepted another booking in this order.`);
       }
     });
 
@@ -803,6 +846,8 @@ const Checkout = () => {
         setSearchingVendors(false);
         setCurrentStep('failed');
         toast.error(data.message || 'No vendors available at the moment.');
+      } else if (isBackgroundBooking(data.bookingId)) {
+        updateGroupBookingStatus(data.bookingId, 'no_vendors');
       }
     });
 
@@ -818,6 +863,8 @@ const Checkout = () => {
           toast.success('Request sent to Admin for manual assignment!', { icon: '🛡️' });
           navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
         }
+      } else if (isBackgroundBooking(data.bookingId)) {
+        updateGroupBookingStatus(data.bookingId, data.status);
       }
     });
 
@@ -872,7 +919,7 @@ const Checkout = () => {
       clearInterval(pollInterval);
       socket.disconnect();
     };
-  }, [currentStep, bookingRequest]);
+  }, [currentStep, bookingRequest, groupBookings]);
 
   // Search for nearby vendors
   const handleSearchVendors = async () => {
@@ -1122,10 +1169,12 @@ const Checkout = () => {
     }
   };
 
-  const handleUpfrontPayment = async (targetBooking) => {
+  // `targetGroupId` raises ONE order covering every booking of a multi-category checkout; without
+  // it the order is raised against the single booking exactly as before.
+  const handleUpfrontPayment = async (targetBooking, targetGroupId = null) => {
     try {
       toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(targetBooking._id, 'pay_at_home');
+      const orderResponse = await paymentService.createOrder(targetBooking._id, 'pay_at_home', targetGroupId);
 
       if (!orderResponse.success) {
         toast.dismiss();
@@ -1241,9 +1290,10 @@ const Checkout = () => {
         return;
       }
 
-      // Create Razorpay order
+      // Create Razorpay order — one order for the whole group when this checkout produced several
+      // bookings, so the customer pays once for all of them.
       toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(bookingRequest._id, paymentMethod);
+      const orderResponse = await paymentService.createOrder(bookingRequest._id, paymentMethod, bookingGroupId);
 
       if (!orderResponse.success) {
         toast.dismiss();
@@ -1336,7 +1386,7 @@ const Checkout = () => {
     try {
       if (!bookingRequest) return;
       toast.loading('Confirming booking...');
-      const response = await paymentService.confirmPayAtHome(bookingRequest._id);
+      const response = await paymentService.confirmPayAtHome(bookingRequest._id, bookingGroupId);
       toast.dismiss();
 
       if (response.success) {
@@ -3079,6 +3129,7 @@ const Checkout = () => {
         bookingDeadline={bookingRequest?.biddingDeadline}
         bookingCreatedAt={bookingRequest?.createdAt}
         maxSearchTimeMinutes={maxSearchTimeMinutes}
+        backgroundBookings={groupBookings.filter((b) => String(b._id) !== String(bookingRequest?._id))}
       />
 
       {/* Contact Details Edit Modal */}

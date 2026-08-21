@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBookingDraft';
@@ -26,9 +26,12 @@ const fieldOkClass = 'border-gray-200';
 
 export default function AdminCreateSelfBooking() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { draft, hydrated, patchDraft } = useAdminCreateBookingDraft();
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [touched, setTouched] = useState({ name: false, phone: false, address: false, pincode: false });
+
+  const initialCategoryId = location.state?.openCategoryId || draft.selectedCategory?.id || null;
 
   const cartItems = draft.cartItems || [];
 
@@ -281,7 +284,7 @@ export default function AdminCreateSelfBooking() {
                 location={catalogLocation}
                 cartItems={cartItems}
                 onCartChange={handleCartChange}
-                initialCategoryId={draft.selectedCategory?.id}
+                initialCategoryId={initialCategoryId}
                 showCartSummary={false}
               />
             )}

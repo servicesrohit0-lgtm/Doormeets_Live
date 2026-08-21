@@ -205,7 +205,14 @@ const documentBody = ({ customer, supplier, item, split, ratePercent, discount }
   <table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:16px;">
     <tr>
       <td style="width:44%;vertical-align:top;padding:13px 12px 0 12px;">
-        <div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}</div>
+        ${Array.isArray(item.items) && item.items.length > 0
+          ? item.items.map((it) => `
+            <div style="margin-bottom:7px;">
+              <div style="font-size:9.5px;font-weight:700;color:#111;line-height:1.35;">
+                ${escapeHtml(it.title)}${Number(it.quantity) > 1 ? ` <span style="font-weight:400;color:#666;">&times;${Number(it.quantity)}</span>` : ''}
+              </div>
+            </div>`).join('')
+          : `<div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}</div>`}
         <div style="font-size:9px;color:#555;margin-top:4px;">SAC: ${escapeHtml(item.sac)}</div>
       </td>
       <td style="width:56%;vertical-align:top;padding-right:12px;">
@@ -354,6 +361,15 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
   ].filter(Boolean);
 
   const serviceName = booking.serviceName || 'Service';
+  // Every distinct service/part the customer actually booked, so the invoice reads as an
+  // itemised bill rather than one generic "Service Charges" line — the tax lines below stay
+  // aggregate (GST is computed on the whole taxable value, not per line), only the item list
+  // itself is broken out.
+  const bookedItemsList = Array.isArray(booking.bookedItems)
+    ? booking.bookedItems
+      .map((it) => ({ title: it.card?.title || it.title || it.serviceName, quantity: Number(it.quantity) || 1 }))
+      .filter((it) => it.title)
+    : [];
   // Every label and code below is admin-managed (Settings → Billing & Company Details). A
   // category may override the SAC when its supply is classified differently.
   const platformSac = String(booking.categoryId?.platformSacCode || companyDetails.platformSacCode || '999799').trim();
@@ -398,7 +414,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
             address: companyAddressLines.join(', '),
             state: `${companyState} ${companyStateCode}`.trim()
           },
-          item: { title: `${platformItemTitle} - ${serviceName}`, sac: platformSac },
+          item: { title: `${platformItemTitle} - ${serviceName}`, sac: platformSac, items: bookedItemsList },
           split: platformSplit,
           ratePercent: platformRate,
           discount: platformDiscount
@@ -440,7 +456,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
               || 'India',
             state: `${vendorState} ${vendorStateCode}`.trim()
           },
-          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac },
+          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac, items: bookedItemsList },
           split: partnerSplit,
           ratePercent: partnerRate,
           discount: 0

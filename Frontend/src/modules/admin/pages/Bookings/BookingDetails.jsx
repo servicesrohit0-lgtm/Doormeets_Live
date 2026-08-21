@@ -30,6 +30,7 @@ const statusBadgeClass = (status) => {
 
 const money = (n) => formatCurrency(Number(n) || 0);
 const pct = (n) => `${Number(n) || 0}%`;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** One deduction line: label, the rate it came from, and the amount withheld. */
 const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
@@ -806,6 +807,17 @@ const BookingDetails = () => {
                   {formatCurrency(booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0))}
                 </span>
               </div>
+              {(() => {
+                const gstAmt = booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0);
+                if (!gstAmt) return null;
+                const half = Math.round((gstAmt / 2) * 100) / 100;
+                return (
+                  <div className="flex justify-between text-[10px] text-gray-400 pl-3">
+                    <span>↳ CGST (9%) + SGST (9%):</span>
+                    <span className="font-medium text-gray-500">{formatCurrency(half)} + {formatCurrency(half)}</span>
+                  </div>
+                );
+              })()}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Visiting/Visitation Charges:</span>
@@ -839,10 +851,39 @@ const BookingDetails = () => {
                 </div>
               )}
               {booking.instantMarkupCharged > 0 && (
-                <div className="flex justify-between text-xs text-amber-700 font-medium">
-                  <span>⚡ Instant Booking Fee:</span>
-                  <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
-                </div>
+                <>
+                  <div className="flex justify-between text-xs text-amber-700 font-medium">
+                    <span>⚡ Instant Booking Fee:</span>
+                    <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
+                  </div>
+                  {(() => {
+                    // The instant fee isn't wholly admin's — it's split with the vendor, same as
+                    // commissionService.buildTaxBreakdown's instantMarkup (vendorGross/adminGross)
+                    // computes for real once the job completes: the vendor gets a fixed ₹ share
+                    // (Settings.instantBookingVendorShare, default 50 — not available to this
+                    // admin page, so the default is used as the estimate), taxed at the vendor's
+                    // own 5% GST rate; admin keeps the remainder, taxed at the platform's 18%.
+                    const total = booking.instantMarkupCharged;
+                    const vendorShare = Math.min(total, 50);
+                    const adminShare = Math.max(0, round2(total - vendorShare));
+                    const vendorGst = round2(vendorShare * 5 / 100);
+                    const vendorHalf = round2(vendorGst / 2);
+                    const adminGst = round2(adminShare * 18 / 118); // GST-inclusive carve-out
+                    const adminHalf = round2(adminGst / 2);
+                    return (
+                      <div className="pl-3 space-y-0.5">
+                        <div className="flex justify-between text-[10px] text-amber-600">
+                          <span>↳ Vendor share (Est. {formatCurrency(vendorShare)}) — CGST 2.5% + SGST 2.5%:</span>
+                          <span className="font-medium">{formatCurrency(vendorHalf)} + {formatCurrency(vendorHalf)}</span>
+                        </div>
+                        <div className="flex justify-between text-[10px] text-amber-500">
+                          <span>↳ Admin share (Est. {formatCurrency(adminShare)}) — CGST 9% + SGST 9% incl.:</span>
+                          <span className="font-medium">{formatCurrency(adminHalf)} + {formatCurrency(adminHalf)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </>
               )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>

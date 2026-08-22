@@ -30,7 +30,11 @@ const ScrollToTop = () => {
   const key = `${location.pathname}${location.search}`;
 
   useEffect(() => {
-    const handleScroll = () => { scrollPositions.set(key, window.scrollY); };
+    const handleScroll = () => {
+      if (window.scrollY > 0) {
+        scrollPositions.set(key, window.scrollY);
+      }
+    };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, [key]);
@@ -38,13 +42,17 @@ const ScrollToTop = () => {
   useEffect(() => {
     if (navigationType === 'POP' && scrollPositions.has(key)) {
       const savedY = scrollPositions.get(key);
-      let attempts = 0;
-      const tryRestore = () => {
-        window.scrollTo(0, savedY);
-        attempts += 1;
-        if (attempts < 6) setTimeout(tryRestore, 100);
-      };
-      tryRestore();
+      if (savedY > 0) {
+        let attempts = 0;
+        const tryRestore = () => {
+          window.scrollTo(0, savedY);
+          attempts += 1;
+          if (attempts < 15 && Math.abs(window.scrollY - savedY) > 20) {
+            setTimeout(tryRestore, 80);
+          }
+        };
+        tryRestore();
+      }
     } else {
       window.scrollTo(0, 0);
     }

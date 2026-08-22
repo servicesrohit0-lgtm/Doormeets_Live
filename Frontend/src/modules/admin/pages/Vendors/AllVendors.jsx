@@ -510,6 +510,12 @@ const AllVendors = () => {
                 ...v, 
                 isActive: editFormData.isActive, 
                 service: editFormData.service, 
+                // `categories` is a legacy duplicate of `service` (see adminVendorController.
+                // updateVendor, which keeps them in sync server-side). This optimistic local
+                // update only ever touched `service`, so resolveServiceNames - which unions
+                // BOTH fields for the badges shown in this list - kept showing categories the
+                // admin had just unticked until the page was fully reloaded from the server.
+                categories: editFormData.service, 
                 subCategories: editFormData.subCategories, 
                 brands: editFormData.brands, 
                 currentLevel: editFormData.currentLevel,

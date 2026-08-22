@@ -500,34 +500,14 @@ const AllVendors = () => {
 
       const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
-        const assignedZoneNames = zones
-          .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id))
-          .map(z => z.name);
-
-        setVendors(prev => prev.map(v => 
-          v.id === selectedVendor.id 
-            ? { 
-                ...v, 
-                isActive: editFormData.isActive, 
-                service: editFormData.service, 
-                subCategories: editFormData.subCategories, 
-                brands: editFormData.brands, 
-                currentLevel: editFormData.currentLevel,
-                vendorType: editFormData.vendorType,
-                gstin: editFormData.gstin,
-                zoneId: editFormData.zoneIds?.[0] || null,
-                zoneIds: editFormData.zoneIds || [],
-                zoneLocations: zoneLocationsArray,
-                zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
-                address: {
-                  ...(v.address || {}),
-                  ...(payload.locationAddress ? { fullAddress: payload.locationAddress } : {}),
-                  lat: payload.lat,
-                  lng: payload.lng
-                }
-              }
-            : v
-        ));
+        // Was: hand-reconstructing the edited row's category/zone/subCategory display fields
+        // locally from editFormData. That drifted from what the backend actually saved — e.g.
+        // reconcileVendorSubCategories can adjust subCategories server-side beyond what the form
+        // sent, and the zoneName/resolvedService recompute here didn't match the server's own
+        // resolution — so a real, successful save could still show stale category/zone info
+        // (category "not removing", zone badge vanishing) until the admin manually refreshed the
+        // page. Refetching the list is the only way this screen shows what the server truly has.
+        await loadVendors();
         toast.success('Vendor updated successfully');
         setIsEditModalOpen(false);
       } else {

@@ -98,6 +98,20 @@ const categorySchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // Minimum cart value for this category. 0 = disabled (no minimum enforced). Below this, a
+  // booking is still allowed but the customer's total is topped up to this amount and
+  // minCartServiceCharge is added — see userBookingController.createBooking.
+  minCartAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  // Flat fee charged only when the cart is below minCartAmount.
+  minCartServiceCharge: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   homeOrder: {
     type: Number,
     default: 0,
@@ -143,15 +157,17 @@ const categorySchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  // No default — only an admin-entered rating/count should ever be shown to users; a category
+  // nobody has actually reviewed should read as unrated, not a fabricated "4.8 (9.3 M bookings)".
   rating: {
     type: Number,
-    default: 4.8,
+    default: null,
     min: 0,
     max: 5
   },
   ratingCount: {
     type: String,
-    default: '9.3 M bookings'
+    default: null
   },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,

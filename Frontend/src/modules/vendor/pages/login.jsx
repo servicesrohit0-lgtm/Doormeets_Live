@@ -212,7 +212,16 @@ const VendorLogin = () => {
           localStorage.setItem('vendorRefreshToken', response.refreshToken);
           localStorage.setItem('vendorData', JSON.stringify(response.vendor));
 
-          if (!response.vendor?.isSubscriptionActive) {
+          // approvalStatus can be 'approved' via an admin override while training was never
+          // completed (e.g. admin approved the vendor directly from the admin panel) — this
+          // check used to only look at approvalStatus, so that vendor would land straight on
+          // the dashboard/subscription screen and never see the training video/MCQ at all.
+          // VerificationPage.fetchStatus() already gates on training independently of
+          // approvalStatus; routing there instead of assuming "approved" means "done" is what
+          // actually gets them to it.
+          if (response.vendor?.trainingStatus !== 'completed') {
+            navigate('/vendor/verification', { replace: true });
+          } else if (!response.vendor?.isSubscriptionActive) {
             navigate('/vendor/subscription', { replace: true, state: { vendorId: response.vendor._id || response.vendor.id } });
             toast.success('Welcome Back! Please select your subscription plan.');
           } else {
@@ -280,6 +289,7 @@ const VendorLogin = () => {
                         type="tel"
                         inputMode="tel"
                         autoComplete="tel"
+                        maxLength={10}
                         name="phone"
                         id="phone"
                         className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
@@ -292,18 +302,14 @@ const VendorLogin = () => {
                             digits = digits.slice(2);
                           } else if (digits.length > 10 && digits.startsWith('0')) {
                             digits = digits.slice(1);
-                          } else if (digits.length === 11 && digits.startsWith('0')) {
-                            digits = digits.slice(1);
                           }
-                          if (digits.length > 10) {
-                            digits = digits.slice(-10);
-                          }
+                          digits = digits.slice(0, 10);
                           if (digits.length === 0) {
                             setPhoneNumber('');
                             return;
                           }
                           if (/^[6-9]/.test(digits)) {
-                            setPhoneNumber(digits.slice(0, 10));
+                            setPhoneNumber(digits);
                           }
                         }}
                       />

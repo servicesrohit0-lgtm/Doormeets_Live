@@ -79,18 +79,28 @@ const createOrUpdateBill = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
-    const { USER_ROLES } = require('../../utils/constants');
+    const { canAccessBookingBill, isAdminRole } = require('../../utils/bookingActorAuth');
 
     if (!booking.vendorId) {
       return res.status(400).json({ success: false, message: 'Cannot generate bill for an unassigned booking' });
     }
 
-    // Auth check: Vendor or assigned Worker
-    const isVendorAuth = booking.vendorId.toString() === req.user.id && req.userRole === USER_ROLES.VENDOR;
-    const isWorkerAuth = booking.workerId && booking.workerId.toString() === req.user.id && req.userRole === USER_ROLES.WORKER;
-
-    if (!isVendorAuth && !isWorkerAuth) {
+    if (!canAccessBookingBill(req, booking)) {
       return res.status(403).json({ success: false, message: 'Not authorized for this booking' });
+    }
+
+    if (isAdminRole(req)) {
+      const status = booking.status?.toLowerCase();
+      const blockedAfterJourney = [
+        'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
+        'completed', 'payment_collected', 'cancelled', 'rejected'
+      ];
+      if (!status || blockedAfterJourney.includes(status) || booking.journeyStartedAt) {
+        return res.status(400).json({
+          success: false,
+          message: 'Services can only be added before the vendor starts the journey.'
+        });
+      }
     }
 
     // Always use the booking's vendorId for the bill
@@ -469,10 +479,57 @@ const createOrUpdateBill = async (req, res) => {
     // ═══════════════════════════════════════
     // 8. UPDATE BOOKING (no earnings!)
     // ═══════════════════════════════════════
+    const previousFinalAmount = Number(booking.finalAmount) || Number(booking.totalAmount) || 0;
+    const paidStatuses = ['success', 'paid', 'completed', 'collected_by_vendor'];
+    const paymentStatusLower = (booking.paymentStatus || '').toLowerCase();
+    const isAlreadyPaid = paidStatuses.includes(paymentStatusLower);
+    const isAdminAction = isAdminRole(req);
+
     booking.finalAmount = grandTotal;
     booking.userPayableAmount = grandTotal;
     booking.vendorBillId = bill._id;
+
+    // Keep extraCharges in sync so user/admin UIs show added services & pending amounts correctly.
+    if (totalAddonCharge > 0) {
+      booking.extraCharges = [
+        ...processedServices.map((s) => ({
+          name: s.name,
+          price: s.price,
+          quantity: s.quantity || 1,
+          total: s.total,
+          type: 'service'
+        })),
+        ...processedParts.map((p) => ({
+          name: p.name,
+          price: p.price,
+          quantity: p.quantity || 1,
+          total: p.total,
+          type: 'part'
+        }))
+      ];
+      booking.extraChargesTotal = parseFloat(totalAddonCharge.toFixed(2));
+      booking.markModified('extraCharges');
+    }
+
+    // Never bump totalAmount here — it is the settled baseline. When finalAmount > totalAmount
+    // after a prior online payment, the payment controller treats the difference as addon due.
     await booking.save();
+
+    const addonPaymentPending = isAlreadyPaid && booking.finalAmount > booking.totalAmount;
+    const pendingAddonAmount = addonPaymentPending
+      ? parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2))
+      : 0;
+    const amountIncreased = grandTotal > previousFinalAmount;
+
+    let socketMessage = isAdminAction
+      ? `Admin added services to your booking. Updated total: ₹${grandTotal.toFixed(2)}.`
+      : 'Professional has added addon services to your booking.';
+
+    if (addonPaymentPending) {
+      socketMessage += ` Please pay ₹${pendingAddonAmount.toFixed(2)} for the added services.`;
+    } else if (!isAlreadyPaid && amountIncreased) {
+      socketMessage += ` Updated amount to pay: ₹${grandTotal.toFixed(2)}.`;
+    }
 
     // Emit real-time update to the user
     try {
@@ -485,18 +542,71 @@ const createOrUpdateBill = async (req, res) => {
           paymentStatus: booking.paymentStatus,
           finalAmount: booking.finalAmount,
           totalAmount: booking.totalAmount,
+          userPayableAmount: booking.userPayableAmount,
+          extraChargesTotal: booking.extraChargesTotal,
           bill: bill,
-          message: 'Professional has added addon services to your booking.'
+          addonPaymentPending,
+          pendingAddonAmount,
+          message: socketMessage
         });
+
+        if (booking.vendorId) {
+          io.to(`vendor_${booking.vendorId.toString()}`).emit('booking_updated', {
+            bookingId: booking._id.toString(),
+            status: booking.status,
+            paymentStatus: booking.paymentStatus,
+            finalAmount: booking.finalAmount,
+            totalAmount: booking.totalAmount,
+            bill: bill,
+            message: socketMessage
+          });
+        }
       }
     } catch (sockErr) {
       console.error('Failed to emit socket update for addon bill:', sockErr);
+    }
+
+    if (totalAddonCharge > 0 && booking.userId) {
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        let notifyMessage = isAdminAction
+          ? `Admin added services to your booking. New total: ₹${grandTotal.toFixed(2)}.`
+          : `Extra services worth ₹${totalAddonCharge.toFixed(2)} were added to your booking.`;
+        if (addonPaymentPending) {
+          notifyMessage += ` Please pay ₹${pendingAddonAmount.toFixed(2)} online or to the professional.`;
+        } else if (!isAlreadyPaid && amountIncreased) {
+          notifyMessage += ` Updated amount to pay: ₹${grandTotal.toFixed(2)}.`;
+        }
+        await createNotification({
+          userId: booking.userId,
+          type: 'booking_addon',
+          title: 'Booking Updated',
+          message: notifyMessage,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: {
+            type: 'booking_addon',
+            link: `/user/booking/${booking._id}`
+          }
+        });
+      } catch (notifyErr) {
+        console.error('Failed to notify user about addon bill:', notifyErr.message);
+      }
     }
 
     res.status(200).json({
       success: true,
       message: 'Bill generated successfully',
       bill,
+      payment: {
+        finalAmount: booking.finalAmount,
+        totalAmount: booking.totalAmount,
+        userPayableAmount: booking.userPayableAmount,
+        paymentStatus: booking.paymentStatus,
+        addonPaymentPending,
+        pendingAddonAmount,
+        bookingType: booking.bookingType
+      },
       financials: {
         grandTotal,
         vendorTotalEarning,
@@ -539,16 +649,13 @@ const getBillByBookingId = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
-    const { USER_ROLES } = require('../../utils/constants');
+    const { canAccessBookingBill } = require('../../utils/bookingActorAuth');
 
     if (!booking.vendorId) {
       return res.status(200).json({ success: true, bill: null, message: 'Booking is unassigned. No bill exists.' });
     }
 
-    const isVendorAuth = booking.vendorId.toString() === req.user.id && req.userRole === USER_ROLES.VENDOR;
-    const isWorkerAuth = booking.workerId && booking.workerId.toString() === req.user.id && req.userRole === USER_ROLES.WORKER;
-
-    if (!isVendorAuth && !isWorkerAuth) {
+    if (!canAccessBookingBill(req, booking)) {
       return res.status(403).json({ success: false, message: 'Not authorized for this booking' });
     }
 

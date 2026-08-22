@@ -1,0 +1,151 @@
+const User = require('../../models/User');
+const { createBooking } = require('./userBookingController');
+const { createBookingGroup } = require('./bookingGroupController');
+
+const toCoord = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+const sanitizeUserName = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+/**
+ * Admin self-booking creation for an arbitrary user (by phone + name).
+ *
+ * Flow:
+ * - Admin provides `userName` + `userPhone` + same payload as user booking creation.
+ * - We locate the user (or create one), impersonate it by overriding `req.user.id`,
+ *   and call the existing `createBooking` controller.
+ * - We force COD cash path (no online) and enable admin OTP bypass.
+ */
+/**
+ * Resolves (or creates) the customer this admin booking is for and impersonates them on `req`,
+ * so the ordinary user booking controllers can run untouched.
+ *
+ * Returns false when it has already answered the request with an error.
+ * Shared by the single-category and multi-category admin entry points below — the customer
+ * lookup, the COD/no-OTP rules and the "never pin a vendor from admin checkout" rule must be
+ * identical for both, and duplicating them is how they would drift apart.
+ */
+const prepareAdminSelfBooking = async (req, res) => {
+  const rawPhone = String(req.body.userPhone || '').replace(/\D/g, '');
+  const userPhone = rawPhone.slice(-10);
+  if (!userPhone || userPhone.length !== 10) {
+    res.status(400).json({ success: false, message: 'Valid 10-digit userPhone is required' });
+    return false;
+  }
+
+  const userName = sanitizeUserName(req.body.userName || req.body.contactDetails?.name);
+  if (userName.length < 2) {
+    res.status(400).json({ success: false, message: 'Valid user name is required' });
+    return false;
+  }
+
+  if (req.body.address) {
+    const lat = toCoord(req.body.address.lat);
+    const lng = toCoord(req.body.address.lng);
+    if (lat == null || lng == null) {
+      res.status(400).json({
+        success: false,
+        message: 'Map location (lat/lng) is required so nearby vendors can be found'
+      });
+      return false;
+    }
+    req.body.address.lat = lat;
+    req.body.address.lng = lng;
+  }
+
+  const phones = [userPhone, `+91${userPhone}`, `91${userPhone}`];
+  let user = await User.findOne({
+    phone: { $in: phones },
+    isDeleted: { $ne: true }
+  }).select('_id name phone');
+
+  if (!user) {
+    try {
+      user = await User.create({
+        name: userName,
+        phone: userPhone,
+        isPhoneVerified: true,
+        isActive: true,
+        role: 'user',
+        addresses: req.body.address ? [{
+          type: req.body.address.type || 'home',
+          addressLine1: req.body.address.addressLine1,
+          addressLine2: req.body.address.addressLine2 || '',
+          city: req.body.address.city,
+          state: req.body.address.state,
+          pincode: req.body.address.pincode,
+          lat: req.body.address.lat,
+          lng: req.body.address.lng,
+          isDefault: true
+        }] : []
+      });
+    } catch (createErr) {
+      if (createErr?.code === 11000) {
+        user = await User.findOne({
+          phone: { $in: phones },
+          isDeleted: { $ne: true }
+        }).select('_id name phone');
+      }
+      if (!user) {
+        console.error('adminCreateSelfBooking create user error:', createErr);
+        res.status(500).json({ success: false, message: 'Failed to create user for this phone' });
+        return false;
+      }
+    }
+  } else if (user.name !== userName) {
+    user.name = userName;
+    await user.save();
+  }
+
+  // Impersonate the user for the existing booking creation logic.
+  req.user = req.user || {};
+  req.user.id = user._id;
+  req.user._id = user._id;
+
+  // Same vendor-search path as the user app — never pin a vendor from admin checkout.
+  delete req.body.vendorId;
+
+  // Admin self-booking rules.
+  req.body.adminNoOtp = true;
+  req.body.userPhone = userPhone;
+  req.body.userName = userName;
+  req.body.paymentMethod = 'pay_at_home';
+  // Do not silently spend the customer's wallet / loyalty while admin books for them.
+  req.body.applyWallet = false;
+  req.body.redeemLoyaltyPoints = false;
+  req.body.contactDetails = {
+    name: userName,
+    phone: user.phone || userPhone
+  };
+
+  return true;
+};
+
+exports.adminCreateSelfBookingForUser = async (req, res, next) => {
+  try {
+    if (!(await prepareAdminSelfBooking(req, res))) return;
+    // Call the existing user booking creation controller.
+    return createBooking(req, res, next);
+  } catch (err) {
+    console.error('adminCreateSelfBookingForUser error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to create admin self booking' });
+  }
+};
+
+/**
+ * Multi-category variant: one admin checkout spanning several categories becomes one booking per
+ * category, exactly as it does for a customer booking themselves. Identical customer resolution
+ * and COD rules as above — only the controller it delegates to differs.
+ */
+exports.adminCreateSelfBookingGroupForUser = async (req, res, next) => {
+  try {
+    if (!(await prepareAdminSelfBooking(req, res))) return;
+    return createBookingGroup(req, res, next);
+  } catch (err) {
+    console.error('adminCreateSelfBookingGroupForUser error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to create admin self bookings' });
+  }
+};

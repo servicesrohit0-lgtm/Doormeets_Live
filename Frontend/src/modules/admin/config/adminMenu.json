@@ -101,6 +101,17 @@
     "children": []
   },
   {
+    "title": "Vendor Offline Requests",
+    "route": "/admin/vendor-offline-requests",
+    "section": "VENDOR MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin",
+      "city_admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Workers",
     "route": "/admin/workers",
     "section": "WORKER MANAGEMENT",
@@ -152,6 +163,7 @@
     ],
     "children": [
       "All Bookings",
+      "Create Booking",
       "Booking Tracking",
       "Booking Notifications",
       "Instant Booking",

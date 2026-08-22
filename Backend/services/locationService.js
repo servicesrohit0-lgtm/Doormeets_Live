@@ -74,11 +74,10 @@ const geocodeAddress = async (address) => {
 
 const _buildVendorQuery = (filters = {}) => {
   const { VENDOR_STATUS } = require('../utils/constants');
-  
+
   const checkCashLimit = filters.checkCashLimit;
   const serviceCategory = filters.service;
-  const minWalletBalance = Number(filters.minWalletBalance) || 0;
-  
+
   const queryFilters = { ...filters };
   delete queryFilters.checkCashLimit;
   delete queryFilters.service;
@@ -99,10 +98,12 @@ const _buildVendorQuery = (filters = {}) => {
     ...queryFilters
   };
 
-  if (minWalletBalance > 0) {
-    const requiredCredits = minWalletBalance / 10;
-    baseQuery['wallet.credits'] = { $gte: requiredCredits };
-  }
+  // Category.minWalletBalance used to also gate DISPATCH here — a vendor below the balance
+  // never even saw the request. That's wrong: the request should reach every vendor who's
+  // eligible (category/sub-category/zone) and online; only whether they can ACCEPT it should
+  // depend on their wallet balance. That check already exists, correctly, in
+  // vendorBookingController.js's accept handler ("Please recharge your wallet..."). Filtering
+  // it here too just meant some eligible online vendors silently never got notified at all.
 
   if (filters.city) {
     baseQuery['address.city'] = { $regex: new RegExp(filters.city, 'i') };
@@ -220,11 +221,26 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
       }
     }
 
-    // Calculate distance for sorting and tracking reference
+    // Calculate distance for sorting and tracking reference (prioritize vendor's pin for this specific zone)
     zoneVendors = zoneVendors.map(vendor => {
       let distance = null;
-      const vLat = vendor.location?.lat || vendor.address?.lat || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[1] : null);
-      const vLng = vendor.location?.lng || vendor.address?.lng || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[0] : null);
+      let vLat = null;
+      let vLng = null;
+
+      if (Array.isArray(vendor.zoneLocations) && vendor.zoneLocations.length > 0 && matchedZone?._id) {
+        const targetZoneIdStr = matchedZone._id.toString();
+        const matchedZLoc = vendor.zoneLocations.find(zl => zl && zl.zoneId && (zl.zoneId.toString() === targetZoneIdStr || (zl.zoneId._id && zl.zoneId._id.toString() === targetZoneIdStr)));
+        if (matchedZLoc && Number.isFinite(matchedZLoc.lat) && Number.isFinite(matchedZLoc.lng)) {
+          vLat = matchedZLoc.lat;
+          vLng = matchedZLoc.lng;
+        }
+      }
+
+      if (vLat === null || vLng === null) {
+        vLat = vendor.location?.lat || vendor.address?.lat || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[1] : null);
+        vLng = vendor.location?.lng || vendor.address?.lng || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[0] : null);
+      }
+
       if (vLat && vLng) {
         distance = calculateDistance(centerLocation, { lat: vLat, lng: vLng });
       }

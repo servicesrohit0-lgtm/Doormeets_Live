@@ -33,6 +33,8 @@ const categorySchema = z.object({
   enableMultiVisit: z.boolean().default(false),
   enablePricingMatrix: z.boolean().default(true),
   minWalletBalance: z.number().optional().default(0),
+  minCartAmount: z.number().optional().default(0),
+  minCartServiceCharge: z.number().optional().default(0),
   sacCode: z.string().optional().nullable(),
 });
 
@@ -69,6 +71,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
     isGroupCategory: false, // Group category toggle
     mappedCategories: [],   // IDs of mapped child categories
     minWalletBalance: 0,
+    minCartAmount: 0,
+    minCartServiceCharge: 0,
     sacCode: "",
   });
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -150,6 +154,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             isGroupCategory: cat.isGroupCategory || false,
             mappedCategories: (cat.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
             minWalletBalance: cat.minWalletBalance || 0,
+            minCartAmount: cat.minCartAmount || 0,
+            minCartServiceCharge: cat.minCartServiceCharge || 0,
             sacCode: cat.sacCode || "",
           }));
 
@@ -198,6 +204,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         isGroupCategory: false,
         mappedCategories: [],
         minWalletBalance: 0,
+        minCartAmount: 0,
+        minCartServiceCharge: 0,
         sacCode: "",
       });
       return;
@@ -231,6 +239,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       isGroupCategory: safe.isGroupCategory || false,
       mappedCategories: (safe.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
       minWalletBalance: safe.minWalletBalance || 0,
+      minCartAmount: safe.minCartAmount || 0,
+      minCartServiceCharge: safe.minCartServiceCharge || 0,
       sacCode: safe.sacCode || "",
     });
   }, [editing, selectedZone]);
@@ -266,6 +276,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       isGroupCategory: false,
       mappedCategories: [],
       minWalletBalance: 0,
+      minCartAmount: 0,
+      minCartServiceCharge: 0,
       sacCode: "",
     });
     setIsModalOpen(false);
@@ -326,6 +338,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       enableMultiVisit: Boolean(form.enableMultiVisit),
       enablePricingMatrix: Boolean(form.enablePricingMatrix),
       minWalletBalance: Number(form.minWalletBalance) || 0,
+      minCartAmount: Number(form.minCartAmount) || 0,
+      minCartServiceCharge: Number(form.minCartServiceCharge) || 0,
       sacCode: form.sacCode || null,
     });
 
@@ -335,7 +349,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       return;
     }
 
-    const { title, slug, homeIconUrl, bannerImage, description, homeBadge, hasSaleBadge, hasBrands, hasSubCategory, hasBrand, templateId, enableBrands, brandRequired, enableConsultantBooking, enableWarranty, enableMultiVisit, enablePricingMatrix, showOnHome, categoryType, status, minWalletBalance, sacCode } = validationResult.data;
+    const { title, slug, homeIconUrl, bannerImage, description, homeBadge, hasSaleBadge, hasBrands, hasSubCategory, hasBrand, templateId, enableBrands, brandRequired, enableConsultantBooking, enableWarranty, enableMultiVisit, enablePricingMatrix, showOnHome, categoryType, status, minWalletBalance, minCartAmount, minCartServiceCharge, sacCode } = validationResult.data;
 
     try {
       setLoading(true);
@@ -391,6 +405,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         isGroupCategory: Boolean(form.isGroupCategory),
         mappedCategories: form.isGroupCategory ? (form.mappedCategories || []) : [],
         minWalletBalance: Number(minWalletBalance) || 0,
+        minCartAmount: Number(minCartAmount) || 0,
+        minCartServiceCharge: Number(minCartServiceCharge) || 0,
         sacCode: sacCode || null,
       };
 
@@ -429,6 +445,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
           isGroupCategory: cat.isGroupCategory !== undefined ? cat.isGroupCategory : (existing?.isGroupCategory || false),
           mappedCategories: (cat.mappedCategories || existing?.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
           minWalletBalance: cat.minWalletBalance !== undefined ? cat.minWalletBalance : (existing?.minWalletBalance || 0),
+          minCartAmount: cat.minCartAmount !== undefined ? cat.minCartAmount : (existing?.minCartAmount || 0),
+          minCartServiceCharge: cat.minCartServiceCharge !== undefined ? cat.minCartServiceCharge : (existing?.minCartServiceCharge || 0),
           sacCode: cat.sacCode ?? existing?.sacCode ?? "",
         };
       };
@@ -526,6 +544,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             isGroupCategory: cat.isGroupCategory || false,
             mappedCategories: (cat.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
             minWalletBalance: cat.minWalletBalance || 0,
+            minCartAmount: cat.minCartAmount || 0,
+            minCartServiceCharge: cat.minCartServiceCharge || 0,
             sacCode: cat.sacCode || "",
           }));
           const freshNext = { ...catalog, categories: freshMapped };
@@ -784,6 +804,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   isGroupCategory: false,
                   mappedCategories: [],
                   minWalletBalance: 0,
+                  minCartAmount: 0,
+                  minCartServiceCharge: 0,
                   sacCode: "",
                 });
                 setIsModalOpen(true);
@@ -1209,12 +1231,52 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             <label className="block text-base font-bold text-gray-900 mb-2">Minimum Wallet Balance (₹)</label>
             <input
               type="number"
-              value={form.minWalletBalance || 0}
-              onChange={(e) => setForm((p) => ({ ...p, minWalletBalance: Number(e.target.value) || 0 }))}
+              min="0"
+              value={form.minWalletBalance ?? 0}
+              onChange={(e) => {
+                const v = e.target.value;
+                setForm((p) => ({ ...p, minWalletBalance: v === '' ? '' : Number(v) }));
+              }}
               placeholder="e.g. 500"
               className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
             />
             <p className="text-xs text-gray-500 mt-1">Minimum wallet balance required for vendors to receive bookings in this category.</p>
+          </div>
+
+          {/* Minimum Cart Amount + Service Charge — category-wise "minimum order value". Below
+              this, checkout still allows the booking but tops the total up to this amount and
+              adds the service charge. 0 on either disables the feature for this category. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-base font-bold text-gray-900 mb-2">Minimum Cart Amount (₹)</label>
+              <input
+                type="number"
+                min="0"
+                value={form.minCartAmount ?? 0}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setForm((p) => ({ ...p, minCartAmount: v === '' ? '' : Number(v) }));
+                }}
+                placeholder="e.g. 200"
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+              />
+              <p className="text-xs text-gray-500 mt-1">0 = no minimum for this category. Carts below this are topped up to this amount at checkout.</p>
+            </div>
+            <div>
+              <label className="block text-base font-bold text-gray-900 mb-2">Minimum Cart Service Charge (₹)</label>
+              <input
+                type="number"
+                min="0"
+                value={form.minCartServiceCharge ?? 0}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setForm((p) => ({ ...p, minCartServiceCharge: v === '' ? '' : Number(v) }));
+                }}
+                placeholder="e.g. 40"
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+              />
+              <p className="text-xs text-gray-500 mt-1">Extra flat fee charged only when the cart is below the minimum above.</p>
+            </div>
           </div>
 
           {/* SAC Code input */}

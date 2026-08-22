@@ -255,9 +255,9 @@ const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
                 step="0.1"
                 min="1"
                 max="5"
-                value={form.rating || 4.8}
+                value={form.rating || ''}
                 onChange={e => setForm(p => ({ ...p, rating: e.target.value }))}
-                placeholder="4.8"
+                placeholder="Leave blank until real ratings come in"
                 className="w-full px-3 py-2 border rounded-lg text-sm"
               />
             </div>
@@ -265,9 +265,9 @@ const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
               <label className="block text-xs font-semibold text-gray-600 mb-1">Reviews Count</label>
               <input
                 type="text"
-                value={form.reviewsCount || '1.2k'}
+                value={form.reviewsCount || ''}
                 onChange={e => setForm(p => ({ ...p, reviewsCount: e.target.value }))}
-                placeholder="1.2k"
+                placeholder="Leave blank until real reviews come in"
                 className="w-full px-3 py-2 border rounded-lg text-sm"
               />
             </div>

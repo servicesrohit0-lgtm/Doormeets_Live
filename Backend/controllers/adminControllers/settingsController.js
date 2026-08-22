@@ -31,6 +31,9 @@ exports.updateSettings = async (req, res, next) => {
       visitedCharges,
       serviceGstPercentage,
       partsGstPercentage,
+      vendorCgstPercentage,
+      vendorSgstPercentage,
+      vendorTaxRatesByType,
       servicePayoutPercentage,
       partsPayoutPercentage,
       tdsPercentage,
@@ -45,6 +48,7 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryApiSecret,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
+      platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo,
       // Support Settings
       supportEmail, supportPhone, supportWhatsapp, privacyPolicy, termsAndConditions,
       twitterUrl, instagramUrl, youtubeUrl, linkedinUrl,
@@ -72,6 +76,7 @@ exports.updateSettings = async (req, res, next) => {
       // rendered and editable in the admin UI but never actually reached this destructure, so
       // saving it silently did nothing; fixed here alongside the two new fields.
       vendorBusyBufferHours,
+      vendorStaleJobHours,
       rescheduleResponseTimeoutMinutes,
       bookingReminderMinutes,
       isInstantBookingEnabled,
@@ -147,6 +152,7 @@ exports.updateSettings = async (req, res, next) => {
         referralRewardReferee: referralRewardReferee !== undefined ? Number(referralRewardReferee) : 100,
         maxWalletUsagePercentage: maxWalletUsagePercentage !== undefined ? Number(maxWalletUsagePercentage) : 30,
         vendorBusyBufferHours: vendorBusyBufferHours !== undefined ? Number(vendorBusyBufferHours) : undefined,
+        vendorStaleJobHours: vendorStaleJobHours !== undefined ? Number(vendorStaleJobHours) : undefined,
         rescheduleResponseTimeoutMinutes: rescheduleResponseTimeoutMinutes !== undefined ? Number(rescheduleResponseTimeoutMinutes) : undefined,
         bookingReminderMinutes: bookingReminderMinutes !== undefined ? Number(bookingReminderMinutes) : undefined,
         isInstantBookingEnabled: isInstantBookingEnabled !== undefined ? isInstantBookingEnabled : true,
@@ -163,7 +169,10 @@ exports.updateSettings = async (req, res, next) => {
         shopReferralRewardVendor: shopReferralRewardVendor !== undefined ? Number(shopReferralRewardVendor) : 50,
         shopReferralQrCodeUrl: shopReferralQrCodeUrl !== undefined ? shopReferralQrCodeUrl : '',
         levelConfig: levelConfig !== undefined ? levelConfig : undefined,
-        cancellationPageConfig: cancellationPageConfig !== undefined ? cancellationPageConfig : undefined
+        cancellationPageConfig: cancellationPageConfig !== undefined ? cancellationPageConfig : undefined,
+        vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
+        vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
+        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined
       });
     } else {
       // Update fields if provided
@@ -176,6 +185,17 @@ exports.updateSettings = async (req, res, next) => {
       if (platformFeePercentage !== undefined) settings.platformFeePercentage = platformFeePercentage;
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
+      // Was never wired into this update path — the admin "Vendor CGST/SGST" fields (and the new
+      // per-registration-type rates) looked editable but never actually persisted.
+      if (vendorCgstPercentage !== undefined) settings.vendorCgstPercentage = Number(vendorCgstPercentage);
+      if (vendorSgstPercentage !== undefined) settings.vendorSgstPercentage = Number(vendorSgstPercentage);
+      if (vendorTaxRatesByType !== undefined) {
+        settings.vendorTaxRatesByType = {
+          unregistered: vendorTaxRatesByType.unregistered !== undefined ? Number(vendorTaxRatesByType.unregistered) : settings.vendorTaxRatesByType?.unregistered ?? 5,
+          registered: vendorTaxRatesByType.registered !== undefined ? Number(vendorTaxRatesByType.registered) : settings.vendorTaxRatesByType?.registered ?? 5,
+          composite: vendorTaxRatesByType.composite !== undefined ? Number(vendorTaxRatesByType.composite) : settings.vendorTaxRatesByType?.composite ?? 5
+        };
+      }
       if (razorpayKeyId !== undefined) settings.razorpayKeyId = razorpayKeyId;
       if (razorpayKeySecret !== undefined) settings.razorpayKeySecret = razorpayKeySecret;
       if (razorpayWebhookSecret !== undefined) settings.razorpayWebhookSecret = razorpayWebhookSecret;
@@ -197,6 +217,11 @@ exports.updateSettings = async (req, res, next) => {
       if (companyWebsite !== undefined) settings.companyWebsite = companyWebsite;
       if (invoicePrefix !== undefined) settings.invoicePrefix = invoicePrefix;
       if (sacCode !== undefined) settings.sacCode = sacCode;
+      if (platformSacCode !== undefined) settings.platformSacCode = platformSacCode;
+      if (partnerInvoicePrefix !== undefined) settings.partnerInvoicePrefix = partnerInvoicePrefix;
+      if (invoiceTitle !== undefined) settings.invoiceTitle = invoiceTitle;
+      if (partnerInvoiceTitle !== undefined) settings.partnerInvoiceTitle = partnerInvoiceTitle;
+      if (companyLogo !== undefined) settings.companyLogo = companyLogo;
 
       // Support update
       if (supportEmail !== undefined) settings.supportEmail = supportEmail;
@@ -237,6 +262,7 @@ exports.updateSettings = async (req, res, next) => {
       // Previously missing from this update path entirely — the admin UI's "Vendor Job Buffer
       // Time (Hours)" field looked editable but never actually persisted a change.
       if (vendorBusyBufferHours !== undefined) settings.vendorBusyBufferHours = Number(vendorBusyBufferHours);
+      if (vendorStaleJobHours !== undefined) settings.vendorStaleJobHours = Number(vendorStaleJobHours);
       if (rescheduleResponseTimeoutMinutes !== undefined) settings.rescheduleResponseTimeoutMinutes = Number(rescheduleResponseTimeoutMinutes);
       if (bookingReminderMinutes !== undefined) settings.bookingReminderMinutes = Number(bookingReminderMinutes);
       if (isInstantBookingEnabled !== undefined) settings.isInstantBookingEnabled = isInstantBookingEnabled;
@@ -261,6 +287,13 @@ exports.updateSettings = async (req, res, next) => {
       if (slotIntervalGap !== undefined) settings.slotIntervalGap = Number(slotIntervalGap);
 
       await settings.save();
+
+      if (slotsStartTime !== undefined || slotsEndTime !== undefined || slotIntervalGap !== undefined) {
+        try {
+          const { invalidateBookingSlotCache } = require('../../services/vendorOfflineService');
+          invalidateBookingSlotCache();
+        } catch (_) { /* non-critical */ }
+      }
     }
 
     // Propagate vendorCashLimit to all existing vendors if it was changed
@@ -322,11 +355,11 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {
-      settings = { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18, referralRewardReferrer: 100, referralRewardReferee: 100, maxWalletUsagePercentage: 30, aboutPageConfig: { title: 'Welcome to Doormeets', subtitle: 'Your trusted partner for premium home and personal care services.', happyCustomers: '10K+', servicePartners: '500+', appRating: '4.8', mission: 'Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.' } };
+      settings = { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18, commissionPercentage: 20, referralRewardReferrer: 100, referralRewardReferee: 100, maxWalletUsagePercentage: 30, aboutPageConfig: { title: 'Welcome to Doormeets', subtitle: 'Your trusted partner for premium home and personal care services.', happyCustomers: '10K+', servicePartners: '500+', appRating: '4.8', mission: 'Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.' } };
     }
 
     res.status(200).json({

@@ -18,6 +18,7 @@ const getAllVendors = async (req, res) => {
       approvalStatus,
       isActive,
       categoryId,
+      bookingId,
       page = 1,
       limit = 20
     } = req.query;
@@ -45,6 +46,27 @@ const getAllVendors = async (req, res) => {
           ]
         }
       ];
+    }
+
+    // When the admin is picking someone to assign to a specific booking, only vendors who can
+    // actually do that booking should be listed — the same all-sub-categories rule auto-dispatch
+    // uses, so the list can never offer a vendor the assign endpoint would then reject.
+    if (bookingId) {
+      const booking = await Booking.findById(bookingId)
+        .select('requiredSubCategoryIds subCategoryId')
+        .lean();
+
+      if (booking) {
+        const subCategoryIds = (booking.requiredSubCategoryIds?.length > 0)
+          ? booking.requiredSubCategoryIds
+          : (booking.subCategoryId ? [booking.subCategoryId] : []);
+
+        const { buildSubCategoryCondition } = require('../../services/vendorMatchService');
+        const subCategoryCondition = await buildSubCategoryCondition(subCategoryIds);
+        if (subCategoryCondition) {
+          query.$and = [...(query.$and || []), subCategoryCondition];
+        }
+      }
     }
 
     // Search by name, email, phone, or business name
@@ -652,7 +674,7 @@ const getVendorPaymentsSummary = async (req, res) => {
 const toggleVendorStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive } = req.body; // Expecting { isActive: true/false }
+    const { isActive } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -663,16 +685,13 @@ const toggleVendorStatus = async (req, res) => {
       });
     }
 
-    vendor.isActive = isActive;
-    await vendor.save();
-
-    // Log the action (optional but recommended)
-    // console.log(`Vendor ${vendor._id} status changed to ${isActive}`);
+    const { setVendorAccountActiveStatus } = require('../../services/vendorOfflineService');
+    const updated = await setVendorAccountActiveStatus(id, Boolean(isActive));
 
     res.status(200).json({
       success: true,
       message: `Vendor ${isActive ? 'activated' : 'deactivated'} successfully`,
-      data: vendor
+      data: updated
     });
   } catch (error) {
     console.error('Toggle vendor status error:', error);
@@ -738,8 +757,14 @@ const deleteVendor = async (req, res) => {
       });
     }
 
-    // Super Admin deletes directly
-    await Vendor.findByIdAndDelete(id);
+    // Super Admin deletes directly — soft delete, not a hard delete: the Deleted Accounts
+    // Dashboard (admin/settings/deleted-accounts) reads Vendor.isDeleted to show the account
+    // plus its booking history, and lets an admin permanently purge it later. A hard delete here
+    // erased vendors with no trace and no way to review what they'd done before removal.
+    vendor.isDeleted = true;
+    vendor.deletedAt = new Date();
+    vendor.isActive = false;
+    await vendor.save();
 
     res.status(200).json({
       success: true,
@@ -754,13 +779,82 @@ const deleteVendor = async (req, res) => {
   }
 };
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Bring a vendor's sub-category list back in line with the categories they actually hold.
+ *
+ * Two things go wrong without this, both of which decide whether a vendor receives work:
+ *
+ *  - Dropping a category used to leave its sub-categories behind. Harmless while sub-categories
+ *    were only a narrowing filter, but they are now an ALL-of requirement
+ *    (vendorMatchService.buildSubCategoryCondition), so the leftovers are dead weight that can
+ *    never match anything and make the admin screen lie about what the vendor covers.
+ *
+ *  - Adding a category granted nothing under it, so the vendor held a category they could not
+ *    receive a single booking for. A category with no sub-categories ticked is therefore read as
+ *    "all of them" — the same default vendor signup applies — since the alternative is a category
+ *    that silently does nothing. An admin narrowing a vendor ticks the specific ones instead.
+ *
+ * Categories may be stored as ObjectIds or as titles (see the Vendor model), so both are resolved.
+ */
+const reconcileVendorSubCategories = async (vendor) => {
+  const SubCategory = require('../../models/SubCategory');
+  const Category = require('../../models/Category');
+
+  const assignedCategories = [...new Set(
+    [...(vendor.service || []), ...(vendor.categories || [])].map(String).filter(Boolean)
+  )];
+
+  if (assignedCategories.length === 0) {
+    vendor.subCategories = [];
+    return;
+  }
+
+  const ids = assignedCategories.filter((v) => /^[0-9a-fA-F]{24}$/.test(v));
+  const titles = assignedCategories.filter((v) => !/^[0-9a-fA-F]{24}$/.test(v));
+
+  const categoryOr = [];
+  if (ids.length > 0) categoryOr.push({ _id: { $in: ids } });
+  if (titles.length > 0) {
+    categoryOr.push({ title: { $in: titles.map((t) => new RegExp(`^${escapeRegex(t.trim())}$`, 'i')) } });
+  }
+  if (categoryOr.length === 0) return;
+
+  const categoryDocs = await Category.find({ $or: categoryOr }).select('_id').lean();
+  if (categoryDocs.length === 0) return;
+
+  const subs = await SubCategory.find({ categoryId: { $in: categoryDocs.map((c) => c._id) } })
+    .select('_id categoryId title')
+    .lean();
+
+  const ticked = new Set((vendor.subCategories || []).map((s) => String(s).toLowerCase()));
+  const isTicked = (sub) =>
+    ticked.has(sub._id.toString().toLowerCase()) || ticked.has(String(sub.title).toLowerCase());
+
+  const byCategory = new Map();
+  subs.forEach((s) => {
+    const key = s.categoryId.toString();
+    if (!byCategory.has(key)) byCategory.set(key, []);
+    byCategory.get(key).push(s);
+  });
+
+  const resolved = [];
+  byCategory.forEach((list) => {
+    const picked = list.filter(isTicked);
+    (picked.length > 0 ? picked : list).forEach((s) => resolved.push(s._id.toString()));
+  });
+
+  vendor.subCategories = resolved;
+};
+
 /**
  * Update vendor (categories, status, and level)
  */
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, zoneId, zoneIds } = req.body;
+    const { isActive, service, subCategories, brands, currentLevel, vendorType, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -771,8 +865,68 @@ const updateVendor = async (req, res) => {
       });
     }
 
+    if (zoneLocations !== undefined) {
+      const zLocArr = Array.isArray(zoneLocations) ? zoneLocations : [];
+      vendor.zoneLocations = zLocArr
+        .filter(zl => zl && (zl.zoneId || zl.zone) && Number.isFinite(parseFloat(zl.lat)) && Number.isFinite(parseFloat(zl.lng)))
+        .map(zl => ({
+          zoneId: zl.zoneId || zl.zone,
+          lat: parseFloat(zl.lat),
+          lng: parseFloat(zl.lng),
+          address: zl.address || ''
+        }));
+    }
+
+    // Admin-set business location (map pin). Deliberately does NOT touch zoneId/zoneIds —
+    // this is the same mistake the vendor's own address screen used to make: setting a pin
+    // silently reassigning which zone's bookings the vendor receives. Zone assignment here is
+    // controlled only by the explicit zoneIds checkboxes above; this pin is display/sort data
+    // (map marker accuracy, "within X km" text, tie-break order within a wave) — see
+    // vendorMatchService.zoneMatchCondition for the actual dispatch rule.
+    if (lat !== undefined && lng !== undefined && lat !== null && lng !== null) {
+      const parsedLat = parseFloat(lat);
+      const parsedLng = parseFloat(lng);
+      if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng) && Math.abs(parsedLat) <= 90 && Math.abs(parsedLng) <= 180) {
+        vendor.address = {
+          ...(vendor.address ? vendor.address.toObject?.() ?? vendor.address : {}),
+          ...(locationAddress ? { fullAddress: locationAddress } : {}),
+          lat: parsedLat,
+          lng: parsedLng
+        };
+        vendor.geoLocation = { type: 'Point', coordinates: [parsedLng, parsedLat] };
+      }
+    } else if (Array.isArray(vendor.zoneLocations) && vendor.zoneLocations.length > 0 && (!vendor.address?.lat || !vendor.address?.lng)) {
+      const firstZLoc = vendor.zoneLocations[0];
+      vendor.address = {
+        ...(vendor.address ? vendor.address.toObject?.() ?? vendor.address : {}),
+        ...(firstZLoc.address ? { fullAddress: firstZLoc.address } : {}),
+        lat: firstZLoc.lat,
+        lng: firstZLoc.lng
+      };
+      vendor.geoLocation = { type: 'Point', coordinates: [firstZLoc.lng, firstZLoc.lat] };
+    }
+
     if (isActive !== undefined) {
-      vendor.isActive = isActive;
+      vendor.isActive = Boolean(isActive);
+      if (!vendor.isActive) {
+        vendor.isOnline = false;
+        vendor.availability = 'OFFLINE';
+        vendor.availabilityStatus = 'OFFLINE';
+        vendor.lastSeenAt = new Date();
+      }
+    }
+
+    // Printed as "Business GSTIN" on the partner tax invoice; admin can correct what the vendor
+    // entered. Empty clears it, so an unregistered partner leaves the field blank on the invoice.
+    if (gstin !== undefined) {
+      vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    }
+
+    // Admin override of the vendor's own registration-status choice — drives which of
+    // Settings.vendorTaxRatesByType applies to this vendor's payouts from here on
+    // (commissionService.getVendorTaxPercents). Does not touch past/already-settled bookings.
+    if (vendorType !== undefined && ['unregistered', 'registered', 'composite'].includes(vendorType)) {
+      vendor.vendorType = vendorType;
     }
 
     if (zoneIds !== undefined) {
@@ -786,10 +940,19 @@ const updateVendor = async (req, res) => {
     
     if (service !== undefined) {
       vendor.service = Array.isArray(service) ? service : [service];
+      // `categories` is a legacy duplicate of `service` that vendor matching still reads
+      // (`$or: [{categories}, {service}]`). Only `service` was being written here, so removing a
+      // category from this screen left it behind on `categories` and the vendor kept receiving
+      // that category's bookings — the removal appeared to save and did nothing.
+      vendor.categories = vendor.service;
     }
 
     if (subCategories !== undefined) {
       vendor.subCategories = Array.isArray(subCategories) ? subCategories : [subCategories];
+    }
+
+    if (service !== undefined || subCategories !== undefined) {
+      await reconcileVendorSubCategories(vendor);
     }
 
     if (brands !== undefined) {
@@ -807,7 +970,44 @@ const updateVendor = async (req, res) => {
       }
     }
 
-    await vendor.save();
+    // Ensure otherDocuments in DB is an object not an array to avoid Mongo error "Cannot create field 'doc1' in element {otherDocuments: []}"
+    if (Array.isArray(vendor.otherDocuments)) {
+      const arr = vendor.otherDocuments;
+      vendor.otherDocuments = {
+        doc1: arr[0] || null,
+        doc2: arr[1] || null,
+        doc3: arr[2] || null,
+        doc4: arr[3] || null
+      };
+      vendor.markModified('otherDocuments');
+    }
+
+    try {
+      await vendor.save();
+    } catch (saveErr) {
+      if (saveErr?.message?.includes('otherDocuments')) {
+        // Fix BSON type mismatch in collection directly and retry
+        await Vendor.collection.updateOne(
+          { _id: vendor._id },
+          { $set: { otherDocuments: { doc1: null, doc2: null, doc3: null, doc4: null } } }
+        );
+        await vendor.save();
+      } else {
+        throw saveErr;
+      }
+    }
+
+    // Perform post-save active/offline background sync if isActive was updated
+    if (isActive !== undefined) {
+      try {
+        const { ensureVendorOnlineIfAllowed } = require('../../services/vendorOfflineService');
+        if (vendor.isActive && ensureVendorOnlineIfAllowed) {
+          await ensureVendorOnlineIfAllowed(id);
+        }
+      } catch (syncErr) {
+        console.warn('Non-blocking vendor offline sync warning:', syncErr?.message || syncErr);
+      }
+    }
 
     res.status(200).json({
       success: true,
@@ -818,7 +1018,7 @@ const updateVendor = async (req, res) => {
     console.error('Update vendor error:', error);
     res.status(500).json({
       success: false,
-      message: 'Failed to update vendor'
+      message: error.message || 'Failed to update vendor'
     });
   }
 };

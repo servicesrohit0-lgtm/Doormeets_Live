@@ -55,13 +55,19 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
             {service.title ? service.title.charAt(0).toUpperCase() + service.title.slice(1).toLowerCase() : ''}
           </h3>
 
-          <div className="flex items-center gap-1 mt-0.5 md:mt-1.5 text-xs md:text-sm font-normal" style={{ color: 'var(--text-secondary)' }}>
-            <span className="flex items-center gap-0.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
-              <FiStar className="w-3 h-3 md:w-3.5 md:h-3.5" style={{ fill: 'var(--text-secondary)', color: 'var(--text-secondary)' }} />
-              {service.rating || 4.5}
-            </span>
-            <span>({service.reviews || '1.2k'} reviews)</span>
-          </div>
+          {/* Real admin-set rating/review count only — no "4.5 (1.2k reviews)" placeholder on a
+              service nobody has actually rated. */}
+          {(service.rating > 0 || service.reviews) && (
+            <div className="flex items-center gap-1 mt-0.5 md:mt-1.5 text-xs md:text-sm font-normal" style={{ color: 'var(--text-secondary)' }}>
+              {service.rating > 0 && (
+                <span className="flex items-center gap-0.5 font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <FiStar className="w-3 h-3 md:w-3.5 md:h-3.5" style={{ fill: 'var(--text-secondary)', color: 'var(--text-secondary)' }} />
+                  {service.rating}
+                </span>
+              )}
+              {service.reviews && <span>({service.reviews} reviews)</span>}
+            </div>
+          )}
 
           {(service.serviceType !== 'package_base' || !service.packages || service.packages.length === 0) && (
             <div className="mt-1.5 md:mt-2.5 flex items-baseline gap-1.5">
@@ -201,36 +207,50 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
           })()}
         </div>
 
-        {/* Absolute Add Button / Open Button centered at the bottom overlap */}
-        {(() => {
-          const hasVariants = Array.isArray(service.variants) && service.variants.length > 0;
-          const hasPackages = Array.isArray(service.packages) && service.packages.length > 0;
-          const hasSubItems = hasVariants || hasPackages;
+        {/* Absolute Add Button / Quantity controls centered at the bottom overlap */}
+        <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10">
+          {(() => {
+            const hasVariants = Array.isArray(service.variants) && service.variants.length > 0;
+            const hasPackages = Array.isArray(service.packages) && service.packages.length > 0;
+            const hasSubItems = hasVariants || hasPackages;
 
-          if (hasSubItems) {
-            // Service has variants or packages: Show "Add +" button that opens the service detail page
-            return (
-              <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10">
+            if (hasSubItems) {
+              // Service WITH variants or packages
+              if (quantity > 0) {
+                return (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpen?.(service);
+                    }}
+                    className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-emerald-600 dark:border-emerald-500 rounded-lg text-emerald-700 dark:text-emerald-400 font-bold text-xs md:text-sm shadow-md hover:bg-emerald-50 dark:hover:bg-zinc-800 active:scale-95 transition-all flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <span>Added</span>
+                    <span className="text-[10px] md:text-xs font-black">✓</span>
+                  </button>
+                );
+              }
+
+              return (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpen?.(service);
                   }}
-                  className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 rounded-lg text-slate-800 dark:text-white font-bold text-xs md:text-sm shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-0.5"
+                  className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 rounded-lg text-slate-800 dark:text-white font-bold text-xs md:text-sm shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-0.5 cursor-pointer"
                   style={{ color: '#B33A35' }}
                 >
                   <span>Add</span>
                   <span className="text-[10px] md:text-xs font-semibold">+</span>
                 </button>
-              </div>
-            );
-          }
+              );
+            }
 
-          // Service has NO variants and NO packages: Direct Add to Cart / Quantity controls
-          return (
-            <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-10">
-              {quantity > 0 ? (
+            // Service WITHOUT variants or packages: Show -,+ stepper when quantity > 0
+            if (quantity > 0) {
+              return (
                 <div 
                   onClick={(e) => e.stopPropagation()}
                   className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-violet-200 dark:border-zinc-700 rounded-lg text-slate-800 dark:text-white font-bold text-xs md:text-sm shadow-md flex items-center justify-between px-1.5"
@@ -242,10 +262,11 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
                       onDecrease?.(service);
                     }}
                     className="w-5 h-5 md:w-6 md:h-6 hover:bg-violet-100 dark:hover:bg-zinc-800 rounded-full flex items-center justify-center text-sm md:text-base cursor-pointer"
+                    style={{ color: '#B33A35' }}
                   >
                     -
                   </button>
-                  <span className="font-extrabold text-[11px] md:text-xs">{quantity}</span>
+                  <span className="font-extrabold text-[11px] md:text-xs text-slate-800 dark:text-white">{quantity}</span>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -253,27 +274,30 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
                       onIncrease?.(service);
                     }}
                     className="w-5 h-5 md:w-6 md:h-6 hover:bg-violet-100 dark:hover:bg-zinc-800 rounded-full flex items-center justify-center text-sm md:text-base cursor-pointer"
+                    style={{ color: '#B33A35' }}
                   >
                     +
                   </button>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAdd?.(service);
-                  }}
-                  className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 rounded-lg text-slate-800 dark:text-white font-bold text-xs md:text-sm shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-0.5 cursor-pointer"
-                  style={{ color: '#B33A35' }}
-                >
-                  <span>Add</span>
-                  <span className="text-[10px] md:text-xs font-semibold">+</span>
-                </button>
-              )}
-            </div>
-          );
-        })()}
+              );
+            }
+
+            return (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAdd?.(service);
+                }}
+                className="w-[72px] h-[28px] md:w-[84px] md:h-[32px] bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 rounded-lg text-slate-800 dark:text-white font-bold text-xs md:text-sm shadow-md hover:shadow-lg hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center gap-0.5 cursor-pointer"
+                style={{ color: '#B33A35' }}
+              >
+                <span>Add</span>
+                <span className="text-[10px] md:text-xs font-semibold">+</span>
+              </button>
+            );
+          })()}
+        </div>
       </div>
     </motion.article>
   );

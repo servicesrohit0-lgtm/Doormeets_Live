@@ -306,9 +306,12 @@ const getPublicSubCategories = async (req, res) => {
       targetCatIds = [...targetCatIds, ...category.mappedCategories.map(id => id.toString())];
     }
 
+    // Same tie-break as the admin listing (subCategoryController.getAllSubCategories) — must
+    // match exactly, or the admin's reorder screen and what users actually see would disagree
+    // whenever sortOrder ties (i.e. before anything has been manually reordered).
     const subCategories = await SubCategory.find({ categoryId: { $in: targetCatIds }, status: 'active' })
       .select('title slug iconUrl description')
-      .sort({ createdAt: -1 })
+      .sort({ sortOrder: 1, createdAt: 1 })
       .lean();
 
     res.status(200).json({
@@ -1148,9 +1151,9 @@ const getPublicServices = async (req, res) => {
       };
     });
 
-    // Fetch workflow data for multi_visit services
+    // Fetch workflow data for multi_visit + subscription services
     const multiVisitServiceIds = activeServices
-      .filter(s => s.serviceType === 'multi_visit')
+      .filter(s => s.serviceType === 'multi_visit' || s.serviceType === 'subscription_base')
       .map(s => s._id);
 
     let workflowMap = new Map();
@@ -2106,9 +2109,39 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         resolvedService.minimumMinutes = pricing.minimumMinutes;
         resolvedService.gstPercentage = pricing.gstPercentage || 18;
       } else {
-        resolvedService.basePrice = service.price || service.pricePerMinute || 0;
-        resolvedService.pricePerMinute = service.pricePerMinute || 0;
-        resolvedService.minimumMinutes = service.minimumMinutes || 30;
+        // A service actively managed via the Pricing Matrix (i.e. it has SOME PricingConfig
+        // rows, just none for the customer's own resolved zone) must not fall back to the
+        // Service document's flat legacy price field — that field predates zone pricing and is
+        // exactly what let this screen show, say, ₹99 while createBooking's own
+        // anyPricingForService/validPricingExists check (userBookingController.js) then rejected
+        // the same booking with "This service is not priced for your zone yet": the display and
+        // the actual booking check were consulting two different, disagreeing price sources.
+        // Only a service with NO Pricing Matrix rows at all still uses its flat price field —
+        // for that one it genuinely is the intended, zone-independent price. This mirrors the
+        // variant-pricing block below, which already filters out unpriced-for-zone variants
+        // instead of falling back to a legacy field.
+        // Base-level rows only (variantId: null) — matching the `pricing` lookup above. A
+        // service whose ONLY PricingConfig rows are variant-scoped (e.g. "With Casing" /
+        // "Without Casing", each independently priced) has no base price by design; it was
+        // wrongly caught here because .exists() matched those variant rows too, showing "not
+        // priced for your zone" even while the variant tiles below it displayed real prices for
+        // the same zone — the two blocks were disagreeing about whether this service is priced.
+        const anyPricingForService = await PricingConfig.exists({
+          serviceId,
+          isActive: { $ne: false },
+          $or: [{ variantId: null }, { variantId: { $exists: false } }]
+        });
+        if (anyPricingForService) {
+          resolvedService.basePrice = 0;
+          resolvedService.pricePerMinute = 0;
+          resolvedService.minimumMinutes = service.minimumMinutes || 30;
+          resolvedService.isPriceDisclosed = false;
+          resolvedService.notPricedForZone = true;
+        } else {
+          resolvedService.basePrice = service.price || service.pricePerMinute || 0;
+          resolvedService.pricePerMinute = service.pricePerMinute || 0;
+          resolvedService.minimumMinutes = service.minimumMinutes || 30;
+        }
       }
     }
 

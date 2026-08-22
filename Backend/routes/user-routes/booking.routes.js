@@ -14,6 +14,7 @@ const {
   getPastServices,
   getSlotAvailability
 } = require('../../controllers/bookingControllers/userBookingController');
+const { createBookingGroup } = require('../../controllers/bookingControllers/bookingGroupController');
 
 // Validation rules
 const createBookingValidation = [
@@ -24,6 +25,21 @@ const createBookingValidation = [
     }
     return true;
   }),
+  body('address.addressLine1').trim().notEmpty().withMessage('Address line 1 is required'),
+  body('address.city').trim().notEmpty().withMessage('City is required'),
+  body('address.state').trim().notEmpty().withMessage('State is required'),
+  body('address.pincode').trim().notEmpty().withMessage('Pincode is required'),
+  body('scheduledDate').isISO8601().withMessage('Valid scheduled date is required'),
+  body('scheduledTime').trim().notEmpty().withMessage('Scheduled time is required'),
+  body('timeSlot.start').trim().notEmpty().withMessage('Time slot start is required'),
+  body('timeSlot.end').trim().notEmpty().withMessage('Time slot end is required')
+];
+
+// Multi-category checkout. Same shape as createBookingValidation minus `serviceId`: the group
+// controller derives each booking's service from its own category bucket, so the client doesn't
+// send one top-level serviceId for a payload that spans several services.
+const createBookingGroupValidation = [
+  body('bookedItems').isArray({ min: 1 }).withMessage('At least one booked item is required'),
   body('address.addressLine1').trim().notEmpty().withMessage('Address line 1 is required'),
   body('address.city').trim().notEmpty().withMessage('City is required'),
   body('address.state').trim().notEmpty().withMessage('State is required'),
@@ -57,6 +73,8 @@ router.get('/past-services', authenticate, isUser, getPastServices);
 // Which slots on a given date still have a free professional (checkout slot picker).
 router.post('/slot-availability', authenticate, isUser, getSlotAvailability);
 router.post('/', authenticate, isUser, createBookingValidation, createBooking);
+// One checkout spanning several categories -> one booking per category, sharing a bookingGroupId.
+router.post('/group', authenticate, isUser, createBookingGroupValidation, createBookingGroup);
 router.get('/', authenticate, isUser, getUserBookings);
 router.get('/:id', authenticate, isUser, getBookingById);
 router.post('/:id/cancel', authenticate, isUser, cancelBookingValidation, cancelBooking);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiBell, FiVolume2, FiGlobe, FiInfo, FiLogOut, FiTrash2, FiMapPin } from 'react-icons/fi';
+import { FiBell, FiVolume2, FiGlobe, FiInfo, FiLogOut, FiTrash2, FiMapPin, FiCalendar } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { vendorAuthService, workerAuthService } from '../../../../services/authService';
@@ -168,6 +168,26 @@ const Settings = () => {
             </svg>
           </div>
         </div>
+
+        {localStorage.getItem('role') !== 'worker' && (
+          <div
+            className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
+            onClick={() => navigate('/vendor/offline-schedule')}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <FiCalendar className="w-4 h-4" style={{ color: themeColors.icon }} />
+                <div>
+                  <p className="font-bold text-gray-900 text-xs md:text-sm">Schedule offline time</p>
+                  <p className="text-[10px] text-gray-500 font-medium">Request future offline days or hours</p>
+                </div>
+              </div>
+              <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </div>
+          </div>
+        )}
 
         {/* Helpdesk & Support */}
         <div

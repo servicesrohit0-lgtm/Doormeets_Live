@@ -58,8 +58,8 @@ const PremiumBrandPage = () => {
       title: service.title,
       description: service.description || '',
       image: toAssetUrl(service.icon || service.image),
-      rating: service.rating || 4.8,
-      reviews: service.reviewCount || 120,
+      rating: service.rating || null,
+      reviews: service.reviewCount || null,
       price: service.discountPrice || service.basePrice || service.price || 0,
       originalPrice: service.basePrice || null,
       features: service.features || [],
@@ -99,8 +99,8 @@ const PremiumBrandPage = () => {
           title: service.title,
           description: service.description || '',
           image: toAssetUrl(service.icon || service.image),
-          rating: service.rating || 4.8,
-          reviews: service.reviewCount || 120,
+          rating: service.rating || null,
+          reviews: service.reviewCount || null,
           price: service.discountPrice || service.basePrice || service.price || 0,
           originalPrice: service.basePrice || null,
           features: service.features || [],
@@ -118,11 +118,13 @@ const PremiumBrandPage = () => {
         const ratingRes = await bookingService.getRatings({ brandId });
         const ratingList = ratingRes?.data || ratingRes?.reviews || ratingRes?.ratings || [];
         if (Array.isArray(ratingList) && ratingList.length) {
+          // Real submitted values only — never invent a 5-star rating or "Great service" text
+          // for a review that didn't actually carry one.
           setReviews(ratingList.map((item, index) => ({
             id: item.id || item._id || `review-${index}`,
             name: item.userName || item.user?.name || item.customerName || 'User',
-            rating: item.rating || 5,
-            comment: item.comment || item.review || item.message || 'Great service',
+            rating: item.rating || null,
+            comment: item.comment || item.review || item.message || '',
           })));
         }
       } catch (ratingError) {
@@ -326,7 +328,9 @@ const PremiumBrandPage = () => {
           <p className="mt-2 max-w-2xl text-xs md:text-sm" style={{ color: 'var(--text-secondary)' }}>{brand.description || brand.tagline || 'Premium service partner with trusted technicians and transparent pricing.'}</p>
           
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' }}><FiStar className="text-amber-300" /> {brand.rating || 4.8}</span>
+            {brand.rating > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' }}><FiStar className="text-amber-300" /> {brand.rating}</span>
+            )}
             <span className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' }}><FiClock /> 30-45 min</span>
             <span className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' }}><FiShield /> Verified</span>
           </div>
@@ -396,7 +400,9 @@ const PremiumBrandPage = () => {
               <div key={review.id} className="rounded-3xl border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)' }}>
                 <div className="flex items-center justify-between">
                   <div className="font-semibold" style={{ color: 'var(--text-primary)' }}>{review.name}</div>
-                  <span className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#F59E0B' }}><FiStar /> {review.rating}</span>
+                  {review.rating && (
+                    <span className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-bold" style={{ backgroundColor: 'rgba(245, 158, 11, 0.1)', color: '#F59E0B' }}><FiStar /> {review.rating}</span>
+                  )}
                 </div>
                 <p className="mt-3 text-sm leading-6" style={{ color: 'var(--text-secondary)' }}>{review.comment}</p>
               </div>

@@ -49,7 +49,12 @@ const VendorStub = {
 };
 const CategoryStub = { find: () => ({ select: async () => [] }) };
 const SubCategoryStub = {
-  findById: (id) => ({ select: () => ({ lean: async () => ({ title: `SubCat-${id}` }) }) })
+  findById: (id) => ({ select: () => ({ lean: async () => ({ title: `SubCat-${id}` }) }) }),
+  find: (query) => ({
+    select: () => ({
+      lean: async () => (query?._id?.$in || []).map(id => ({ _id: id, title: `SubCat-${id}` }))
+    })
+  })
 };
 const BrandStub = {
   find: () => ({ select: () => ({ lean: async () => [{ _id: 'brand1', title: 'Havells' }] }) })
@@ -76,12 +81,16 @@ const vendor = (o) => ({
   subCategories: [], brands: [], zoneId: null, zoneIds: [], ...o
 });
 
-const findFor = async ({ zone = ZONE_A, categoryId = ELECTRICIAN, subCategoryId = null, brandName = null }) =>
+const findFor = async ({
+  zone = ZONE_A, categoryId = ELECTRICIAN, subCategoryId = null,
+  requiredSubCategoryIds = null, brandName = null
+}) =>
   findQualifiedVendorIds({
     service: subCategoryId ? { subCategoryId } : {},
     category: { _id: categoryId, title: 'Electrician' },
     categoryTitle: 'Electrician',
     zone: { _id: zone },
+    requiredSubCategoryIds,
     brandName
   });
 
@@ -128,22 +137,57 @@ test('category matches whether stored on `service` or `categories`, by id or tit
   assert.deepStrictEqual(ids.sort(), ['byCategoriesId', 'byServiceId', 'byTitle', 'byTitleCasing'].sort());
 });
 
-test('BUG A: a vendor with the category but NO sub-categories still receives bookings', async () => {
-  // This was the live bug: sub-categories were a hard `$in` requirement, so a vendor who was
-  // assigned a category but never ticked any sub-category matched nothing at all.
+// ── Sub-category coverage ───────────────────────────────────────────────────────────────
+// A booking card carries every sub-service the customer picked out of one category, and the
+// vendor who receives it has to be able to do all of them. Unlike brand, an empty
+// vendor.subCategories is NOT read as "all" — sub-categories are auto-assigned at signup, so an
+// empty array means an admin explicitly cleared it.
+
+test('THE ASK: only a vendor assigned EVERY sub-category on the booking receives it', async () => {
+  vendorPool = [
+    vendor({ _id: 'coversAll', service: [ELECTRICIAN], subCategories: ['sub1', 'sub2', 'sub3'], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'coversSome', service: [ELECTRICIAN], subCategories: ['sub1'], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'coversNone', service: [ELECTRICIAN], subCategories: ['sub9'], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'coversExactly', service: [ELECTRICIAN], subCategories: ['sub1', 'sub2'], zoneIds: [ZONE_A] })
+  ];
+
+  const ids = await findFor({ requiredSubCategoryIds: ['sub1', 'sub2'] });
+  assert.deepStrictEqual(ids.sort(), ['coversAll', 'coversExactly'].sort());
+});
+
+test('a vendor with NO sub-categories assigned receives nothing', async () => {
   vendorPool = [
     vendor({ _id: 'noSubs', service: [ELECTRICIAN], subCategories: [], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'withSub', service: [ELECTRICIAN], subCategories: ['sub1'], zoneIds: [ZONE_A] })
+  ];
+
+  const ids = await findFor({ requiredSubCategoryIds: ['sub1'] });
+  assert.deepStrictEqual(ids, ['withSub']);
+});
+
+test('sub-categories match by id or by title, case-insensitively', async () => {
+  vendorPool = [
+    vendor({ _id: 'byId', service: [ELECTRICIAN], subCategories: ['sub1'], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'byTitle', service: [ELECTRICIAN], subCategories: ['SubCat-sub1'], zoneIds: [ZONE_A] }),
+    vendor({ _id: 'byCasing', service: [ELECTRICIAN], subCategories: ['subcat-sub1'], zoneIds: [ZONE_A] })
+  ];
+
+  const ids = await findFor({ requiredSubCategoryIds: ['sub1'] });
+  assert.deepStrictEqual(ids.sort(), ['byCasing', 'byId', 'byTitle'].sort());
+});
+
+test('a single-service booking still matches on the primary service sub-category', async () => {
+  // Older bookings (and callers holding only a Service) send no requiredSubCategoryIds.
+  vendorPool = [
     vendor({ _id: 'withSub', service: [ELECTRICIAN], subCategories: ['sub1'], zoneIds: [ZONE_A] }),
     vendor({ _id: 'otherSub', service: [ELECTRICIAN], subCategories: ['sub9'], zoneIds: [ZONE_A] })
   ];
 
   const ids = await findFor({ subCategoryId: 'sub1' });
-  assert.ok(ids.includes('noSubs'), 'unrestricted vendor must be eligible');
-  assert.ok(ids.includes('withSub'), 'explicitly matching vendor must be eligible');
-  assert.ok(!ids.includes('otherSub'), 'a vendor restricted to a DIFFERENT sub-category must not match');
+  assert.deepStrictEqual(ids, ['withSub']);
 });
 
-test('BUG A: the same rule applies to brands', async () => {
+test('brands stay unrestricted when the vendor has none ticked', async () => {
   vendorPool = [
     vendor({ _id: 'noBrands', service: [ELECTRICIAN], brands: [], zoneIds: [ZONE_A] }),
     vendor({ _id: 'havells', service: [ELECTRICIAN], brands: ['Havells'], zoneIds: [ZONE_A] }),

@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { BookingAlertModal } from '../bookings';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
+import { getWorkers } from '../../services/workerService';
 import { playAlertRing, stopAlertRing } from '../../../../utils/notificationSound';
 import { FiMapPin, FiClock } from 'react-icons/fi';
 import useAppNotifications from '../../../../hooks/useAppNotifications';
@@ -17,6 +18,28 @@ export default function GlobalBookingAlert() {
   const socket = useAppNotifications();
 
   const [maxSearchTime, setMaxSearchTime] = useState(1);
+  // "Assign" only makes sense when there's an active worker to assign the job TO — a vendor with
+  // no registered workers self-performs every job, so their incoming-request popup should offer
+  // only Accept/Reject. Checked once per session; a vendor adding their first worker mid-session
+  // will see Assign appear from their next incoming request.
+  const [hasActiveWorkers, setHasActiveWorkers] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await getWorkers();
+        const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
+        const activeCount = Array.isArray(list) ? list.filter((w) => w.isActive !== false).length : 0;
+        if (!cancelled) setHasActiveWorkers(activeCount > 0);
+      } catch {
+        // No workers endpoint access / request failed — default to no Assign option rather than
+        // risk offering it to a vendor who turns out to have nobody to assign to.
+        if (!cancelled) setHasActiveWorkers(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     // 1. Logic to sync with localStorage and Server (always polls now — see note below)
@@ -45,22 +68,34 @@ export default function GlobalBookingAlert() {
               const serverJobs = response.data
                 .filter(b => {
                   const status = b.status?.toLowerCase();
-                  const isRelevant = status === 'searching' || status === 'requested';
-                  const isMine = !b.vendorId || String(b.vendorId?._id || b.vendorId) === vId;
-                  return isRelevant && isMine;
+                  if (status !== 'searching' && status !== 'requested') return false;
+                  if (b.vendorId && String(b.vendorId?._id || b.vendorId) === vId) return true;
+                  const inNotified = Array.isArray(b.notifiedVendors)
+                    && b.notifiedVendors.some(id => String(id) === vId);
+                  const inPotential = Array.isArray(b.potentialVendors)
+                    && b.potentialVendors.some(pv => String(pv.vendorId?._id || pv.vendorId) === vId);
+                  return inNotified || inPotential;
                 })
                 .map(b => ({
                   ...b,
                   id: b._id || b.id,
                   serviceType: b.serviceName || b.serviceId?.title,
                   customerName: b.userId?.name || 'Customer',
-                  assignedByAdmin: b.assignedByAdmin || false
+                  assignedByAdmin: b.assignedByAdmin || false,
+                  expiresAt: b.expiresAt,
+                  createdAt: b.createdAt
                 }));
 
               const existingIds = new Set(pendingJobs.map(j => String(j.id || j._id)));
               let updated = false;
               serverJobs.forEach(sj => {
-                if (!existingIds.has(String(sj.id))) {
+                // A booking this vendor already declined stays 'searching' on the server —
+                // correctly, so it can still reach other vendors — but that meant this same
+                // poll kept re-adding it straight back into THIS vendor's own popup every 5s,
+                // since declining only cleared it from pendingJobs, which this loop is the one
+                // repopulating. ignoredBookingIds is the vendor's own explicit "I'm done with
+                // this one" list (set in handleRemoveBooking) and must be checked here too.
+                if (!existingIds.has(String(sj.id)) && !ignoredBookingIds.current.has(String(sj.id))) {
                   pendingJobs.unshift(sj);
                   updated = true;
                 }
@@ -71,7 +106,9 @@ export default function GlobalBookingAlert() {
         }
 
         const validJobs = pendingJobs.filter(job => {
-          return (now - (job.assignedAt || now)) < (maxSearchTime * 60 * 1000);
+          if (job.expiresAt) return new Date(job.expiresAt).getTime() > now;
+          const started = new Date(job.createdAt || job.assignedAt || now).getTime();
+          return (now - started) < (maxSearchTime * 60 * 1000);
         });
 
         setActiveAlertBookings(validJobs);
@@ -124,9 +161,7 @@ export default function GlobalBookingAlert() {
     // 3. Heartbeat: Periodic sync (with tab visibility check to save network and CPU). 5s keeps
     // the worst-case detection latency for a missed socket event well inside the 60s wave window.
     const heartbeat = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        syncAlerts();
-      }
+      syncAlerts();
     }, 5000);
 
     // Listen for custom dashboard events from SocketContext
@@ -269,7 +304,10 @@ export default function GlobalBookingAlert() {
               toast.error(e.response?.data?.message || 'Failed to claim job');
             }
           }}
-          onAssign={async (id) => {
+          // Undefined (not just a no-op) when the vendor has nobody to assign to — BookingAlertModal
+          // only renders the Assign button at all when this prop is present, so a vendor with no
+          // active workers gets the plain Accept/Reject popup this request calls for.
+          onAssign={!hasActiveWorkers ? undefined : async (id) => {
             try {
               await acceptBooking(id);
 
@@ -471,7 +509,7 @@ export default function GlobalBookingAlert() {
                 onClick={async () => {
                   try {
                     const api = (await import('../../../../services/api')).default;
-                    await api.post(`/vendor/bookings/${reschedule.bookingId}/reschedule/accept`);
+                    await api.post(`/vendors/bookings/${reschedule.bookingId}/reschedule/accept`);
                     toast.success('Reschedule accepted!');
                     setActiveRescheduleAlerts(prev => prev.filter(a => String(a.bookingId) !== String(reschedule.bookingId)));
                     window.dispatchEvent(new Event('vendorJobsUpdated'));
@@ -487,7 +525,7 @@ export default function GlobalBookingAlert() {
                 onClick={async () => {
                   try {
                     const api = (await import('../../../../services/api')).default;
-                    await api.post(`/vendor/bookings/${reschedule.bookingId}/reschedule/reject`);
+                    await api.post(`/vendors/bookings/${reschedule.bookingId}/reschedule/reject`);
                     toast.success('Reschedule rejected. Job unassigned.');
                     setActiveRescheduleAlerts(prev => prev.filter(a => String(a.bookingId) !== String(reschedule.bookingId)));
                     window.dispatchEvent(new Event('vendorJobsUpdated'));

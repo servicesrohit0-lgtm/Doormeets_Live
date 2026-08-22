@@ -205,7 +205,14 @@ const documentBody = ({ customer, supplier, item, split, ratePercent, discount }
   <table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-top:16px;">
     <tr>
       <td style="width:44%;vertical-align:top;padding:13px 12px 0 12px;">
-        <div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}</div>
+        ${Array.isArray(item.items) && item.items.length > 0
+          ? item.items.map((it) => `
+            <div style="margin-bottom:7px;">
+              <div style="font-size:9.5px;font-weight:700;color:#111;line-height:1.35;">
+                ${escapeHtml(it.title)}${Number(it.quantity) > 1 ? ` <span style="font-weight:400;color:#666;">&times;${Number(it.quantity)}</span>` : ''}
+              </div>
+            </div>`).join('')
+          : `<div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}</div>`}
         <div style="font-size:9px;color:#555;margin-top:4px;">SAC: ${escapeHtml(item.sac)}</div>
       </td>
       <td style="width:56%;vertical-align:top;padding-right:12px;">
@@ -328,21 +335,50 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
   const customerBase = {
     name: booking.userId?.name || 'Customer',
     address: addressLine,
-    date: new Date(booking.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+    // "16 May, 2026" — the reference invoice separates the year with a comma, which no
+    // en-IN locale pattern produces, so it is assembled explicitly.
+    date: (() => {
+      const d = new Date(booking.createdAt);
+      if (Number.isNaN(d.getTime())) return '';
+      return `${d.getDate()} ${d.toLocaleDateString('en-IN', { month: 'long' })}, ${d.getFullYear()}`;
+    })(),
     state: placeOfSupply,
     placeOfSupply,
     gstin: booking.userGstNumber || ''
   };
 
   const companyName = companyDetails.companyName || 'Doormeets';
+  // Admins routinely type the city into the free-text address line as well as the City field,
+  // which printed "…, Gondia" then "Gondia, Maharashtra, 441614" right underneath. Drop the
+  // repeat rather than making them re-key the address.
+  const companyCity = companyDetails.companyCity || '';
+  const addressLineHasCity = companyCity
+    && new RegExp(`${companyCity.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i').test(String(companyDetails.companyAddress || '').trim());
   const companyAddressLines = [
     companyDetails.companyAddress,
-    [companyDetails.companyCity, companyDetails.companyState, companyDetails.companyPincode].filter(Boolean).join(', ')
+    [addressLineHasCity ? '' : companyCity, companyDetails.companyState, companyDetails.companyPincode]
+      .filter(Boolean).join(', ')
   ].filter(Boolean);
 
   const serviceName = booking.serviceName || 'Service';
+  // Every distinct service/part the customer actually booked, so the invoice reads as an
+  // itemised bill rather than one generic "Service Charges" line — the tax lines below stay
+  // aggregate (GST is computed on the whole taxable value, not per line), only the item list
+  // itself is broken out.
+  const bookedItemsList = Array.isArray(booking.bookedItems)
+    ? booking.bookedItems
+      .map((it) => ({ title: it.card?.title || it.title || it.serviceName, quantity: Number(it.quantity) || 1 }))
+      .filter((it) => it.title)
+    : [];
+  // Every label and code below is admin-managed (Settings → Billing & Company Details). A
+  // category may override the SAC when its supply is classified differently.
   const platformSac = String(booking.categoryId?.platformSacCode || companyDetails.platformSacCode || '999799').trim();
   const partnerSac = String(booking.categoryId?.sacCode || companyDetails.sacCode || '998539').trim();
+  const platformItemTitle = companyDetails.invoiceTitle || 'Convenience and Platform Fee';
+  const partnerItemTitle = companyDetails.partnerInvoiceTitle || 'Service Charges';
+  const platformInvoiceNo = `${companyDetails.invoicePrefix || 'INV'}${booking.bookingNumber || ''}`;
+  const partnerInvoiceNo = `${companyDetails.partnerInvoicePrefix || 'PIM'}${booking.bookingNumber || ''}`;
+  const logoSrc = companyDetails.companyLogo || '/doormeets-logo.png';
 
   const html = `
   <div style="font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;box-sizing:border-box;">
@@ -353,7 +389,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
         <table style="width:100%;border-collapse:collapse;margin-bottom:26px;">
           <tr>
             <td style="vertical-align:top;width:60%;">
-              <img src="/doormeets-logo.png" alt="${escapeHtml(companyName)}" style="height:30px;display:block;margin-bottom:12px;" />
+              <img src="${logoSrc}" alt="${escapeHtml(companyName)}" style="height:30px;display:block;margin-bottom:12px;" />
               <div style="font-size:8px;color:#333;line-height:1.65;">
                 <div>${escapeHtml(companyName)}</div>
                 ${companyDetails.companyAddress ? '<div>Registered Office</div>' : ''}
@@ -371,14 +407,14 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
         </table>
 
         ${documentBody({
-          customer: { ...customerBase, invoiceNumber: `UCIC${booking.bookingNumber || ''}` },
+          customer: { ...customerBase, invoiceNumber: platformInvoiceNo },
           supplier: {
             gstin: companyDetails.companyGSTIN || '',
             name: companyName,
             address: companyAddressLines.join(', '),
             state: `${companyState} ${companyStateCode}`.trim()
           },
-          item: { title: `Convenience and Platform Fee - ${serviceName}`, sac: platformSac },
+          item: { title: `${platformItemTitle} - ${serviceName}`, sac: platformSac, items: bookedItemsList },
           split: platformSplit,
           ratePercent: platformRate,
           discount: platformDiscount
@@ -396,7 +432,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
         <table style="width:100%;border-collapse:collapse;margin-bottom:26px;">
           <tr>
             <td style="vertical-align:top;width:52%;">
-              <img src="/doormeets-logo.png" alt="${escapeHtml(companyName)}" style="height:30px;display:block;margin-bottom:12px;" />
+              <img src="${logoSrc}" alt="${escapeHtml(companyName)}" style="height:30px;display:block;margin-bottom:12px;" />
               <div style="font-size:8px;color:#333;line-height:1.65;">
                 ${companyAddressLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}
                 ${companyDetails.companyGSTIN ? `<div>GSTIN: ${escapeHtml(companyDetails.companyGSTIN)}</div>` : ''}
@@ -411,7 +447,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
         </table>
 
         ${documentBody({
-          customer: { ...customerBase, invoiceNumber: `PIM${booking.bookingNumber || ''}` },
+          customer: { ...customerBase, invoiceNumber: partnerInvoiceNo },
           supplier: {
             gstin: vendor.gstin || vendor.businessGst || '',
             name: vendor.businessName || vendor.name || 'Service Partner',
@@ -420,7 +456,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
               || 'India',
             state: `${vendorState} ${vendorStateCode}`.trim()
           },
-          item: { title: `Service Charges - ${serviceName}`, sac: partnerSac },
+          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac, items: bookedItemsList },
           split: partnerSplit,
           ratePercent: partnerRate,
           discount: 0

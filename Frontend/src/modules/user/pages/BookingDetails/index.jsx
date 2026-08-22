@@ -35,6 +35,7 @@ import {
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
+import VisitSchedulePanel from '../../../../components/common/VisitSchedulePanel';
 import RatingModal from '../../components/booking/RatingModal';
 import PaymentVerificationModal from '../../components/booking/PaymentVerificationModal';
 import { ConfirmDialog } from '../../../../components/common';
@@ -169,8 +170,16 @@ const BookingDetails = () => {
             companyWebsite: settings.companyWebsite || '',
             vendorCgstPercentage: settings.vendorCgstPercentage || 2.5,
             vendorSgstPercentage: settings.vendorSgstPercentage || 2.5,
+            // Admin → Settings → Financial Configuration labels this "Platform GST (%)"; it is
+            // stored as serviceGstPercentage. The invoice must follow it rather than assume 18.
+            platformGstPercentage: settings.serviceGstPercentage ?? 18,
             sacCode: (settings.sacCode !== undefined && settings.sacCode !== null) ? settings.sacCode : '998599',
-            invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee'
+            platformSacCode: settings.platformSacCode || '999799',
+            invoicePrefix: settings.invoicePrefix || 'INV',
+            partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PIM',
+            invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
+            partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
+            companyLogo: settings.companyLogo || ''
           });
         }
       } catch (error) {
@@ -185,15 +194,17 @@ const BookingDetails = () => {
   }, []);
 
   // Function to load booking
-  const loadBooking = async () => {
+  // `silent` is what the 5s background poll below always passes — a poll refreshing data the
+  // customer is actively reading must never flip the page back into its loading/skeleton state,
+  // which is what was unmounting and remounting the whole page (the visible "blink") and
+  // resetting scroll to the top every few seconds.
+  const loadBooking = async (silent = false) => {
     try {
       const cacheKey = `user:booking:${id}`;
-      // Only show skeleton if there's absolutely no cached data (stale included)
       const hasAnyCached = apiCache.getStale(cacheKey);
-      if (!hasAnyCached) {
+      if (!silent && !hasAnyCached) {
         setLoading(true);
       }
-      // Don't set loading true on refresh to avoid flicker
       const response = await bookingService.getById(id);
       if (response.success) {
         const data = { ...response.data };
@@ -202,16 +213,19 @@ const BookingDetails = () => {
           if (!data.tax) data.tax = (data.basePrice || 0) * 0.18;
           if (!data.visitingCharges && !data.visitationFee) data.visitingCharges = 49;
         }
-        setBooking(data);
-      } else {
+        // Skip the state update entirely when a background poll's response is byte-for-byte the
+        // same as what's already on screen — a fresh object reference every 5 seconds was
+        // enough on its own to trigger downstream re-renders even with nothing to show for it.
+        setBooking((prev) => (prev && JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
+      } else if (!silent) {
         toast.error(response.message || 'Booking not found');
         navigate('/user/my-bookings', { replace: true });
       }
     } catch (error) {
       // Failed to load booking details
-      // toast.error('Failed to load booking details'); 
+      // toast.error('Failed to load booking details');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -242,7 +256,16 @@ const BookingDetails = () => {
   useEffect(() => {
     if (!booking) return;
 
-    const isPaymentDone = booking.paymentStatus === 'success' || booking.cashCollected === true;
+    // Only checking paymentStatus === 'success' missed every other terminal-paid state the
+    // backend actually writes (collected_by_vendor, completed, plan_covered) and any booking
+    // whose overall status is already closed (completed/cancelled/rejected) — a fully-settled
+    // past booking with, say, paymentStatus: 'collected_by_vendor' and a leftover
+    // customerConfirmationOTP from its original payment flow would fail this check and pop the
+    // verification modal back open the next time the customer happened to open that old booking.
+    const isPaymentDone =
+      ['success', 'completed', 'collected_by_vendor', 'plan_covered'].includes(booking.paymentStatus) ||
+      booking.cashCollected === true ||
+      ['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
 
     // Track the latest OTP to detect a fresh payment request from the vendor
     const lastSeenOtp = sessionStorage.getItem(`last_seen_otp_${booking._id}`);
@@ -251,7 +274,7 @@ const BookingDetails = () => {
     // We also show if it was never shown and we have a pending payment request
     const hasShown = sessionStorage.getItem(`payment_modal_shown_${booking._id}`);
 
-    if (!isPaymentDone && (hasNewOtpRequest || (!hasShown && (booking.customerConfirmationOTP || booking.qrPaymentInitiated)))) {
+    if (!booking.adminNoOtp && !isPaymentDone && (hasNewOtpRequest || (!hasShown && (booking.customerConfirmationOTP || booking.qrPaymentInitiated)))) {
       setShowPaymentModal(true);
       sessionStorage.setItem(`payment_modal_shown_${booking._id}`, 'true');
       if (booking.customerConfirmationOTP) {
@@ -288,9 +311,10 @@ const BookingDetails = () => {
             return newData;
           });
 
-          // Fetch full data to ensure consistency
+          // Fetch full data to ensure consistency — silent, since this fires from a server-pushed
+          // socket event while the customer is reading the page, not something they asked for.
           apiCache.invalidate(`user:booking:${id}`);
-          loadBooking();
+          loadBooking(true);
 
           if (data.message) {
             toast(data.message, { icon: '🔔' });
@@ -302,8 +326,8 @@ const BookingDetails = () => {
       const handlePaymentRequired = (data) => {
         if (data.bookingId === id) {
           toast.success(data.message || 'Vendor accepted! Please pay to confirm.', { icon: '💳', duration: 5000 });
-          // Reload booking to get latest status
-          loadBooking();
+          // Reload booking to get latest status — silent, same reasoning as handleUpdate above.
+          loadBooking(true);
           // Auto-trigger online payment after short delay (to ensure booking state is loaded)
           setTimeout(() => {
             handleOnlinePayment();
@@ -328,11 +352,17 @@ const BookingDetails = () => {
     if (!id || !booking) return;
     const isCompletedOrCancelled = ['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
     
-    // Poll every 5 seconds if booking is active
+    // Poll every 5 seconds if booking is active. Silent, and — critically — no cache
+    // invalidation: invalidating here defeated getById's own stale-while-revalidate short
+    // circuit, forcing a real network round-trip (and a fresh response object) on every single
+    // tick even when nothing had changed server-side. loadBooking's equality guard only skips
+    // the re-render when the *response* is unchanged, so a network call that returns a
+    // functionally-identical but not always byte-identical payload (or just churns through the
+    // loading branch on every invalidated fetch) was still enough to blink the page every few
+    // seconds. Leaving the cache alone lets a poll tick mostly return the untouched stale object.
     const pollInterval = setInterval(() => {
       if (!document.hidden) {
-        apiCache.invalidate(`user:booking:${id}`);
-        loadBooking();
+        loadBooking(true);
       }
     }, isCompletedOrCancelled ? 15000 : 5000);
 
@@ -401,6 +431,7 @@ const BookingDetails = () => {
       case 'visited': return 'Agent Arrived';
       case 'in_progress': return 'In Progress';
       case 'work_done': return 'Work Done'; // Payment Pending
+      case 'awaiting_next_visit': return 'Next Visit Scheduled';
       case 'completed': return 'Completed';
       case 'cancelled': return 'Cancelled';
       case 'requested':
@@ -432,6 +463,7 @@ const BookingDetails = () => {
           const response = await bookingService.cancel(booking._id || booking.id, 'Cancelled by user');
           if (response.success) {
             toast.success('Booking cancelled successfully');
+            apiCache.invalidate(`user:booking:${id}`);
             loadBooking();
           } else {
             toast.error(response.message || 'Failed to cancel booking');
@@ -466,8 +498,18 @@ const BookingDetails = () => {
           toast.dismiss();
 
           if (verifyResponse.success) {
+            // Payment success and booking/service completion are two different states — a hard
+            // page reload here briefly showed whatever the page's initial-load UI happens to be
+            // (e.g. "Finding Expert") stacked under the "Payment Successful" toast until the
+            // fresh page caught up. Refetching in place shows the real current booking status
+            // immediately, with no reload flash and no scroll reset.
             toast.success('Payment successful!');
-            window.location.reload();
+            // Without invalidating first, getById's stale-while-revalidate cache (up to 15s TTL)
+            // hands back the pre-payment booking — paymentMethod/paymentStatus stayed showing
+            // "Cash"/pending right after a successful online payment until the cache happened
+            // to expire on its own.
+            apiCache.invalidate(`user:booking:${id}`);
+            loadBooking();
           } else {
             toast.error('Payment verification failed');
           }
@@ -517,6 +559,7 @@ const BookingDetails = () => {
 
           if (verifyResponse.success) {
             toast.success('Payment successful!');
+            apiCache.invalidate(`user:booking:${id}`);
             loadBooking();
           } else {
             toast.error('Payment verification failed');
@@ -556,6 +599,7 @@ const BookingDetails = () => {
       if (response.success) {
         toast.success('Payment method selected!');
         setShowPaymentModal(false);
+        apiCache.invalidate(`user:booking:${id}`);
         loadBooking();
       } else {
         toast.error(response.message || 'Failed to confirm booking');
@@ -573,6 +617,10 @@ const BookingDetails = () => {
       if (response.success) {
         toast.success('Thank you for your feedback!');
         setShowRatingModal(false);
+        // getById is stale-while-revalidate — without invalidating first, a still-fresh cache
+        // entry (up to 15s old) makes loadBooking() hand back the pre-review booking, so the
+        // "Write a Review" button kept showing until the cache happened to expire.
+        apiCache.invalidate(`user:booking:${id}`);
         loadBooking();
       } else {
         toast.error(response.message || 'Failed to submit review');
@@ -581,6 +629,7 @@ const BookingDetails = () => {
       if (error?.response?.data?.message === 'Booking already reviewed') {
         toast.success('Your feedback was already recorded!');
         setShowRatingModal(false);
+        apiCache.invalidate(`user:booking:${id}`);
         loadBooking();
       } else {
         toast.error('Failed to submit review');
@@ -746,7 +795,10 @@ const BookingDetails = () => {
               <div className="flex-1">
                 <h1 className="text-xl font-semibold text-dark-text tracking-tight">Booking Details</h1>
                 <p className="text-[10px] text-secondary-text font-semibold uppercase tracking-widest mt-0.5">
-                  ID: <span className="font-mono">{booking.bookingNumber || booking._id?.slice(-8).toUpperCase()}</span>
+                  {/* shortReference (e.g. "DM-8F42K") is the easy-to-read-aloud support reference
+                      — bookingNumber is the long unique ID underneath, still shown as a fallback
+                      for bookings created before shortReference existed. */}
+                  ID: <span className="font-mono">{booking.shortReference || booking.bookingNumber || booking._id?.slice(-8).toUpperCase()}</span>
                 </p>
               </div>
             </div>
@@ -795,6 +847,8 @@ const BookingDetails = () => {
                 </div>
               </div>
             )}
+
+            <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
 
             {/* Status Badge */}
             <div className="flex items-center justify-center">
@@ -949,11 +1003,25 @@ const BookingDetails = () => {
                     );
                   })()}
                 </div>
+
+                {/* Instant booking arrival promise — mirrors the banner on BookingConfirmation,
+                    reading the same booking.timeSlot.end value reserved at checkout so the
+                    promise stays consistent everywhere it's shown. Hidden once the professional
+                    has actually reached/started, since "arrives within" no longer applies. */}
+                {booking.bookingType === 'instant' && booking.timeSlot?.end &&
+                  !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
+                    <div className="mx-3.5 md:mx-5 mb-3.5 md:mb-4 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
+                      <span className="text-yellow-500 text-sm">⚡</span>
+                      <p className="text-xs font-semibold text-yellow-700">
+                        Arrives within {booking.timeSlot.end}
+                      </p>
+                    </div>
+                )}
               </div>
             )}
 
             {/* Arrival OTP Card - Show during early stages until verified (Highly Compact & Non-Colorful) */}
-            {(booking.arrivalOTP || booking.visitOtp) && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
+            {(booking.arrivalOTP || booking.visitOtp) && !booking.adminNoOtp && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
               <div className="relative overflow-hidden rounded-md border border-gray-100 bg-white p-4 mb-4 shadow-sm">
                 <div className="flex flex-col items-center">
                   <div className="flex items-center gap-2.5 w-full mb-3">
@@ -1099,7 +1167,7 @@ const BookingDetails = () => {
                       <FiChevronRight className="w-3.5 h-3.5" />
                     </button>
 
-                    {booking.customerConfirmationOTP && booking.status?.toLowerCase() === 'work_done' && (
+                    {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
                       <div className="flex flex-col items-center mb-2.5">
                         <p className="text-[9px] font-bold text-secondary-text uppercase tracking-widest mb-1.5">Verification Code</p>
                         <div className="flex justify-center gap-1.5">
@@ -1132,7 +1200,15 @@ const BookingDetails = () => {
                         ? (
                           booking.paymentMethod === 'plan_benefit'
                             ? <p className="font-semibold">Covered by your Membership Plan</p>
-                            : <p className="font-semibold">Booking completed successfully. Thank you for choosing us!</p>
+                            // paymentStatus flips to 'success' the moment payment clears — for an
+                            // upfront/confirmation payment that's often long before the job itself
+                            // is done, so this used to claim "Booking completed" while the booking
+                            // was still sitting at 'confirmed'/'assigned'/etc. Only say the booking
+                            // is complete when it actually is; otherwise this is just a payment
+                            // receipt.
+                            : booking.status?.toLowerCase() === 'completed'
+                              ? <p className="font-semibold">Booking completed successfully. Thank you for choosing us!</p>
+                              : <p className="font-semibold">Your payment has been received successfully.</p>
                         )
                         : <p className="font-semibold">Total Amount: <span className="text-xs font-bold text-brand ml-1">₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}</span></p>
                       }
@@ -1238,7 +1314,16 @@ const BookingDetails = () => {
                       </div>
                       <div>
                         <p className="text-[10px] font-semibold text-secondary-text uppercase tracking-widest">Service Category</p>
-                        <p className="text-sm font-semibold text-dark-text">{booking.serviceCategory || booking.serviceName || 'Service'}</p>
+                        <p className="text-sm font-semibold text-dark-text">
+                          {/* booking.serviceCategory is always just one category (it also drives
+                              vendor zone-dispatch matching, so it can't be widened) — for a
+                              multi-category booking (e.g. Electrician + Plumber items in one
+                              cart) it only ever named the first one. allServiceCategories has
+                              the full, distinct list computed from bookedItems. */}
+                          {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
+                            ? booking.allServiceCategories.join(' + ')
+                            : (booking.serviceCategory || booking.serviceName || 'Service')}
+                        </p>
                       </div>
                     </div>
 
@@ -1268,19 +1353,39 @@ const BookingDetails = () => {
                     {booking.bookedItems && booking.bookedItems.length > 0 && (
                       <div className="pt-3 border-t border-dashed border-border-color space-y-2">
                         <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Services Booked</p>
-                        {booking.bookedItems.map((item, idx) => (
-                          <div key={idx} className="flex justify-between items-start bg-light-bg rounded-xl p-3">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-teal-600 bg-teal-500/10 px-1.5 py-0.5 rounded border border-teal-500/20">×{item.quantity}</span>
-                                <span className="text-sm font-semibold text-dark-text truncate">{item.card?.title || 'Service'}</span>
+                        {booking.bookedItems.map((item, idx) => {
+                          const itemVariants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                          return (
+                            <div key={idx} className="flex justify-between items-start bg-light-bg rounded-xl p-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-teal-600 bg-teal-500/10 px-1.5 py-0.5 rounded border border-teal-500/20">×{item.quantity}</span>
+                                  <span className="text-sm font-semibold text-dark-text truncate">{item.card?.title || 'Service'}</span>
+                                </div>
+                                {/* For a customized/variant selection (e.g. "Inverter Installation
+                                    - Customized Items"), card.subtitle is just the parent
+                                    service's generic description — it never mentions which
+                                    specific option (e.g. "Double Battery") the customer actually
+                                    picked. That's on selectedVariants, which this card never read. */}
+                                {itemVariants.length > 0 ? (
+                                  <div className="mt-1 ml-8 space-y-0.5">
+                                    {itemVariants.map((v, vi) => (
+                                      <div key={vi} className="flex items-center gap-1.5 text-xs text-secondary-text">
+                                        <span className="w-1 h-1 rounded-full bg-teal-500 shrink-0" />
+                                        <span className="truncate">{v.title || 'Selected option'}</span>
+                                        {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  item.card?.subtitle && <p className="text-xs text-secondary-text mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>
+                                )}
+                                {item.card?.duration && <p className="text-xs text-secondary-text mt-0.5 ml-8">⏱ {item.card.duration}</p>}
                               </div>
-                              {item.card?.subtitle && <p className="text-xs text-secondary-text mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>}
-                              {item.card?.duration && <p className="text-xs text-secondary-text mt-0.5 ml-8">⏱ {item.card.duration}</p>}
+                              <span className="text-sm font-bold text-dark-text ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
                             </div>
-                            <span className="text-sm font-bold text-dark-text ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
 
@@ -1428,7 +1533,9 @@ const BookingDetails = () => {
 
                                 {(originalGST + extraServiceGST) > 0 && (
                                   <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
-                                    <span>GST (18%)</span>
+                                    {/* Approved customer-facing billing format — the actual GST
+                                        calculation underneath is unchanged, this is a label only. */}
+                                    <span>Taxes & Platform Charges</span>
                                     <span className="font-mono">₹{(originalGST + extraServiceGST).toFixed(2)}</span>
                                   </div>
                                 )}
@@ -1473,7 +1580,7 @@ const BookingDetails = () => {
 
                                   {partsGST > 0 && (
                                     <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
-                                      <span>GST (18%)</span>
+                                      <span>Taxes & Platform Charges</span>
                                       <span className="font-mono">₹{partsGST.toFixed(2)}</span>
                                     </div>
                                   )}
@@ -1774,36 +1881,6 @@ const BookingDetails = () => {
             />
           </div>
 
-          {/* RIGHT COLUMN: Summary and Actions (Sidebar) */}
-          {((booking.paymentStatus === 'pending' && booking.status !== 'cancelled') || (['confirmed', 'assigned'].includes(booking.status?.toLowerCase()) && booking.bookingType === 'scheduled')) && (
-            <div className="lg:sticky lg:top-24 space-y-3 md:space-y-6">
-              {/* Booking Actions Sidebar panel */}
-              <div className="bg-card-bg rounded-md p-3 md:p-5 border border-border-color shadow-xs md:shadow-sm space-y-2.5 md:space-y-4">
-                <h3 className="text-[10px] md:text-sm font-bold uppercase tracking-wider text-secondary-text">Booking Actions</h3>
-
-                {/* Payment Action */}
-                {booking.paymentStatus === 'pending' && booking.status !== 'cancelled' && (
-                  <button
-                    onClick={() => setShowPaymentModal(true)}
-                    disabled={paying}
-                    className="w-full py-2 md:py-3 bg-[#B33A35] text-white text-[10px] md:text-xs font-bold uppercase tracking-wider md:tracking-widest rounded-md hover:bg-[#9E2E2A] transition-all active:scale-[0.98]"
-                  >
-                    {paying ? 'Processing...' : (booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0) ? `⚡ Pay COD Advance (₹${booking.codAdvanceAmount})` : '⚡ Pay Booking Bill'}
-                  </button>
-                )}
-
-                {/* Reschedule Option (Hidden for instant bookings) */}
-                {['confirmed', 'assigned'].includes(booking.status?.toLowerCase()) && booking.bookingType === 'scheduled' && (
-                  <button
-                    onClick={() => navigate(`/user/reschedule-booking/${booking._id || booking.id}`)}
-                    className="w-full py-2 md:py-3 border border-border-color text-dark-text hover:bg-divider text-[10px] md:text-xs font-bold uppercase tracking-wider md:tracking-widest rounded-md transition-all active:scale-[0.98]"
-                  >
-                    Reschedule Slot
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </main>
 
         {/* Rating Modal */}
@@ -1913,10 +1990,12 @@ const BidsList = ({ bookingId, onAccept }) => {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-0.5">
               <h4 className="font-black text-dark-text truncate">{bid.vendorId?.businessName || bid.vendorId?.name}</h4>
-              <div className="flex items-center gap-0.5 text-xs font-black text-yellow-500 bg-yellow-500/10 px-1.5 py-0.5 rounded-md border border-yellow-500/20">
-                <FiStar className="w-2.5 h-2.5 fill-current" />
-                <span>{bid.vendorId?.rating || '4.5'}</span>
-              </div>
+              {bid.vendorId?.rating > 0 && (
+                <div className="flex items-center gap-0.5 text-xs font-black text-yellow-500 bg-yellow-500/10 px-1.5 py-0.5 rounded-md border border-yellow-500/20">
+                  <FiStar className="w-2.5 h-2.5 fill-current" />
+                  <span>{bid.vendorId.rating}</span>
+                </div>
+              )}
             </div>
             {bid.note && <p className="text-[10px] text-secondary-text font-medium truncate mb-2">"{bid.note}"</p>}
             <div className="flex items-center gap-2">

@@ -105,7 +105,63 @@ const createBooking = async (req, res) => {
 
     // 2. Fetch Category if exists
     const categoryId = service.categoryId || service.categoryIds?.[0];
-    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance').lean() : null;
+    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge').lean() : null;
+
+    // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
+    //
+    // A booking is one category's worth of work: checkout sends one card (one category) at a
+    // time, so a payload spanning two categories is a client bug and is rejected rather than
+    // silently dispatched to a vendor who only covers the first one.
+    //
+    // The sub-categories collected here become the booking's requiredSubCategoryIds — the vendor
+    // who receives it must be assigned all of them (see vendorMatchService.buildSubCategoryCondition).
+    // Resolved from the Service documents, never from the client, so a tampered or stale cart
+    // payload cannot widen the vendor pool.
+    let requiredSubCategoryIds = [];
+    let lineServiceMeta = [];
+    const lineServiceIds = Array.isArray(bookedItems)
+      ? Array.from(new Set(
+          bookedItems
+            .map((item) => {
+              const raw = item.serviceId;
+              if (!raw) return null;
+              return typeof raw === 'object' ? (raw._id || raw.id) : raw;
+            })
+            .filter(Boolean)
+            .map(String)
+        ))
+      : [];
+
+    if (lineServiceIds.length > 0) {
+      lineServiceMeta = await Service.find({ _id: { $in: lineServiceIds } })
+        .select('categoryId categoryIds subCategoryId title')
+        .lean();
+
+      const lineCategoryIds = new Set();
+      lineServiceMeta.forEach((svc) => {
+        const catId = svc.categoryId || svc.categoryIds?.[0];
+        if (catId) lineCategoryIds.add(catId.toString());
+        if (svc.subCategoryId) requiredSubCategoryIds.push(svc.subCategoryId.toString());
+      });
+
+      if (categoryId) lineCategoryIds.add(categoryId.toString());
+
+      if (lineCategoryIds.size > 1) {
+        return res.status(400).json({
+          success: false,
+          code: 'MIXED_CATEGORY_BOOKING',
+          message: 'A booking can only contain services from one category. Please book each category separately.'
+        });
+      }
+
+      requiredSubCategoryIds = Array.from(new Set(requiredSubCategoryIds));
+    }
+
+    // Older clients don't send per-line serviceIds; fall back to the primary service so those
+    // bookings keep matching exactly as they did before.
+    if (requiredSubCategoryIds.length === 0 && service.subCategoryId) {
+      requiredSubCategoryIds = [service.subCategoryId.toString()];
+    }
 
     // Calculate total value from booked items or fallback to service base price
     if (totalServiceValue === 0) {
@@ -261,6 +317,7 @@ const createBooking = async (req, res) => {
         categoryTitle: searchCategoryTitle,
         zone: resolvedBookingZone,
         brandName: targetBrandName,
+        requiredSubCategoryIds,
         isConsultation
       };
 
@@ -284,8 +341,7 @@ const createBooking = async (req, res) => {
           checkCashLimit: paymentMethod === 'cash',
           scheduledDate: scheduledDate,
           timeSlot: timeSlot,
-          scheduledTime: scheduledTime,
-          minWalletBalance: category?.minWalletBalance || 0
+          scheduledTime: scheduledTime
         };
 
         console.log(`[CreateBooking] Searching for ${qualifiedVendorIds.length} specific vendors in zone...`);
@@ -503,6 +559,11 @@ const createBooking = async (req, res) => {
           code: promoCode,
           basePrice,
           serviceId,
+          // Every line's service, not just the primary one — a service-scoped promo targeting
+          // the 2nd+ different service in this booking's cart must still match (see
+          // promoValidator's "THE FIX" comment). lineServiceIds is already computed above from
+          // the same bookedItems, deduped.
+          serviceIds: lineServiceIds,
           quantity: discountQuantity,
           userId,
           zoneId: resolvedBookingZone?._id || null
@@ -578,6 +639,36 @@ const createBooking = async (req, res) => {
       }
     }
 
+    // Calculate Minimum-Cart charge (category-wise, Category.minCartAmount / minCartServiceCharge).
+    // totalServiceValue — the sum of bookedItems computed at the top of this function, i.e. what
+    // the customer actually put in the cart, untouched by promo/voucher/instant — is what gets
+    // judged against the category's minimum. A booking is always allowed below the minimum; this
+    // only changes what it costs, never blocks it. Plan-covered bookings are exempt, same as the
+    // instant markup below.
+    //
+    // There is no separate "top-up" charge: once the cart is below the minimum, the item itself
+    // is simply billed at the minimum amount (calculateMinCartCharge's effectiveBase) instead of
+    // its own lower total, plus the flat service charge. gapToMinimum below is only the internal
+    // arithmetic needed to bridge finalAmount (which isn't literally totalServiceValue at this
+    // point — it went through its own basePrice/discount/tax path above) up to that effective
+    // base; it is never stored or shown on its own.
+    let minCartApplied = false;
+    let minCartServiceCharge = 0;
+    if (!usePlanBenefits) {
+      const { calculateMinCartCharge } = require('../../utils/minCartPricing');
+      const minCart = calculateMinCartCharge({
+        cartTotal: totalServiceValue,
+        minCartAmount: category?.minCartAmount,
+        minCartServiceCharge: category?.minCartServiceCharge
+      });
+      minCartApplied = minCart.applies;
+      minCartServiceCharge = minCart.serviceCharge;
+      if (minCartApplied) {
+        const gapToMinimum = parseFloat((minCart.effectiveBase - totalServiceValue).toFixed(2));
+        finalAmount = parseFloat((finalAmount + gapToMinimum + minCartServiceCharge).toFixed(2));
+      }
+    }
+
     // Calculate Instant Booking Surcharge
     let instantMarkupCharged = 0;
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit') {
@@ -634,6 +725,23 @@ const createBooking = async (req, res) => {
     // Generate unique booking number
     const bookingNumber = `BK${Date.now()}${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
 
+    // Short, human-readable reference for the same booking (BUG-047) — bookingNumber above stays
+    // the real unique ID, this is just easier to read aloud/type on a support call. Collision odds
+    // on 5 chars from a 32-symbol alphabet (~33M combinations) are already tiny; the retry loop
+    // makes a collision a non-issue rather than a rare failure.
+    const generateShortReference = async () => {
+      const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I — easy to read/type aloud
+      for (let attempt = 0; attempt < 5; attempt++) {
+        let code = '';
+        for (let i = 0; i < 5; i++) code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+        const candidate = `DM-${code}`;
+        const clash = await Booking.findOne({ shortReference: candidate }).select('_id').lean();
+        if (!clash) return candidate;
+      }
+      return null; // Exceedingly unlikely — booking still saves fine without one (sparse index).
+    };
+    const shortReference = await generateShortReference();
+
     // Calculate and Apply Wallet Balance (max percentage limit from settings)
     let walletAmountUsed = 0;
     if (applyWallet !== false && user.wallet && user.wallet.balance > 0 && finalAmount > 0 && paymentMethod !== 'plan_benefit') {
@@ -674,7 +782,7 @@ const createBooking = async (req, res) => {
     }
 
     // Ensure minimum amount for Razorpay (₹1) for paid bookings
-    if (finalAmount < 1 && paymentMethod !== 'plan_benefit') {
+    if (finalAmount < 1 && paymentMethod !== 'plan_benefit' && !req.body.adminNoOtp) {
       finalAmount = 1;
     }
 
@@ -687,12 +795,39 @@ const createBooking = async (req, res) => {
     }
 
     // Map booked items to new schema (sectionTitle -> brandName)
-    const formattedBookedItems = (Array.isArray(bookedItems) && bookedItems.length > 0) ? bookedItems.map(item => ({
-      brandName: item.brandName || item.sectionTitle || item.brand || '', // Robust fallback
-      brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
-      card: item.card || item,
-      quantity: item.quantity || 1
-    })) : [];
+    // `selectedVariants` MUST survive this mapping — checkout already sends it (which specific
+    // customization the customer picked, e.g. "2x Switch" on a customized-items service), and
+    // commissionService.js reads it back off the saved booking to match the correct per-variant
+    // PricingConfig row for vendor payout. Dropping it here doesn't just blank the display; a
+    // variant-priced service silently falls through to the generic fallback payout instead of
+    // the rate the customer's actual selection should have used.
+    const lineServiceMetaById = new Map(
+      (lineServiceMeta || []).map((svc) => [svc._id.toString(), svc])
+    );
+
+    const formattedBookedItems = (Array.isArray(bookedItems) && bookedItems.length > 0) ? bookedItems.map(item => {
+      const rawServiceId = item.serviceId
+        ? (typeof item.serviceId === 'object' ? (item.serviceId._id || item.serviceId.id) : item.serviceId)
+        : null;
+      const meta = rawServiceId ? lineServiceMetaById.get(String(rawServiceId)) : null;
+
+      return {
+        brandName: item.brandName || item.sectionTitle || item.brand || '', // Robust fallback
+        brandIcon: item.brandIcon || item.sectionIcon || item.icon || null,
+        card: item.card || item,
+        quantity: item.quantity || 1,
+        selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
+        // Resolved from the Service, not the client — this is what admin reassignment and
+        // re-broadcast re-derive vendor eligibility from.
+        serviceId: rawServiceId || null,
+        categoryId: meta?.categoryId || meta?.categoryIds?.[0] || null,
+        subCategoryId: meta?.subCategoryId || null,
+        // categoryTitle/category are display-only category labels the cart already carries per
+        // item (see buildCartItemData) — only used below to compute allServiceCategories, not
+        // stored on the item itself (bookedItems schema has no category field per line item).
+        _categoryLabel: item.categoryTitle || item.category || ''
+      };
+    }) : [];
 
     console.log('[CreateBooking] About to save with formatted items:', JSON.stringify(formattedBookedItems, null, 2));
 
@@ -700,6 +835,7 @@ const createBooking = async (req, res) => {
     const categoryIcon = finalCategory?.icon || finalCategory?.image || service.iconUrl || 'https://cdn-icons-png.flaticon.com/512/3500/3500833.png';
     let brandName = null;
     let brandIcon = null;
+    let allServiceCategories;
 
     if (formattedBookedItems.length > 0) {
       // Try to find a distinct brand name
@@ -710,9 +846,18 @@ const createBooking = async (req, res) => {
 
       // Try to find brand icon
       brandIcon = formattedBookedItems[0].brandIcon || null;
+
+      // Every distinct category actually present across bookedItems — see the
+      // allServiceCategories schema comment for why this can't just replace serviceCategory.
+      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter(Boolean))];
+      if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
 
-    const isBiddingRequired = !!(finalCategory?.isBiddingEnabled || finalAmount === 0 || service.type === 'product');
+    // Admin Find Vendors uses the searching / new_booking_request path. Price-on-visit
+    // (finalAmount === 0) would otherwise force BIDDING, which vendor alerts ignore.
+    const isBiddingRequired = req.body.adminNoOtp
+      ? false
+      : !!(finalCategory?.isBiddingEnabled || finalAmount === 0 || service.type === 'product');
     const biddingDeadline = isBiddingRequired ? new Date(Date.now() + 5 * 60 * 1000) : null;
 
     let computedCodAdvanceAmount = 0;
@@ -735,12 +880,32 @@ const createBooking = async (req, res) => {
       computedCodAdvanceAmount = Math.max(0, computedCodAdvanceAmount - walletAmountUsed);
     }
 
+    // Admin-created COD bookings collect the full amount at home — skip the user-app
+    // online-advance gate so vendor search starts immediately.
+    if (req.body.adminNoOtp) {
+      computedCodAdvanceAmount = 0;
+    }
+
     if (paymentMethod === 'pay_at_home' && computedCodAdvanceAmount > 0) {
       bookingStatus = BOOKING_STATUS.AWAITING_PAYMENT;
     }
 
+    let searchExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    if (nearbyVendors.length > 0 && bookingStatus === BOOKING_STATUS.SEARCHING) {
+      try {
+        const SettingsModel = require('../../models/Settings');
+        const globalSettings = await SettingsModel.findOne({ type: 'global' }).select('waveDuration').lean();
+        const waveDurationMs = ((globalSettings?.waveDuration) || 60) * 1000;
+        searchExpiresAt = new Date(Date.now() + waveDurationMs);
+      } catch (expErr) {
+        console.error('[CreateBooking] Could not resolve waveDuration for expiresAt:', expErr);
+        searchExpiresAt = new Date(Date.now() + 60 * 1000);
+      }
+    }
+
     const booking = await Booking.create({
       bookingNumber,
+      shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
       userId,
       vendorId: null, // Will be assigned when vendor accepts
@@ -750,8 +915,10 @@ const createBooking = async (req, res) => {
       serviceId,
       categoryId: finalCategory?._id || categoryId,
       subCategoryId: service.subCategoryId || null,
+      requiredSubCategoryIds,
       serviceName: service.title,
       serviceCategory: reqServiceCategory || finalCategory?.title || service.category || 'General',
+      allServiceCategories,
       // Visual Identity Fields
       categoryIcon: reqCategoryIcon || categoryIcon,
       brandName: reqBrandName || brandName,
@@ -759,6 +926,11 @@ const createBooking = async (req, res) => {
       bookingType: bookingType || 'scheduled',
       isConsultation: isConsultation || service.isConsultation || false,
       instantMarkupCharged,
+      minCartApplied,
+      minCartServiceCharge,
+      // Only set when this booking is one of several created together by createBookingGroup —
+      // null for every ordinary single-category booking.
+      bookingGroupId: req.body.bookingGroupId || null,
 
       description: service.description,
       serviceImages: service.images || [],
@@ -806,11 +978,17 @@ const createBooking = async (req, res) => {
       status: isBiddingRequired ? BOOKING_STATUS.BIDDING : bookingStatus,
       paymentStatus: isBiddingRequired ? PAYMENT_STATUS.PENDING : bookingPaymentStatus,
       biddingDeadline: biddingDeadline,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes search limit (sequential takes time)
+      expiresAt: searchExpiresAt,
       dynamicFields: dynamicFields || [],
       walletAmountApplied: walletAmountUsed,
       userGstNumber: userGstNumber ? String(userGstNumber).trim().toUpperCase() : null
     });
+
+    // Admin self-bookings: mark so OTP UI/entry can be bypassed in admin manage flow.
+    if (req.body.adminNoOtp) {
+      booking.adminNoOtp = true;
+      await booking.save();
+    }
 
     // Create Wallet debit transaction log
     if (walletAmountUsed > 0) {
@@ -866,9 +1044,13 @@ const createBooking = async (req, res) => {
         scheduledTime: booking.scheduledTime,
         address: booking.address,
         serviceName: booking.serviceName,
+        serviceCategory: booking.serviceCategory,
         categoryIcon: booking.categoryIcon,
         brandName: booking.brandName,
         brandIcon: booking.brandIcon,
+        bookingGroupId: booking.bookingGroupId || null,
+        expiresAt: booking.expiresAt,
+        createdAt: booking.createdAt
       }
     };
 
@@ -1031,16 +1213,20 @@ const createBooking = async (req, res) => {
           try {
             await BookingRequest.insertMany(bookingRequests, { ordered: false });
             console.log(`[CreateBooking] Created ${bookingRequests.length} BookingRequest entries`);
+          } catch (err) {
+            // Ignore duplicate key errors (if retrying)
+            if (err.code !== 11000) console.error('[CreateBooking] BookingRequest insert error:', err);
+          }
 
-            // Alert vendors via Socket/FCM
+          // Alert vendors even if insertMany failed — polling + socket replay still need the emit.
+          try {
             const { getScheduler } = require('../../services/bookingScheduler');
             const scheduler = getScheduler();
             if (scheduler) {
               await scheduler.notifyVendors(booking, booking.potentialVendors);
             }
-          } catch (err) {
-            // Ignore duplicate key errors (if retrying)
-            if (err.code !== 11000) console.error('[CreateBooking] BookingRequest insert error:', err);
+          } catch (notifyErr) {
+            console.error('[CreateBooking] Vendor notify error:', notifyErr);
           }
         } else {
           console.warn(`[CreateBooking] NO VENDORS FOUND nearby! Push notifications will not be sent.`);
@@ -1148,7 +1334,7 @@ const createBooking = async (req, res) => {
               pushData: {
                 type: 'new_booking',
                 dataOnly: false,
-                link: `/vendor/bookings/${booking._id}`
+                link: `/vendor/booking/${booking._id}`
               }
             })
           );
@@ -1177,9 +1363,19 @@ const createBooking = async (req, res) => {
           console.error('[CreateBooking] Failed to create user notification:', usrNotifErr);
         }
 
-        // Clear cart — single atomic operation
-        await Cart.findOneAndUpdate({ userId }, { $set: { items: [] } });
-        console.log(`[CreateBooking][bg] Cart cleared for user ${userId}`);
+        // Remove only the lines this booking actually consumed. Checkout books one category at a
+        // time, so clearing the whole cart here would silently delete the customer's other
+        // categories the moment they booked the first one.
+        if (lineServiceIds.length > 0) {
+          await Cart.updateOne(
+            { userId },
+            { $pull: { items: { serviceId: { $in: lineServiceIds } } } }
+          );
+          console.log(`[CreateBooking][bg] Cleared ${lineServiceIds.length} booked line(s) from cart for user ${userId}`);
+        } else {
+          await Cart.findOneAndUpdate({ userId }, { $set: { items: [] } });
+          console.log(`[CreateBooking][bg] Cart cleared for user ${userId}`);
+        }
 
         // Send vendor notification if it was a direct booking (vendorId provided)
         if (vendorId) {
@@ -1310,10 +1506,12 @@ const getBookingById = async (req, res) => {
     const booking = await Booking.findOne({ _id: id, userId })
       .select('+visitOtp +paymentOtp') // Include secure OTPs for the user
       .populate('userId', 'name phone email')
-      .populate('vendorId', 'name businessName phone email address profilePhoto')
+      // `gstin` is needed by the partner tax invoice the customer downloads from this screen.
+      .populate('vendorId', 'name businessName phone email address profilePhoto gstin')
       .populate('serviceId', 'title description iconUrl images')
       .populate('categoryId', 'title slug sacCode')
       .populate('workerId', 'name phone rating totalJobs location profilePhoto')
+      .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } })
       .lean();
 
     if (!booking) {
@@ -1345,6 +1543,9 @@ const getBookingById = async (req, res) => {
       booking.workerId.phone = undefined;
     }
 
+    const { stripCustomerOtps } = require('../../utils/adminNoOtp');
+    stripCustomerOtps(booking);
+
     // Fetch Vendor Bill if exists
     const VendorBill = require('../../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
@@ -1354,6 +1555,9 @@ const getBookingById = async (req, res) => {
     if (bill) {
       bookingData.bill = bill;
     }
+
+    const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
+    await attachVisitContextToBooking(bookingData);
 
     res.status(200).json({
       success: true,
@@ -1519,29 +1723,12 @@ const cancelBooking = async (req, res) => {
       refundMessage = 'Booking cancelled successfully.';
     }
 
-    // Update User Wallet
+    // Update User Wallet — shared with the "paid but no vendor could be found" path so both
+    // refund through identical logic. Only ever returns THIS booking's own money, which is what
+    // keeps a cancelled booking from touching its siblings in a multi-category checkout.
     if (refundAmount > 0) {
-      const User = require('../../models/User');
-      const Transaction = require('../../models/Transaction');
-
-      const user = await User.findById(userId);
-      if (user) {
-        user.wallet.balance = (user.wallet.balance || 0) + refundAmount;
-        await user.save();
-
-        await Transaction.create({
-          userId: user._id,
-          type: 'refund',
-          amount: refundAmount,
-          status: 'completed',
-          paymentMethod: 'wallet',
-          description: `Refund for booking #${booking.bookingNumber} (${booking.serviceName || 'Service'})`,
-          bookingId: booking._id,
-          balanceAfter: user.wallet.balance
-        });
-
-        booking.paymentStatus = PAYMENT_STATUS.REFUNDED;
-      }
+      const { refundBookingToWallet } = require('../../utils/bookingRefund');
+      refundAmount = await refundBookingToWallet(booking);
     }
 
     // Refund vendor acceptance fee (lead fee) on cancellation
@@ -1677,7 +1864,7 @@ const cancelBooking = async (req, res) => {
         pushData: {
           type: 'booking_cancelled',
           bookingId: booking._id.toString(),
-          link: `/vendor/bookings/${booking._id}`
+          link: `/vendor/booking/${booking._id}`
         }
       });
       // Manual FCM push removed
@@ -1695,7 +1882,7 @@ const cancelBooking = async (req, res) => {
         pushData: {
           type: 'job_cancelled',
           bookingId: booking._id.toString(),
-          link: `/worker/job/${booking._id}`
+          link: `/worker/booking/${booking._id}`
         }
       });
       // Manual FCM push removed
@@ -1829,7 +2016,7 @@ const rescheduleBooking = async (req, res) => {
         pushData: {
           type: 'booking_rescheduled',
           bookingId: booking._id.toString(),
-          link: `/vendor/bookings/${booking._id}`
+          link: `/vendor/booking/${booking._id}`
         }
       });
 
@@ -1867,7 +2054,7 @@ const rescheduleBooking = async (req, res) => {
           pushData: {
             type: 'booking_rescheduled',
             bookingId: booking._id.toString(),
-            link: `/vendor/bookings/${booking._id}`
+            link: `/vendor/booking/${booking._id}`
           }
         });
       }

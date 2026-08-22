@@ -35,6 +35,16 @@ const settingsSchema = new mongoose.Schema({
     min: 0,
     max: 100
   },
+  // Per-registration-type total GST % actually applied to a vendor's payout (split 50/50 into
+  // CGST+SGST at computation time — see commissionService.getVendorTaxPercents). Replaces the
+  // old single vendorCgstPercentage/vendorSgstPercentage pair (kept above for backward
+  // compatibility / legacy per-service PricingConfig display only) now that tax depends on which
+  // vendor (their registration status), not which service they perform.
+  vendorTaxRatesByType: {
+    unregistered: { type: Number, default: 5, min: 0, max: 100 },
+    registered: { type: Number, default: 5, min: 0, max: 100 },
+    composite: { type: Number, default: 5, min: 0, max: 100 }
+  },
   servicePayoutPercentage: {
     type: Number,
     default: 90, // Vendor gets 90% of service base price
@@ -187,17 +197,44 @@ const settingsSchema = new mongoose.Schema({
   },
 
   // Invoice Settings
+  //
+  // A completed booking produces TWO tax invoices, and they are different supplies with
+  // different SAC codes and different tax rates:
+  //   1. the platform's own convenience/platform fee, billed by this company
+  //   2. the service itself, billed by the service partner (issued by the platform on their
+  //      behalf as an Electronic Commerce Operator, Section 9(5) CGST Act)
+  // So each document needs its own SAC code and its own item title — one shared pair would put
+  // the wrong classification on one of the two.
   invoicePrefix: {
     type: String,
     default: 'INV'
   },
+  partnerInvoicePrefix: {
+    type: String,
+    default: 'PIM'
+  },
+  // SAC for the service the partner supplies (e.g. 998539).
   sacCode: {
     type: String,
-    default: '998599'  // Event services SAC code
+    default: '998599'
+  },
+  // SAC for the platform's own fee — "other support services" (999799).
+  platformSacCode: {
+    type: String,
+    default: '999799'
   },
   invoiceTitle: {
     type: String,
     default: 'Convenience and Platform Fee'
+  },
+  partnerInvoiceTitle: {
+    type: String,
+    default: 'Service Charges'
+  },
+  // Printed at the top of both invoice pages. Falls back to the bundled app logo when unset.
+  companyLogo: {
+    type: String,
+    default: ''
   },
   currentInvoiceNumber: {
     type: Number,
@@ -317,6 +354,14 @@ const settingsSchema = new mongoose.Schema({
     type: Number,
     default: 1, // default 1 hour before scheduled time
     min: 0
+  },
+  // How long a booking can sit at visited/in_progress/work_done/final_settlement with no update
+  // before Vendor.updateWorkStatus stops counting it toward the vendor being "busy" — protects
+  // against one abandoned/stuck booking permanently locking a vendor out of new matches.
+  vendorStaleJobHours: {
+    type: Number,
+    default: 4,
+    min: 0.5
   },
   // How long a vendor has to respond (accept/reject) to a reschedule request before it's
   // auto-treated as a rejection: vendor unassigned, booking re-broadcast to all eligible
@@ -512,6 +557,10 @@ const settingsSchema = new mongoose.Schema({
   levelConfig: {
     L3: {
       badge: { type: String, default: 'Bronze Partner' },
+      // Uploaded badge image URL — when set, the vendor-facing badge shows this image instead of
+      // the plain color-tinted text chip. `color` still drives the level's broader page theming
+      // (backgrounds/borders on MyLevel etc.), just no longer doubles as "the badge's color".
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 3 (Beginner)' },
       color: { type: String, default: '#D97706' },
       desc: { type: String, default: 'You are currently on Level 3. Complete more jobs and maintain high ratings to upgrade your level.' },
@@ -529,6 +578,7 @@ const settingsSchema = new mongoose.Schema({
     },
     L2: {
       badge: { type: String, default: 'Silver Partner' },
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 2 (Professional)' },
       color: { type: String, default: '#0D9488' },
       desc: { type: String, default: 'Great job! You are a Level 2 partner. Keep providing excellent service to climb to the top Level 1.' },
@@ -546,6 +596,7 @@ const settingsSchema = new mongoose.Schema({
     },
     L1: {
       badge: { type: String, default: 'Gold Elite Partner' },
+      badgeImage: { type: String, default: '' },
       name: { type: String, default: 'Level 1 (Expert)' },
       color: { type: String, default: '#EAB308' },
       desc: { type: String, default: 'Congratulations! You are a Level 1 Elite partner. You receive the highest preference in matching and premium job bookings.' },

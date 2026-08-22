@@ -5,6 +5,7 @@ import { FiSettings, FiGrid, FiDollarSign, FiSave, FiUser, FiMail, FiTrash2, FiP
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
+import ImageUploader from '../../components/ImageUploader';
 import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import DeletedAccountsDashboard from '../DeletedAccounts';
 import CreditPackages from './CreditPackages';
@@ -12,15 +13,17 @@ import { toast } from 'react-hot-toast';
 
 const AdminSettings = () => {
   const navigate = useNavigate();
-  const [settings, setSettings] = useState({
-    workerAutoAssignment: true,
-  });
-
   const [financialSettings, setFinancialSettings] = useState({
     visitedCharges: 0,
     serviceGstPercentage: 18,
     vendorCgstPercentage: 2.5,
     vendorSgstPercentage: 2.5,
+    // Total GST % actually charged to a vendor's own payout, by registration type — split 50/50
+    // into CGST+SGST at computation time (commissionService.getVendorTaxPercents). Replaces the
+    // single vendorCgstPercentage/vendorSgstPercentage pair above for real tax calculation now
+    // that the rate depends on which vendor (registered/unregistered/composite), not which
+    // service they perform.
+    vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 },
     partsGstPercentage: 18,
     servicePayoutPercentage: 90,
     partsPayoutPercentage: 100,
@@ -36,11 +39,11 @@ const AdminSettings = () => {
     loyaltyPointsEarningRate: 1,
     loyaltyPointsRedemptionRate: 1,
     vendorBusyBufferHours: 1,
+    vendorStaleJobHours: 4,
     rescheduleResponseTimeoutMinutes: 10,
     bookingReminderMinutes: 60,
     isInstantBookingEnabled: true,
     instantBookingMarkup: 99,
-    instantBookingWaitTime: 45,
     instantBookingWindowHours: 4,
     showArrivalTime: true,
     slotsStartTime: '09:00 AM',
@@ -63,8 +66,12 @@ const AdminSettings = () => {
     companyCIN: '',
     companyWebsite: '',
     invoicePrefix: 'INV',
+    partnerInvoicePrefix: 'PIM',
     sacCode: '998599',
-    invoiceTitle: 'Convenience and Platform Fee'
+    platformSacCode: '999799',
+    invoiceTitle: 'Convenience and Platform Fee',
+    partnerInvoiceTitle: 'Service Charges',
+    companyLogo: ''
   });
   const [billingLoading, setBillingLoading] = useState(false);
 
@@ -179,6 +186,7 @@ const AdminSettings = () => {
   const [levelConfigSettings, setLevelConfigSettings] = useState({
     L3: {
       badge: 'Bronze Partner',
+      badgeImage: '',
       name: 'Level 3 (Beginner)',
       color: '#D97706',
       desc: 'You are currently on Level 3. Complete more jobs and maintain high ratings to upgrade your level.',
@@ -193,6 +201,7 @@ const AdminSettings = () => {
     },
     L2: {
       badge: 'Silver Partner',
+      badgeImage: '',
       name: 'Level 2 (Professional)',
       color: '#0D9488',
       desc: 'Great job! You are a Level 2 partner. Keep providing excellent service to climb to the top Level 1.',
@@ -207,6 +216,7 @@ const AdminSettings = () => {
     },
     L1: {
       badge: 'Gold Elite Partner',
+      badgeImage: '',
       name: 'Level 1 (Expert)',
       color: '#EAB308',
       desc: 'Congratulations! You are a Level 1 Elite partner. You receive the highest preference in matching and premium job bookings.',
@@ -247,17 +257,6 @@ const AdminSettings = () => {
       }
     };
 
-    const loadSettings = () => {
-      try {
-        const adminSettings = JSON.parse(localStorage.getItem('adminSettings') || '{}');
-        if (Object.keys(adminSettings).length > 0) {
-          setSettings(prev => ({ ...prev, ...adminSettings }));
-        }
-      } catch (error) {
-        console.error('Error loading admin settings:', error);
-      }
-    };
-
     const loadFinancialSettings = async () => {
       try {
         const res = await getSettings();
@@ -267,6 +266,11 @@ const AdminSettings = () => {
             serviceGstPercentage: res.settings.serviceGstPercentage ?? 18,
             vendorCgstPercentage: res.settings.vendorCgstPercentage ?? 2.5,
             vendorSgstPercentage: res.settings.vendorSgstPercentage ?? 2.5,
+            vendorTaxRatesByType: {
+              unregistered: res.settings.vendorTaxRatesByType?.unregistered ?? 5,
+              registered: res.settings.vendorTaxRatesByType?.registered ?? 5,
+              composite: res.settings.vendorTaxRatesByType?.composite ?? 5
+            },
             partsGstPercentage: res.settings.partsGstPercentage ?? 18,
             servicePayoutPercentage: res.settings.servicePayoutPercentage ?? 90,
             partsPayoutPercentage: res.settings.partsPayoutPercentage ?? 100,
@@ -281,11 +285,11 @@ const AdminSettings = () => {
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
             vendorBusyBufferHours: res.settings.vendorBusyBufferHours !== undefined ? res.settings.vendorBusyBufferHours : 1,
+            vendorStaleJobHours: res.settings.vendorStaleJobHours !== undefined ? res.settings.vendorStaleJobHours : 4,
             rescheduleResponseTimeoutMinutes: res.settings.rescheduleResponseTimeoutMinutes !== undefined ? res.settings.rescheduleResponseTimeoutMinutes : 10,
             bookingReminderMinutes: res.settings.bookingReminderMinutes !== undefined ? res.settings.bookingReminderMinutes : 60,
             isInstantBookingEnabled: res.settings.isInstantBookingEnabled !== undefined ? res.settings.isInstantBookingEnabled : true,
             instantBookingMarkup: res.settings.instantBookingMarkup !== undefined ? res.settings.instantBookingMarkup : 99,
-            instantBookingWaitTime: res.settings.instantBookingWaitTime !== undefined ? res.settings.instantBookingWaitTime : 45,
             instantBookingWindowHours: res.settings.instantBookingWindowHours !== undefined ? res.settings.instantBookingWindowHours : 4,
             showArrivalTime: res.settings.showArrivalTime !== undefined ? res.settings.showArrivalTime : true,
             slotsStartTime: res.settings.slotsStartTime || '09:00 AM',
@@ -307,8 +311,12 @@ const AdminSettings = () => {
             companyCIN: res.settings.companyCIN || '',
             companyWebsite: res.settings.companyWebsite || '',
             invoicePrefix: res.settings.invoicePrefix || 'INV',
+            partnerInvoicePrefix: res.settings.partnerInvoicePrefix || 'PIM',
             sacCode: res.settings.sacCode !== undefined && res.settings.sacCode !== null ? res.settings.sacCode : '998599',
-            invoiceTitle: res.settings.invoiceTitle || 'Convenience and Platform Fee'
+            platformSacCode: res.settings.platformSacCode || '999799',
+            invoiceTitle: res.settings.invoiceTitle || 'Convenience and Platform Fee',
+            partnerInvoiceTitle: res.settings.partnerInvoiceTitle || 'Service Charges',
+            companyLogo: res.settings.companyLogo || ''
           });
           // Load support settings
           setSupportSettings({
@@ -379,22 +387,21 @@ const AdminSettings = () => {
     };
 
     loadProfile();
-    loadSettings();
     loadFinancialSettings();
   }, []);
-
-  const handleToggle = (key) => {
-    const updated = { ...settings, [key]: !settings[key] };
-    setSettings(updated);
-    localStorage.setItem('adminSettings', JSON.stringify(updated));
-    window.dispatchEvent(new Event('adminSettingsUpdated'));
-  };
 
   const handleFinancialChange = (e) => {
     const { name, value } = e.target;
     setFinancialSettings(prev => ({
       ...prev,
       [name]: Number(value)
+    }));
+  };
+
+  const handleVendorTaxTypeChange = (type, value) => {
+    setFinancialSettings(prev => ({
+      ...prev,
+      vendorTaxRatesByType: { ...prev.vendorTaxRatesByType, [type]: Number(value) }
     }));
   };
 
@@ -420,7 +427,7 @@ const AdminSettings = () => {
   const handleBillingChange = (e) => {
     const { name, value } = e.target;
     // Auto-uppercase for specific fields
-    const upperFields = ['companyGSTIN', 'companyPAN', 'invoicePrefix'];
+    const upperFields = ['companyGSTIN', 'companyPAN', 'invoicePrefix', 'partnerInvoicePrefix'];
     const newValue = upperFields.includes(name) ? value.toUpperCase() : value;
     setBillingSettings(prev => ({ ...prev, [name]: newValue }));
   };
@@ -990,21 +997,34 @@ const AdminSettings = () => {
                         className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
                       <p className="text-[10px] text-gray-400 mt-1">GST applied to Platform Commission</p>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Vendor CGST (%)</label>
-                        <input type="number" name="vendorCgstPercentage" value={financialSettings.vendorCgstPercentage} onChange={handleFinancialChange}
-                          min="0" max="100" step="0.1"
-                          className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Vendor SGST (%)</label>
-                        <input type="number" name="vendorSgstPercentage" value={financialSettings.vendorSgstPercentage} onChange={handleFinancialChange}
-                          min="0" max="100" step="0.1"
-                          className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+
+                    <div className="md:col-span-2 pt-2 border-t border-gray-100">
+                      <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">Vendor Tax by Registration Type</label>
+                      <p className="text-[10px] text-gray-400 mb-3">Total GST % deducted from a vendor's own payout (split 50/50 into CGST+SGST) — every vendor is one of these 3 types (set per-vendor in All Vendors), so this replaces the old flat rate above for all vendors.</p>
+                      <div className="grid grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Unregistered (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.unregistered}
+                            onChange={(e) => handleVendorTaxTypeChange('unregistered', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Registered (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.registered}
+                            onChange={(e) => handleVendorTaxTypeChange('registered', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Composite (%)</label>
+                          <input type="number" value={financialSettings.vendorTaxRatesByType.composite}
+                            onChange={(e) => handleVendorTaxTypeChange('composite', e.target.value)}
+                            min="0" max="100" step="0.1"
+                            className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                        </div>
                       </div>
                     </div>
-
 
                   </div>
                   <div className="flex justify-end pt-2">
@@ -1102,22 +1122,70 @@ const AdminSettings = () => {
 
                     <div className="pt-4 border-t border-gray-100 space-y-4">
                       <h4 className="text-xs font-bold text-gray-700">Invoice Settings</h4>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <p className="text-[10px] text-gray-400 -mt-2">
+                        A completed booking produces two tax invoices — your platform fee, and the partner&apos;s
+                        service charge issued on their behalf. Each needs its own SAC code and item title.
+                      </p>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Prefix</label>
-                          <input type="text" name="invoicePrefix" value={billingSettings.invoicePrefix} onChange={handleBillingChange}
-                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Company Logo</label>
+                          <ImageUploader
+                            value={billingSettings.companyLogo}
+                            onChange={(url) => setBillingSettings(prev => ({ ...prev, companyLogo: url }))}
+                            accent="indigo"
+                            objectFit="contain"
+                            previewHeight="h-28"
+                            hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
+                            maxSizeMb={2}
+                          />
+                          <p className="text-[10px] text-gray-400 mt-1">
+                            Printed at the top of both invoice pages. Leave empty to use the built-in app logo.
+                          </p>
+                        </div>
+                        <div className="space-y-4">
+                          <div>
+                            <label className="block text-xs font-medium text-gray-500 mb-1">Platform Invoice Prefix</label>
+                            <input type="text" name="invoicePrefix" value={billingSettings.invoicePrefix} onChange={handleBillingChange}
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-gray-500 mb-1">Partner Invoice Prefix</label>
+                            <input type="text" name="partnerInvoicePrefix" value={billingSettings.partnerInvoicePrefix} onChange={handleBillingChange}
+                              placeholder="e.g. PIM"
+                              className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 uppercase" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Platform Fee SAC Code</label>
+                          <input type="text" name="platformSacCode" value={billingSettings.platformSacCode} onChange={handleBillingChange}
+                            placeholder="e.g. 999799"
+                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
+                          <p className="text-[10px] text-gray-400 mt-1">Printed on your platform fee invoice</p>
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Default SAC Code</label>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Service SAC Code</label>
                           <input type="text" name="sacCode" value={billingSettings.sacCode} onChange={handleBillingChange}
-                            placeholder="e.g. 998599"
+                            placeholder="e.g. 998539"
+                            className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
+                          <p className="text-[10px] text-gray-400 mt-1">Printed on the partner&apos;s service invoice</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Platform Item Title</label>
+                          <input type="text" name="invoiceTitle" value={billingSettings.invoiceTitle} onChange={handleBillingChange}
+                            placeholder="e.g. Convenience and Platform Fee"
                             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-gray-500 mb-1">Invoice Item Title</label>
-                          <input type="text" name="invoiceTitle" value={billingSettings.invoiceTitle} onChange={handleBillingChange}
-                            placeholder="e.g. Convenience and Platform Fee"
+                          <label className="block text-xs font-medium text-gray-500 mb-1">Partner Item Title</label>
+                          <input type="text" name="partnerInvoiceTitle" value={billingSettings.partnerInvoiceTitle} onChange={handleBillingChange}
+                            placeholder="e.g. Service Charges"
                             className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500" />
                         </div>
                       </div>
@@ -1153,30 +1221,50 @@ const AdminSettings = () => {
                 </div>
 
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <div className="flex-1">
-                      <p className="font-semibold text-gray-800">Auto-Assign Workers</p>
-                      <p className="text-xs text-gray-500 mt-1">Automatically find new worker if booking is rejected</p>
+                  {/* How many hours ahead of "now" a customer's time-slot picker starts showing
+                      slots for today — e.g. at 5 PM with this set to 4, today's slots only start
+                      from 9 PM. Same value TimeSlotModal/Checkout already read as
+                      instantBookingWindowHours; this control previously only existed on the
+                      separate /admin/bookings/instant page, which made it hard to find.
+                      This is also the ONE value that drives the "Arrives within X hours" promise
+                      shown to a customer who books Instant (Checkout, BookingConfirmation,
+                      BookingDetails), and the actual reserved booking window used downstream for
+                      vendor busy/conflict calculations — they all read this same setting so the
+                      promise and the reservation can never disagree. */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Booking Buffer (Hours)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Controls two things: (1) how many hours from now before a same-day time
+                        slot is shown to the customer — e.g. at 5 PM with 4 hours set, today's
+                        earliest visible slot is 9 PM — and (2) the "Arrives within X hours"
+                        estimate + reserved window for Instant bookings. Default: 4 hours.
+                      </p>
                     </div>
-                    <button onClick={() => handleToggle('workerAutoAssignment')}
-                      className={`relative w-12 h-7 rounded-full transition-all duration-300 ${settings.workerAutoAssignment ? 'bg-blue-600' : 'bg-gray-200'}`}>
-                      <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${settings.workerAutoAssignment ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <div className="flex-1">
-                      <p className="font-semibold text-gray-800">Online Payments</p>
-                      <p className="text-xs text-gray-500 mt-1">Enable digital payment methods for users</p>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="instantBookingWindowHours"
+                        value={financialSettings.instantBookingWindowHours ?? 4}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, instantBookingWindowHours: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="0"
+                        step="1"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ instantBookingWindowHours: financialSettings.instantBookingWindowHours });
+                            toast.success('Same-day slot buffer updated');
+                          } catch {
+                            toast.error('Failed to update slot buffer');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        Save
+                      </button>
                     </div>
-                    <button onClick={() => {
-                      const newValue = !financialSettings.isOnlinePaymentEnabled;
-                      setFinancialSettings(prev => ({ ...prev, isOnlinePaymentEnabled: newValue }));
-                      updateSettings({ isOnlinePaymentEnabled: newValue });
-                    }}
-                      className={`relative w-12 h-7 rounded-full transition-all duration-300 ${financialSettings.isOnlinePaymentEnabled ? 'bg-green-600' : 'bg-gray-200'}`}>
-                      <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${financialSettings.isOnlinePaymentEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </button>
                   </div>
 
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
@@ -1283,6 +1371,40 @@ const AdminSettings = () => {
                     <p className="text-[11px] text-orange-600 font-medium">
                       e.g. Set to <strong>2</strong> → vendor marked busy 2 hours before an 8 PM booking (from 6 PM onwards)
                     </p>
+                  </div>
+
+                  {/* Vendor Stale Job Hours */}
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Stuck Job Timeout (Hours)</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        A booking sitting at "Visited" / "In Progress" / "Work Done" / "Final Settlement" this long with no update (customer never confirmed OTP, app closed mid-job, etc.) stops counting toward the vendor being busy — otherwise one stuck booking can permanently block them from every future job even while genuinely online and free. Default: 4 hours.
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="vendorStaleJobHours"
+                        value={financialSettings.vendorStaleJobHours ?? 4}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, vendorStaleJobHours: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="0.5"
+                        step="0.5"
+                      />
+                      <button
+                        onClick={async () => {
+                          try {
+                            await updateSettings({ vendorStaleJobHours: financialSettings.vendorStaleJobHours });
+                            toast.success('Stuck job timeout updated successfully');
+                          } catch (error) {
+                            toast.error('Failed to update stuck job timeout');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
                   </div>
 
                   {/* Reschedule Response Timeout */}
@@ -2049,7 +2171,7 @@ const AdminSettings = () => {
               </div>
 
               <form onSubmit={handleLevelsSave} className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
                     <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Title</label>
                     <input
@@ -2082,22 +2204,31 @@ const AdminSettings = () => {
                       className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Color Hex Code</label>
-                    <input
-                      type="text"
-                      value={levelConfigSettings[activeLevelTab].color}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                </div>
+
+                {/* Badge Image — replaces the old hex-code color picker. Whatever image admin
+                    uploads here is exactly what the vendor sees as their level badge; the color
+                    field still exists underneath (drives this level's page-theme accent) but is
+                    no longer surfaced as a separate control here. */}
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Image</label>
+                  <div className="max-w-xs">
+                    <ImageUploader
+                      value={levelConfigSettings[activeLevelTab].badgeImage || ''}
+                      onChange={(url) => {
                         setLevelConfigSettings((prev) => ({
                           ...prev,
-                          [activeLevelTab]: { ...prev[activeLevelTab], color: val }
+                          [activeLevelTab]: { ...prev[activeLevelTab], badgeImage: url }
                         }));
                       }}
-                      required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      accent="indigo"
+                      objectFit="contain"
+                      previewHeight="h-28"
+                      hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
+                      maxSizeMb={2}
                     />
                   </div>
+                  <p className="text-[10px] text-gray-400 mt-1">Shown on the vendor's level badge for {levelConfigSettings[activeLevelTab].name}. Leave blank to keep the default text-only badge.</p>
                 </div>
 
                 <div>

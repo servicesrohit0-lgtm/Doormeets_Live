@@ -55,6 +55,15 @@ export const cartService = {
     return response.data;
   },
 
+  // Remove every cart line for one service (e.g. swapping a package for individual items) —
+  // one atomic backend call, not a loop of individual removes, so multiple lines for the same
+  // service can't race against each other.
+  removeServiceItems: async (serviceId) => {
+    const response = await api.delete(`/users/cart/service/${serviceId}`);
+    apiCache.invalidate(CART_CACHE_KEY);
+    return response.data;
+  },
+
   // Clear entire cart
   clearCart: async () => {
     const response = await api.delete('/users/cart');

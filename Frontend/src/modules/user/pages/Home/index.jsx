@@ -43,6 +43,7 @@ import { getMyConsultations } from '../../services/paintingConsultationService';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { userAuthService } from '../../../../services/authService';
+import { addressHelper } from '../../../../utils/addressHelper';
 
 
 
@@ -196,151 +197,151 @@ const Home = () => {
     setIsAddressModalOpen(false);
   };
 
-  // Auto-detect location on mount
+  // Auto-detect location on mount — only when user has no saved address at all.
+  // The GPS callback is async (2–5 s), so we re-check localStorage right before
+  // writing to avoid overwriting an address the user (or syncProfileAddress) set
+  // in the meantime.
   useEffect(() => {
-    const autoDetectLocation = async () => {
-      if (navigator.geolocation) {
-        if (address === 'Select Location') {
-          navigator.geolocation.getCurrentPosition(
-            async (position) => {
-              try {
-                const { latitude, longitude } = position.coords;
-                const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
-                const response = await fetch(
-                  `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`
-                );
-                const data = await response.json();
+    const stored = localStorage.getItem('currentAddress');
+    if (stored && stored !== 'Select Location') {
+      registerFCMToken('user', true).catch(() => {});
+      return;
+    }
 
-                if (data.status === 'OK' && data.results.length > 0) {
-                  const result = data.results[0];
-                  const getComponent = (type) =>
-                    result.address_components.find(c => c.types.includes(type))?.long_name || '';
+    if (!navigator.geolocation) {
+      registerFCMToken('user', true).catch(() => {});
+      return;
+    }
 
-                  const area = getComponent('sublocality_level_1') || getComponent('neighborhood') || getComponent('locality');
-                  const city = getComponent('locality') || getComponent('administrative_area_level_2');
-                  const state = getComponent('administrative_area_level_1');
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          // Re-check: user may have picked an address while GPS was resolving
+          const current = localStorage.getItem('currentAddress');
+          if (current && current !== 'Select Location') return;
 
-                  const formattedAddress = `${area}, ${city}, ${state}`;
-                  setAddress(formattedAddress);
-                  localStorage.setItem('currentAddress', formattedAddress);
-                  localStorage.setItem('user_lat', latitude);
-                  localStorage.setItem('user_lng', longitude);
-
-                  // Resolve zone by coordinates
-                  try {
-                    const { zoneService } = await import('../../../../services/catalogService');
-                    const zRes = await zoneService.resolveByCoordinates(latitude, longitude);
-                    if (zRes.success && zRes.zone && zRes.zone.id) {
-                      const oldZoneId = localStorage.getItem('user_zone_id');
-                      localStorage.setItem('user_zone_id', zRes.zone.id);
-                      localStorage.setItem('user_zone_name', zRes.zone.name);
-                      localStorage.removeItem('nearest_zone_info');
-                      if (oldZoneId !== zRes.zone.id) {
-                        apiCache.invalidatePrefix('public:');
-                        setCategories([]);
-                      }
-                    } else {
-                      localStorage.removeItem('user_zone_id');
-                      localStorage.removeItem('user_zone_name');
-                      if (zRes.nearestZone) {
-                        localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
-                      }
-                    }
-                  } catch (zErr) {
-                    console.error('Auto detect zone error:', zErr);
-                  }
-                }
-              } catch (error) {
-                // Silent fail
-              }
-            },
-            (error) => {
-              console.log("GPS Error:", error);
-            },
-            {
-              enableHighAccuracy: true,
-              timeout: 5000,
-              maximumAge: 0
-            }
+          const { latitude, longitude } = position.coords;
+          const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+          const response = await fetch(
+            `https://maps.googleapis.com/maps/api/geocode/json?latlng=${latitude},${longitude}&key=${apiKey}`
           );
+          const data = await response.json();
+
+          if (data.status !== 'OK' || !data.results.length) return;
+
+          // Final re-check before writing
+          const latest = localStorage.getItem('currentAddress');
+          if (latest && latest !== 'Select Location') return;
+
+          const result = data.results[0];
+          const getComponent = (type) =>
+            result.address_components.find(c => c.types.includes(type))?.long_name || '';
+
+          const area = getComponent('sublocality_level_1') || getComponent('neighborhood') || getComponent('locality');
+          const city = getComponent('locality') || getComponent('administrative_area_level_2');
+          const state = getComponent('administrative_area_level_1');
+
+          const formattedAddress = `${area}, ${city}, ${state}`;
+          setAddress(formattedAddress);
+          localStorage.setItem('currentAddress', formattedAddress);
+          localStorage.setItem('user_lat', latitude);
+          localStorage.setItem('user_lng', longitude);
+
+          try {
+            const { zoneService } = await import('../../../../services/catalogService');
+            const zRes = await zoneService.resolveByCoordinates(latitude, longitude);
+            if (zRes.success && zRes.zone && zRes.zone.id) {
+              const oldZoneId = localStorage.getItem('user_zone_id');
+              localStorage.setItem('user_zone_id', zRes.zone.id);
+              localStorage.setItem('user_zone_name', zRes.zone.name);
+              localStorage.removeItem('nearest_zone_info');
+              if (oldZoneId !== zRes.zone.id) {
+                apiCache.invalidatePrefix('public:');
+                setCategories([]);
+              }
+            } else {
+              localStorage.removeItem('user_zone_id');
+              localStorage.removeItem('user_zone_name');
+              if (zRes.nearestZone) {
+                localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
+              }
+            }
+          } catch (zErr) {
+            console.error('Auto detect zone error:', zErr);
+          }
+        } catch {
+          // Silent fail
         }
-      }
-    };
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 300000 }
+    );
 
-    autoDetectLocation();
-
-    // Register FCM token for user to receive push notifications
-    registerFCMToken('user', true).catch(err => {/* Silent fail */ });
+    registerFCMToken('user', true).catch(() => {});
   }, []);
 
-  // Sync profile default address on mount
+  // Sync profile addresses cache once on mount. Runs only once — cities
+  // are not a dependency because the profile address should never re-trigger
+  // when the city list finishes loading (that was causing the override bug).
+  const profileSyncedRef = useRef(false);
   useEffect(() => {
+    if (profileSyncedRef.current) return;
     const syncProfileAddress = async () => {
       try {
         const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
         if (!token) return;
-        
+
+        profileSyncedRef.current = true;
         const response = await userAuthService.getProfile();
-        if (response.success && response.user?.addresses?.length > 0) {
-          const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-          const formatted = `${defaultAddr.addressLine2 ? defaultAddr.addressLine2 + ', ' : ''}${defaultAddr.addressLine1}`;
-          
-          setAddress(formatted);
-          localStorage.setItem('currentAddress', formatted);
+        if (!response.success || !response.user?.addresses?.length) return;
 
-          if (defaultAddr.lat && defaultAddr.lng) {
-            localStorage.setItem('user_lat', defaultAddr.lat);
-            localStorage.setItem('user_lng', defaultAddr.lng);
+        addressHelper.set(response.user.addresses);
 
-            // Re-resolve the zone for this address too — this used to be the one place that
-            // updated user_lat/user_lng without also refreshing user_zone_id, so the category
-            // list stayed pinned to whatever zone was last resolved (e.g. from an earlier GPS
-            // fix or manually-picked address) even after the profile's default address moved
-            // the displayed location to a completely different zone (or city). Mirrors the same
-            // resolve+store logic already used by handleAddressSave/the GPS auto-detect effect.
-            try {
-              const { zoneService, publicCatalogService: pcs } = await import('../../../../services/catalogService');
-              const zRes = await zoneService.resolveByCoordinates(defaultAddr.lat, defaultAddr.lng);
-              const oldZoneId = localStorage.getItem('user_zone_id');
-              if (zRes.success && zRes.zone && zRes.zone.id) {
-                localStorage.setItem('user_zone_id', zRes.zone.id);
-                localStorage.setItem('user_zone_name', zRes.zone.name);
-                localStorage.removeItem('nearest_zone_info');
-              } else {
-                localStorage.removeItem('user_zone_id');
-                localStorage.removeItem('user_zone_name');
-                if (zRes.nearestZone) {
-                  localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
-                }
-              }
-              const newZoneId = zRes.success && zRes.zone ? zRes.zone.id : null;
-              if (oldZoneId !== newZoneId) {
-                pcs.invalidateCache();
-                setCategories([]);
-              }
-            } catch (zErr) {
-              console.error('Profile address zone resolve error:', zErr);
-            }
-          }
+        const existing = localStorage.getItem('currentAddress');
+        if (existing && existing !== 'Select Location') {
+          setAddress(existing);
+          return;
+        }
 
-          if (defaultAddr.city) {
-            setDetectedCityName(defaultAddr.city);
-            localStorage.setItem('currentCity', defaultAddr.city);
+        const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+        const formatted = [defaultAddr.addressLine2, defaultAddr.addressLine1, defaultAddr.city, defaultAddr.state]
+          .filter(Boolean).join(', ');
 
-            // Also update the City context (not just the display label) so the categories/home
-            // content effect — which keys off currentCity, not off this raw string — actually
-            // re-fetches with the newly-resolved zone instead of silently keeping stale data.
-            if (cities && cities.length > 0) {
-              const matchedCity = cities.find(c =>
-                c.name.toLowerCase() === defaultAddr.city.toLowerCase() ||
-                c.name.toLowerCase().includes(defaultAddr.city.toLowerCase()) ||
-                defaultAddr.city.toLowerCase().includes(c.name.toLowerCase())
-              );
-              if (matchedCity && matchedCity._id !== (currentCity?._id || currentCity?.id)) {
-                selectCity(matchedCity);
+        setAddress(formatted);
+        localStorage.setItem('currentAddress', formatted);
+
+        if (defaultAddr.lat && defaultAddr.lng) {
+          localStorage.setItem('user_lat', defaultAddr.lat);
+          localStorage.setItem('user_lng', defaultAddr.lng);
+
+          try {
+            const { zoneService, publicCatalogService: pcs } = await import('../../../../services/catalogService');
+            const zRes = await zoneService.resolveByCoordinates(defaultAddr.lat, defaultAddr.lng);
+            const oldZoneId = localStorage.getItem('user_zone_id');
+            if (zRes.success && zRes.zone && zRes.zone.id) {
+              localStorage.setItem('user_zone_id', zRes.zone.id);
+              localStorage.setItem('user_zone_name', zRes.zone.name);
+              localStorage.removeItem('nearest_zone_info');
+            } else {
+              localStorage.removeItem('user_zone_id');
+              localStorage.removeItem('user_zone_name');
+              if (zRes.nearestZone) {
+                localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
               }
             }
+            const newZoneId = zRes.success && zRes.zone ? zRes.zone.id : null;
+            if (oldZoneId !== newZoneId) {
+              pcs.invalidateCache();
+              setCategories([]);
+            }
+          } catch (zErr) {
+            console.error('Profile address zone resolve error:', zErr);
           }
+        }
+
+        if (defaultAddr.city) {
+          setDetectedCityName(defaultAddr.city);
+          localStorage.setItem('currentCity', defaultAddr.city);
         }
       } catch (err) {
         console.error('Failed to sync profile address on home:', err);
@@ -348,7 +349,7 @@ const Home = () => {
     };
 
     syncProfileAddress();
-  }, [cities]);
+  }, []);
 
   const [categories, setCategories] = useState(() => {
     const cityId = currentCity?._id || currentCity?.id || localStorage.getItem('selectedCityId');
@@ -719,8 +720,8 @@ const Home = () => {
           originalPrice: service.originalPrice ? parseInt(service.originalPrice.toString().replace(/,/g, '')) : null,
           unitPrice: parseInt(service.price?.toString().replace(/,/g, '') || 0),
           serviceCount: 1,
-          rating: service.rating || "4.8",
-          reviews: service.reviews || "10k+",
+          rating: service.rating || null,
+          reviews: service.reviews || null,
           vendorId: service.vendorId || null,
           sectionId: service.sectionId || null // VITAL: Added for plan benefits
         };
@@ -1262,8 +1263,8 @@ const Home = () => {
                               serviceId: service.serviceId || service.id || service._id,
                               categoryId: service.categoryId,
                               title: service.title,
-                              rating: service.rating || "4.5",
-                              reviews: service.reviews || "1.2k reviews",
+                              rating: service.rating || null,
+                              reviews: service.reviews || null,
                               price: service.price,
                               originalPrice: service.originalPrice,
                               discount: service.discount,
@@ -1422,8 +1423,8 @@ const Home = () => {
                                 return {
                                   id: card._id || cIdx,
                                   title: card.title,
-                                  rating: card.rating || "4.8",
-                                  reviews: card.reviews || "10k+",
+                                  rating: card.rating || null,
+                                  reviews: card.reviews || null,
                                   price: card.price,
                                   originalPrice: card.originalPrice,
                                   discount: card.discount,

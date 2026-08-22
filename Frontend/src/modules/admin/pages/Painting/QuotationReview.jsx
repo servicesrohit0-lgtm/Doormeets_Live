@@ -8,6 +8,93 @@ import {
 } from 'react-icons/fi';
 import * as paintingService from '../../services/paintingService';
 
+const REPAIR_LABELS = { NONE: 'Repaint only', PUTTY: 'Putty prep', PRIMER: 'Primer prep' };
+const WATERPROOFING_LABELS = {
+  TILE_GROUTING_HEAVY: 'Tile Grouting + Heavy Waterproofing',
+  LIGHT_WATERPROOFING: 'Light Waterproofing',
+  BRICK_WATERPROOFING: 'Brick Waterproofing',
+  TERRACE_WATERPROOFING: 'Terrace Waterproofing'
+};
+
+/**
+ * Read-only room-by-room breakdown of what the vendor actually scoped — the raw wall dimensions,
+ * deductions, shade/repair choices, and any waterproofing, exactly as paintingRoomCalculator
+ * computed them server-side. This is what an admin needs to sanity-check a quotation against
+ * (does this area genuinely match a 2BHK?) beyond just the priced product/labour lines below it.
+ */
+const RoomBreakdown = ({ rooms }) => {
+  if (!rooms || rooms.length === 0) return null;
+  return (
+    <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
+      <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+        <FiHome className="text-orange-500" /> Room-by-Room Scope
+      </h3>
+      <div className="space-y-3">
+        {rooms.map((room, ri) => {
+          const ceilingArea = room.ceiling?.included ? room.ceiling.area || 0 : 0;
+          return (
+            <div key={ri} className="border border-gray-100 rounded-xl p-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-gray-800 text-sm">{room.name}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600 uppercase">
+                    {room.scope || 'INTERIOR'}
+                  </span>
+                  {room.furnishing && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-600">
+                      {room.furnishing}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs text-gray-400">
+                  {(room.doorsCount || 0)} door{room.doorsCount === 1 ? '' : 's'} · {(room.windowsCount || 0)} window{room.windowsCount === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-1.5">
+                {(room.walls || []).map((wall, wi) => (
+                  <div key={wi} className="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-gray-700 truncate">{wall.name}</span>
+                      <span className="text-gray-400">{wall.width}ft × {wall.height}ft</span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-500 font-semibold">
+                        {wall.shade === 'DARK' ? 'Dark' : 'Light'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-gray-200 text-gray-500 font-semibold">
+                        {REPAIR_LABELS[wall.repairType] || 'Repaint only'}
+                      </span>
+                      {wall.paintingRequired === false && (
+                        <span className="px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-500 font-semibold">
+                          Not painted
+                        </span>
+                      )}
+                      {(wall.waterproofing || []).length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-600 font-semibold">
+                          💧 {wall.waterproofing.map((wp) => WATERPROOFING_LABELS[wp.type] || wp.type).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-bold text-gray-800 shrink-0 ml-2">
+                      {wall.grossArea || 0} − {wall.deductionArea || 0} = {wall.netArea || 0} sqft
+                    </span>
+                  </div>
+                ))}
+
+                {ceilingArea > 0 && (
+                  <div className="flex items-center justify-between text-xs bg-orange-50 rounded-lg px-3 py-2">
+                    <span className="font-bold text-orange-700">Ceiling</span>
+                    <span className="font-bold text-orange-700">{ceilingArea} sqft</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 const QuotationReview = ({ quotationId, onBack }) => {
   const [quotation, setQuotation] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -552,6 +639,9 @@ const QuotationReview = ({ quotationId, onBack }) => {
               </div>
             )}
           </div>
+
+          {/* 2b. Room-by-room scope, as the vendor actually measured it */}
+          <RoomBreakdown rooms={quotation.rooms} />
 
           {/* 3. Products */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
@@ -1120,6 +1210,29 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   <span className="text-2xl font-black text-blue-600">₹{editState.summary?.grandTotal || 0}</span>
                 </div>
               </div>
+
+              {(quotation.painterDays > 0 || quotation.jobStartDate || quotation.painterCategory) && (
+                <div className="border-t border-gray-100 pt-4 space-y-2 text-xs">
+                  {quotation.painterCategory && (
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Painter Category</span>
+                      <span className="text-gray-700">{quotation.painterCategory}</span>
+                    </div>
+                  )}
+                  {quotation.painterDays > 0 && (
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Painter Days</span>
+                      <span className="text-gray-700">{quotation.painterDays}</span>
+                    </div>
+                  )}
+                  {quotation.jobStartDate && (
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Job Start Date</span>
+                      <span className="text-gray-700">{new Date(quotation.jobStartDate).toLocaleDateString('en-IN')}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Action Buttons Panel */}
               <div className="space-y-3 pt-3">

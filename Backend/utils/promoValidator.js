@@ -14,6 +14,36 @@ class PromoValidationError extends Error {
 }
 
 /**
+ * Every service id actually in the cart/booking, deduped to plain strings. Falls back to a
+ * single `serviceId` for older callers that only ever had one line to hand.
+ */
+const normalizeServiceIds = (serviceId, serviceIds) => Array.from(new Set(
+  (Array.isArray(serviceIds) && serviceIds.length > 0 ? serviceIds : (serviceId ? [serviceId] : []))
+    .filter(Boolean)
+    .map(String)
+));
+
+/**
+ * THE FIX: does a `service`-scoped promo match ANY line in the cart, not just the first one
+ * checked. A cart can hold several different services from the same category (e.g. "Ceiling Fan
+ * Repair" + "Switchboard Repair" under Electrician) — matching only the first line meant a promo
+ * scoped to the 2nd+ service was rejected even when that exact service was genuinely being
+ * booked. Pulled out as its own function so it can be unit tested without a database.
+ */
+const matchesServiceScope = (allServiceIds, promoServiceId) =>
+  allServiceIds.length > 0 && allServiceIds.some((id) => id === String(promoServiceId));
+
+/**
+ * Is this user allowed to redeem a 'specific'-audience promo. 'all' (the default) always passes.
+ * Pulled out as its own function so it can be unit tested without a database.
+ */
+const isUserAllowedForPromo = (promo, userId) => {
+  if (promo.userScope !== 'specific') return true;
+  if (!userId) return false;
+  return (promo.allowedUserIds || []).some((id) => String(id) === String(userId));
+};
+
+/**
  * Single source of truth for "is this promo code valid, and what's the discount?" — used by
  * both the checkout preview endpoint (applyPromo) and the real booking-creation path
  * (createBooking). Previously this logic only existed in applyPromo, a stateless preview that
@@ -24,14 +54,19 @@ class PromoValidationError extends Error {
  * @param {Object} params
  * @param {string} params.code
  * @param {number} params.basePrice - server-computed base price, never a client-supplied number
- * @param {string} [params.serviceId]
+ * @param {string} [params.serviceId] - single service id (legacy/back-compat; use serviceIds when
+ *   the caller has more than one line, e.g. a cart with several different services)
+ * @param {string[]} [params.serviceIds] - every service id in the cart/booking. A `service`-scoped
+ *   promo matches if ANY of these equals promo.serviceId — checking only one line (typically the
+ *   first) meant a promo targeting the 2nd+ service in the cart was wrongly rejected even though
+ *   that service genuinely was being booked.
  * @param {number} [params.quantity]
- * @param {string} [params.userId] - required to enforce perUserLimit
+ * @param {string} [params.userId] - required to enforce perUserLimit and userScope: 'specific'
  * @param {string} [params.zoneId] - booking's zone, checked against promo.zoneIds
  * @returns {Promise<{ promo: Object, discountAmount: number }>}
  * @throws {PromoValidationError} with a user-facing message on any validation failure
  */
-const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity, userId, zoneId }) => {
+const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceIds, quantity, userId, zoneId }) => {
   if (!code) {
     throw new PromoValidationError('Promo code is required.');
   }
@@ -62,6 +97,19 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity,
     const inZone = promo.zoneIds.some((z) => String(z) === String(zoneId));
     if (!inZone) {
       throw new PromoValidationError('This promo code is not available in your area.');
+    }
+  }
+
+  // Audience gate. 'all' (the default) is every existing promo's behaviour, unaffected. A
+  // 'specific' promo is redeemable only by the exact customers the admin picked — checked
+  // before per-user-limit/first-booking below so a non-targeted user gets "not valid for your
+  // account" rather than a misleading limit/eligibility message.
+  if (promo.userScope === 'specific') {
+    if (!userId) {
+      throw new PromoValidationError('Please sign in to use this promo code.');
+    }
+    if (!isUserAllowedForPromo(promo, userId)) {
+      throw new PromoValidationError('This promo code is not valid for your account.');
     }
   }
 
@@ -117,12 +165,18 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, quantity,
     throw new PromoValidationError(`Minimum order value of ₹${promo.minOrderValue} is required to apply this code.`);
   }
 
+  const allServiceIds = normalizeServiceIds(serviceId, serviceIds);
+
   if (promo.appliesTo === 'service') {
-    if (!serviceId || String(serviceId) !== String(promo.serviceId)) {
+    if (!matchesServiceScope(allServiceIds, promo.serviceId)) {
       throw new PromoValidationError('This promo code is not applicable to the selected service.');
     }
   } else if (promo.appliesTo === 'category') {
-    const service = serviceId ? await Service.findById(serviceId).select('categoryId').lean() : null;
+    // A checkout is already constrained to one category per booking (MIXED_CATEGORY_BOOKING),
+    // so any single line's category already equals every other line's — checking just the first
+    // resolvable one is sufficient and keeps this branch exactly as it was.
+    const primaryServiceId = allServiceIds[0] || null;
+    const service = primaryServiceId ? await Service.findById(primaryServiceId).select('categoryId').lean() : null;
     if (!service || String(service.categoryId) !== String(promo.categoryId)) {
       throw new PromoValidationError('This promo code is not applicable to services in this category.');
     }
@@ -181,5 +235,9 @@ module.exports = {
   PromoValidationError,
   validateAndCalculatePromo,
   reservePromoUsage,
-  releasePromoUsage
+  releasePromoUsage,
+  // exported for unit tests
+  normalizeServiceIds,
+  matchesServiceScope,
+  isUserAllowedForPromo
 };

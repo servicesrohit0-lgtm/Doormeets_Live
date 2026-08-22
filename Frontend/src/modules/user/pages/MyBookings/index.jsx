@@ -471,7 +471,7 @@ const MyBookings = () => {
                         {/* Booking ID & Category */}
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                            #{booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                            #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
                           </span>
                           {booking.serviceCategory && (
                             <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
@@ -485,17 +485,19 @@ const MyBookings = () => {
                           {booking.serviceName || 'Service Request'}
                         </h3>
  
-                        {/* Rating block matching mockup */}
-                        <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
-                          <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
-                          <span>{booking.rating || booking.bookedItems?.[0]?.rating || '4.5'}</span>
-                          <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>({booking.review ? 'Reviewed' : '1.2k reviews'})</span>
-                        </div>
+                        {/* Rating block — real value only, no fabricated placeholder */}
+                        {(booking.rating || booking.bookedItems?.[0]?.rating) && (
+                          <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
+                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
+                            <span>{booking.rating || booking.bookedItems?.[0]?.rating}</span>
+                            {booking.review && <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>(Reviewed)</span>}
+                          </div>
+                        )}
                       </div>
  
                       {/* Write a review or Date/Time slot */}
                       <div className="mt-2">
-                        {isCompleted ? (
+                        {isCompleted && !booking.rating ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -506,6 +508,11 @@ const MyBookings = () => {
                           >
                             Write a review
                           </button>
+                        ) : isCompleted && booking.rating ? (
+                          <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
+                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3" />
+                            <span>Review submitted</span>
+                          </div>
                         ) : (
                           <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                             <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>

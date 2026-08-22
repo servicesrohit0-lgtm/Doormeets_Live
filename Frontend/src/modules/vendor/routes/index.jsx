@@ -93,6 +93,7 @@ const Categories = lazyLoad(() => import('../pages/Categories'));
 const Products = lazyLoad(() => import('../pages/Products'));
 const CategoryDetail = lazyLoad(() => import('../pages/Categories/CategoryDetail'));
 const PaintingConsultations = lazyLoad(() => import('../pages/PaintingConsultation'));
+const OfflineSchedule = lazyLoad(() => import('../pages/OfflineSchedule'));
 const PrivacyPolicy = lazyLoad(() => import('../../user/pages/PrivacyPolicy'));
 const TermsAndConditions = lazyLoad(() => import('../../user/pages/TermsAndConditions'));
 
@@ -153,6 +154,7 @@ const VendorRoutes = () => {
               <Route path="/profile/details" element={<ProtectedRoute userType="vendor"><ProfileDetails /></ProtectedRoute>} />
               <Route path="/profile/edit" element={<ProtectedRoute userType="vendor"><EditProfile /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute userType="vendor"><Settings /></ProtectedRoute>} />
+              <Route path="/offline-schedule" element={<ProtectedRoute userType="vendor"><OfflineSchedule /></ProtectedRoute>} />
               <Route path="/address-management" element={<ProtectedRoute userType="vendor"><AddressManagement /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute userType="vendor"><Notifications /></ProtectedRoute>} />
               <Route path="/my-ratings" element={<ProtectedRoute userType="vendor"><MyRatings /></ProtectedRoute>} />

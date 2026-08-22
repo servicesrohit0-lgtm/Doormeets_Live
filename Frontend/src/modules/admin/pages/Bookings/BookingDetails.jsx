@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
   FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle, FiPieChart
+  FiAlertTriangle, FiPieChart, FiTool
 } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
@@ -30,6 +30,7 @@ const statusBadgeClass = (status) => {
 
 const money = (n) => formatCurrency(Number(n) || 0);
 const pct = (n) => `${Number(n) || 0}%`;
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** One deduction line: label, the rate it came from, and the amount withheld. */
 const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
@@ -238,6 +239,10 @@ const BookingDetails = () => {
       if (categoryId) {
         params.categoryId = categoryId;
       }
+      // Scoping by booking makes the server drop vendors who don't cover every sub-service on
+      // this booking — the same rule auto-dispatch uses, so the list can't offer someone the
+      // assign call would then reject.
+      params.bookingId = id;
       const res = await adminVendorService.getAllVendors(params);
       if (res.success) {
         setVendors(res.data || []);
@@ -441,7 +446,7 @@ const BookingDetails = () => {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => navigate('/admin/bookings')}
             className="p-2 hover:bg-gray-100 rounded-lg transition-colors border border-gray-200"
           >
             <FiArrowLeft className="w-4 h-4 text-gray-600" />
@@ -451,8 +456,13 @@ const BookingDetails = () => {
               <h2 className="text-lg font-bold text-gray-800">
                 Booking Details
               </h2>
-              <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded">
-                #{booking.bookingNumber || booking._id}
+              {booking.shortReference && (
+                <span className="text-xs font-bold text-blue-700 px-2 py-0.5 bg-blue-50 rounded border border-blue-100" title="Short support reference">
+                  #{booking.shortReference}
+                </span>
+              )}
+              <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded" title="Full booking number">
+                {booking.bookingNumber || booking._id}
               </span>
             </div>
             <p className="text-xs text-gray-500">
@@ -461,7 +471,15 @@ const BookingDetails = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end">
+        <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
+          {booking.vendorId && (
+            <button
+              onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiTool className="w-3.5 h-3.5" /> Manage Booking
+            </button>
+          )}
           <button
             onClick={() => navigate('/admin/bookings/tracking', { state: { selectedOrderId: booking._id } })}
             className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
@@ -505,7 +523,13 @@ const BookingDetails = () => {
               <div>
                 <p className="text-[10px] uppercase font-bold text-gray-400">Service Category</p>
                 <p className="text-sm font-semibold text-gray-700">
-                  {booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A'}
+                  {/* booking.serviceCategory/categoryId are single-value (also the vendor
+                      zone-dispatch matching field) — for a multi-category booking (e.g.
+                      Electrician + Plumber items in one cart) they only ever named the first
+                      one. allServiceCategories has the full, distinct list from bookedItems. */}
+                  {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
+                    ? booking.allServiceCategories.join(' + ')
+                    : (booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A')}
                 </p>
               </div>
               <div>
@@ -552,27 +576,57 @@ const BookingDetails = () => {
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Booked Items</h3>
             {(() => {
               const hasBookedItems = booking.bookedItems && booking.bookedItems.length > 0;
-              const renderItems = hasBookedItems 
-                ? booking.bookedItems 
-                : [{ 
-                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service', 
-                    price: booking.basePrice || 0, 
-                    quantity: 1 
+              const renderItems = hasBookedItems
+                ? booking.bookedItems
+                : [{
+                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
+                    price: booking.basePrice || 0,
+                    quantity: 1
                   }];
-              
+
+              // Bookings made before selectedVariants started surviving the save (see
+              // userBookingController.createBooking) have no structured breakdown at all — the
+              // only surviving record of what the customer actually picked is this free-text
+              // dynamicFields entry the checkout page also sends. Shown as a fallback so those
+              // older bookings aren't left with no detail whatsoever.
+              const legacyVariantField = (booking.dynamicFields || []).find(
+                (f) => f?.name === 'Selected Variants' || f?.label === 'Selected Variants'
+              );
+
               return (
                 <div className="divide-y divide-gray-100">
                   {renderItems.map((item, index) => {
                     const title = item.card?.title || item.name || item.title || 'Item';
                     const price = item.card?.price ?? item.price ?? 0;
                     const qty = item.quantity || 1;
+                    const variants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
                     return (
-                      <div key={index} className="py-2.5 flex justify-between items-center text-xs">
-                        <div>
-                          <p className="font-bold text-gray-700">{title}</p>
-                          <p className="text-gray-400">Quantity: {qty}</p>
+                      <div key={index} className="py-2.5 text-xs">
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <p className="font-bold text-gray-700">{title}</p>
+                            <p className="text-gray-400">Quantity: {qty}</p>
+                          </div>
+                          <span className="font-bold text-gray-800">{formatCurrency(price * qty)}</span>
                         </div>
-                        <span className="font-bold text-gray-800">{formatCurrency(price * qty)}</span>
+                        {variants.length > 0 && (
+                          <ul className="mt-2 ml-3 space-y-1 border-l-2 border-indigo-100 pl-3">
+                            {variants.map((v, vi) => (
+                              <li key={vi} className="flex justify-between text-gray-600">
+                                <span>{v.title || 'Selected option'}</span>
+                                <span className="font-semibold">&times;{v.quantity || 1}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {variants.length === 0 && legacyVariantField && index === 0 && (
+                          <p className="mt-2 ml-3 pl-3 border-l-2 border-amber-200 text-amber-700">
+                            {legacyVariantField.value}
+                            <span className="block text-[10px] text-amber-500 mt-0.5">
+                              Recorded before itemised selections were saved — shown as originally submitted.
+                            </span>
+                          </p>
+                        )}
                       </div>
                     );
                   })}
@@ -580,6 +634,69 @@ const BookingDetails = () => {
               );
             })()}
           </div>
+
+          {/* Vendor-added extras from VendorBill */}
+          {booking.vendorBill && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Vendor Bill &amp; Extra Services</h3>
+                {booking.vendorId && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800"
+                  >
+                    {['cancelled', 'completed'].includes((booking.status || '').toLowerCase()) ? 'Open Manage →' : 'Edit in Manage →'}
+                  </button>
+                )}
+              </div>
+
+              {(booking.vendorBill.services || []).filter((s) => !s.isOriginal).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Extra Services</p>
+                  <div className="divide-y divide-gray-100">
+                    {(booking.vendorBill.services || []).filter((s) => !s.isOriginal).map((service, index) => (
+                      <div key={service._id || index} className="py-2 flex justify-between items-center text-xs">
+                        <div>
+                          <p className="font-bold text-gray-700">{service.name}</p>
+                          <p className="text-gray-400">Qty: {service.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{formatCurrency((service.price || 0) * (service.quantity || 1))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(booking.vendorBill.parts || []).length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Parts</p>
+                  <div className="divide-y divide-gray-100">
+                    {(booking.vendorBill.parts || []).map((part, index) => (
+                      <div key={part._id || index} className="py-2 flex justify-between items-center text-xs">
+                        <div>
+                          <p className="font-bold text-gray-700">{part.name}</p>
+                          <p className="text-gray-400">Qty: {part.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{formatCurrency((part.price || 0) * (part.quantity || 1))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-dashed border-gray-200 grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <p className="text-[9px] uppercase font-bold text-gray-400">Bill Total</p>
+                  <p className="font-bold text-gray-900 mt-0.5">{formatCurrency(booking.vendorBill.grandTotal || booking.vendorBill.totalAmount || 0)}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] uppercase font-bold text-gray-400">Vendor Earning</p>
+                  <p className="font-bold text-green-700 mt-0.5">{formatCurrency(booking.vendorBill.vendorTotalEarning || 0)}</p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Address & Geographic Details */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
@@ -690,6 +807,17 @@ const BookingDetails = () => {
                   {formatCurrency(booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0))}
                 </span>
               </div>
+              {(() => {
+                const gstAmt = booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0);
+                if (!gstAmt) return null;
+                const half = Math.round((gstAmt / 2) * 100) / 100;
+                return (
+                  <div className="flex justify-between text-[10px] text-gray-400 pl-3">
+                    <span>↳ CGST (9%) + SGST (9%):</span>
+                    <span className="font-medium text-gray-500">{formatCurrency(half)} + {formatCurrency(half)}</span>
+                  </div>
+                );
+              })()}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Visiting/Visitation Charges:</span>
@@ -723,10 +851,39 @@ const BookingDetails = () => {
                 </div>
               )}
               {booking.instantMarkupCharged > 0 && (
-                <div className="flex justify-between text-xs text-amber-700 font-medium">
-                  <span>⚡ Instant Booking Fee:</span>
-                  <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
-                </div>
+                <>
+                  <div className="flex justify-between text-xs text-amber-700 font-medium">
+                    <span>⚡ Instant Booking Fee:</span>
+                    <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
+                  </div>
+                  {(() => {
+                    // The instant fee isn't wholly admin's — it's split with the vendor, same as
+                    // commissionService.buildTaxBreakdown's instantMarkup (vendorGross/adminGross)
+                    // computes for real once the job completes: the vendor gets a fixed ₹ share
+                    // (Settings.instantBookingVendorShare, default 50 — not available to this
+                    // admin page, so the default is used as the estimate), taxed at the vendor's
+                    // own 5% GST rate; admin keeps the remainder, taxed at the platform's 18%.
+                    const total = booking.instantMarkupCharged;
+                    const vendorShare = Math.min(total, 50);
+                    const adminShare = Math.max(0, round2(total - vendorShare));
+                    const vendorGst = round2(vendorShare * 5 / 100);
+                    const vendorHalf = round2(vendorGst / 2);
+                    const adminGst = round2(adminShare * 18 / 118); // GST-inclusive carve-out
+                    const adminHalf = round2(adminGst / 2);
+                    return (
+                      <div className="pl-3 space-y-0.5">
+                        <div className="flex justify-between text-[10px] text-amber-600">
+                          <span>↳ Vendor share (Est. {formatCurrency(vendorShare)}) — CGST 2.5% + SGST 2.5%:</span>
+                          <span className="font-medium">{formatCurrency(vendorHalf)} + {formatCurrency(vendorHalf)}</span>
+                        </div>
+                        <div className="flex justify-between text-[10px] text-amber-500">
+                          <span>↳ Admin share (Est. {formatCurrency(adminShare)}) — CGST 9% + SGST 9% incl.:</span>
+                          <span className="font-medium">{formatCurrency(adminHalf)} + {formatCurrency(adminHalf)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </>
               )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
@@ -901,7 +1058,9 @@ const BookingDetails = () => {
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
                     </div>
                   ) : nearbyVendors.length === 0 ? (
-                    <p className="text-xs text-gray-500 text-center py-12 italic">No vendors found in {bookingCity || 'same city'}.</p>
+                    <p className="text-xs text-gray-500 text-center py-12 italic px-4">
+                      No vendors in {bookingCity || 'same city'} cover every service in this booking.
+                    </p>
                   ) : (
                     nearbyVendors.map((vendor) => (
                       <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
@@ -949,7 +1108,10 @@ const BookingDetails = () => {
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500"></div>
                     </div>
                   ) : filteredVendors.length === 0 ? (
-                    <p className="text-xs text-gray-500 text-center py-12 italic">No vendors found.</p>
+                    <p className="text-xs text-gray-500 text-center py-12 italic px-4">
+                      No vendors cover every service in this booking. Only vendors assigned all of
+                      its sub-services can be assigned.
+                    </p>
                   ) : (
                     filteredVendors.map((vendor) => (
                       <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">

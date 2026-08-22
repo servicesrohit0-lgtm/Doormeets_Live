@@ -153,11 +153,18 @@ export const CartProvider = ({ children }) => {
     }
   }, [fetchCart]);
 
-  // Remove all items from a category
+  // Remove all items from a category. Resolves each item's category the same way the cart page
+  // groups them (categoryTitle first) — matching on `category` alone left the just-booked lines
+  // sitting in the cart whenever an item's two labels differed.
   const removeCategoryItems = useCallback(async (category) => {
+    const target = String(category || '').toLowerCase().trim();
+
     // Optimistic update
     setCartItems(prev => {
-      const filtered = prev.filter(item => item.category !== category);
+      const filtered = prev.filter(item => {
+        const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+        return label !== target;
+      });
       setCartCount(filtered.length);
       return filtered;
     });
@@ -165,6 +172,36 @@ export const CartProvider = ({ children }) => {
     try {
       const response = await cartService.removeCategoryItems(category);
       if (!response.success) {
+        fetchCart();
+      }
+      return response;
+    } catch (error) {
+      fetchCart();
+      throw error;
+    }
+  }, [fetchCart]);
+
+  // Remove every cart line belonging to one service (e.g. swapping a package selection for
+  // individual items) — a single atomic backend call, so lines for the same service can't race
+  // against each other the way a client-side loop of individual removeItem calls would.
+  const removeServiceItems = useCallback(async (serviceId) => {
+    setCartItems(prev => {
+      const filtered = prev.filter(item => {
+        const itemServiceId = (item.serviceId && typeof item.serviceId === 'object')
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId;
+        return String(itemServiceId) !== String(serviceId);
+      });
+      setCartCount(filtered.length);
+      return filtered;
+    });
+
+    try {
+      const response = await cartService.removeServiceItems(serviceId);
+      if (response.success && Array.isArray(response.data)) {
+        setCartItems(response.data);
+        setCartCount(response.data.length);
+      } else {
         fetchCart();
       }
       return response;
@@ -205,6 +242,7 @@ export const CartProvider = ({ children }) => {
     updateItem,
     removeItem,
     removeCategoryItems,
+    removeServiceItems,
     clearCart,
     resetCart,
   };

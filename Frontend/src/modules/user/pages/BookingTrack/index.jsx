@@ -920,7 +920,7 @@ const BookingTrack = () => {
         </div>
 
         {/* Arrival OTP - Ultra Compact */}
-        {(booking?.visitOtp || booking?.arrivalOTP) && ['confirmed', 'assigned', 'journey_started'].includes(booking?.status?.toLowerCase()) && (
+        {(booking?.visitOtp || booking?.arrivalOTP) && !booking?.adminNoOtp && ['confirmed', 'assigned', 'journey_started'].includes(booking?.status?.toLowerCase()) && (
           <div className="mb-2 relative overflow-hidden rounded-lg bg-white border border-gray-100 px-2.5 py-1.5 shadow-xs">
             <div className="relative z-10 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">

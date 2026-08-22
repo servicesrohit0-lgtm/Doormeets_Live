@@ -186,8 +186,8 @@ const getCheckoutData = async (req, res) => {
     // Fetch all 3 in parallel
     const [user, cart, settings] = await Promise.all([
       User.findById(userId).select('addresses phone name loyaltyPoints wallet'),
-      Cart.findOne({ userId }).populate('items.serviceId', 'title iconUrl slug codAdvanceAmount packages').populate('items.categoryId', 'title slug'),
-      Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage loyaltyPointsRedemptionRate isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime paintingRates maxSearchTime maxWalletUsagePercentage waveDuration slotsStartTime slotsEndTime slotIntervalGap')
+      Cart.findOne({ userId }).populate('items.serviceId', 'title iconUrl slug codAdvanceAmount packages').populate('items.categoryId', 'title slug minCartAmount minCartServiceCharge'),
+      Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage commissionPercentage loyaltyPointsRedemptionRate isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime paintingRates maxSearchTime maxWalletUsagePercentage waveDuration slotsStartTime slotsEndTime slotIntervalGap')
     ]);
 
     if (!user) {
@@ -208,7 +208,7 @@ const getCheckoutData = async (req, res) => {
         wallet: user.wallet || { balance: 0 }
       },
       cartItems: cart ? cart.items : [],
-      settings: settings || { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18 }
+      settings: settings || { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18, commissionPercentage: 20 }
     });
   } catch (error) {
     console.error('Get checkout data error:', error);

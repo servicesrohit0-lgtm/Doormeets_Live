@@ -44,6 +44,7 @@ const notificationSchema = new mongoose.Schema({
       'booking_completed',
       'booking_rejected',
       'booking_rescheduled',
+      'booking_addon',                // Extra services added to booking (admin/vendor)
       'reschedule_request',             // User requested a new time; sent to the assigned vendor for approval
       'reschedule_accepted',            // Vendor accepted the user's requested new time
       'reschedule_rejected',            // Vendor rejected/timed out; vendor freed, re-broadcasting for new time
@@ -61,6 +62,7 @@ const notificationSchema = new mongoose.Schema({
       'vendor_reached',
       'journey_started',
       'visit_verified',
+      'visit_completed',
       'payment_received',
       'payment_success',
       'payment_failed',

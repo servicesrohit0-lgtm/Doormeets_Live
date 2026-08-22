@@ -31,6 +31,7 @@ const VendorSubscriptionManagement = () => {
   const [formData, setFormData] = useState({
     name: '',
     price: '',
+    originalPrice: '',
     duration: '',
     description: '',
     features: '',
@@ -101,22 +102,27 @@ const VendorSubscriptionManagement = () => {
       setFormData({
         name: plan.name,
         price: plan.price,
+        originalPrice: plan.originalPrice || '',
         duration: plan.duration,
         description: plan.description || '',
         features: Array.isArray(plan.features) ? plan.features.join(', ') : plan.features || '',
         isActive: plan.isActive === true || (plan.isActive !== false && plan.status !== 'hide'),
-        isPopular: !!plan.isPopular
+        // Legacy plans only ever had the isPopular boolean (always meaning the fixed "MOST
+        // POPULAR" label) — carry that over as a starting value so editing one doesn't silently
+        // drop its badge, but from here on the actual text is whatever admin types.
+        badgeText: plan.badgeText || (plan.isPopular ? 'MOST POPULAR' : '')
       });
     } else {
       setCurrentPlan(null);
       setFormData({
         name: '',
         price: '',
+        originalPrice: '',
         duration: '',
         description: '',
         features: '',
         isActive: true,
-        isPopular: false
+        badgeText: ''
       });
     }
     setIsModalOpen(true);
@@ -126,6 +132,7 @@ const VendorSubscriptionManagement = () => {
     e.preventDefault();
     const data = {
       ...formData,
+      originalPrice: formData.originalPrice === '' ? 0 : Number(formData.originalPrice),
       status: formData.isActive ? 'active' : 'hide',
       features: typeof formData.features === 'string' ? formData.features.split(',').map(f => f.trim()).filter(f => f !== '') : formData.features
     };
@@ -268,7 +275,10 @@ const VendorSubscriptionManagement = () => {
                       {plan.isActive ? 'ACTIVE' : 'INACTIVE'}
                     </button>
                   </div>
-                  <div className="flex items-baseline gap-1">
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    {plan.originalPrice > plan.price && (
+                      <span className="text-lg font-semibold text-gray-400 line-through">₹{plan.originalPrice}</span>
+                    )}
                     <span className="text-3xl font-extrabold text-gray-900">₹{plan.price}</span>
                     <span className="text-gray-500 text-sm">/ {plan.duration} days</span>
                   </div>
@@ -451,17 +461,28 @@ const VendorSubscriptionManagement = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1">Price (₹)</label>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Price (₹) — what vendor pays</label>
                   <input
                     type="number"
                     required
                     value={formData.price}
                     onChange={(e) => setFormData({...formData, price: e.target.value})}
                     className="w-full px-4 py-2 rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#347989] outline-none"
-                    placeholder="999"
+                    placeholder="700"
                   />
                 </div>
                 <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">Original Price (₹) <span className="font-normal text-gray-400">(optional)</span></label>
+                  <input
+                    type="number"
+                    value={formData.originalPrice}
+                    onChange={(e) => setFormData({...formData, originalPrice: e.target.value})}
+                    className="w-full px-4 py-2 rounded-xl border border-gray-200 focus:ring-2 focus:ring-[#347989] outline-none"
+                    placeholder="1000"
+                  />
+                  <span className="text-[11px] text-gray-400 mt-1 block">Shown struck-through next to Price to show a discount. Leave blank for none.</span>
+                </div>
+                <div className="col-span-2">
                   <label className="block text-sm font-semibold text-gray-700 mb-1">Duration (Days)</label>
                   <input
                     type="number"
@@ -520,27 +541,19 @@ const VendorSubscriptionManagement = () => {
                 </div>
               </div>
 
-              <div 
-                onClick={() => setFormData(prev => ({ ...prev, isPopular: !prev.isPopular }))}
-                className="flex items-center justify-between p-3.5 bg-amber-50/50 rounded-xl border border-amber-200 cursor-pointer select-none hover:bg-amber-100/50 transition-all"
-              >
-                <div>
-                  <span className="text-sm font-bold text-gray-800 block">
-                    Mark as "Most Popular"
-                  </span>
-                  <span className="text-xs text-gray-500">Display "MOST POPULAR" highlighted badge on vendor plans</span>
-                </div>
-                <div
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                    formData.isPopular ? 'bg-amber-500' : 'bg-gray-300'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      formData.isPopular ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </div>
+              <div className="p-3.5 bg-amber-50/50 rounded-xl border border-amber-200">
+                <label className="text-sm font-bold text-gray-800 block mb-1">
+                  Highlight Badge (Optional)
+                </label>
+                <span className="text-xs text-gray-500 block mb-2">Shown on the vendor plan card exactly as typed — leave blank for no badge.</span>
+                <input
+                  type="text"
+                  value={formData.badgeText || ''}
+                  onChange={(e) => setFormData(prev => ({ ...prev, badgeText: e.target.value }))}
+                  placeholder="e.g. MOST POPULAR, BEST VALUE"
+                  maxLength={30}
+                  className="w-full px-3 py-2 text-sm border border-amber-200 rounded-lg outline-none focus:border-amber-500 bg-white"
+                />
               </div>
 
               <div className="pt-4 flex gap-3">

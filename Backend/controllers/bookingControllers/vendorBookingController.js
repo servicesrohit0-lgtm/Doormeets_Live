@@ -89,7 +89,10 @@ const getVendorBookings = async (req, res) => {
           {
             vendorId: null,
             status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] },
-            notifiedVendors: vId
+            $or: [
+              { notifiedVendors: vId },
+              { 'potentialVendors.vendorId': vId }
+            ]
           }
         ]
       };
@@ -135,7 +138,18 @@ const getVendorBookings = async (req, res) => {
           assignedAt: 1,
           brandName: 1,
           brandIcon: 1,
-          expiresAt: 1
+          brandId: 1,
+          expiresAt: 1,
+          vendorId: 1,
+          notifiedVendors: 1,
+          potentialVendors: 1,
+          // Only needed to compute requiredCredits for open offers below — see the mapping
+          // right after this query.
+          bookedItems: 1,
+          dynamicFields: 1,
+          zoneId: 1,
+          cityId: 1,
+          categoryId: 1
         })
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -149,6 +163,26 @@ const getVendorBookings = async (req, res) => {
       { path: 'userId', select: 'name', options: { lean: true } },
       { path: 'workerId', select: 'name phone', options: { lean: true } }
     ]);
+
+    // Open offers (unassigned, still searching/requested) are what GlobalBookingAlert.jsx's
+    // polling fallback turns into the same request pop-up the socket push shows — so it needs
+    // the same requiredCredits + location shape notifyVendors sends over the socket, or the
+    // pop-up renders with "Address N/A" and no credit info depending on which path happened to
+    // deliver it first. Scoped to just these rows since the credit computation isn't free and
+    // every other tab (in-progress/completed/assigned) has no use for it.
+    const openOffers = bookings.filter(b =>
+      !b.vendorId && [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED].includes(b.status)
+    );
+    if (openOffers.length > 0) {
+      const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
+      await Promise.all(openOffers.map(async (b) => {
+        b.requiredCredits = await getRequiredCreditsForBooking(b);
+        b.location = {
+          address: b.address?.addressLine1 || 'Location shared',
+          distance: null
+        };
+      }));
+    }
 
     res.status(200).json({
       success: true,
@@ -195,10 +229,11 @@ const getBookingById = async (req, res) => {
     const [booking, existingBid] = await Promise.all([
       Booking.findOne(query)
         .populate('userId', 'name phone email profilePhoto')
-        .populate('vendorId', 'name businessName phone email')
+        .populate('vendorId', 'name businessName phone email gstin')
         .populate('serviceId', 'title description iconUrl images')
         .populate('categoryId', 'title slug')
-        .populate('workerId', 'name phone rating totalJobs completedJobs'),
+        .populate('workerId', 'name phone rating totalJobs completedJobs')
+        .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } }),
       Bid.findOne({ bookingId: id, vendorId })
     ]);
 
@@ -211,7 +246,10 @@ const getBookingById = async (req, res) => {
 
     const bookingData = booking.toObject();
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = phoneRevealedStatuses.includes(booking.status) && (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()));
+    const canSeePhone = req.adminBookingOverride || (
+      phoneRevealedStatuses.includes(booking.status) &&
+      (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()))
+    );
 
     if (!canSeePhone) {
       if (bookingData.userId) {
@@ -274,6 +312,9 @@ const getBookingById = async (req, res) => {
         console.error('[getBookingById] Error calculating required credits:', priceErr);
       }
     }
+
+    const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
+    await attachVisitContextToBooking(bookingData);
 
     res.status(200).json({
       success: true,
@@ -423,6 +464,42 @@ const acceptBooking = async (req, res) => {
       });
     }
 
+    // Minimum Wallet Balance Check — MUST run before the atomic claim below. It used to run
+    // after: the claim already set vendorId/status on the booking, and this check's 400 reply on
+    // insufficient balance never rolled that back. So a vendor without enough credits silently
+    // "claimed" the booking on their way to being rejected — every other vendor who still had
+    // the pop-up open then got "already accepted by another vendor" on a job nobody had actually
+    // accepted. Checking here, before anything touches the booking, means a failed check never
+    // claims it, and the job stays open for the next vendor to accept.
+    const Vendor = require('../../models/Vendor');
+    const Category = require('../../models/Category');
+    const vendorDoc = await Vendor.findById(vendorId);
+    if (!vendorDoc) {
+      return res.status(404).json({ success: false, message: 'Vendor profile not found.' });
+    }
+
+    let minWalletBalanceRs = 0;
+    try {
+      const categoryDoc = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
+      if (categoryDoc && categoryDoc.minWalletBalance > 0) {
+        minWalletBalanceRs = categoryDoc.minWalletBalance;
+      }
+    } catch (err) {
+      console.error('Error fetching category minWalletBalance:', err);
+    }
+
+    const vendorCredits = vendorDoc.wallet?.credits || 0;
+
+    if (minWalletBalanceRs > 0) {
+      const requiredMinCredits = minWalletBalanceRs / 10;
+      if (vendorCredits < requiredMinCredits) {
+        return res.status(400).json({
+          success: false,
+          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
+        });
+      }
+    }
+
     // Atomically claim this booking RIGHT NOW — this single DB-level compare-and-swap is what
     // actually decides who wins when a broadcast wave notifies many vendors at once (e.g. 20
     // vendors get the pop-up simultaneously) and more than one taps Accept within the same
@@ -547,39 +624,11 @@ const acceptBooking = async (req, res) => {
       calculatedVendorShare = parseFloat((calculatedVendorShare + vendorInstantMarkupShare).toFixed(2));
     }
 
-    // Minimum Wallet Balance & Lead Deduction (Credits System)
-    const Vendor = require('../../models/Vendor');
-    const Category = require('../../models/Category');
-    const vendorDoc = await Vendor.findById(vendorId);
-    if (!vendorDoc) {
-      return res.status(404).json({ success: false, message: 'Vendor profile not found.' });
-    }
+    // Lead Deduction (Credits System) — the minimum-balance check itself now runs before the
+    // atomic claim below (see comment there); vendorDoc/minWalletBalanceRs/vendorCredits are
+    // already in scope from that earlier check.
 
-    // 1. Minimum Wallet Balance Check
-    let minWalletBalanceRs = 0;
-    try {
-      const categoryDoc = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
-      if (categoryDoc && categoryDoc.minWalletBalance > 0) {
-        minWalletBalanceRs = categoryDoc.minWalletBalance;
-      }
-    } catch (err) {
-      console.error('Error fetching category minWalletBalance:', err);
-    }
-
-    const vendorCredits = vendorDoc.wallet?.credits || 0;
-    
-    // Check if vendor has minimum required balance to accept
-    if (minWalletBalanceRs > 0) {
-      const requiredMinCredits = minWalletBalanceRs / 10;
-      if (vendorCredits < requiredMinCredits) {
-        return res.status(400).json({
-          success: false,
-          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
-        });
-      }
-    }
-
-    // 2. Deduction Logic (Capped at minWalletBalance) — summed across every booked item, not
+    // Deduction Logic (Capped at minWalletBalance) — summed across every booked item, not
     // just the first one. A booking with 2 packages (₹10 + ₹35 acceptance fee each) must charge
     // ₹45 (4.5 credits) total, not just the first package's ₹10 (1 credit).
     let acceptanceFee = 0;
@@ -623,7 +672,16 @@ const acceptBooking = async (req, res) => {
 
     if (requiredCreditsToDeduct > 0) {
       if (vendorCredits < requiredCreditsToDeduct) {
-        // Fallback check just in case, though minWalletBalance check usually covers this
+        // Fallback check — the minWalletBalance check above usually covers this, but a
+        // package/variant-specific acceptance fee can exceed a vendor's balance even when the
+        // category itself has no minWalletBalance set (so that earlier check never ran). This
+        // runs after the atomic claim, so — same reasoning as that check — a failure here must
+        // release the claim, or the booking is left permanently stuck on a vendor who was just
+        // told they can't afford it, invisible to every other vendor it was broadcast to.
+        await Booking.updateOne(
+          { _id: id },
+          { $set: { vendorId: claimResult.vendorId, status: claimResult.status } }
+        );
         return res.status(400).json({
           success: false,
           message: `Insufficient balance. You need ${requiredCreditsToDeduct} Credits to accept this lead.`
@@ -674,8 +732,18 @@ const acceptBooking = async (req, res) => {
 
       // Fallback to vendor stored location/address if live GPS not passed in request body
       if ((vLat === null || isNaN(vLat)) && vendorDoc) {
-        vLat = vendorDoc.location?.lat || vendorDoc.address?.lat || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[1] : null);
-        vLng = vendorDoc.location?.lng || vendorDoc.address?.lng || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[0] : null);
+        if (Array.isArray(vendorDoc.zoneLocations) && vendorDoc.zoneLocations.length > 0 && booking.zoneId) {
+          const bZoneIdStr = booking.zoneId.toString();
+          const matchedZLoc = vendorDoc.zoneLocations.find(zl => zl && zl.zoneId && (zl.zoneId.toString() === bZoneIdStr || (zl.zoneId._id && zl.zoneId._id.toString() === bZoneIdStr)));
+          if (matchedZLoc && Number.isFinite(matchedZLoc.lat) && Number.isFinite(matchedZLoc.lng)) {
+            vLat = matchedZLoc.lat;
+            vLng = matchedZLoc.lng;
+          }
+        }
+        if (vLat === null || isNaN(vLat)) {
+          vLat = vendorDoc.location?.lat || vendorDoc.address?.lat || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[1] : null);
+          vLng = vendorDoc.location?.lng || vendorDoc.address?.lng || (vendorDoc.geoLocation?.coordinates ? vendorDoc.geoLocation.coordinates[0] : null);
+        }
       }
 
       const uLat = booking.address?.lat;
@@ -832,9 +900,32 @@ const acceptBooking = async (req, res) => {
         message
       });
 
+      io.to(`booking_${booking._id}`).emit('booking_accepted', {
+        bookingId: booking._id,
+        bookingNumber: booking.bookingNumber,
+        vendor: {
+          id: vendorId,
+          name: req.user.name,
+          businessName: req.user.businessName
+        },
+        status: booking.status,
+        message
+      });
+
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
         status: booking.status,
+        message: isAcceptedOnly ? 'Vendor accepted, worker not assigned yet' : 'Vendor has accepted your request'
+      });
+
+      io.to(`booking_${booking._id}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        vendor: {
+          id: vendorId,
+          name: req.user.name,
+          businessName: req.user.businessName
+        },
         message: isAcceptedOnly ? 'Vendor accepted, worker not assigned yet' : 'Vendor has accepted your request'
       });
     }
@@ -1398,7 +1489,7 @@ const assignWorker = async (req, res) => {
       pushData: {
         type: 'job_assigned',
         bookingId: booking._id.toString(),
-        link: `/worker/job/${booking._id}`
+        link: `/worker/booking/${booking._id}`
       }
     });
 
@@ -1500,7 +1591,8 @@ const updateBookingStatus = async (req, res) => {
         [BOOKING_STATUS.PENDING]: [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.REJECTED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.AWAITING_PAYMENT]: [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.REJECTED],
         [BOOKING_STATUS.CONFIRMED]: [BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
-        [BOOKING_STATUS.ASSIGNED]: [BOOKING_STATUS.VISITED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED],
+        [BOOKING_STATUS.ASSIGNED]: [BOOKING_STATUS.VISITED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED, BOOKING_STATUS.AWAITING_NEXT_VISIT, BOOKING_STATUS.JOURNEY_STARTED],
+        [BOOKING_STATUS.AWAITING_NEXT_VISIT]: [BOOKING_STATUS.JOURNEY_STARTED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.VISITED]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.IN_PROGRESS]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.WORK_DONE_SUBMITTED, BOOKING_STATUS.COMPLETED, BOOKING_STATUS.CANCELLED],
         [BOOKING_STATUS.WORK_DONE_SUBMITTED]: [BOOKING_STATUS.WORK_DONE, BOOKING_STATUS.IN_PROGRESS, BOOKING_STATUS.CANCELLED],
@@ -1527,8 +1619,11 @@ const updateBookingStatus = async (req, res) => {
 
       if (status === BOOKING_STATUS.COMPLETED) {
         if (oldStatus === BOOKING_STATUS.WORK_DONE && booking.paymentOtp) {
-          if (!req.body.otp || req.body.otp !== booking.paymentOtp) {
-            return res.status(400).json({ success: false, message: 'Invalid or missing OTP for completion' });
+          const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+          if (!isAdminNoOtpBooking(booking)) {
+            if (!req.body.otp || req.body.otp !== booking.paymentOtp) {
+              return res.status(400).json({ success: false, message: 'Invalid or missing OTP for completion' });
+            }
           }
         }
         booking.completedAt = new Date();
@@ -1701,12 +1796,20 @@ const startSelfJob = async (req, res) => {
     }
 
     // Status Check
-    const allowed = [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.AWAITING_PAYMENT];
+    const allowed = [BOOKING_STATUS.CONFIRMED, BOOKING_STATUS.ASSIGNED, BOOKING_STATUS.AWAITING_PAYMENT, BOOKING_STATUS.AWAITING_NEXT_VISIT];
     if (!allowed.includes(booking.status) && booking.status !== BOOKING_STATUS.ACCEPTED) { // flexible
       // check strict
     }
 
-    // Generate Visit OTP
+    const {
+      isMultiVisitBooking,
+      syncVisitOnJourneyStart
+    } = require('../../services/visitLifecycleService');
+
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+
+    // Generate Visit OTP (not shared with customer for admin-created bookings)
     const otp = Math.floor(1000 + Math.random() * 9000).toString();
 
     // Update booking
@@ -1718,6 +1821,10 @@ const startSelfJob = async (req, res) => {
     }
 
     await booking.save();
+
+    if (isMultiVisitBooking(booking)) {
+      await syncVisitOnJourneyStart(booking, otp);
+    }
 
     if (booking.isConsultation) {
       try {
@@ -1751,14 +1858,16 @@ const startSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'worker_started',
       title: 'Vendor Started Journey',
-      message: `Vendor is on the way! OTP for verification: ${otp}.`,
+      message: skipCustomerOtp
+        ? 'Vendor is on the way!'
+        : `Vendor is on the way! OTP for verification: ${otp}.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'journey_started',
         bookingId: booking._id.toString(),
-        visitOtp: otp,
+        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1772,7 +1881,7 @@ const startSelfJob = async (req, res) => {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
         status: BOOKING_STATUS.JOURNEY_STARTED,
-        visitOtp: otp
+        ...(skipCustomerOtp ? {} : { visitOtp: otp })
       });
       // Socket notification removed - createNotification already handles this
     }
@@ -1818,6 +1927,8 @@ const vendorReachedLocation = async (req, res) => {
     }
 
     const otp = booking.visitOtp;
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
     // Notify user
     const { createNotification } = require('../notificationControllers/notificationController');
@@ -1825,14 +1936,16 @@ const vendorReachedLocation = async (req, res) => {
       userId: booking.userId,
       type: 'vendor_reached',
       title: 'Vendor has Reached!',
-      message: `Vendor has reached your location. Please share this OTP: ${otp}`,
+      message: skipCustomerOtp
+        ? 'Vendor has reached your location.'
+        : `Vendor has reached your location. Please share this OTP: ${otp}`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'vendor_reached',
         bookingId: booking._id.toString(),
-        visitOtp: otp,
+        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1868,8 +1981,17 @@ const verifySelfVisit = async (req, res) => {
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.JOURNEY_STARTED) return res.status(400).json({ success: false, message: 'Journey not started' });
 
-    // Allow master OTP 1234 for testing
-    if (booking.visitOtp !== otp && otp !== '1234') return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    // Admin-created bookings skip customer OTP. Otherwise only the real visit OTP is
+    // accepted — no master/testing code like "1234".
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    if (!isAdminNoOtpBooking(booking) && (!booking.visitOtp || otp !== booking.visitOtp)) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    }
+
+    const {
+      isMultiVisitBooking,
+      syncVisitOnVerified
+    } = require('../../services/visitLifecycleService');
 
     booking.status = BOOKING_STATUS.VISITED;
     booking.visitedAt = new Date();
@@ -1880,6 +2002,10 @@ const verifySelfVisit = async (req, res) => {
     }
 
     await booking.save();
+
+    if (isMultiVisitBooking(booking)) {
+      await syncVisitOnVerified(booking, location);
+    }
 
     if (booking.isConsultation) {
       try {
@@ -1955,6 +2081,75 @@ const completeSelfJob = async (req, res) => {
 
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+
+    const visitLifecycle = require('../../services/visitLifecycleService');
+    if (visitLifecycle.isMultiVisitBooking(booking)) {
+      const currentVisit = await visitLifecycle.getCurrentVisit(booking);
+      if (currentVisit && !visitLifecycle.isLastVisit(booking, currentVisit)) {
+        try {
+          // Only marks the on-site work as done — no earnings move and the visit does not
+          // advance yet. That happens in cashCollectionController's confirmCashCollection /
+          // verifyOnlinePayment once the vendor has actually collected payment for this visit,
+          // via the same "Collect Payment" card a single-visit booking already shows at
+          // status WORK_DONE.
+          const result = await visitLifecycle.markIntermediateVisitWorkDone({
+            booking,
+            visit: currentVisit,
+            workPhotos,
+            workDoneDetails
+          });
+
+          const otpIssued = result.booking.customerConfirmationOTP;
+          const { createNotification } = require('../notificationControllers/notificationController');
+          createNotification({
+            userId: booking.userId,
+            type: 'work_done',
+            title: `Visit ${currentVisit.visitNumber} Work Done`,
+            message: otpIssued
+              ? `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Bill: ₹${result.amountDue}. Your verification OTP is ${otpIssued}. Please share this with the professional to complete.`
+              : `Visit ${currentVisit.visitNumber} of ${booking.totalVisits} is done. Bill: ₹${result.amountDue}.`,
+            relatedId: booking._id,
+            relatedType: 'booking',
+            priority: 'high',
+            pushData: {
+              type: 'work_done',
+              bookingId: booking._id.toString(),
+              visitNumber: currentVisit.visitNumber,
+              ...(otpIssued ? { paymentOtp: otpIssued } : {}),
+              link: `/user/booking/${booking._id}`
+            }
+          });
+
+          const io = req.app.get('io');
+          if (io) {
+            io.to(`user_${booking.userId}`).emit('booking_updated', {
+              bookingId: booking._id,
+              status: result.booking.status,
+              visitNumber: currentVisit.visitNumber,
+              amountDue: result.amountDue,
+              visitSummary: result.visitSummary,
+              ...(otpIssued ? { customerConfirmationOTP: otpIssued, paymentOtp: otpIssued } : {})
+            });
+          }
+
+          return res.status(200).json({
+            success: true,
+            message: `Visit ${currentVisit.visitNumber} work marked done. Collect ₹${result.amountDue} to proceed.`,
+            data: {
+              booking: result.booking,
+              visitSummary: result.visitSummary,
+              amountDue: result.amountDue,
+              awaitingVisitPayment: true
+            }
+          });
+        } catch (visitErr) {
+          return res.status(visitErr.statusCode || 400).json({
+            success: false,
+            message: visitErr.message || 'Failed to complete visit'
+          });
+        }
+      }
+    }
 
     // Status guard — allow work_done for idempotent re-trigger (e.g. vendor clicks again after partial failure)
     const alreadyDone = booking.status === BOOKING_STATUS.WORK_DONE;
@@ -2346,14 +2541,54 @@ const completeSelfJob = async (req, res) => {
       });
     }
 
-    booking.status = BOOKING_STATUS.WORK_DONE;
     booking.finalAmount = grandTotal;
     booking.userPayableAmount = grandTotal; // Ensure consistency
     booking.vendorBillId = bill._id;
 
-    // Reuse existing Payment OTP for cash collection or generate new one
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+    // A completion OTP exists to let the customer confirm CASH actually changed hands — it has
+    // nothing to verify when the customer already paid online, or when admin created the booking.
+    // paymentMethod alone is NOT proof of payment — a customer who *selected* online but hasn't
+    // actually paid yet still has paymentMethod: 'online' with paymentStatus still 'pending'.
+    // Checking the method instead of the actual status here used to silently skip the OTP for an
+    // unpaid booking, and — once completeSelfJob started auto-finalizing on this same flag — was
+    // wrongly marking booking as COMPLETED (and firing the review prompt) before the customer had
+    // paid or the vendor had collected anything at all.
+    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
+
+    // Reached (arrival, visitOtp) and Work Done are the only two OTP checkpoints in the flow —
+    // the code generated here is the SAME one the vendor later enters (BookingDetails.jsx opens
+    // the OTP entry immediately after Work Done succeeds), so "Collect Cash" never has to ask for
+    // its own separately.
+    let payOtp;
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
+    } else {
+      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
+      // The customer's live OTP popup (BookingDetails.jsx) only ever keys off
+      // customerConfirmationOTP, never paymentOtp — this used to only get set later, when the
+      // vendor clicked "Collect Cash" a second time. Setting it here too means the popup is
+      // ready to fire the moment Work Done actually generates the code, instead of the customer
+      // only finding the OTP buried in their notification list until the vendor took a second
+      // action.
+      booking.customerConfirmationOTP = payOtp;
+    }
+
+    // An already-paid booking has no cash to collect and no OTP to verify — there is nothing left
+    // for the vendor to do, so it should finish right here. Previously this always stopped at
+    // WORK_DONE and waited for a "collect cash" action that, for an online-paid booking, the UI
+    // correctly never shows (canCollectCash() hides it once paymentStatus is 'success') — so the
+    // booking just sat there forever with the customer's "Finalizing Bill" spinner spinning and
+    // no vendor-side button able to move it forward.
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.completedAt = new Date();
+    } else {
+      booking.status = BOOKING_STATUS.WORK_DONE;
+    }
 
     if (workPhotos) booking.workPhotos = workPhotos;
 
@@ -2369,6 +2604,11 @@ const completeSelfJob = async (req, res) => {
     booking.markModified('workDoneDetails');
 
     await booking.save();
+
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      const { processBookingCompletion } = require('../../services/commissionService');
+      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+    }
 
     // ── Notify user ──
 
@@ -2393,14 +2633,16 @@ const completeSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+      message: (skipCustomerOtp || alreadyPaidOnline)
+        ? `Bill Generated: ₹${grandTotal}.`
+        : `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        paymentOtp: payOtp,
+        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -2409,8 +2651,12 @@ const completeSelfJob = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.WORK_DONE,
-        finalAmount: grandTotal
+        status: booking.status,
+        finalAmount: grandTotal,
+        // Without these here, the customer's OTP popup only appeared once the *next* background
+        // poll happened to land — these let the socket merge in SocketContext.jsx show it the
+        // instant Work Done actually generates the code.
+        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
       });
     }
 
@@ -2464,7 +2710,10 @@ const collectSelfCash = async (req, res) => {
     const booking = await Booking.findOne(query).select('+paymentOtp');
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
     if (booking.status !== BOOKING_STATUS.WORK_DONE) return res.status(400).json({ success: false, message: 'Work not done yet' });
-    if (booking.paymentOtp !== otp) return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    if (!isAdminNoOtpBooking(booking) && booking.paymentOtp !== otp) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP' });
+    }
 
     // ── Fetch the VendorBill (single source of truth) ──
     const VendorBill = require('../../models/VendorBill');
@@ -2629,6 +2878,23 @@ const collectAddonCash = async (req, res) => {
     });
 
     await booking.save();
+
+    // Without this, the customer's app has no way to find out the addon was settled except the
+    // next background poll — usually within a few seconds, but if they only look at the booking
+    // again well after this happened, whatever's in the response cache from before this save is
+    // what they see, and "Pay Add-on" / "addon pending" keeps showing even though it's resolved
+    // (BUG-045). Every other completion/payment path in this file notifies the customer this way.
+    const io = req.app.get('io');
+    if (io && booking.userId) {
+      io.to(`user_${booking.userId.toString()}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        totalAmount: booking.totalAmount,
+        finalAmount: booking.finalAmount,
+        cashCollected: booking.cashCollected,
+        message: `Addon payment of ₹${addonAmount} collected in cash.`
+      });
+    }
 
     return res.status(200).json({ success: true, message: 'Addon cash collection recorded successfully', data: booking });
   } catch (error) {
@@ -3356,15 +3622,41 @@ const approveWorkerWork = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Booking is not in work_done_submitted state' });
     }
 
-    // Reuse existing Payment OTP for cash collection or generate new one
-    const payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-    booking.paymentOtp = payOtp;
+    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+    const skipCustomerOtp = isAdminNoOtpBooking(booking);
+    // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
+    // hands, and paymentMethod alone isn't proof of payment (see the comment there).
+    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
 
-    // Transition status to WORK_DONE
-    booking.status = BOOKING_STATUS.WORK_DONE;
+    let payOtp;
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
+    } else {
+      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+      booking.paymentOtp = payOtp;
+      // See completeSelfJob — the customer's live OTP popup only ever keys off
+      // customerConfirmationOTP, never paymentOtp.
+      booking.customerConfirmationOTP = payOtp;
+    }
+
+    // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
+    // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
+    // action able to move it forward.
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.completedAt = new Date();
+    } else {
+      booking.status = BOOKING_STATUS.WORK_DONE;
+    }
     booking.workDoneApprovalStatus = 'approved';
     booking.workDoneRejectionReason = null;
     await booking.save();
+
+    if (skipCustomerOtp || alreadyPaidOnline) {
+      const { processBookingCompletion } = require('../../services/commissionService');
+      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+    }
 
     // ── Notify user and worker ──
     const { createNotification } = require('../notificationControllers/notificationController');
@@ -3389,14 +3681,16 @@ const approveWorkerWork = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
-      message: `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+      message: (skipCustomerOtp || alreadyPaidOnline)
+        ? `Bill Generated: ₹${booking.finalAmount}.`
+        : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'work_done',
         bookingId: booking._id.toString(),
-        paymentOtp: payOtp,
+        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -3434,8 +3728,9 @@ const approveWorkerWork = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.WORK_DONE,
-        finalAmount: booking.finalAmount
+        status: booking.status,
+        finalAmount: booking.finalAmount,
+        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
       });
     }
 

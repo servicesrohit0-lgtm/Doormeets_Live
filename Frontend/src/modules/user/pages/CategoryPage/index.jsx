@@ -388,11 +388,15 @@ const CategoryPage = () => {
                   <div className="flex-1 pr-4">
                     <div className="flex items-center gap-2 mb-0.5">
                       <h3 className="font-black text-gray-900 text-[15px] leading-snug">{svc.title}</h3>
-                      <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">
-                        <FiStar className="fill-amber-400 text-amber-400 w-3 h-3" />
-                        {svc.rating ? Number(svc.rating).toFixed(1) : '4.8'}
-                        <span className="text-gray-400 text-[10px] font-normal">({svc.reviewsCount || svc.ratingCount || '1.2k'})</span>
-                      </span>
+                      {svc.rating > 0 && (
+                        <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">
+                          <FiStar className="fill-amber-400 text-amber-400 w-3 h-3" />
+                          {Number(svc.rating).toFixed(1)}
+                          {(svc.reviewsCount || svc.ratingCount) && (
+                            <span className="text-gray-400 text-[10px] font-normal">({svc.reviewsCount || svc.ratingCount})</span>
+                          )}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2">
                       {svc.isPriceDisclosed !== false ? (

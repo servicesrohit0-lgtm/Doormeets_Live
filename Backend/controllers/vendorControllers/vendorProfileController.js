@@ -122,8 +122,13 @@ const getProfile = async (req, res) => {
         profilePhoto: vendor.profilePhoto || null,
         aadhar: vendor.aadhar || null,
         pan: vendor.pan || null,
+        otherDocuments: vendor.otherDocuments || null,
+        gstin: vendor.gstin || null,
+        gstCertificate: vendor.gstCertificate || null,
+        vendorType: vendor.vendorType || 'unregistered',
         policeVerification: vendor.policeVerification || null,
         isOnline: vendor.isOnline || false,
+        isActive: vendor.isActive !== false,
         availability: vendor.availability || 'OFFLINE',
         level: vendor.level || 3,
         currentLevel: vendor.currentLevel || 'L3',
@@ -155,7 +160,7 @@ const updateProfile = async (req, res) => {
     }
 
     const vendorId = req.user.id;
-    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod } = req.body;
+    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4, isGstRegistered, gstCertificate } = req.body;
 
     console.log('Update Vendor Profile Body:', JSON.stringify(req.body, null, 2));
 
@@ -284,6 +289,32 @@ const updateProfile = async (req, res) => {
     if (skills !== undefined) {
       vendor.skills = Array.isArray(skills) ? skills : [];
     }
+
+    // GSTIN is optional — partners below the registration threshold have none, and an empty
+    // string must clear it rather than store "" so the invoice omits the line entirely.
+    if (gstin !== undefined) {
+      vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    }
+
+    // GST-registered checkbox at registration/profile-edit — sets the vendor's tax bracket
+    // (commissionService.getVendorTaxPercents) and, when checked, requires+stores the
+    // certificate. Unchecking never happens from this screen once submitted, but is handled
+    // defensively anyway (clears vendorType back to 'unregistered').
+    if (isGstRegistered !== undefined) {
+      const registered = isGstRegistered === true || isGstRegistered === 'true';
+      vendor.vendorType = registered ? 'registered' : 'unregistered';
+      if (!registered) {
+        vendor.gstCertificate = null;
+      }
+    }
+    if (gstCertificate) {
+      let certUrl = gstCertificate;
+      if (certUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(certUrl, { folder: 'vendors/documents' });
+        if (uploadRes.success) certUrl = uploadRes.url;
+      }
+      vendor.gstCertificate = certUrl;
+    }
     // If aadharDocument/aadharBackDocument exists and is not empty, update it
     if (aadharDocument || aadharBackDocument || aadharNumber || req.body.aadharName) {
       let aadharUrl = aadharDocument || vendor.aadhar?.document;
@@ -334,6 +365,21 @@ const updateProfile = async (req, res) => {
           document: panUrl || ''
         };
       }
+    }
+
+    // 4 generic, optional document slots — same base64-or-URL handling as Aadhar/PAN above.
+    // Fully optional: a vendor may leave any/all of these blank at signup and fill them in later
+    // from EditProfile, so each slot is only touched when actually provided.
+    const otherDocsInput = { doc1: otherDocument1, doc2: otherDocument2, doc3: otherDocument3, doc4: otherDocument4 };
+    for (const [slot, value] of Object.entries(otherDocsInput)) {
+      if (!value) continue;
+      let docUrl = value;
+      if (docUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(docUrl, { folder: 'vendors/documents' });
+        if (uploadRes.success) docUrl = uploadRes.url;
+      }
+      vendor.otherDocuments = vendor.otherDocuments || {};
+      vendor.otherDocuments[slot] = docUrl;
     }
 
     await vendor.save();
@@ -418,7 +464,11 @@ const updateProfile = async (req, res) => {
         skills: vendor.skills,
         settings: vendor.settings,
         isOnline: vendor.isOnline || false,
-        availability: vendor.availability || 'OFFLINE'
+        availability: vendor.availability || 'OFFLINE',
+        aadhar: vendor.aadhar || null,
+        pan: vendor.pan || null,
+        otherDocuments: vendor.otherDocuments || null,
+        policeVerification: vendor.policeVerification || null
       }
     });
   } catch (error) {
@@ -630,31 +680,49 @@ const updateStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
     }
 
-    vendor.isOnline = isOnline;
-    vendor.availability = isOnline ? 'AVAILABLE' : 'OFFLINE';
-    vendor.availabilityStatus = isOnline ? 'ONLINE' : 'OFFLINE';
+    if (!vendor.isActive) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_INACTIVE',
+        message: 'Your account is inactive. Please contact support.'
+      });
+    }
 
-    // Set lastSeenAt if going offline
+    const VendorOfflineRequest = require('../../models/VendorOfflineRequest');
+    const { ensureVendorOnlineIfAllowed, releaseOffline } = require('../../services/vendorOfflineService');
+
     if (!isOnline) {
-      vendor.lastSeenAt = new Date();
+      return res.status(400).json({
+        success: false,
+        code: 'SCHEDULE_OFFLINE_REQUIRED',
+        message: 'Going offline requires admin-approved schedule. Please submit a future offline request.'
+      });
     }
 
-    await vendor.save();
+    const activeWindow = await VendorOfflineRequest.findOne({
+      vendorId,
+      status: { $in: ['active', 'approved'] },
+      windowEnd: { $gt: new Date() },
+      windowStart: { $lte: new Date() }
+    }).select('_id').lean();
 
-    // Sync to Redis cache (fast lookup)
-    try {
-      const { setVendorOnline, setVendorAvailability } = require('../../services/redisService');
-      await setVendorOnline(vendorId, isOnline);
-      await setVendorAvailability(vendorId, vendor.availability);
-    } catch (redisErr) {
-      console.error('[UpdateStatus] Redis sync failed:', redisErr);
+    if (activeWindow) {
+      return res.status(400).json({
+        success: false,
+        code: 'OFFLINE_WINDOW_ACTIVE',
+        message: 'You are in an admin-approved offline window. Ask admin to cancel it to go online early.'
+      });
     }
+
+    await releaseOffline(vendorId);
+    const result = await ensureVendorOnlineIfAllowed(vendorId);
+    const refreshed = await Vendor.findById(vendorId).select('isOnline availability availabilityStatus').lean();
 
     res.status(200).json({
       success: true,
-      message: `Status updated to ${isOnline ? 'Online' : 'Offline'}`,
-      isOnline: vendor.isOnline,
-      availability: vendor.availability
+      message: 'You are now Online',
+      isOnline: refreshed?.isOnline ?? result.isOnline,
+      availability: refreshed?.availability
     });
   } catch (error) {
     console.error('Vendor status update error:', error);

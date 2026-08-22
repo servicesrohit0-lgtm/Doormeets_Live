@@ -153,9 +153,39 @@ const vendorSchema = new mongoose.Schema({
       type: String // Cloudinary URL
     }
   },
-  otherDocuments: [{
-    type: String // Cloudinary URLs
-  }],
+  /**
+   * The partner's own GSTIN, printed as "Business GSTIN" on the partner tax invoice the platform
+   * raises on their behalf. Optional: partners below the registration threshold genuinely have
+   * none, and the invoice leaves the field blank in that case rather than inventing one.
+   */
+  gstin: {
+    type: String,
+    trim: true,
+    uppercase: true,
+    default: null
+  },
+  // GST registration certificate — uploaded at signup only when the vendor checks "I am GST
+  // Registered"; stays null for unregistered/composite vendors.
+  gstCertificate: {
+    type: String,
+    default: null
+  },
+  // Drives which of Settings.vendorTaxRatesByType applies to this vendor's own SGST/CGST
+  // liability (see commissionService.getVendorTaxPercents) — set by the vendor's own checkbox
+  // choice at registration, and overridable by admin afterwards from All Vendors.
+  vendorType: {
+    type: String,
+    enum: ['unregistered', 'registered', 'composite'],
+    default: 'unregistered'
+  },
+  // 4 generic, optional document slots — collected on VerificationPage at signup, or later from
+  // EditProfile if a vendor skipped them.
+  otherDocuments: {
+    doc1: { type: String, default: null },
+    doc2: { type: String, default: null },
+    doc3: { type: String, default: null },
+    doc4: { type: String, default: null }
+  },
   policeVerification: {
     status: {
       type: String,
@@ -201,6 +231,25 @@ const vendorSchema = new mongoose.Schema({
   zoneIds: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Zone'
+  }],
+  zoneLocations: [{
+    zoneId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      required: true
+    },
+    lat: {
+      type: Number,
+      required: true
+    },
+    lng: {
+      type: Number,
+      required: true
+    },
+    address: {
+      type: String,
+      default: ''
+    }
   }],
   approvalDate: {
     type: Date
@@ -457,6 +506,11 @@ const vendorSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  activeOfflineRequestId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'VendorOfflineRequest',
+    default: null
+  },
   // Trust score (starts at 100, decreases with complaints/cancellations)
   trustScore: {
     type: Number,
@@ -528,6 +582,18 @@ vendorSchema.pre('save', async function (next) {
  * alone, so their address-derived zone still works.
  */
 vendorSchema.pre('save', function (next) {
+  // If otherDocuments was stored as a legacy array in DB, convert to object
+  if (Array.isArray(this.otherDocuments)) {
+    const arr = this.otherDocuments;
+    this.otherDocuments = {
+      doc1: arr[0] || null,
+      doc2: arr[1] || null,
+      doc3: arr[2] || null,
+      doc4: arr[3] || null
+    };
+    this.markModified('otherDocuments');
+  }
+
   if (Array.isArray(this.zoneIds) && this.zoneIds.length > 0) {
     const assigned = this.zoneIds.map(z => String(z && z._id ? z._id : z));
     if (!this.zoneId || !assigned.includes(String(this.zoneId))) {
@@ -549,28 +615,48 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
   const Booking = mongoose.model('Booking');
   const Settings = mongoose.model('Settings');
   
-  // Find all active bookings
+  // Find all active bookings. 'awaiting_next_visit' (a multi-visit booking between visits — see
+  // resetBookingForNextVisit in visitLifecycleService.js) is included alongside the single-visit
+  // statuses so its upcoming visit gets the SAME pre-buffer protection a regular 'confirmed'
+  // booking already gets below — without it, a multi-visit booking's next visit had NO advance
+  // busy window at all, so a different customer could book straight over it right up until the
+  // vendor physically tapped "Start Journey" that day.
   const activeJobs = await Booking.find({
     vendorId: vendorId,
-    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] }
   });
 
   const globalSettings = await Settings.findOne({ type: 'global' }).lean();
   const busyBufferHours = (globalSettings && globalSettings.vendorBusyBufferHours !== undefined)
     ? globalSettings.vendorBusyBufferHours
     : 1;
+  // A booking legitimately sitting at "visited"/"in_progress"/"work_done"/"final_settlement"
+  // should resolve within minutes (finish the job, collect payment) — not hours. But
+  // availability: 'AVAILABLE' is a hard requirement in locationService._buildVendorQuery, so a
+  // SINGLE booking that never got closed out (customer never entered the OTP, app closed
+  // mid-flow, a multi-visit intermediate visit left waiting on "Collect Payment" — see
+  // markIntermediateVisitWorkDone in visitLifecycleService.js) permanently locked that vendor
+  // out of every future booking match, even while genuinely online and free. Past this many
+  // hours with no update, treat it as abandoned rather than still in progress.
+  const staleJobHours = (globalSettings && globalSettings.vendorStaleJobHours !== undefined)
+    ? globalSettings.vendorStaleJobHours
+    : 4;
+  const staleJobMs = staleJobHours * 60 * 60 * 1000;
 
   let isBusy = false;
   const now = new Date();
 
   for (const job of activeJobs) {
     const status = job.status?.toLowerCase();
-    
-    // 1. If currently working on site, busy
+
+    // 1. If currently working on site, busy — unless the booking has been sitting untouched
+    // longer than the stale threshold, in which case it's treated as abandoned, not active.
     if (['visited', 'in_progress', 'work_done', 'final_settlement'].includes(status)) {
+      const lastUpdated = job.updatedAt ? new Date(job.updatedAt).getTime() : 0;
+      const isStale = lastUpdated > 0 && (now.getTime() - lastUpdated) > staleJobMs;
       // Only treat as busy if this was a self job (vendor doing it themselves)
       // If it was assigned to a worker, the vendor is not busy.
-      if (job.isSelfJob) {
+      if (job.isSelfJob && !isStale) {
         isBusy = true;
         break;
       }
@@ -585,11 +671,35 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
         const scheduledStart = resolveWindow(job.scheduledDate, job.timeSlot, job.scheduledTime).start;
         const busyBufferMs = busyBufferHours * 60 * 60 * 1000;
         const bufferBeforeStart = new Date(scheduledStart.getTime() - busyBufferMs);
-        
+
         if (now >= bufferBeforeStart) {
           isBusy = true;
           break;
         }
+      }
+    }
+
+    // 3. Multi-visit booking between visits: apply the same pre-buffer, but against the NEXT
+    // visit's own scheduledDate (BookingVisit) — job.scheduledDate is frozen at visit 1's date
+    // and never advances, so it cannot be used here the way it is for a plain 'confirmed' job.
+    if (status === 'awaiting_next_visit' && job.isSelfJob) {
+      try {
+        const BookingVisit = mongoose.model('BookingVisit');
+        const nextVisit = await BookingVisit.findOne({
+          bookingId: job._id,
+          visitNumber: Number(job.currentVisitNumber) || 1
+        }).select('scheduledDate').lean();
+
+        if (nextVisit?.scheduledDate) {
+          const busyBufferMs = busyBufferHours * 60 * 60 * 1000;
+          const bufferBeforeStart = new Date(new Date(nextVisit.scheduledDate).getTime() - busyBufferMs);
+          if (now >= bufferBeforeStart) {
+            isBusy = true;
+            break;
+          }
+        }
+      } catch (visitErr) {
+        console.error('[Vendor.updateWorkStatus] Failed to load next visit date:', visitErr);
       }
     }
   }

@@ -257,8 +257,8 @@ const BookingTimeline = () => {
   };
 
   const handleVerifyVisit = async () => {
-    const otp = otpInput.join('');
-    if (otp.length !== 4) return toast.error('Enter 4-digit OTP');
+    const otp = booking?.adminNoOtp ? '1234' : otpInput.join('');
+    if (!booking?.adminNoOtp && otp.length !== 4) return toast.error('Enter 4-digit OTP');
 
     setActionLoading(true);
     // Location check for vendor? Optional or same as worker.
@@ -371,7 +371,9 @@ const BookingTimeline = () => {
       id: 5,
       title: 'Visited Site',
       icon: FiMapPin,
-      action: (currentStage === 4 && booking?.isSelfJob) ? () => setIsVisitModalOpen(true) : null,
+      action: (currentStage === 4 && booking?.isSelfJob)
+        ? () => (booking?.adminNoOtp ? handleVerifyVisit() : setIsVisitModalOpen(true))
+        : null,
       description: 'Arrived at location',
     },
     {

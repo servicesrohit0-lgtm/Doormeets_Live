@@ -15,6 +15,18 @@ const bookingSchema = new mongoose.Schema({
     unique: true,
     required: true
   },
+  // bookingNumber (BK<13-digit timestamp><5 random chars>) is the real unique identifier and
+  // stays that way — too much (uniqueness constraints, anything already keying off its format)
+  // depends on it to change. This is a short, human-readable reference for the same booking —
+  // easy to read aloud on a support call, easy to type back. sparse+unique so it's optional on
+  // any booking created before this field existed (that DB migration is a separate, deliberate
+  // step, not something this schema change does on its own).
+  shortReference: {
+    type: String,
+    unique: true,
+    sparse: true,
+    index: true
+  },
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -95,6 +107,14 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Service category is required']
   },
+  // A multi-category booking (e.g. an Inverter Installation + a Plumbing Consultant added to the
+  // same cart before checkout) still only ever gets ONE serviceCategory above — it's the
+  // dispatch/vendor-zone-matching field (see bookingSchema.index below and vendorMatchService),
+  // so its single-category meaning can't be changed without touching matching. This is a
+  // display-only list of every distinct category actually present in bookedItems, so Partner
+  // App "Service Type" and the customer app's category heading can show all of them instead of
+  // just the first one. Absent/empty on older bookings created before this field existed.
+  allServiceCategories: { type: [String], default: undefined },
   // Visual Identity (For easier UI access)
   categoryIcon: { type: String, default: null }, // URL to category icon
   brandName: { type: String, default: null },    // e.g. "LG", "Samsung"
@@ -120,11 +140,39 @@ const bookingSchema = new mongoose.Schema({
     ref: 'PaintingConsultation',
     default: null
   },
+  // Every distinct SubCategory across bookedItems. A booking is dispatched only to vendors who
+  // are assigned ALL of these — a customer who put four Electrician sub-services in one card
+  // must get a vendor who does all four, not one who happens to cover the first line item.
+  // Resolved server-side from each line's Service, never trusted from the client.
+  requiredSubCategoryIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'SubCategory',
+    index: true
+  }],
+
   // Booked Items (Brand > Card snapshot)
   bookedItems: [{
     brandName: { type: String, default: '' },
     brandIcon: { type: String, default: null },
     serviceName: { type: String, default: '' },
+    // The Service this line came from, and the SubCategory that Service belongs to. Recorded per
+    // line so vendor eligibility can be re-derived for this booking at any point (admin reassign,
+    // re-broadcast) without re-reading the whole catalog.
+    serviceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Service',
+      default: null
+    },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
+      default: null
+    },
+    subCategoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SubCategory',
+      default: null
+    },
     // Which Service.variants[] entries this line includes, and how many of each. Recorded so
     // vendor payout can look up the right PricingConfig rows: a variant-based service
     // (MULTI_VISIT) has one pricing row per variant per zone, and matching on card.title alone
@@ -174,6 +222,28 @@ const bookingSchema = new mongoose.Schema({
   instantMarkupCharged: {
     type: Number,
     default: 0
+  },
+  // Category-wise minimum-cart enforcement (Category.minCartAmount / minCartServiceCharge).
+  // When the cart was below the category's minimum, the item itself was billed at that minimum
+  // (no separate "top-up" line) and minCartServiceCharge — a flat fee — was added on top.
+  // minCartApplied is false, and minCartServiceCharge 0, when the cart already met the minimum
+  // or the category has no minimum set.
+  minCartApplied: {
+    type: Boolean,
+    default: false
+  },
+  minCartServiceCharge: {
+    type: Number,
+    default: 0
+  },
+  // Set when several bookings were created together from one multi-category checkout: they share
+  // this id so a single payment can cover all of them, while each stays a fully independent
+  // booking (own vendor, own status, own cancellation/refund). null for every single-category
+  // booking, so all pre-existing queries and flows are untouched.
+  bookingGroupId: {
+    type: String,
+    default: null,
+    index: true
   },
   penalty: {
     type: Number,
@@ -495,6 +565,13 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // When true, admin-managed "self" bookings bypass OTP UI/verification flows.
+  // Used only for admin self-bookings; regular user flows remain unchanged.
+  adminNoOtp: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
   customerConfirmed: {
     type: Boolean,
     default: false
@@ -626,6 +703,42 @@ const bookingSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'BookingVisit'
   }],
+  // Multi-visit / subscription lifecycle (single-visit bookings stay at defaults)
+  totalVisits: {
+    type: Number,
+    default: 1,
+    min: 1
+  },
+  completedVisitCount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  currentVisitNumber: {
+    type: Number,
+    default: 1,
+    min: 1
+  },
+  workflowType: {
+    type: String,
+    default: 'single_visit'
+  },
+  multiVisitReleasedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  // Total GROSS amount (vendor share + platform commission) already settled across completed
+  // intermediate visits, regardless of whether each one was paid cash or online. The final
+  // visit's completion (processBookingCompletion) subtracts this from the whole-booking amount
+  // before touching wallet.dues/totalCashCollected — without it, a cash intermediate visit's
+  // gross would get added to the vendor's dues once when that visit settles and AGAIN when the
+  // final visit closes the booking, since that step otherwise dues-up the full booking total.
+  multiVisitCollectedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   loyaltyPointsRedeemed: {
     type: Number,
     default: 0

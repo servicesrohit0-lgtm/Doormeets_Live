@@ -4,9 +4,9 @@ import { FiArrowLeft, FiSearch, FiMapPin, FiHome, FiBriefcase, FiBookmark, FiChe
 import { Autocomplete, useJsApiLoader } from '@react-google-maps/api';
 import { themeColors } from '../../../../theme';
 import LocationPicker from '../Checkout/components/LocationPicker';
-import { userAuthService } from '../../../../services/authService';
 import { useCity } from '../../../../context/CityContext';
 import { toast } from 'react-hot-toast';
+import { addressHelper } from '../../../../utils/addressHelper';
 
 const libraries = ['places', 'geometry'];
 
@@ -19,31 +19,13 @@ const SelectLocationPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [houseNumber, setHouseNumber] = useState('');
   const [autocomplete, setAutocomplete] = useState(null);
-  const [savedAddresses, setSavedAddresses] = useState([]);
-  const [loadingSaved, setLoadingSaved] = useState(true);
+  const [savedAddresses] = useState(() => addressHelper.getCached());
 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
     libraries
   });
-
-  useEffect(() => {
-    const fetchSaved = async () => {
-      try {
-        setLoadingSaved(true);
-        const response = await userAuthService.getProfile();
-        if (response.success && response.user?.addresses) {
-          setSavedAddresses(response.user.addresses);
-        }
-      } catch (error) {
-        console.error('Failed to load saved addresses:', error);
-      } finally {
-        setLoadingSaved(false);
-      }
-    };
-    fetchSaved();
-  }, []);
 
   const handleLocationSelect = (location) => {
     setSelectedLocation(location);
@@ -170,7 +152,7 @@ const SelectLocationPage = () => {
         </div>
       </div>
 
-      <div className="max-w-2xl w-full mx-auto p-4 space-y-5 flex-1 pb-24">
+      <div className="max-w-2xl w-full mx-auto p-4 space-y-5 flex-1 pb-60">
         {/* Search Input Box */}
         <div className="bg-white dark:bg-gray-900 p-4 rounded-2xl border shadow-xs space-y-2" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <label className="block text-[10px] font-black uppercase tracking-widest ml-1" style={{ color: 'var(--text-muted)' }}>
@@ -192,6 +174,11 @@ const SelectLocationPage = () => {
                   placeholder="Search colony, street name, city..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onFocus={(e) => {
+                    setTimeout(() => {
+                      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 300);
+                  }}
                   className="w-full pl-10 pr-10 py-3 border rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
                   style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                 />
@@ -250,15 +237,14 @@ const SelectLocationPage = () => {
               {savedAddresses.map((addr) => (
                 <div
                   key={addr._id || addr.id}
-                  onClick={() => {
-                    const selectedLoc = {
-                      lat: addr.lat,
-                      lng: addr.lng,
-                      address: addr.addressLine1,
-                      components: [],
-                      type: addr.type
-                    };
-                    handleSaveAndApply(addr.addressLine2 || '', selectedLoc);
+                  onClick={async () => {
+                    try {
+                      await addressHelper.applyAddress(addr);
+                      toast.success('Location updated!');
+                      navigate('/user/home');
+                    } catch (err) {
+                      toast.error('Failed to apply address');
+                    }
                   }}
                   className="flex items-start gap-3 p-3 rounded-xl border hover:border-teal-500/50 hover:bg-teal-50/5 active:scale-[0.99] transition-all cursor-pointer text-left"
                   style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}
@@ -306,6 +292,11 @@ const SelectLocationPage = () => {
             placeholder="e.g. Flat 101, Doormeets Tower"
             value={houseNumber}
             onChange={(e) => setHouseNumber(e.target.value)}
+            onFocus={(e) => {
+              setTimeout(() => {
+                e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }, 300);
+            }}
             className="w-full px-4 py-3 border rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all"
             style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
           />

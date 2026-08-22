@@ -6,7 +6,7 @@ import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import { publicCatalogService } from '../../../../services/catalogService';
 import { vendorAuthService } from '../../../../services/authService';
-import AddressSelectionModal from '../../../user/pages/Checkout/components/AddressSelectionModal';
+import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 import { z } from "zod";
 import flutterBridge from '../../../../utils/flutterBridge';
@@ -17,7 +17,6 @@ const vendorProfileSchema = z.object({
   businessName: z.string().optional(),
   phone: z.string().regex(/^\+?[0-9]{10,13}$/, "Invalid phone number"),
   email: z.string().email("Invalid email address").optional().or(z.literal('')),
-  address: z.any().optional(),
   serviceCategories: z.any().optional(), // Relaxed validation for debugging
 });
 
@@ -37,18 +36,30 @@ const EditProfile = () => {
     businessName: '',
     phone: '',
     email: '',
-    address: '',
+    zoneName: null,
     serviceCategories: [], // Array for multiple selection
     profilePhoto: '', // URL
     aadharDocument: '', // URL
+    // 4 generic, optional documents — URL once uploaded, blank if the vendor skipped them at
+    // signup (VerificationPage) and hasn't added them here yet.
+    otherDocument1: '',
+    otherDocument2: '',
+    otherDocument3: '',
+    otherDocument4: '',
+    // GST registration — editable here if skipped/unchecked at signup. Once checked, a
+    // certificate becomes required to save.
+    isGstRegistered: false,
+    gstin: '',
+    gstCertificate: '',
     serviceRange: 10,
   });
 
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [aadharFile, setAadharFile] = useState(null);
+  const [otherDocFiles, setOtherDocFiles] = useState({ 1: null, 2: null, 3: null, 4: null });
+  const [gstCertFile, setGstCertFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
   // Load service categories from admin config (dynamic)
   const [categories, setCategories] = useState([]);
@@ -129,23 +140,22 @@ const EditProfile = () => {
         if (response.success && response.vendor) {
           const v = response.vendor;
 
-          let addressData = v.address;
-          if (typeof v.address === 'string') {
-            addressData = { fullAddress: v.address };
-          } else if (!v.address) {
-            addressData = {};
-          }
-
           setFormData({
             name: v.name || '',
             businessName: v.businessName || '',
             phone: v.phone || '',
             email: v.email || '',
-            address: addressData,
             zoneName: typeof v.zoneId === 'object' ? v.zoneId?.name : (v.zoneName || null),
             serviceCategories: Array.isArray(v.service) ? v.service : (v.service ? [v.service] : []),
             profilePhoto: v.profilePhoto || '',
             aadharDocument: v.aadharDocument || (v.aadhar && v.aadhar.document) || '',
+            otherDocument1: v.otherDocuments?.doc1 || '',
+            otherDocument2: v.otherDocuments?.doc2 || '',
+            otherDocument3: v.otherDocuments?.doc3 || '',
+            otherDocument4: v.otherDocuments?.doc4 || '',
+            isGstRegistered: v.vendorType === 'registered',
+            gstin: v.gstin || '',
+            gstCertificate: v.gstCertificate || '',
             serviceRange: v.settings?.serviceRange || 10,
           });
 
@@ -160,22 +170,22 @@ const EditProfile = () => {
 
           if (Object.keys(storedData).length > 0) {
             // ... existing fallback logic ...
-            let addressData = storedData.address;
-            if (typeof storedData.address === 'string') {
-              addressData = { fullAddress: storedData.address };
-            } else if (!storedData.address) {
-              addressData = {};
-            }
-
             setFormData({
               name: storedData.name || '',
               businessName: storedData.businessName || '',
               phone: storedData.phone || '',
               email: storedData.email || '',
-              address: addressData,
+              zoneName: typeof storedData.zoneId === 'object' ? storedData.zoneId?.name : (storedData.zoneName || null),
               serviceCategory: storedData.service || storedData.serviceCategory || '',
               profilePhoto: storedData.profilePhoto || '',
               aadharDocument: storedData.aadharDocument || (storedData.aadhar && storedData.aadhar.document) || '',
+              otherDocument1: storedData.otherDocuments?.doc1 || '',
+              otherDocument2: storedData.otherDocuments?.doc2 || '',
+              otherDocument3: storedData.otherDocuments?.doc3 || '',
+              otherDocument4: storedData.otherDocuments?.doc4 || '',
+              isGstRegistered: storedData.vendorType === 'registered',
+              gstin: storedData.gstin || '',
+              gstCertificate: storedData.gstCertificate || '',
             });
           }
         }
@@ -186,62 +196,18 @@ const EditProfile = () => {
     loadProfile();
   }, []);
 
-  const handleAddressSave = (houseNumber, location) => {
-    let city = '';
-    let state = '';
-    let pincode = '';
-    let addressLine2 = '';
-
-    // Parse Google Maps address components
-    if (location.components) {
-      location.components.forEach(comp => {
-        if (comp.types.includes('locality')) city = comp.long_name;
-        if (comp.types.includes('administrative_area_level_1')) state = comp.long_name;
-        if (comp.types.includes('postal_code')) pincode = comp.long_name;
-        if (comp.types.includes('sublocality')) addressLine2 = comp.long_name;
-      });
-    }
-
-    // Update FormData with structured address object
-    setFormData(prev => ({
-      ...prev,
-      address: {
-        ...(typeof prev.address === 'object' ? prev.address : {}),
-        fullAddress: location.address,
-        addressLine1: houseNumber, // House/Flat No
-        addressLine2: addressLine2, // Sublocality/Street
-        city: city,
-        state: state,
-        pincode: pincode,
-        lat: location.lat,
-        lng: location.lng
-      }
-    }));
-    setIsAddressModalOpen(false);
-  };
-
-  // Upload file helper
+  // Upload file helper — routed through the shared `api` axios instance so the vendor's auth
+  // token is attached automatically (a raw fetch() here never sent it, so every upload 401'd)
+  // and the base URL always matches whatever the rest of the app is actually talking to.
   const uploadFile = async (file) => {
     const formData = new FormData();
     formData.append('file', file);
 
-    let baseUrl = import.meta.env.VITE_API_BASE_URL || '';
-    if (!baseUrl) {
-      // If no env var, check hostname to determine dev vs prod
-      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-        baseUrl = 'http://localhost:5000';
-      } else {
-        // In production, fallback to same origin (relative path)
-        baseUrl = window.location.origin;
-      }
-    }
-    baseUrl = baseUrl.replace(/\/api$/, '');
-    const response = await fetch(`${baseUrl}/api/image/upload`, {
-      method: 'POST',
-      body: formData,
+    const response = await api.post('/image/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
     });
 
-    const data = await response.json();
+    const data = response.data;
     if (!data.success) throw new Error(data.message || 'Upload failed');
     return data.imageUrl;
   };
@@ -266,6 +232,28 @@ const EditProfile = () => {
         return;
       }
       setAadharFile(file);
+    }
+  };
+
+  const handleOtherDocChange = (slot, e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        alert('File size should be less than 5MB');
+        return;
+      }
+      setOtherDocFiles(prev => ({ ...prev, [slot]: file }));
+    }
+  };
+
+  const handleGstCertChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        alert('File size should be less than 5MB');
+        return;
+      }
+      setGstCertFile(file);
     }
   };
 
@@ -308,7 +296,6 @@ const EditProfile = () => {
       businessName: formData.businessName,
       phone: formData.phone,
       email: formData.email,
-      address: formData.address,
       serviceCategories: formData.serviceCategories,
     });
 
@@ -348,15 +335,55 @@ const EditProfile = () => {
         }
       }
 
-      // Prepare payload to match backend structure
+      // Upload any of the 4 optional "other" documents that were (re)selected here
+      const otherDocUrls = {
+        otherDocument1: formData.otherDocument1,
+        otherDocument2: formData.otherDocument2,
+        otherDocument3: formData.otherDocument3,
+        otherDocument4: formData.otherDocument4
+      };
+      for (const slot of [1, 2, 3, 4]) {
+        const file = otherDocFiles[slot];
+        if (!file) continue;
+        try {
+          otherDocUrls[`otherDocument${slot}`] = await uploadFile(file);
+        } catch (err) {
+          console.error(`Other document ${slot} upload failed:`, err);
+          alert(`Failed to upload Other Document ${slot}`);
+          setUploading(false);
+          return;
+        }
+      }
+
+      // Upload the GST certificate if a new one was selected
+      if (formData.isGstRegistered && !gstCertFile && !formData.gstCertificate) {
+        alert('Please upload your GST Registration Certificate');
+        setUploading(false);
+        return;
+      }
+      let gstCertUrl = formData.gstCertificate;
+      if (gstCertFile) {
+        try {
+          gstCertUrl = await uploadFile(gstCertFile);
+        } catch (err) {
+          console.error('GST certificate upload failed:', err);
+          alert('Failed to upload GST Registration Certificate');
+          setUploading(false);
+          return;
+        }
+      }
+
       // Prepare payload to match backend structure
       const payload = {
         name: formData.name,
         businessName: formData.businessName,
-        address: formData.address,
         serviceCategory: formData.serviceCategories,
         profilePhoto: photoUrl,
         aadharDocument: aadharUrl,
+        ...otherDocUrls,
+        isGstRegistered: formData.isGstRegistered,
+        gstin: formData.gstin,
+        ...(formData.isGstRegistered ? { gstCertificate: gstCertUrl } : {}),
         serviceRange: formData.serviceRange
       };
 
@@ -536,7 +563,8 @@ const EditProfile = () => {
             {errors.email && <p className="text-red-500 text-[11px] mt-1">{errors.email}</p>}
           </div>
 
-          {/* Address */}
+          {/* Operating Zone — address itself isn't shown/edited here; zone is admin-assigned,
+              not derived from a vendor-entered address (see ProfileDetails.jsx). */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
               <div
@@ -547,20 +575,8 @@ const EditProfile = () => {
               >
                 <FiMapPin className="w-4 h-4" style={{ color: themeColors.icon }} />
               </div>
-              <span>Address <span className="text-red-500">*</span></span>
+              <span>Operating Zone</span>
             </label>
-
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 mb-2">
-              <p className="text-sm font-medium text-gray-700">
-                {formData.address?.fullAddress ||
-                  (typeof formData.address === 'string' ? formData.address : '') ||
-                  `${formData.address?.addressLine1 || ''} ${formData.address?.city || ''}`
-                }
-              </p>
-              {!formData.address || (typeof formData.address === 'object' && !formData.address.fullAddress && !formData.address.addressLine1) ? (
-                <p className="text-xs text-gray-400 italic mt-1">No address set</p>
-              ) : null}
-            </div>
 
             <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -570,13 +586,11 @@ const EditProfile = () => {
                     Assigned Operating Zone: {formData.zoneName ? formData.zoneName : 'All Zones (Global)'}
                   </p>
                   <p className="text-[10.5px] text-purple-600 font-medium mt-0.5">
-                    Location & zone are managed by Admin and cannot be edited manually.
+                    Your operating zone is managed by Admin and cannot be edited manually.
                   </p>
                 </div>
               </div>
             </div>
-
-            {errors.address && <p className="text-red-500 text-sm mt-1">{errors.address}</p>}
           </div>
 
           {/* Service Category (Multi-Select) */}
@@ -708,6 +722,111 @@ const EditProfile = () => {
             {errors.aadharDocument && <p className="text-red-500 text-sm mt-1">{errors.aadharDocument}</p>}
           </div>
 
+          {/* Other Documents — optional, fills in whatever was skipped at signup */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+              <div
+                className="p-2 rounded-lg"
+                style={{
+                  background: `linear-gradient(135deg, ${themeColors.icon}25 0%, ${themeColors.icon}15 100%)`,
+                }}
+              >
+                <FiUpload className="w-4 h-4" style={{ color: themeColors.icon }} />
+              </div>
+              <span>Other Documents <span className="text-gray-400 font-normal">(Optional)</span></span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {[1, 2, 3, 4].map((slot) => {
+                const file = otherDocFiles[slot];
+                const url = formData[`otherDocument${slot}`];
+                return (
+                  <div key={slot} className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                      onChange={(e) => handleOtherDocChange(slot, e)}
+                    />
+                    <div className="flex flex-col items-center pointer-events-none">
+                      {file ? (
+                        <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
+                          <FiUpload className="w-4 h-4" />
+                          <span className="truncate max-w-[90px]">{file.name}</span>
+                        </div>
+                      ) : url ? (
+                        <div className="flex flex-col items-center gap-1 w-full">
+                          <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
+                            <img src={url} alt={`Other Document ${slot}`} className="w-full h-full object-cover" />
+                          </div>
+                          <span className="text-xs text-blue-500 underline">Replace</span>
+                        </div>
+                      ) : (
+                        <>
+                          <FiUpload className="w-5 h-5 text-gray-400 mb-1" />
+                          <span className="text-xs text-gray-500 font-medium">Document {slot}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* GST Registration — editable here if left unchecked/skipped at signup */}
+          <div>
+            <label className="flex items-center gap-2.5 mb-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={formData.isGstRegistered}
+                onChange={(e) => handleInputChange('isGstRegistered', e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300"
+                style={{ accentColor: themeColors.icon }}
+              />
+              <span className="text-sm font-semibold text-gray-700">I am GST Registered <span className="text-gray-400 font-normal">(Optional)</span></span>
+            </label>
+            {formData.isGstRegistered && (
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={formData.gstin}
+                  onChange={(e) => handleInputChange('gstin', e.target.value.toUpperCase().slice(0, 15))}
+                  placeholder="GST Number (Optional)"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 uppercase"
+                />
+                <div className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50 max-w-[200px]">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                    onChange={handleGstCertChange}
+                  />
+                  <div className="flex flex-col items-center pointer-events-none">
+                    {gstCertFile ? (
+                      <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
+                        <FiUpload className="w-4 h-4" />
+                        <span className="truncate max-w-[120px]">{gstCertFile.name}</span>
+                      </div>
+                    ) : formData.gstCertificate ? (
+                      <div className="flex flex-col items-center gap-1 w-full">
+                        <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
+                          <img src={formData.gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                        </div>
+                        <span className="text-xs text-blue-500 underline">Replace</span>
+                      </div>
+                    ) : (
+                      <>
+                        <FiUpload className="w-5 h-5 text-gray-400 mb-1" />
+                        <span className="text-xs text-gray-500 font-medium">GST Certificate</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
         </div>
 
         {/* Action Buttons */}
@@ -733,22 +852,6 @@ const EditProfile = () => {
           </button>
         </div>
       </main>
-
-      <AddressSelectionModal
-        isOpen={isAddressModalOpen}
-        onClose={() => setIsAddressModalOpen(false)}
-        address={(typeof formData.address === 'object' ? formData.address?.fullAddress : formData.address) || ''}
-        houseNumber={(typeof formData.address === 'object' ? formData.address?.addressLine1 : '') || ''}
-        onHouseNumberChange={(val) => {
-          if (typeof formData.address === 'object') {
-            setFormData(prev => ({
-              ...prev,
-              address: { ...prev.address, addressLine1: val }
-            }));
-          }
-        }}
-        onSave={handleAddressSave}
-      />
 
       <BottomNav />
     </div>

@@ -6,7 +6,7 @@ const { validateAndCalculatePromo, PromoValidationError } = require('../../utils
 // Create Promo Code (Admin Only)
 exports.createPromo = async (req, res) => {
   try {
-    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, zoneIds } = req.body;
+    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, zoneIds, userScope, allowedUserIds, isHidden } = req.body;
 
     if (!code || !discountType || !discountValue || !expiryDate) {
       return res.status(400).json({ success: false, message: 'Code, discount type, value and expiry date are required.' });
@@ -33,6 +33,14 @@ exports.createPromo = async (req, res) => {
       if (finalZoneIds.length === 0) finalZoneIds = zoneScope.zoneIds;
     }
 
+    // 'specific' with an empty list would silently behave like "nobody" once enforced — reject
+    // it up front rather than creating a promo the admin didn't mean to lock out everyone from.
+    const finalUserScope = userScope === 'specific' ? 'specific' : 'all';
+    const finalAllowedUserIds = finalUserScope === 'specific' ? (Array.isArray(allowedUserIds) ? allowedUserIds : []) : [];
+    if (finalUserScope === 'specific' && finalAllowedUserIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Select at least one user for a specific-user promo code.' });
+    }
+
     const promo = await PromoCode.create({
       code: uppercaseCode,
       discountType,
@@ -49,7 +57,10 @@ exports.createPromo = async (req, res) => {
       // Welcome offer — implicitly one redemption per customer (see utils/promoValidator.js).
       firstBookingOnly: Boolean(firstBookingOnly),
       maxDiscountAmount: maxDiscountAmount ? Number(maxDiscountAmount) : null,
-      maxDiscountQty: maxDiscountQty ? Number(maxDiscountQty) : null
+      maxDiscountQty: maxDiscountQty ? Number(maxDiscountQty) : null,
+      userScope: finalUserScope,
+      allowedUserIds: finalAllowedUserIds,
+      isHidden: Boolean(isHidden)
     });
 
     res.status(201).json({ success: true, data: promo });
@@ -71,6 +82,7 @@ exports.getAllPromos = async (req, res) => {
     const promos = await PromoCode.find(query)
       .populate('serviceId', 'title')
       .populate('categoryId', 'title')
+      .populate('allowedUserIds', 'name phone')
       .sort({ createdAt: -1 });
 
     res.status(200).json({ success: true, data: promos });
@@ -83,7 +95,7 @@ exports.getAllPromos = async (req, res) => {
 // Update Promo Code (Admin Only)
 exports.updatePromo = async (req, res) => {
   try {
-    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, isActive } = req.body;
+    const { code, discountType, discountValue, expiryDate, minOrderValue, appliesTo, serviceId, categoryId, usageLimit, perUserLimit, firstBookingOnly, maxDiscountAmount, maxDiscountQty, isActive, userScope, allowedUserIds, isHidden } = req.body;
 
     const promo = await PromoCode.findById(req.params.id);
     if (!promo) {
@@ -102,6 +114,21 @@ exports.updatePromo = async (req, res) => {
       updateFields.serviceId = appliesTo === 'service' ? serviceId : null;
       updateFields.categoryId = appliesTo === 'category' ? categoryId : null;
     }
+
+    // Same guard as create: only touch userScope/allowedUserIds when userScope is actually part
+    // of THIS update, and always clear allowedUserIds back to [] when switching to 'all' so a
+    // stale list can never linger and silently re-restrict the promo later.
+    if (userScope !== undefined) {
+      const finalUserScope = userScope === 'specific' ? 'specific' : 'all';
+      const finalAllowedUserIds = finalUserScope === 'specific' ? (Array.isArray(allowedUserIds) ? allowedUserIds : []) : [];
+      if (finalUserScope === 'specific' && finalAllowedUserIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'Select at least one user for a specific-user promo code.' });
+      }
+      updateFields.userScope = finalUserScope;
+      updateFields.allowedUserIds = finalAllowedUserIds;
+    }
+
+    if (isHidden !== undefined) updateFields.isHidden = Boolean(isHidden);
 
     if (code) {
       const uppercaseCode = code.trim().toUpperCase();
@@ -159,7 +186,9 @@ exports.deletePromo = async (req, res) => {
 // gets charged when the booking is placed.
 exports.applyPromo = async (req, res) => {
   try {
-    const { code, serviceId, basePrice, quantity, lat, lng } = req.body;
+    // serviceIds (every line in the cart) is preferred; serviceId (legacy, first line only) is
+    // kept for any older caller — validateAndCalculatePromo falls back to it automatically.
+    const { code, serviceId, serviceIds, basePrice, quantity, lat, lng } = req.body;
 
     // Resolve the zone the same way createBooking does — from coordinates, server-side, never
     // from a client-supplied zoneId. Keeping both call sites on findZoneByLocation is what stops
@@ -183,6 +212,7 @@ exports.applyPromo = async (req, res) => {
       code,
       basePrice,
       serviceId,
+      serviceIds,
       quantity,
       userId: req.user?.id || null,
       zoneId
@@ -209,12 +239,41 @@ exports.applyPromo = async (req, res) => {
 };
 
 // Get Active Promo Codes (Public)
+// This route is intentionally NOT behind `authenticate` (see routes/public-routes/promo.routes.js)
+// — guests can browse offers before signing in. But deciding whether to include a 'specific'
+// -audience promo needs to know who's asking, so this reads the bearer token IF one is present
+// and silently treats any failure (missing/expired/invalid) as "guest" rather than rejecting the
+// request. Self-contained to this one function — it does not touch the shared `authenticate`
+// middleware or any other route.
+const softResolveUserId = (req) => {
+  try {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) return null;
+    const { verifyAccessToken } = require('../../utils/tokenService');
+    const decoded = verifyAccessToken(header.split(' ')[1]);
+    return decoded?.userId || null;
+  } catch (_err) {
+    return null;
+  }
+};
+
 exports.getActivePublicPromos = async (req, res) => {
   try {
     const today = new Date();
+    const userId = softResolveUserId(req);
+
     const promos = await PromoCode.find({
       isActive: true,
-      expiryDate: { $gt: today }
+      expiryDate: { $gt: today },
+      // Hidden promos are redeemable (by typing the exact code) but never listed here — for
+      // 'all'-audience and 'specific'-audience promos alike.
+      isHidden: { $ne: true },
+      // A 'specific'-audience promo only appears in the list for the exact customers it targets;
+      // a guest (no resolvable userId) never sees one. 'all'-audience promos are unaffected.
+      $or: [
+        { userScope: { $ne: 'specific' } },
+        ...(userId ? [{ userScope: 'specific', allowedUserIds: userId }] : [])
+      ]
     })
       .populate('serviceId', 'title')
       .populate('categoryId', 'title')

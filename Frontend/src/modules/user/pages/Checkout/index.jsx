@@ -7,6 +7,9 @@ import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
 import AddressSelectionModal from './components/AddressSelectionModal';
 import TimeSlotModal from './components/TimeSlotModal';
+import CategoryBillBreakdownModal from './components/CategoryBillBreakdownModal';
+import CouponsListModal from './components/CouponsListModal';
+import PaymentMethodModal from './components/PaymentMethodModal';
 import VendorSearchModal from './components/VendorSearchModal';
 import api from '../../../../services/api';
 import { bookingService } from '../../../../services/bookingService';
@@ -30,11 +33,31 @@ const toAssetUrl = (url) => {
   return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
 };
 
+/**
+ * Narrow the cart to the one category being checked out.
+ *
+ * Must resolve each item's category the same way the cart page groups them
+ * (`categoryTitle` first, then `category`) — matching on `category` alone silently dropped every
+ * line whose two labels differ, leaving the customer at an empty checkout.
+ */
+const filterItemsByCategory = (items, category) => {
+  if (!category) return items;
+  const target = category.toLowerCase().trim();
+  return items.filter((item) => {
+    const label = (item.categoryTitle || item.category || 'Other').toLowerCase().trim();
+    return label === target;
+  });
+};
+
 const Checkout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const category = location.state?.category || null;
   const plan = location.state?.plan || null;
+  // Arriving from the cart's "Book All" carries no category, which is what puts this page into
+  // group mode: the whole cart checks out at once and the server splits it into one booking per
+  // category. Arriving with a category (or a plan) keeps the original single-booking flow intact.
+  const isGroupMode = !category && !plan;
   const { fetchCart: fetchCartGlobal, clearCart: clearCartGlobal, removeCategoryItems: removeCategoryGlobal } = useCart();
   const socket = useSocket();
 
@@ -42,6 +65,9 @@ const Checkout = () => {
   const [fetchError, setFetchError] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
+  const [activeCategoryBreakdown, setActiveCategoryBreakdown] = useState(null); // the category summary object, or null when closed
+  const [showCouponsModal, setShowCouponsModal] = useState(false);
+  const [showPaymentMethodModal, setShowPaymentMethodModal] = useState(false);
   const [address, setAddress] = useState('');
   const [houseNumber, setHouseNumber] = useState('');
   const [addressDetails, setAddressDetails] = useState(null);
@@ -60,6 +86,12 @@ const Checkout = () => {
   const [currentStep, setCurrentStep] = useState('details'); // 'details' | 'searching' | 'waiting' | 'accepted' | 'payment'
   const [acceptedVendor, setAcceptedVendor] = useState(null);
   const [bookingRequest, setBookingRequest] = useState(null);
+  // Group mode only. `bookingRequest` stays the FIRST booking so the existing search modal keeps
+  // working unchanged; these are every booking the checkout produced, tracked so the socket
+  // handlers can resolve each one and the UI can report the ones still searching in the
+  // background. `bookingGroupId` is what the single combined payment is raised against.
+  const [groupBookings, setGroupBookings] = useState([]);
+  const [bookingGroupId, setBookingGroupId] = useState(null);
   const [searchingVendors, setSearchingVendors] = useState(false);
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'pay_at_home'
@@ -83,6 +115,10 @@ const Checkout = () => {
   const [selectedTime, setSelectedTime] = useState(null);
   const [visitedFee, setVisitedFee] = useState(0);
   const [gstPercentage, setGstPercentage] = useState(18);
+  // Global platform-commission % (Settings.commissionPercentage) — used only to estimate the
+  // "Other Taxes" line in the per-category bill breakdown popup; no vendor is matched yet at
+  // checkout time so this is always an estimate, never the real per-vendor commission.
+  const [commissionPercentage, setCommissionPercentage] = useState(20);
   const [bookingType, setBookingType] = useState('scheduled'); // 'instant' | 'scheduled'
 
   // Dynamic Builder States
@@ -95,21 +131,29 @@ const Checkout = () => {
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
   const [loyaltyRedemptionRate, setLoyaltyRedemptionRate] = useState(1);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [useWallet, setUseWallet] = useState(false);
   const [walletInputVal, setWalletInputVal] = useState('');
   const [maxWalletUsagePercentage, setMaxWalletUsagePercentage] = useState(30);
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
-  const [instantBookingWaitTime, setInstantBookingWaitTime] = useState(45);
-  const [showArrivalTime, setShowArrivalTime] = useState(true);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
+  const [showArrivalTime, setShowArrivalTime] = useState(true);
   const [codAdvancePercentage, setCodAdvancePercentage] = useState(0);
   const [maxSearchTimeMinutes, setMaxSearchTimeMinutes] = useState(1); // From admin settings (1 min default)
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
+  // Category-wise minimum cart config (Category.minCartAmount / minCartServiceCharge). Read off
+  // the checked-out category's own populated categoryId doc once cart items load — 0 means no
+  // minimum set for this category, matching the backend's "0 = disabled" convention.
+  const [minCartAmount, setMinCartAmount] = useState(0);
+  const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
 
-  const handleApplyPromo = async () => {
-    if (!promoCode.trim()) {
+  // Accepts an optional codeOverride so the "Coupons and Offers" list modal can apply a code
+  // directly (tap-to-apply) without a round-trip through the promoCode input state first.
+  const handleApplyPromo = async (codeOverride) => {
+    const codeToApply = (codeOverride ?? promoCode).trim();
+    if (!codeToApply) {
       setPromoError('Please enter a promo code');
       return;
     }
@@ -122,16 +166,27 @@ const Checkout = () => {
         ? firstItem.serviceId._id || firstItem.serviceId.id
         : firstItem?.serviceId || firstItem?._id;
 
+      // Every service actually in the cart, not just the first line — a `service`-scoped promo
+      // targeting the 2nd+ different service (e.g. the customer added "Ceiling Fan Repair" first
+      // and the promo is for "Switchboard Repair") must still match. Same normalization as the
+      // single-item case above, just run over every cart line.
+      const serviceIds = cartItems
+        .map((item) => (typeof item?.serviceId === 'object'
+          ? item.serviceId._id || item.serviceId.id
+          : item?.serviceId || item?._id))
+        .filter(Boolean);
+
       const quantity = firstItem?.serviceCount || 1;
 
       // 1. Try standard Promo Code validation
       try {
         const response = await promoService.applyPromo(
-          promoCode.trim().toUpperCase(),
+          codeToApply.toUpperCase(),
           serviceId,
           itemTotal,
           quantity,
-          { lat: addressDetails?.lat, lng: addressDetails?.lng }
+          { lat: addressDetails?.lat, lng: addressDetails?.lng },
+          serviceIds
         );
 
         if (response.success) {
@@ -139,6 +194,7 @@ const Checkout = () => {
           // promo code's discount is now always recomputed and enforced server-side, never
           // trusted from this client-side number (see promoCode handling on submit below).
           setAppliedPromo({ ...response.data, source: 'promo' });
+          setPromoCode(codeToApply);
           toast.success(response.message || 'Promo code applied!');
           setPromoLoading(false);
           return;
@@ -152,7 +208,7 @@ const Checkout = () => {
 
       // 2. Try Gift Voucher redemption if promo code was invalid/not found
       const response = await voucherService.redeemVoucher(
-        promoCode.trim().toUpperCase(),
+        codeToApply.toUpperCase(),
         serviceId,
         itemTotal,
         quantity
@@ -261,6 +317,7 @@ const Checkout = () => {
           if (response.success) {
             setVisitedFee(0); // Plans usually have 0 visitor fee
             setGstPercentage(response.settings?.serviceGstPercentage || 18);
+            setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
@@ -271,9 +328,8 @@ const Checkout = () => {
               setBookingType('scheduled');
             }
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
-            setInstantBookingWaitTime(response.settings?.instantBookingWaitTime ?? 45);
-            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
+            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setCodAdvancePercentage(response.settings?.codAdvancePercentage || 0);
             // waveDuration is in seconds (e.g. 60 = 1 min); convert to minutes for frontend countdown
             setMaxSearchTimeMinutes(Math.max(1, Math.round((response.settings?.waveDuration || 60) / 60)));
@@ -281,20 +337,12 @@ const Checkout = () => {
             setSlotsEndTime(response.settings?.slotsEndTime || '09:00 PM');
             setSlotIntervalGap(response.settings?.slotIntervalGap || 60);
 
-            if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-              setAddress(defaultAddr.addressLine1);
-              setHouseNumber(defaultAddr.addressLine2 || '');
-              setAddressDetails({
-                address: defaultAddr.addressLine1,
-                lat: defaultAddr.lat,
-                lng: defaultAddr.lng,
-                type: defaultAddr.type,
-                city: defaultAddr.city,
-                state: defaultAddr.state,
-                pincode: defaultAddr.pincode
-              });
-            } else if (localStorage.getItem('currentAddress')) {
+            // The location picked on Home (currentAddress) is what the customer is actively
+            // telling us "book for here right now" — it must win over a saved profile address,
+            // which is just whatever was on file from an earlier booking/signup and could be a
+            // different city entirely. Checking it first is what keeps this screen in sync with
+            // Home instead of silently reverting to a stale saved address underneath it.
+            if (localStorage.getItem('currentAddress')) {
               const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
@@ -309,6 +357,19 @@ const Checkout = () => {
                 city: '',
                 state: '',
                 pincode: pincodeMatch
+              });
+            } else if (response.user?.addresses?.length > 0) {
+              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              setAddress(defaultAddr.addressLine1);
+              setHouseNumber(defaultAddr.addressLine2 || '');
+              setAddressDetails({
+                address: defaultAddr.addressLine1,
+                lat: defaultAddr.lat,
+                lng: defaultAddr.lng,
+                type: defaultAddr.type,
+                city: defaultAddr.city,
+                state: defaultAddr.state,
+                pincode: defaultAddr.pincode
               });
             }
           } else {
@@ -321,6 +382,7 @@ const Checkout = () => {
             // Set Config
             setVisitedFee(response.settings?.visitedCharges || 29);
             setGstPercentage(response.settings?.serviceGstPercentage || 18);
+            setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
@@ -331,9 +393,8 @@ const Checkout = () => {
               setBookingType('scheduled');
             }
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
-            setInstantBookingWaitTime(response.settings?.instantBookingWaitTime ?? 45);
-            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
+            setShowArrivalTime(response.settings?.showArrivalTime ?? true);
             setCodAdvancePercentage(response.settings?.codAdvancePercentage || 0);
             // waveDuration is in seconds (e.g. 60 = 1 min); convert to minutes for frontend countdown
             setMaxSearchTimeMinutes(Math.max(1, Math.round((response.settings?.waveDuration || 60) / 60)));
@@ -341,21 +402,12 @@ const Checkout = () => {
             setSlotsEndTime(response.settings?.slotsEndTime || '09:00 PM');
             setSlotIntervalGap(response.settings?.slotIntervalGap || 60);
 
-            // Set Addresses (Prioritize saved addresses or localStorage current location)
-            if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
-              setAddress(defaultAddr.addressLine1);
-              setHouseNumber(defaultAddr.addressLine2 || '');
-              setAddressDetails({
-                address: defaultAddr.addressLine1,
-                lat: defaultAddr.lat,
-                lng: defaultAddr.lng,
-                type: defaultAddr.type,
-                city: defaultAddr.city,
-                state: defaultAddr.state,
-                pincode: defaultAddr.pincode
-              });
-            } else if (localStorage.getItem('currentAddress')) {
+            // The location picked on Home (currentAddress) is what the customer is actively
+            // telling us "book for here right now" — it must win over a saved profile address,
+            // which is just whatever was on file from an earlier booking/signup and could be a
+            // different city entirely. Checking it first is what keeps this screen in sync with
+            // Home instead of silently reverting to a stale saved address underneath it.
+            if (localStorage.getItem('currentAddress')) {
               const savedAddrStr = localStorage.getItem('currentAddress') || '';
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
@@ -371,18 +423,23 @@ const Checkout = () => {
                 state: '',
                 pincode: pincodeMatch
               });
+            } else if (response.user?.addresses?.length > 0) {
+              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              setAddress(defaultAddr.addressLine1);
+              setHouseNumber(defaultAddr.addressLine2 || '');
+              setAddressDetails({
+                address: defaultAddr.addressLine1,
+                lat: defaultAddr.lat,
+                lng: defaultAddr.lng,
+                type: defaultAddr.type,
+                city: defaultAddr.city,
+                state: defaultAddr.state,
+                pincode: defaultAddr.pincode
+              });
             }
 
             // Set Cart Items
-            let items = response.cartItems || [];
-            console.log('[DEBUG] getCheckoutData items:', JSON.stringify(items, null, 2));
-            if (category) {
-              const normalizedCategory = category.toLowerCase().trim();
-              items = items.filter(item => {
-                const itemCat = (item.category || 'Other').toLowerCase().trim();
-                return itemCat === normalizedCategory;
-              });
-            }
+            let items = filterItemsByCategory(response.cartItems || [], category);
             setCartItems(items);
 
             // Fetch dynamic fields if there are items
@@ -430,6 +487,29 @@ const Checkout = () => {
     fetchData();
   }, [category, plan]);
 
+  // The checked-out cart is always one category (filterItemsByCategory), so every line shares the
+  // same categoryId — reading the minimum-cart config off the first item's populated categoryId
+  // covers every load path (initial fetch, plan checkout, post-update refetch) without duplicating
+  // this in each of those call sites.
+  //
+  // Only overwrite state when the field is actually PRESENT on the response (`!== undefined`),
+  // never merely truthy-object-shaped. A quantity change reloads the cart through a different
+  // endpoint than the initial page load, and if that endpoint's categoryId populate ever forgets
+  // to select minCartAmount/minCartServiceCharge, catDoc is still a populated object — just one
+  // missing these two fields — and blindly zeroing them out here silently dropped the charge from
+  // the screen (until a full reload hit the endpoint that does select them). Only cartItems
+  // actually emptying (checkout redirects away in that case anyway) should zero this out.
+  useEffect(() => {
+    const catDoc = cartItems[0]?.categoryId;
+    if (catDoc && typeof catDoc === 'object') {
+      if (catDoc.minCartAmount !== undefined) setMinCartAmount(Number(catDoc.minCartAmount) || 0);
+      if (catDoc.minCartServiceCharge !== undefined) setMinCartServiceCharge(Number(catDoc.minCartServiceCharge) || 0);
+    } else if (cartItems.length === 0) {
+      setMinCartAmount(0);
+      setMinCartServiceCharge(0);
+    }
+  }, [cartItems]);
+
   useEffect(() => {
     // Only redirect if there's no fetch error and cart is genuinely empty
     if (!loading && !fetchError && cartItems.length === 0 && currentStep === 'details' && !searchingVendors && !showVendorModal) {
@@ -443,15 +523,7 @@ const Checkout = () => {
       setLoading(true);
       const response = await cartService.getCart();
       if (response.success) {
-        let items = response.data || [];
-        if (category) {
-          const normalizedCategory = category.toLowerCase().trim();
-          items = items.filter(item => {
-            const itemCat = (item.category || 'Other').toLowerCase().trim();
-            return itemCat === normalizedCategory;
-          });
-        }
-        setCartItems(items);
+        setCartItems(filterItemsByCategory(response.data || [], category));
       } else {
         setCartItems([]);
       }
@@ -483,15 +555,7 @@ const Checkout = () => {
         // Reload cart and filter by category
         const cartResponse = await cartService.getCart();
         if (cartResponse.success) {
-          let items = cartResponse.data || [];
-          if (category) {
-            const normalizedCategory = category.toLowerCase().trim();
-            items = items.filter(item => {
-              const itemCat = (item.category || 'Other').toLowerCase().trim();
-              return itemCat === normalizedCategory;
-            });
-          }
-          setCartItems(items);
+          setCartItems(filterItemsByCategory(cartResponse.data || [], category));
         }
       } else {
         toast.error(response.message || 'Failed to update quantity');
@@ -554,6 +618,15 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // The server re-reads each line's Service to derive the sub-categories this booking
+        // needs, and dispatches only to vendors assigned all of them. Without a per-line
+        // serviceId it can only see the first item's sub-category and would offer the job to a
+        // vendor who covers just part of the card.
+        serviceId: typeof item.serviceId === 'object'
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId,
+        categoryId: item.categoryId || null,
+        categoryTitle: item.categoryTitle || item.category || '',
         // Which Service.variants[] entries this line includes (with per-variant quantity), so
         // the server pays out on the right Pricing Matrix row instead of guessing from the title.
         selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
@@ -582,7 +655,12 @@ const Checkout = () => {
         const now = new Date();
         finalDate = now;
         finalTime = "ASAP";
-        finalTimeSlot = { start: "Now", end: "45 mins" };
+        // The "arrives within" promise shown to the customer (Checkout, BookingConfirmation,
+        // BookingDetails) and the actual reserved window used downstream for vendor busy/conflict
+        // calculations (slotAvailabilityService.parseDurationMinutes) both read this same value,
+        // so admin's one buffer-hours knob is the single source of truth for both.
+        const bufferHrs = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+        finalTimeSlot = { start: "Now", end: `${bufferHrs} hour${bufferHrs === 1 ? '' : 's'}` };
       }
       const dynamicFieldsPayload = Object.keys(dynamicAnswers).map(key => {
         const field = dynamicFieldsConfig.find(f => f.name === key);
@@ -594,7 +672,11 @@ const Checkout = () => {
         };
       });
 
-      const response = await bookingService.create({
+      // In group mode the server buckets bookedItems by each line's real category and creates one
+      // booking per bucket; otherwise this is the untouched single-booking call.
+      const submitBooking = isGroupMode ? bookingService.createGroup : bookingService.create;
+
+      const response = await submitBooking({
         bookingType, // 'instant' or 'scheduled'
         serviceId,
         address: {
@@ -647,25 +729,35 @@ const Checkout = () => {
       });
 
       if (response.success) {
-        setBookingRequest(response.data);
+        // The group endpoint answers with `bookings[]` + `bookingGroupId`; a single booking (or a
+        // group-mode cart that turned out to hold one category) answers with `data`. Normalising
+        // here lets everything below stay written against one booking plus an optional list.
+        const createdBookings = Array.isArray(response.bookings) && response.bookings.length > 0
+          ? response.bookings
+          : [response.data];
+        const primaryBooking = createdBookings[0];
+
+        setBookingRequest(primaryBooking);
+        setGroupBookings(createdBookings);
+        setBookingGroupId(response.bookingGroupId || null);
 
         if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
           setShowVendorModal(false);
           setSearchingVendors(false);
           setCurrentStep('details');
-          await handleUpfrontPayment(response.data);
+          await handleUpfrontPayment(primaryBooking, response.bookingGroupId || null);
           return;
         }
 
         // If the backend returns an assigned vendor immediately (rare but possible)
         // Status arrives lowercase from the API; comparing against 'ACCEPTED'/'ASSIGNED'
         // meant this branch never ran and an already-assigned booking fell through to 'waiting'.
-        const immediateStatus = String(response.data.status || '').toLowerCase();
-        if (response.data.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
+        const immediateStatus = String(primaryBooking.status || '').toLowerCase();
+        if (primaryBooking.vendorId && (immediateStatus === 'accepted' || immediateStatus === 'assigned')) {
           setCurrentStep('accepted');
           setAcceptedVendor({
-            ...(response.data.vendorId || {}),
-            price: response.data.finalAmount || amountToPay,
+            ...(primaryBooking.vendorId || {}),
+            price: primaryBooking.finalAmount || amountToPay,
             distance: 'within 5km', // default
             estimatedTime: '15-30 min'
           });
@@ -715,6 +807,20 @@ const Checkout = () => {
     socket.on('connect_error', (err) => {
     });
 
+    // In group mode every booking of the checkout emits its own events. The FIRST booking drives
+    // the foreground modal exactly as a single booking always has; the rest are recorded against
+    // groupBookings so the "still searching in the background" line stays accurate and a sibling's
+    // event is never mistaken for the foreground booking's.
+    const isBackgroundBooking = (id) =>
+      String(id) !== String(bookingRequest?._id) &&
+      groupBookings.some((b) => String(b._id) === String(id));
+
+    const updateGroupBookingStatus = (id, status) => {
+      setGroupBookings((prev) => prev.map((b) => (
+        String(b._id) === String(id) ? { ...b, status } : b
+      )));
+    };
+
     socket.on('new_bid_received', (data) => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         setBids(prev => {
@@ -755,6 +861,11 @@ const Checkout = () => {
           setShowVendorModal(false);
           navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
         }, 2000);
+      } else if (isBackgroundBooking(data.bookingId)) {
+        // A sibling category found its professional while this one is still searching — record it
+        // and say so, but never steal the foreground modal away from the booking it belongs to.
+        updateGroupBookingStatus(data.bookingId, 'accepted');
+        toast.success(`${data.vendor?.businessName || 'A professional'} accepted another booking in this order.`);
       }
     });
 
@@ -763,6 +874,8 @@ const Checkout = () => {
         setSearchingVendors(false);
         setCurrentStep('failed');
         toast.error(data.message || 'No vendors available at the moment.');
+      } else if (isBackgroundBooking(data.bookingId)) {
+        updateGroupBookingStatus(data.bookingId, 'no_vendors');
       }
     });
 
@@ -778,6 +891,8 @@ const Checkout = () => {
           toast.success('Request sent to Admin for manual assignment!', { icon: '🛡️' });
           navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
         }
+      } else if (isBackgroundBooking(data.bookingId)) {
+        updateGroupBookingStatus(data.bookingId, data.status);
       }
     });
 
@@ -832,7 +947,21 @@ const Checkout = () => {
       clearInterval(pollInterval);
       socket.disconnect();
     };
-  }, [currentStep, bookingRequest]);
+  }, [currentStep, bookingRequest, groupBookings]);
+
+  // Gates the main CTA before it ever reaches handleSearchVendors (left completely untouched
+  // below — "searching mein kuch disturb nahi karna"). Two things must happen first, in order:
+  // 1) a scheduled booking needs a date/time — this used to just show an error toast instead of
+  //    actually opening the picker, so tapping "Select Date & Time Slot" appeared to do nothing;
+  // 2) the payment method (Online / Pay At Home), now chosen via a popup right before the search
+  //    starts instead of an always-visible inline section on the page.
+  const handleMainCTAClick = () => {
+    if (bookingType === 'scheduled' && (!selectedDate || !selectedTime)) {
+      setShowTimeSlotModal(true);
+      return;
+    }
+    setShowPaymentMethodModal(true);
+  };
 
   // Search for nearby vendors
   const handleSearchVendors = async () => {
@@ -900,7 +1029,9 @@ const Checkout = () => {
       if (bookingType === 'instant') {
         finalDate = new Date();
         finalTimeDisplay = "ASAP";
-        timeSlotObj = { start: "Now", end: "45 mins" };
+        // See the other bookingType === 'instant' branch above — driven by instantBookingWindowHours.
+        const bufferHrs2 = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+        timeSlotObj = { start: "Now", end: `${bufferHrs2} hour${bufferHrs2 === 1 ? '' : 's'}` };
       } else {
         finalTimeDisplay = getTimeSlots().find(slot => slot.value === selectedTime)?.display || selectedTime;
       }
@@ -918,6 +1049,15 @@ const Checkout = () => {
       const bookedItemsData = cartItems.map(item => ({
         brandName: item.sectionTitle || item.brand || '',
         brandIcon: item.sectionIcon || null,
+        // The server re-reads each line's Service to derive the sub-categories this booking
+        // needs, and dispatches only to vendors assigned all of them. Without a per-line
+        // serviceId it can only see the first item's sub-category and would offer the job to a
+        // vendor who covers just part of the card.
+        serviceId: typeof item.serviceId === 'object'
+          ? (item.serviceId._id || item.serviceId.id)
+          : item.serviceId,
+        categoryId: item.categoryId || null,
+        categoryTitle: item.categoryTitle || item.category || '',
         // Which Service.variants[] entries this line includes (with per-variant quantity), so
         // the server pays out on the right Pricing Matrix row instead of guessing from the title.
         selectedVariants: Array.isArray(item.selectedVariants) ? item.selectedVariants : [],
@@ -955,7 +1095,12 @@ const Checkout = () => {
         })
       ];
 
-      const bookingResponse = await bookingService.create({
+      // In group mode the server buckets bookedItems by each line's real category and creates
+      // one booking per bucket; otherwise this is the untouched single-booking call. This is
+      // the ACTUAL submit path once an address exists (handleProceed only runs before one does),
+      // so it needs the same group-mode branch handleProceed already has.
+      const submitVendorSearch = isGroupMode ? bookingService.createGroup : bookingService.create;
+      const bookingResponse = await submitVendorSearch({
         bookingType, // 'instant' or 'scheduled'
         serviceId: serviceId,
         address: addressObj,
@@ -1001,19 +1146,36 @@ const Checkout = () => {
         return;
       }
 
-      const booking = bookingResponse.data;
-      setBookingRequest(booking);
+      // The group endpoint answers with `bookings[]` + `bookingGroupId`; a single booking (or a
+      // group-mode cart that turned out to hold one category) answers with `data`. Normalising
+      // here lets everything below stay written against one booking plus an optional list -
+      // mirrors the same normalisation handleProceed already does for its own submit path.
+      //
+      // createBooking puts `noVendorsFound` as a SIBLING of `data`, not inside it - folding it
+      // onto the single-booking fallback here is what lets `primaryBooking.noVendorsFound` work
+      // uniformly below for both the plain single-booking response and the group one (where each
+      // entry in `bookings[]` already carries its own noVendorsFound, merged in server-side).
+      const createdBookings = Array.isArray(bookingResponse.bookings) && bookingResponse.bookings.length > 0
+        ? bookingResponse.bookings
+        : [{ ...bookingResponse.data, noVendorsFound: bookingResponse.noVendorsFound || false }];
+      const primaryBooking = createdBookings[0];
+
+      setBookingRequest(primaryBooking);
+      setGroupBookings(createdBookings);
+      setBookingGroupId(bookingResponse.bookingGroupId || null);
       toast.dismiss();
 
       if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
         setSearchingVendors(false);
         setShowVendorModal(false);
         setCurrentStep('details');
-        await handleUpfrontPayment(booking);
+        await handleUpfrontPayment(primaryBooking, bookingResponse.bookingGroupId || null);
         return;
       }
 
-      // Clear cart immediately as search starts (consumes items)
+      // Clear cart immediately as search starts (consumes items). Group mode has no single
+      // `category` (that is what puts the page into group mode in the first place), so this
+      // already falls through to clearing the whole cart - every category just got booked.
       try {
         if (category) {
           await removeCategoryGlobal(category);
@@ -1025,17 +1187,24 @@ const Checkout = () => {
         console.error('Failed to clear cart after search start', err);
       }
 
-      // If no vendors found, route immediately to admin details
-      if (bookingResponse.noVendorsFound) {
+      // If no vendors found for the FIRST (foreground) booking, route immediately to admin
+      // details for it - the same behaviour a single booking already had. A sibling category
+      // that separately found nobody is not a search failure for this modal; it is tracked on
+      // its own entry in groupBookings and surfaced by the background-bookings panel instead.
+      if (primaryBooking.noVendorsFound) {
         toast.dismiss();
         setSearchingVendors(false);
         setShowVendorModal(false);
         toast.success('No immediate professionals found. Request sent to Admin for manual assignment!', { icon: '🛡️' });
-        navigate(`/user/booking/${booking._id}`, { replace: true });
+        navigate(`/user/booking/${primaryBooking._id}`, { replace: true });
       } else {
         // Move to waiting state - alerts sent to nearby vendors
         setCurrentStep('waiting');
-        toast.success('Finding nearby vendors... Alerts sent to vendors within 10km!');
+        toast.success(
+          createdBookings.length > 1
+            ? `Finding nearby vendors for ${createdBookings.length} bookings... Alerts sent to vendors within 10km!`
+            : 'Finding nearby vendors... Alerts sent to vendors within 10km!'
+        );
       }
 
       // REMOVED local setCartItems([]) - The summary should remain visible while searching
@@ -1071,10 +1240,12 @@ const Checkout = () => {
     }
   };
 
-  const handleUpfrontPayment = async (targetBooking) => {
+  // `targetGroupId` raises ONE order covering every booking of a multi-category checkout; without
+  // it the order is raised against the single booking exactly as before.
+  const handleUpfrontPayment = async (targetBooking, targetGroupId = null) => {
     try {
       toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(targetBooking._id, 'pay_at_home');
+      const orderResponse = await paymentService.createOrder(targetBooking._id, 'pay_at_home', targetGroupId);
 
       if (!orderResponse.success) {
         toast.dismiss();
@@ -1190,9 +1361,10 @@ const Checkout = () => {
         return;
       }
 
-      // Create Razorpay order
+      // Create Razorpay order — one order for the whole group when this checkout produced several
+      // bookings, so the customer pays once for all of them.
       toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(bookingRequest._id, paymentMethod);
+      const orderResponse = await paymentService.createOrder(bookingRequest._id, paymentMethod, bookingGroupId);
 
       if (!orderResponse.success) {
         toast.dismiss();
@@ -1285,7 +1457,7 @@ const Checkout = () => {
     try {
       if (!bookingRequest) return;
       toast.loading('Confirming booking...');
-      const response = await paymentService.confirmPayAtHome(bookingRequest._id);
+      const response = await paymentService.confirmPayAtHome(bookingRequest._id, bookingGroupId);
       toast.dismiss();
 
       if (response.success) {
@@ -1339,6 +1511,30 @@ const Checkout = () => {
     if (locationObj) {
       setAddress(locationObj.address);
       setAddressDetails(locationObj);
+
+      // This gets saved to the profile as the new default address below, but the home page's
+      // "current location" (currentAddress/user_lat/user_lng/user_zone_id in localStorage) never
+      // heard about it — so after finishing a booking made from here, going back to Home found
+      // its own currentAddress still empty/stale, re-ran its GPS auto-detect, and silently
+      // swapped the customer right back to wherever their device physically is (e.g. back to
+      // Indore after booking service for a Kudwa/Gondia address). Keeping these in sync means
+      // Home reflects the same place the customer just told the app they actually are.
+      if (locationObj.lat && locationObj.lng) {
+        localStorage.setItem('currentAddress', locationObj.address);
+        localStorage.setItem('user_lat', locationObj.lat);
+        localStorage.setItem('user_lng', locationObj.lng);
+        try {
+          const { zoneService } = await import('../../../../services/catalogService');
+          const zRes = await zoneService.resolveByCoordinates(locationObj.lat, locationObj.lng);
+          if (zRes.success && zRes.zone && zRes.zone.id) {
+            localStorage.setItem('user_zone_id', zRes.zone.id);
+            localStorage.setItem('user_zone_name', zRes.zone.name);
+            localStorage.removeItem('nearest_zone_info');
+          }
+        } catch (zoneErr) {
+          console.error('Failed to resolve zone for saved checkout address:', zoneErr);
+        }
+      }
     }
     setShowAddressModal(false);
 
@@ -1650,6 +1846,29 @@ const Checkout = () => {
   }, 0);
 
   const savings = Math.max(0, totalOriginalPrice - itemTotal);
+
+  // Bill Summary is grouped by category (Urban Company style) — one row per category, tap to see
+  // that category's own Item Total / Instant / Other Taxes breakdown. Purely a display grouping:
+  // uses the exact same per-item `original` figure the flat totalOriginalPrice sum already used
+  // (so the rows always add up to the same totalOriginalPrice), and doesn't change what's
+  // actually charged — bookingGroupController.js re-derives real categories server-side from
+  // each item's Service.categoryId regardless of this client-side grouping.
+  const categorySummaries = (() => {
+    const groups = {};
+    const order = [];
+    cartItems.forEach((item) => {
+      const key = item.categoryTitle || item.category || 'Other';
+      const original = (item.originalPrice || item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1);
+      if (!groups[key]) {
+        groups[key] = { categoryTitle: key, subtotal: 0, items: [] };
+        order.push(key);
+      }
+      groups[key].subtotal += original;
+      groups[key].items.push(item);
+    });
+    return order.map((key) => groups[key]);
+  })();
+
   const taxesAndFee = 0; // GST is already included in the finalCustomerPrice from backend
   // Visited fee logic: if Total is 0 (All free), user might still pay visited fee?
   // User says "no payemtn". So maybe visited fee also waived? Or user pays visited fee?
@@ -1658,8 +1877,28 @@ const Checkout = () => {
   const finalVisitedFee = 0;
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
-  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
-  const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge);
+  // Instant markup is charged per booking, and bookingGroupController.js creates one Booking per
+  // category — a 2-category instant order is really charged instantBookingMarkup × 2 server-side.
+  // This was previously shown as a flat single markup regardless of category count, undercounting
+  // the preview for multi-category carts; multiplying by categorySummaries.length here makes the
+  // displayed Total Payable match what was already being charged (no new charge introduced).
+  const instantFeePerCategory = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
+  const instantSurcharge = instantFeePerCategory * Math.max(1, categorySummaries.length);
+  const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
+  const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
+  // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
+  // exactly, including the `!plan` exemption matching the server's `!usePlanBenefits` check) —
+  // display-only preview, the server independently recomputes and enforces this from
+  // Category.minCartAmount, never trusting this number from the client.
+  //
+  // There is no separate "top-up" line shown to the customer: below the minimum, the cart is
+  // simply billed at the minimum itself (that's what the gap silently bridges) plus the flat
+  // service charge, folded into a single "Minimum Cart Charge" row further down.
+  const minCartApplied = !plan && minCartAmount > 0 && itemTotal < minCartAmount;
+  const minCartGap = minCartApplied ? parseFloat((minCartAmount - itemTotal).toFixed(2)) : 0;
+  const minCartCharge = minCartApplied ? minCartServiceCharge : 0;
+  const minCartTotalCharge = parseFloat((minCartGap + minCartCharge).toFixed(2));
+  const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge + minCartTotalCharge);
   const pointsNeeded = Math.ceil(netBeforeLoyalty / loyaltyRedemptionRate);
   const maxLoyaltyRedeemable = Math.min(loyaltyPoints, pointsNeeded);
   const loyaltyDiscount = useLoyaltyPoints ? (maxLoyaltyRedeemable * loyaltyRedemptionRate) : 0;
@@ -1668,7 +1907,7 @@ const Checkout = () => {
   const walletLimit = parseFloat((netAfterLoyalty * (maxWalletUsagePercentage / 100)).toFixed(2));
   const maxWalletRedeemable = Math.min(walletBalance, walletLimit);
   const parsedWalletInput = parseFloat(walletInputVal) || 0;
-  const walletDiscount = Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable));
+  const walletDiscount = useWallet ? Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable)) : 0;
   
   const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount);
 
@@ -1828,7 +2067,7 @@ const Checkout = () => {
               >
                 <FiArrowLeft className="w-6 h-6" />
               </button>
-              <h1 className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
+              <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
             </div>
           </div>
           <div className="border-b" style={{ borderColor: 'var(--border)' }}></div>
@@ -1836,7 +2075,7 @@ const Checkout = () => {
         <main className="px-4 py-4">
           <div className="flex flex-col items-center justify-center py-20">
             <FiShoppingCart className="w-16 h-16 mb-4" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-lg font-normal" style={{ color: 'var(--text-secondary)' }}>Your cart is empty</p>
+            <p className="text-base font-normal" style={{ color: 'var(--text-secondary)' }}>Your cart is empty</p>
             <p className="text-sm mt-2" style={{ color: 'var(--text-muted)' }}>Add services to get started</p>
           </div>
         </main>
@@ -1921,7 +2160,7 @@ const Checkout = () => {
   };
 
   return (
-    <div className="min-h-screen pb-80" style={{ backgroundColor: 'var(--background)' }}>
+    <div className="min-h-screen pb-40" style={{ backgroundColor: 'var(--background)' }}>
       {/* Header */}
       <header className="border-b" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center gap-3">
@@ -1932,7 +2171,7 @@ const Checkout = () => {
           >
             <FiArrowLeft className="w-6 h-6" />
           </button>
-          <h1 className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>
             {category ? `${category} Checkout` : 'Your cart'}
           </h1>
         </div>
@@ -1988,9 +2227,9 @@ const Checkout = () => {
 
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1 pr-4">
-                    <h3 className="text-base font-normal mb-1 leading-snug" style={{ color: 'var(--text-primary)' }}>{item.title}</h3>
+                    <h3 className="text-sm font-normal mb-1 leading-snug" style={{ color: 'var(--text-primary)' }}>{item.title}</h3>
                     {item.description && (
-                      <p className="text-sm line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
+                      <p className="text-xs line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
                     )}
                     {item.duration && (
                       <div className="flex items-center gap-1 mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -2034,7 +2273,7 @@ const Checkout = () => {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-base font-normal" style={{ color: 'var(--text-primary)' }}>
+                  <span className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>
                     {item.isPriceDisclosed === false ? (
                       <span className="text-[11px] font-normal uppercase tracking-tighter px-2 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
                     ) : calculateItemPrice(item) === 0 ? (
@@ -2070,7 +2309,7 @@ const Checkout = () => {
 
         {/* Dynamic Fields Section */}
         {dynamicFieldsConfig.length > 0 && (
-          <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-normal mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
               <span className="p-1 bg-indigo-50 text-indigo-600 rounded">
                 <FiSliders className="w-4 h-4" />
@@ -2288,13 +2527,20 @@ const Checkout = () => {
         </div>
 
         {/* Promo Code Application Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
-              <FiCheckCircle className="w-4 h-4" />
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <button
+            type="button"
+            onClick={() => setShowCouponsModal(true)}
+            className="w-full flex items-center justify-between gap-2 mb-3"
+          >
+            <span className="flex items-center gap-2">
+              <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                <FiCheckCircle className="w-4 h-4" />
+              </span>
+              <h3 className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Coupons and offers</h3>
             </span>
-            <h3 className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Promo Code</h3>
-          </div>
+            <span className="text-xs font-bold" style={{ color: themeColors.button }}>View all ›</span>
+          </button>
 
           {appliedPromo ? (
             <div className="bg-green-50 border border-green-100 rounded-md p-3.5 flex items-center justify-between">
@@ -2321,48 +2567,26 @@ const Checkout = () => {
               </button>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    placeholder="Enter coupon code (e.g. FLAT50)"
-                    value={promoCode}
-                    onChange={(e) => {
-                      setPromoCode(e.target.value.toUpperCase());
-                      setPromoError('');
-                    }}
-                    disabled={promoLoading}
-                    className="w-full px-3.5 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all uppercase"
-                    style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleApplyPromo}
-                  disabled={promoLoading || !promoCode.trim()}
-                  className="px-5 py-2.5 disabled:opacity-50 text-white rounded-md text-sm font-bold transition-all shrink-0 active:scale-95"
-                  style={{ backgroundColor: 'var(--primary)' }}
-                >
-                  {promoLoading ? 'Applying...' : 'Apply'}
-                </button>
-              </div>
+            <>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Tap "View all" to pick an offer and apply it.
+              </p>
               {promoError && (
-                <p className="text-xs font-bold text-red-600 flex items-center gap-1 mt-1 pl-1">
+                <p className="text-xs font-bold text-red-600 flex items-center gap-1 mt-2">
                   <FiInfo className="w-3.5 h-3.5 shrink-0" />
                   {promoError}
                 </p>
               )}
-            </div>
+            </>
           )}
         </div>
 
         {/* Wallet Balance Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <div className="flex flex-col gap-3">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-lg shrink-0">
+                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-base shrink-0">
                   👛
                 </span>
                 <div>
@@ -2372,14 +2596,28 @@ const Checkout = () => {
                   </p>
                 </div>
               </div>
-              {walletBalance > 0 && (
-                <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md">
-                  Max Allowed: ₹{maxWalletRedeemable}
-                </span>
+              {walletBalance > 0 ? (
+                <input
+                  type="checkbox"
+                  checked={useWallet}
+                  onChange={(e) => {
+                    setUseWallet(e.target.checked);
+                    if (!e.target.checked) setWalletInputVal('');
+                  }}
+                  className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
+                />
+              ) : (
+                <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Balance</span>
               )}
             </div>
 
-            {walletBalance > 0 ? (
+            {useWallet && walletBalance > 0 && (
+              <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
+                Max Allowed: ₹{maxWalletRedeemable}
+              </span>
+            )}
+
+            {useWallet && walletBalance > 0 && (
               <div className="space-y-2 mt-1">
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -2430,20 +2668,15 @@ const Checkout = () => {
                   </p>
                 )}
               </div>
-            ) : (
-              <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-md border border-dashed text-xs text-slate-400 font-semibold">
-                <span>Wallet is empty</span>
-                <span className="text-[10px] font-bold uppercase bg-gray-150 px-2 py-0.5 rounded">0 Balance</span>
-              </div>
             )}
           </div>
         </div>
 
         {/* Loyalty Points Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-lg shrink-0">
+              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-base shrink-0">
                 🎁
               </span>
               <div>
@@ -2452,15 +2685,12 @@ const Checkout = () => {
               </div>
             </div>
             {loyaltyPoints > 0 ? (
-              <button
-                type="button"
-                onClick={() => setUseLoyaltyPoints(prev => !prev)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${useLoyaltyPoints ? 'bg-teal-600' : 'bg-gray-200 dark:bg-zinc-700'}`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${useLoyaltyPoints ? 'translate-x-5' : 'translate-x-0'}`}
-                />
-              </button>
+              <input
+                type="checkbox"
+                checked={useLoyaltyPoints}
+                onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
+              />
             ) : (
               <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Points</span>
             )}
@@ -2473,75 +2703,9 @@ const Checkout = () => {
           )}
         </div>
 
-        {/* Payment Method Selector */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-lg">💰</span>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Payment Method</h3>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {/* Online Payment */}
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('online')}
-                className={`flex flex-col items-center gap-0.5 p-1.5 rounded-md border-2 transition-all w-full max-w-[160px] min-h-[80px] justify-center ${
-                  paymentMethod === 'online'
-                    ? 'border-red-600 bg-transparent'
-                    : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
-                }`}
-              >
-                <span className="text-base">📱</span>
-                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }}>Online Payment</span>
-                <span className="text-[8px] text-gray-400 leading-none">UPI/Card/NetBank</span>
-                {paymentMethod === 'online' && (
-                  <span className="text-[8px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
-                )}
-              </button>
-            </div>
-
-            {/* Cash on Delivery */}
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('pay_at_home')}
-                className={`flex flex-col items-center gap-0.5 p-1.5 rounded-md border-2 transition-all w-full max-w-[160px] min-h-[80px] justify-center ${
-                  paymentMethod === 'pay_at_home'
-                    ? 'border-red-600 bg-transparent'
-                    : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
-                }`}
-              >
-                <span className="text-base">💵</span>
-                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }}>Pay At Home</span>
-                <span className="text-[8px] text-gray-400 leading-none">Pay after service</span>
-                {paymentMethod === 'pay_at_home' && (
-                  <span className="text-[8px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
-                )}
-              </button>
-            </div>
-          </div>
-          {paymentMethod === 'pay_at_home' && (
-            <div className="mt-3 bg-red-50/50 dark:bg-zinc-900/50 border border-red-100 dark:border-zinc-800 rounded-lg p-3">
-              <div className="flex items-start gap-2">
-                <span className="text-red-500 text-xs">ℹ️</span>
-                <div className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 space-y-1">
-                  <p className="leading-relaxed">
-                    {finalCodAdvanceAmount > 0 ? (
-                      <span>
-                        As per booking rules, an advance payment of <strong className="text-red-600 font-extrabold">₹{finalCodAdvanceAmount}</strong> is required online to place this booking.
-                      </span>
-                    ) : (
-                      <span>No advance payment is required for Pay At Home (COD).</span>
-                    )}
-                  </p>
-                  <p className="text-[10px] text-gray-450 dark:text-gray-500 font-bold">
-                    Remaining amount payable after service: <span className="text-gray-900 dark:text-gray-150">₹{finalCodRemainingAmount}</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Payment Method is no longer chosen here — it's now a popup (PaymentMethodModal)
+            shown right when the customer taps the main CTA button, just before vendor search
+            starts. See handleMainCTAClick. */}
         </div>
 
         {/* RIGHT COLUMN: Sidebar (Sticky on Desktop) */}
@@ -2583,7 +2747,7 @@ const Checkout = () => {
             )}
             {bookingType === 'instant' && isInstantBookingEnabled && (
               <p className="text-[10px] text-center text-yellow-700 font-medium mt-1 mb-1">
-                ⚡ Priority Service{showArrivalTime ? `: Arrives in ~${instantBookingWaitTime} mins` : ''} · +₹{instantBookingMarkup}
+                ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup}
               </p>
             )}
 
@@ -2636,23 +2800,33 @@ const Checkout = () => {
           </div>
 
         {/* Payment Summary */}
-        <div className="border-2 rounded-md p-5 mb-6 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border-2 rounded-md p-4 mb-4 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           {/* Decorative Background for Header */}
           <div className="absolute top-0 left-0 right-0 h-1" style={{ background: themeColors.gradient }}></div>
 
-          <h3 className="text-lg font-normal mb-5 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-            <FiShoppingCart className="w-5 h-5" style={{ color: themeColors.button }} />
+          <h3 className="text-base font-normal mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+            <FiShoppingCart className="w-4 h-4" style={{ color: themeColors.button }} />
             Payment Summary
           </h3>
 
           <div className="space-y-3">
-            {/* Original Price (before plan) */}
-            <div className="flex justify-between items-center">
-              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Item Total</span>
-              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                ₹{totalOriginalPrice.toLocaleString('en-IN')}
-              </span>
-            </div>
+            {/* One row per category — tap to see that category's Item Total / Instant /
+                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. */}
+            {categorySummaries.map((cat) => (
+              <button
+                key={cat.categoryTitle}
+                type="button"
+                onClick={() => setActiveCategoryBreakdown(cat)}
+                className="w-full flex justify-between items-center group"
+              >
+                <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
+                  {cat.categoryTitle}
+                </span>
+                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                  ₹{cat.subtotal.toLocaleString('en-IN')}
+                </span>
+              </button>
+            ))}
 
             {/* Discount Line */}
             {savings > 0 && (
@@ -2707,20 +2881,35 @@ const Checkout = () => {
               </div>
             )}
 
+            {/* Minimum Cart Charge — one combined line, no separate "top-up" row. Below the
+                category's minimum, this bills the cart at that minimum plus the flat service
+                fee. Hidden once the cart already meets the minimum. */}
+            {minCartApplied && (
+              <div>
+                <div className="flex justify-between items-center" style={{ color: 'var(--text-primary)' }}>
+                  <span className="text-sm font-medium">Minimum Cart Charge</span>
+                  <span className="text-sm font-bold">+₹{minCartTotalCharge.toLocaleString('en-IN')}</span>
+                </div>
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  This category needs a minimum cart of ₹{minCartAmount.toLocaleString('en-IN')}. Add more items to skip this charge.
+                </p>
+              </div>
+            )}
+
             {/* Divider */}
             <div className="border-t pt-4 mt-2" style={{ borderColor: 'var(--border)' }}>
               <div className="flex justify-between items-center">
-                <span className="text-base font-normal" style={{ color: 'var(--text-primary)' }}>Total Payable</span>
+                <span className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Total Payable</span>
                 <div className="flex flex-col items-end">
                   {totalAmount === 0 ? (
                     <>
-                      <span className="text-sm font-medium text-gray-400 line-through">
+                      <span className="text-xs font-medium text-gray-400 line-through">
                         ₹{Math.round(totalOriginalPrice + displayTax + displayFee).toLocaleString('en-IN')}
                       </span>
-                      <span className="text-xl font-normal text-green-600">FREE</span>
+                      <span className="text-lg font-normal text-green-600">FREE</span>
                     </>
                   ) : (
-                    <span className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>
+                    <span className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>
                       ₹{totalAmount.toLocaleString('en-IN')}
                     </span>
                   )}
@@ -2764,7 +2953,7 @@ const Checkout = () => {
                 <FiCheckCircle className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h3 className="text-lg font-normal text-green-600 mb-1">Covered by {planBenefits.name}</h3>
+                <h3 className="text-base font-normal text-green-600 mb-1">Covered by {planBenefits.name}</h3>
                 <p className="text-sm leading-relaxed font-medium opacity-90" style={{ color: 'var(--text-secondary)' }}>
                   You save <span className="font-normal">₹{Math.round(totalOriginalPrice + displayTax + displayFee).toLocaleString('en-IN')}</span> on this booking!
                   Your plan covers all costs.
@@ -2775,9 +2964,9 @@ const Checkout = () => {
         )}
 
         {/* Cancellation Policy */}
-        <div className="border rounded-md p-4 mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <h3 className="text-base font-normal mb-2" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
-          <p className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>
+        <div className="border rounded-md p-3 mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
+          <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
             Free cancellations if done more than 12 hrs before the service or if a professional isn't assigned. A fee will be charged otherwise.
           </p>
           <button
@@ -2794,18 +2983,18 @@ const Checkout = () => {
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?
-                (currentStep === 'payment' ? handlePayment : handleSearchVendors) :
+                (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
-            className="w-full text-white py-4 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
+            className="w-full text-white py-3 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
             {searchingVendors ? 'Searching for vendors...' :
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
-                    (selectedDate && selectedTime && houseNumber ?
-                      'Find Vendors for Slot' :
+                    (selectedDate && selectedTime ?
+                      'Select Payment Method' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
         </div>
@@ -2816,26 +3005,26 @@ const Checkout = () => {
       <div className="fixed bottom-0 left-0 right-0 z-40 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
 
         {/* Booking Type Toggle */}
-        <div className="px-4 pt-3 pb-0">
-          <div className="flex p-1 rounded-[4px] mb-1" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
+        <div className="px-2.5 pt-1.5 pb-0">
+          <div className="flex p-0.5 rounded-[4px] mb-0.5" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
             <button
               onClick={() => setBookingType('scheduled')}
-              className="flex-1 py-2 text-sm font-normal rounded-md transition-all flex items-center justify-center gap-2"
+              className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
               style={bookingType === 'scheduled' ? { backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' } : { color: 'var(--text-muted)' }}
             >
-              <span>📅</span> Slot Booking
+              <span className="text-[11px]">📅</span> Slot Booking
             </button>
             {isInstantBookingEnabled && (
               <button
                 onClick={() => setBookingType('instant')}
-                className="flex-1 py-2 text-sm font-normal rounded-md transition-all flex items-center justify-center gap-2"
+                className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
                 style={bookingType === 'instant'
                   ? { backgroundColor: '#fef9c3', color: '#854d0e', fontWeight: 600 }
                   : { color: 'var(--text-muted)' }}
               >
-                <span className="text-yellow-500">⚡</span> Instant
+                <span className="text-yellow-500 text-[11px]">⚡</span> Instant
                 {instantBookingMarkup > 0 && (
-                  <span className="text-[10px] font-bold bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded-full">
+                  <span className="text-[8px] font-bold bg-yellow-100 text-yellow-700 px-1 py-0.5 rounded-full">
                     +₹{instantBookingMarkup}
                   </span>
                 )}
@@ -2843,50 +3032,50 @@ const Checkout = () => {
             )}
           </div>
           {bookingType === 'scheduled' && (
-            <p className="text-[10px] text-center font-medium mt-1 mb-1" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[8px] text-center font-medium mt-0.5 mb-0.5" style={{ color: 'var(--text-muted)' }}>
               📅 Choose a date & time slot below
             </p>
           )}
           {bookingType === 'instant' && isInstantBookingEnabled && (
-            <p className="text-xs text-center text-yellow-700 font-medium mt-1 mb-1">
-              ⚡ Priority Service{showArrivalTime ? `: Professional arrives in ~${instantBookingWaitTime} mins` : ''} · +₹{instantBookingMarkup} surcharge
+            <p className="text-[9px] text-center text-yellow-700 font-medium mt-0.5 mb-0.5">
+              ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup} surcharge
             </p>
           )}
         </div>
 
         {/* Address and Slot Display */}
-        <div className="px-4 pt-2 pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="px-2.5 pt-1 pb-1 border-b" style={{ borderColor: 'var(--border)' }}>
           {(houseNumber || addressDetails) ? (
-            <div className="space-y-2.5">
+            <div className="space-y-1">
               {/* Address */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                  <FiHome className="w-4 h-4" style={{ color: themeColors.button }} />
+              <div className="flex items-start gap-1.5">
+                <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
+                  <FiHome className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs mb-0.5" style={{ color: 'var(--text-muted)' }}>Address</p>
-                  <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                  <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Address</p>
+                  <p className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                     {houseNumber ? `${houseNumber}, ` : ''}{address || 'Select Address'}
                   </p>
                 </div>
                 <button
                   onClick={() => setShowAddressModal(true)}
-                  className="p-1.5 rounded-full transition-colors shrink-0 mt-0.5"
+                  className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  <FiEdit2 className="w-4 h-4" />
+                  <FiEdit2 className="w-3 h-3" />
                 </button>
               </div>
 
               {/* Time Slot (Only for Scheduled) */}
               {bookingType === 'scheduled' && (
-                <div className="flex items-start gap-2.5">
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                    <FiClock className="w-4 h-4" style={{ color: themeColors.button }} />
+                <div className="flex items-start gap-1.5">
+                  <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
+                    <FiClock className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs mb-0.5" style={{ color: 'var(--text-muted)' }}>Time Slot</p>
-                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                    <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Time Slot</p>
+                    <p className="text-[11px] font-medium" style={{ color: 'var(--text-primary)' }}>
                       {selectedDate ? (() => {
                         const { day, date: dateNum } = formatDate(selectedDate);
                         const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -2900,10 +3089,10 @@ const Checkout = () => {
                   </div>
                   <button
                     onClick={() => setShowTimeSlotModal(true)}
-                    className="p-1.5 rounded-full transition-colors shrink-0 mt-0.5"
+                    className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <FiEdit2 className="w-4 h-4" />
+                    <FiEdit2 className="w-3 h-3" />
                   </button>
                 </div>
               )}
@@ -2911,38 +3100,38 @@ const Checkout = () => {
           ) : (
             <div
               onClick={() => setShowAddressModal(true)}
-              className="flex items-center justify-between p-3 bg-red-50/10 border border-red-100/30 rounded-md cursor-pointer active:scale-[0.98] transition-all"
+              className="flex items-center justify-between p-2 bg-red-50/10 border border-red-100/30 rounded-md cursor-pointer active:scale-[0.98] transition-all"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                  <FiHome className="w-5 h-5 text-red-600" />
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                  <FiHome className="w-3.5 h-3.5 text-red-600" />
                 </div>
                 <div>
-                  <p className="text-sm font-normal text-red-600">Delivery Address Missing</p>
-                  <p className="text-xs text-red-500">Please add address to see availability</p>
+                  <p className="text-[11px] font-normal text-red-600">Delivery Address Missing</p>
+                  <p className="text-[9px] text-red-500">Please add address to see availability</p>
                 </div>
               </div>
-              <FiEdit2 className="w-4 h-4 text-red-400" />
+              <FiEdit2 className="w-3 h-3 text-red-400" />
             </div>
           )}
         </div>
 
-        <div className="p-4">
+        <div className="p-2.5">
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?
-                (currentStep === 'payment' ? handlePayment : handleSearchVendors) :
+                (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
-            className="w-full text-white py-3 rounded-md text-base font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
+            className="w-full text-white py-2 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
             {searchingVendors ? 'Searching for vendors...' :
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
-                    (selectedDate && selectedTime && houseNumber ?
-                      'Find Vendors for Slot' :
+                    (selectedDate && selectedTime ?
+                      'Select Payment Method' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
         </div>
@@ -2975,13 +3164,14 @@ const Checkout = () => {
         bookingDeadline={bookingRequest?.biddingDeadline}
         bookingCreatedAt={bookingRequest?.createdAt}
         maxSearchTimeMinutes={maxSearchTimeMinutes}
+        backgroundBookings={groupBookings.filter((b) => String(b._id) !== String(bookingRequest?._id))}
       />
 
       {/* Contact Details Edit Modal */}
       {showContactModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl p-6 shadow-xl animate-scale-in border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-            <h3 className="text-xl font-bold mb-4" style={{ color: 'var(--text-primary)' }}>Update Contact Details</h3>
+            <h3 className="text-base font-bold mb-4" style={{ color: 'var(--text-primary)' }}>Update Contact Details</h3>
             <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>These details will be used for this booking only.</p>
 
             <div className="space-y-4">
@@ -3073,6 +3263,39 @@ const Checkout = () => {
         instantBookingWindowHours={instantBookingWindowHours}
         loadingSlots={loadingSlots}
         noVendorsInArea={noVendorsInArea}
+      />
+
+      {/* Category Bill Breakdown Modal */}
+      <CategoryBillBreakdownModal
+        isOpen={!!activeCategoryBreakdown}
+        onClose={() => setActiveCategoryBreakdown(null)}
+        categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
+        subtotal={activeCategoryBreakdown?.subtotal || 0}
+        instantFee={instantFeePerCategory}
+        gstPercentage={gstPercentage}
+        commissionPercentage={commissionPercentage}
+      />
+
+      {/* Coupons & Offers List Modal */}
+      <CouponsListModal
+        isOpen={showCouponsModal}
+        onClose={() => setShowCouponsModal(false)}
+        applying={promoLoading}
+        onApply={(code) => {
+          handleApplyPromo(code);
+          setShowCouponsModal(false);
+        }}
+      />
+
+      {/* Payment Method Modal — shown right before vendor search starts (see handleMainCTAClick) */}
+      <PaymentMethodModal
+        isOpen={showPaymentMethodModal}
+        onClose={() => setShowPaymentMethodModal(false)}
+        paymentMethod={paymentMethod}
+        setPaymentMethod={setPaymentMethod}
+        finalCodAdvanceAmount={finalCodAdvanceAmount}
+        finalCodRemainingAmount={finalCodRemainingAmount}
+        onConfirm={handleSearchVendors}
       />
     </div>
   );

@@ -21,7 +21,8 @@ const rotateErrorLogIfNeeded = () => {
 };
 
 const originalConsoleError = console.error;
-console.error = function (...args) {
+
+const writeErrorFile = (...args) => {
   try {
     rotateErrorLogIfNeeded();
     const line = `${new Date().toISOString()} ${args.map(String).join(' ')}\n`;
@@ -29,8 +30,13 @@ console.error = function (...args) {
   } catch {
     // Logging must never take the process down.
   }
+};
+
+console.error = function (...args) {
+  writeErrorFile(...args);
   originalConsoleError.apply(console, args);
 };
+
 const cookieParser = require('cookie-parser');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -41,6 +47,16 @@ const rateLimiter = require('./middleware/rateLimiter');
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+const verboseLogs = process.env.LOG_VERBOSE === '1' || process.env.LOG_VERBOSE === 'true';
+if (!verboseLogs) {
+  console.log = () => {};
+  console.info = () => {};
+  console.warn = () => {};
+  console.error = function (...args) {
+    writeErrorFile(...args);
+  };
+}
+
 // Connect to database deferred to startup block at the bottom
 
 // Initialize Redis (if enabled)
@@ -48,6 +64,7 @@ const { initRedis } = require('./services/redisService');
 initRedis();
 
 const compression = require('compression');
+const { ok, fail, GREEN, RED, RESET } = require('./utils/statusLog');
 
 // Initialize Express app
 const app = express();
@@ -121,10 +138,22 @@ app.use(cookieParser());
 
 
 
-// Logging middleware
-if (process.env.NODE_ENV === 'development') {
-  app.use(morgan('dev', {
-    skip: function (req, res) { return res.statusCode === 304 }
+// Logging middleware — API method + path + status + time only (green 2xx, red 4xx/5xx)
+if (process.env.NODE_ENV !== 'production') {
+  morgan.token('padded-method', (req) => (req.method || '').padEnd(6));
+  morgan.token('ms', (req, res) => {
+    const n = Number(morgan['response-time'](req, res));
+    return Number.isFinite(n) ? `${Math.round(n)}ms` : '-';
+  });
+
+  app.use(morgan((tokens, req, res) => {
+    const status = Number(tokens.status(req, res)) || 0;
+    const icon = status >= 400
+      ? `${RED}✗${RESET}`
+      : `${GREEN}✓${RESET}`;
+    return `${icon} ${tokens['padded-method'](req, res)} ${tokens.url(req, res)}  ${status}  ${tokens.ms(req, res)}`;
+  }, {
+    skip: (req, res) => req.method === 'OPTIONS' || res.statusCode === 304
   }));
 }
 
@@ -321,6 +350,7 @@ app.use('/api/admin/support', require('./routes/admin-routes/support.routes'));
 app.use('/api/admin/banners', require('./routes/admin-routes/banner.routes'));
 app.use('/api/admin/training', require('./routes/admin-routes/trainingManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorCategoryRequest.routes'));
+app.use('/api/admin', require('./routes/admin-routes/adminVendorOfflineRequest.routes'));
 app.use('/api/admin/city-admin-requests', require('./routes/admin-routes/cityAdminRequests.routes'));
 app.use('/api/admin/police-verification', require('./routes/admin-routes/policeVerification.routes'));
 app.use('/api/image', require('./routes/admin-routes/image.routes'));
@@ -359,7 +389,6 @@ app.use('/api/public/banners', require('./routes/user-routes/banner.routes'));
 
 // 404 handler
 app.use((req, res) => {
-  console.log(`[404 HANDLER] Route not found - Method: ${req.method}, Path: ${req.path}, OriginalUrl: ${req.originalUrl}`);
   res.status(404).json({
     success: false,
     message: 'Route not found',
@@ -384,15 +413,33 @@ connectDB().then(() => {
   if (process.env.VERCEL !== '1' && !process.env.VERCEL_ENV) {
     const PORT = process.env.PORT || 5000;
     server = app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT} in ${process.env.NODE_ENV || 'development'} mode`);
+      ok(`Server connected on port ${PORT}`);
+      try {
+        const razorpayService = require('./services/razorpayService');
+        if (razorpayService && process.env.RAZORPAY_KEY_ID) {
+          const mode = process.env.RAZORPAY_KEY_ID.startsWith('rzp_test') ? 'TEST' : 'LIVE';
+          ok(`Razorpay connected (${mode})`);
+        } else {
+          fail('Razorpay credentials missing');
+        }
+      } catch (err) {
+        fail(`Razorpay failed: ${err.message}`);
+      }
+      try {
+        const { isFirebaseReady, getFirebaseInitError } = require('./services/firebaseAdmin');
+        if (isFirebaseReady()) {
+          ok('Push notifications ready');
+        } else {
+          fail('Push notifications disabled');
+        }
+      } catch (err) {
+        fail('Push notifications disabled');
+      }
     }).on('error', (err) => {
-      // Handle common listen errors gracefully so nodemon doesn't crash unhelpfully
       if (err && err.code === 'EADDRINUSE') {
-        console.error(`Port ${PORT} is already in use. Please free the port or set PORT env variable.`);
-        // Allow nodemon to keep running so developer can fix without forcing multiple restarts
+        fail(`Port ${PORT} already in use`);
       } else {
-        console.error('Server listen error:', err);
-        // For unexpected errors, exit so process manager can restart if configured
+        fail(`Server listen error: ${err.message}`);
         process.exit(1);
       }
     });
@@ -400,6 +447,7 @@ connectDB().then(() => {
     // Initialize Socket.io
     const { initializeSocket, getIO } = require('./sockets');
     initializeSocket(server);
+    ok('Socket.io connected');
 
     // Make io instance available in request
     app.set('io', getIO());
@@ -407,16 +455,16 @@ connectDB().then(() => {
     // Initialize Booking Scheduler for Wave-Based Alerting
     const { initializeScheduler } = require('./services/bookingScheduler');
     initializeScheduler(getIO());
-    console.log('[Server] Booking Scheduler initialized for wave-based alerting');
+    ok('Booking scheduler ready');
 
-    // Initialize Booking Availability & Reconfirmation Scheduler
     const { initializeAvailabilityScheduler } = require('./services/bookingAvailabilityScheduler');
     initializeAvailabilityScheduler(getIO());
-    console.log('[Server] Booking Availability & Reconfirmation Scheduler initialized');
+    ok('Availability scheduler ready');
 
     // Handle unhandled promise rejections
     process.on('unhandledRejection', (err) => {
-      console.error('Unhandled Promise Rejection:', err);
+      writeErrorFile('Unhandled Promise Rejection:', err);
+      fail(`Unhandled Promise Rejection: ${err.message || err}`);
       if (server) {
         server.close(() => {
           process.exit(1);

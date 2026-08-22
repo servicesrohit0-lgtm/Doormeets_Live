@@ -7,6 +7,42 @@ const PropertyTemplate = require('../../models/PropertyTemplate');
 const PaintingSettings = require('../../models/PaintingSettings');
 const PaintingSettingsVersion = require('../../models/PaintingSettingsVersion');
 const { computeQuotationDetails } = require('../../utils/paintingCalculator');
+const { buildQuoteInputsFromRooms } = require('../../utils/paintingRoomCalculator');
+
+/**
+ * The room-scoping vendor flow sends raw `rooms[]` (gross wall/ceiling dimensions + deduction
+ * items) and no flat `property`/`products`/`labour` — those are derived here, server-side, via
+ * paintingRoomCalculator. A caller that still sends the legacy flat shape (property/products/
+ * labour supplied directly, as the old brand-picker wizard does) is left completely alone: this
+ * only engages when `rooms` is present and the flat fields are not, so neither path can silently
+ * clobber the other's expectations.
+ */
+const deriveInputs = async (body, settingsSnapshot) => {
+  const isRoomDriven = Array.isArray(body.rooms) && body.rooms.length > 0 && !body.products && !body.labour;
+  if (!isRoomDriven) {
+    return {
+      rooms: body.rooms || [],
+      property: body.property,
+      products: body.products || [],
+      labour: body.labour || [],
+      additionalCharges: body.additionalCharges || [],
+      deliveryCharge: 0,
+      categoryBreakdown: null
+    };
+  }
+
+  const painterCategory = body.painterCategory === 'SMB' ? 'SMB' : 'POD';
+  const derived = await buildQuoteInputsFromRooms(body.rooms, settingsSnapshot, painterCategory);
+  return {
+    rooms: derived.rooms,
+    property: derived.property,
+    products: derived.productsInput,
+    labour: [], // labour is folded into additionalChargesInput below — see paintingRoomCalculator
+    additionalCharges: derived.additionalChargesInput,
+    deliveryCharge: derived.deliveryCharge,
+    categoryBreakdown: derived.categoryBreakdown
+  };
+};
 
 // Helper to log version snapshot from vendor actions
 const logVersionSnapshot = async (quotation, changedById, changeSummary) => {
@@ -61,14 +97,13 @@ exports.createQuotation = async (req, res) => {
     const vendorId = req.user.id;
     const {
       consultationId,
-      property,
-      products,
-      labour,
-      additionalCharges,
       discount,
       gstPercentage = 18,
       remarks,
-      attachments
+      attachments,
+      painterDays,
+      painterCategory,
+      jobStartDate
     } = req.body;
 
     if (!consultationId) {
@@ -83,6 +118,9 @@ exports.createQuotation = async (req, res) => {
     // Fetch active settings snapshot prior to calculation
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
+
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
+      await deriveInputs(req.body, settingsSnapshot);
 
     // Run dynamic calculations using centralized engine
     const calculations = await computeQuotationDetails(
@@ -122,7 +160,7 @@ exports.createQuotation = async (req, res) => {
       vendorId,
       status: 'DRAFT',
       property,
-      rooms: req.body.rooms || [],
+      rooms,
       products: calculations.products,
       labour: calculations.labour,
       additionalCharges: calculations.additionalCharges,
@@ -131,7 +169,14 @@ exports.createQuotation = async (req, res) => {
       summary: calculations.summary,
       remarks: remarks || {},
       attachments: attachments || {},
-      
+
+      // Final quotation configuration (Urban-Company "Other Details" step)
+      painterDays: Number(painterDays) || 0,
+      painterCategory: painterCategory === 'SMB' ? 'SMB' : 'POD',
+      jobStartDate: jobStartDate || null,
+      deliveryCharge: categoryBreakdown ? categoryBreakdown.delivery : 0,
+      categoryBreakdown: categoryBreakdown || undefined,
+
       // Settings & Engine Audit Metadata
       settingsProfileId: activeSettings ? activeSettings._id : null,
       settingsVersion: activeSettings ? (activeSettings.publishedVersion || activeSettings.currentVersion) : 1,
@@ -170,14 +215,13 @@ exports.updateQuotation = async (req, res) => {
     const { id } = req.params;
     const vendorId = req.user.id;
     const {
-      property,
-      products,
-      labour,
-      additionalCharges,
       discount,
       gstPercentage = 18,
       remarks,
-      attachments
+      attachments,
+      painterDays,
+      painterCategory,
+      jobStartDate
     } = req.body;
 
     const quotation = await PaintingQuotation.findOne({ _id: id, vendorId });
@@ -206,6 +250,9 @@ exports.updateQuotation = async (req, res) => {
         settingsSnapshot = activeSettings.activeVersionId?.snapshot || null;
       }
     }
+
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
+      await deriveInputs(req.body, settingsSnapshot);
 
     // Run calculations using engine with snapshot
     const calculations = await computeQuotationDetails(
@@ -240,8 +287,15 @@ exports.updateQuotation = async (req, res) => {
 
     // Update fields
     quotation.property = property;
-    if (req.body.rooms) {
-      quotation.rooms = req.body.rooms;
+    if (rooms && rooms.length) {
+      quotation.rooms = rooms;
+    }
+    quotation.painterDays = painterDays !== undefined ? (Number(painterDays) || 0) : quotation.painterDays;
+    quotation.painterCategory = painterCategory === 'SMB' || painterCategory === 'POD' ? painterCategory : quotation.painterCategory;
+    quotation.jobStartDate = jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate;
+    if (categoryBreakdown) {
+      quotation.categoryBreakdown = categoryBreakdown;
+      quotation.deliveryCharge = categoryBreakdown.delivery;
     }
     quotation.products = calculations.products;
     quotation.labour = calculations.labour;

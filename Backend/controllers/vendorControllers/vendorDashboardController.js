@@ -193,11 +193,27 @@ const getDashboardStats = async (req, res) => {
       
       const [globalSettingsResult, vendorProfileResult] = await Promise.all([
         Settings.findOne({ type: 'global' }).lean(),
-        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isSubscriptionActive currentLevel').lean()
+        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel').lean()
       ]);
       
       globalSettings = globalSettingsResult;
       vendorProfile = vendorProfileResult;
+
+      if (!isWorkerRole) {
+        const { ensureVendorOnlineIfAllowed, getVendorOfflineSummary } = require('../../services/vendorOfflineService');
+        const [onlineResult, offlineSummary] = await Promise.all([
+          ensureVendorOnlineIfAllowed(vendorId),
+          getVendorOfflineSummary(vendorId)
+        ]);
+        if (onlineResult.changed && vendorProfile) {
+          vendorProfile.isOnline = onlineResult.isOnline;
+        }
+        if (vendorProfile && vendorProfile.isActive === false) {
+          vendorProfile.isOnline = false;
+        }
+        vendorProfile = vendorProfile || {};
+        vendorProfile.offlineSchedule = offlineSummary;
+      }
     }
 
     res.status(200).json({
@@ -229,7 +245,8 @@ const getDashboardStats = async (req, res) => {
           currentLevel: vendorProfile?.currentLevel || 'L3',
           commissionRate: vendorProfile?.commissionRate ?? 15,
           commissionRates: { level1: 10, level2: 15, level3: 20 },
-          platformFeeRates: { level1: 0.5, level2: 1.0, level3: 2.0 }
+          platformFeeRates: { level1: 0.5, level2: 1.0, level3: 2.0 },
+          offlineSchedule: vendorProfile?.offlineSchedule || null
         },
         recentBookings
       }

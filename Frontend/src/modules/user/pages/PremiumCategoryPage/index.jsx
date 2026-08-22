@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiArrowLeft, FiShoppingBag, FiPlus, FiMinus, FiPlay, FiStar, FiX, FiCheckCircle } from 'react-icons/fi';
+import { FiArrowLeft, FiShoppingBag, FiPlus, FiMinus, FiPlay, FiStar, FiX, FiCheckCircle, FiMenu } from 'react-icons/fi';
 import Navbar from '../../components/premium/Navbar';
 import SearchBar from '../../components/premium/SearchBar';
 import SidebarCategory from '../../components/premium/SidebarCategory';
@@ -36,6 +36,21 @@ const getServiceDummyImage = (title) => {
   }
   if (t.includes('wire') || t.includes('wiring') || t.includes('cable')) {
     return 'https://images.unsplash.com/photo-1558244661-d248897f7bc4?w=300&auto=format&fit=crop&q=80';
+  }
+  if (t.includes('doorbell') || t.includes('bell')) {
+    return 'https://images.unsplash.com/photo-1558002038-1055907df827?w=300&auto=format&fit=crop&q=80';
+  }
+  if (t.includes('mcb') || t.includes('submeter') || t.includes('fuse') || t.includes('meter')) {
+    return 'https://images.unsplash.com/photo-1555664424-778a1e5e1b48?w=300&auto=format&fit=crop&q=80';
+  }
+  if (t.includes('inverter') || t.includes('stabilis') || t.includes('stabiliz') || t.includes('ups')) {
+    return 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=300&auto=format&fit=crop&q=80';
+  }
+  if (t.includes('light') || t.includes('lamp') || t.includes('bulb') || t.includes('ceiling') || t.includes('wall')) {
+    return 'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=300&auto=format&fit=crop&q=80';
+  }
+  if (t.includes('consultation') || t.includes('book') || t.includes('expert') || t.includes('inspect')) {
+    return 'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?w=300&auto=format&fit=crop&q=80';
   }
   if (t.includes('camera') || t.includes('lens')) {
     return 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=300&auto=format&fit=crop&q=80';
@@ -116,6 +131,7 @@ const PremiumCategoryPage = () => {
 
   // Variants popup states
   const [showVariantPopup, setShowVariantPopup] = useState(false);
+  const [showMenuModal, setShowMenuModal] = useState(false);
   const [editingPackage, setEditingPackage] = useState(null);
   const [customizedOptions, setCustomizedOptions] = useState({}); // groupId -> selectedItemId (or 'skip')
   const [selectedServiceForPopup, setSelectedServiceForPopup] = useState(null);
@@ -265,8 +281,10 @@ const PremiumCategoryPage = () => {
           title: service.title,
           description: service.description || '',
           image: toAssetUrl(service.icon || service.image) || getServiceDummyImage(service.title),
-          rating: service.rating || 4.8,
-          reviews: service.reviewCount || 120,
+          // Real admin-set values only — ServiceCard hides the rating/review line entirely
+          // when these are absent instead of showing a fabricated "4.8 (120 reviews)".
+          rating: service.rating || null,
+          reviews: service.reviewCount || null,
           price: service.price ?? service.basePrice ?? service.discountPrice ?? 0,
           originalPrice: service.basePrice || null,
           features: service.features || [],
@@ -325,9 +343,20 @@ const PremiumCategoryPage = () => {
     };
   }, [socket, activeCategoryId, cityId, loadCategoryData]);
 
-  // Auto scroll to subcategory target from notification redirection link query params
+  // Continuously record scroll position into sessionStorage
   useEffect(() => {
-    if (!loading && subCategories.length > 0) {
+    const onScroll = () => {
+      if (window.scrollY > 0 && !isScrollingRef.current) {
+        sessionStorage.setItem(`cat_scroll_${slug}`, String(window.scrollY));
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug]);
+
+  // Restore scroll position when returning to category page
+  useEffect(() => {
+    if (!loading && services.length > 0) {
       const searchParams = new URLSearchParams(location.search);
       const targetSubId = searchParams.get('sub');
       if (targetSubId) {
@@ -337,23 +366,51 @@ const PremiumCategoryPage = () => {
         }, 300);
         return () => clearTimeout(timer);
       }
+
+      const savedScroll = sessionStorage.getItem(`cat_scroll_${slug}`);
+      if (savedScroll) {
+        const y = parseInt(savedScroll, 10);
+        if (!isNaN(y) && y > 0) {
+          let attempts = 0;
+          const interval = setInterval(() => {
+            attempts += 1;
+            window.scrollTo({ top: y, behavior: 'instant' });
+            if (attempts >= 8 || Math.abs(window.scrollY - y) < 20) {
+              clearInterval(interval);
+            }
+          }, 60);
+          return () => clearInterval(interval);
+        }
+      }
     }
-  }, [loading, subCategories, location.search]);
+  }, [loading, services.length, location.search, slug]);
 
   const getCartItemServiceId = (item) => {
     if (!item) return null;
+    let rawId = null;
     if (typeof item.serviceId === 'object' && item.serviceId) {
-      return item.serviceId._id || item.serviceId.id;
+      rawId = item.serviceId._id || item.serviceId.id;
+    } else if (item.serviceId) {
+      rawId = item.serviceId;
+    } else if (typeof item.service === 'object' && item.service) {
+      rawId = item.service._id || item.service.id;
+    } else if (item.service) {
+      rawId = item.service;
+    } else {
+      rawId = item.id || item._id;
     }
-    return item.serviceId || item.id || item._id;
+    return rawId ? String(rawId) : null;
   };
 
-  // Build quantities map
+  // Build quantities map (supports string IDs and sums quantities across variants)
   const quantities = useMemo(() => {
     const map = {};
     cartItems.forEach((item) => {
       const id = getCartItemServiceId(item);
-      if (id) map[id] = item.serviceCount || 1;
+      if (id) {
+        const count = Number(item.serviceCount) || 1;
+        map[id] = (map[id] || 0) + count;
+      }
     });
     return map;
   }, [cartItems]);
@@ -387,8 +444,8 @@ const PremiumCategoryPage = () => {
             list.push({
               id: pkg._id || pkg.id,
               title: pkg.title,
-              rating: pkg.rating || 4.8,
-              reviews: pkg.reviewCount || '1.0k',
+              rating: pkg.rating || null,
+              reviews: pkg.reviewCount || null,
               price: pkg.price,
               originalPrice: pkg.originalPrice || pkg.price,
               discount: pkg.discountPercentage ? `${pkg.discountPercentage}% off *` : 'Special Combo *',
@@ -536,6 +593,16 @@ const PremiumCategoryPage = () => {
     }
   };
 
+  const handleMenuSubCategoryClick = (sub) => {
+    setShowMenuModal(false);
+    const subId = String(sub.id || sub._id || '');
+    if (subId) {
+      setTimeout(() => {
+        handleScrollToSub(subId);
+      }, 150);
+    }
+  };
+
   const toggleVariant = (variant) => {
     setSelectedVariants(prev => {
       const isSelected = prev.some(v => v._id === variant._id || v.title === variant.title);
@@ -610,19 +677,31 @@ const PremiumCategoryPage = () => {
     toast.success(`${service.title} added to cart!`);
   };
 
+  const handleOpenService = (service) => {
+    const sId = service.id || service._id;
+    if (window.scrollY > 0) {
+      sessionStorage.setItem(`cat_scroll_${slug}`, String(window.scrollY));
+    }
+    navigate(`/user/service/${sId}`, { state: { service, category: activeCategory } });
+  };
+
   const handleIncrease = async (service) => {
-    const item = cartItems.find((entry) => getCartItemServiceId(entry) === service.id);
-    if (!item) return handleAdd(service);
-    await updateItem(item._id || item.id, (item.serviceCount || 1) + 1);
+    const targetId = String(service.id || service._id || '');
+    const matchedItems = cartItems.filter((entry) => String(getCartItemServiceId(entry)) === targetId);
+    if (matchedItems.length === 0) return handleAdd(service);
+    const lastItem = matchedItems[matchedItems.length - 1];
+    await updateItem(lastItem._id || lastItem.id, (lastItem.serviceCount || 1) + 1);
   };
 
   const handleDecrease = async (service) => {
-    const item = cartItems.find((entry) => getCartItemServiceId(entry) === service.id);
-    if (!item) return;
-    if ((item.serviceCount || 1) <= 1) {
-      await removeItem(item._id || item.id);
+    const targetId = String(service.id || service._id || '');
+    const matchedItems = cartItems.filter((entry) => String(getCartItemServiceId(entry)) === targetId);
+    if (matchedItems.length === 0) return;
+    const lastItem = matchedItems[matchedItems.length - 1];
+    if ((lastItem.serviceCount || 1) <= 1) {
+      await removeItem(lastItem._id || lastItem.id);
     } else {
-      await updateItem(item._id || item.id, (item.serviceCount || 1) - 1);
+      await updateItem(lastItem._id || lastItem.id, (lastItem.serviceCount || 1) - 1);
     }
   };
 
@@ -699,12 +778,12 @@ const PremiumCategoryPage = () => {
           {/* Diagonal Gradient Cover */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
-          {/* Float Back Button */}
+          {/* Float Back Button (Fixed so it stays on scroll) */}
           <button
             onClick={() => navigate(-1)}
-            className="absolute top-4 left-4 z-20 w-7 h-7 flex items-center justify-center rounded-full bg-white/90 dark:bg-zinc-900/90 text-slate-900 dark:text-zinc-100 shadow-md hover:scale-105 active:scale-95 transition-all"
+            className="fixed top-4 left-4 z-40 w-8 h-8 flex items-center justify-center rounded-full bg-white/95 dark:bg-zinc-900/95 text-slate-900 dark:text-zinc-100 shadow-md backdrop-blur-sm hover:scale-105 active:scale-95 transition-all cursor-pointer border border-black/5 dark:border-white/10"
           >
-            <FiArrowLeft className="w-3.5 h-3.5" />
+            <FiArrowLeft className="w-4 h-4" />
           </button>
         </div>
 
@@ -714,12 +793,17 @@ const PremiumCategoryPage = () => {
             {activeCategory?.title}
           </h1>
 
-          <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-amber-500">
-            <FiStar className="fill-amber-500 w-4 h-4" />
-            <span>4.5</span>
-            <span style={{ color: 'var(--border)' }}>|</span>
-            <span style={{ color: 'var(--text-secondary)' }}>1.2k reviews</span>
-          </div>
+          {/* Real admin-set category rating/count only — this used to be hardcoded "4.5" /
+              "1.2k reviews" outright, ignoring activeCategory.rating/ratingCount entirely and
+              showing the exact same numbers on every category regardless of what was true. */}
+          {(activeCategory?.rating > 0 || activeCategory?.ratingCount) && (
+            <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-amber-500">
+              {activeCategory?.rating > 0 && <FiStar className="fill-amber-500 w-4 h-4" />}
+              {activeCategory?.rating > 0 && <span>{activeCategory.rating}</span>}
+              {activeCategory?.rating > 0 && activeCategory?.ratingCount && <span style={{ color: 'var(--border)' }}>|</span>}
+              {activeCategory?.ratingCount && <span style={{ color: 'var(--text-secondary)' }}>{activeCategory.ratingCount}</span>}
+            </div>
+          )}
 
           <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>
             {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages tailored for you.`}
@@ -853,12 +937,18 @@ const PremiumCategoryPage = () => {
                     <div className="flex-1 min-w-0 pr-4">
                       <h3 className="text-[14.5px] font-extrabold leading-snug" style={{ color: 'var(--text-primary)' }}>{comboItem.title}</h3>
                       
-                      {/* Rating under title */}
-                      <div className="flex items-center gap-1 text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                        <span className="text-yellow-500">★</span>
-                        <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating || '4.5'}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews || '1.2k'} reviews)</span>
-                      </div>
+                      {/* Rating under title — real admin-set value only, never a fabricated placeholder */}
+                      {(comboItem.rating || comboItem.reviews) && (
+                        <div className="flex items-center gap-1 text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                          {comboItem.rating && (
+                            <>
+                              <span className="text-yellow-500">★</span>
+                              <span className="font-extrabold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating}</span>
+                            </>
+                          )}
+                          {comboItem.reviews && <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews} reviews)</span>}
+                        </div>
+                      )}
 
                       {/* Pricing */}
                       <div className="mt-1 flex items-center gap-2">
@@ -955,11 +1045,11 @@ const PremiumCategoryPage = () => {
                       <div key={service.id} className="relative group">
                         <ServiceCard
                           service={service}
-                          quantity={quantities[service.id] || 0}
+                          quantity={quantities[String(service.id)] || quantities[String(service._id)] || 0}
                           onAdd={handleAdd}
                           onIncrease={handleIncrease}
                           onDecrease={handleDecrease}
-                          onOpen={() => navigate(`/user/service/${service.id}`, { state: { service, category: activeCategory } })}
+                          onOpen={() => handleOpenService(service)}
                         />
                       </div>
                     ))}
@@ -975,11 +1065,11 @@ const PremiumCategoryPage = () => {
                     <ServiceCard
                       key={service.id}
                       service={service}
-                      quantity={quantities[service.id] || 0}
+                      quantity={quantities[String(service.id)] || quantities[String(service._id)] || 0}
                       onAdd={handleAdd}
                       onIncrease={handleIncrease}
                       onDecrease={handleDecrease}
-                      onOpen={() => navigate(`/user/service/${service.id}`, { state: { service, category: activeCategory } })}
+                      onOpen={() => handleOpenService(service)}
                     />
                   ))}
                 </div>
@@ -1006,17 +1096,21 @@ const PremiumCategoryPage = () => {
             <h1 className="text-3xl font-extrabold tracking-tight leading-tight" style={{ color: 'var(--text-primary)' }}>
               {activeCategory?.title}
             </h1>
-            <div className="flex items-center gap-2 mt-3">
-              <span className="w-5 h-5 rounded-full bg-teal-600 flex items-center justify-center">
-                <FiStar className="fill-white text-white w-3 h-3" />
-              </span>
-              <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                {activeCategory?.rating ? Number(activeCategory.rating).toFixed(2) : (activeCategory?.avgRating ? Number(activeCategory.avgRating).toFixed(2) : '4.80')}
-              </span>
-              <span className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>
-                ({activeCategory?.ratingCount || activeCategory?.bookingsCount || '9.3 M bookings'})
-              </span>
-            </div>
+            {(activeCategory?.rating || activeCategory?.avgRating) > 0 && (
+              <div className="flex items-center gap-2 mt-3">
+                <span className="w-5 h-5 rounded-full bg-teal-600 flex items-center justify-center">
+                  <FiStar className="fill-white text-white w-3 h-3" />
+                </span>
+                <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  {Number(activeCategory?.rating || activeCategory?.avgRating).toFixed(2)}
+                </span>
+                {(activeCategory?.ratingCount || activeCategory?.bookingsCount) && (
+                  <span className="text-sm font-medium" style={{ color: 'var(--text-muted)' }}>
+                    ({activeCategory.ratingCount || activeCategory.bookingsCount})
+                  </span>
+                )}
+              </div>
+            )}
             <p className="mt-4 text-[13px] leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
               {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages.`}
             </p>
@@ -1183,12 +1277,18 @@ const PremiumCategoryPage = () => {
                             {comboItem.title}
                           </h3>
                           
-                          {/* Rating under title */}
-                          <div className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="text-yellow-500">★</span>
-                            <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating || '4.80'}</span>
-                            <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews || '1.2k'} reviews)</span>
-                          </div>
+                          {/* Rating under title — real admin-set value only */}
+                          {(comboItem.rating || comboItem.reviews) && (
+                            <div className="flex items-center gap-1.5 text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>
+                              {comboItem.rating && (
+                                <>
+                                  <span className="text-yellow-500">★</span>
+                                  <span className="font-bold" style={{ color: 'var(--text-primary)' }}>{comboItem.rating}</span>
+                                </>
+                              )}
+                              {comboItem.reviews && <span style={{ color: 'var(--text-muted)' }}>({comboItem.reviews} reviews)</span>}
+                            </div>
+                          )}
 
                           {/* Pricing with tag */}
                           <div className="flex items-center gap-2.5 mt-3">
@@ -1302,11 +1402,11 @@ const PremiumCategoryPage = () => {
                             <div key={service.id} className="py-4">
                               <ServiceCard
                                 service={service}
-                                quantity={quantities[service.id] || 0}
+                                quantity={quantities[String(service.id)] || quantities[String(service._id)] || 0}
                                 onAdd={handleAdd}
                                 onIncrease={handleIncrease}
                                 onDecrease={handleDecrease}
-                                onOpen={() => navigate(`/user/service/${service.id}`, { state: { service, category: activeCategory } })}
+                                onOpen={() => handleOpenService(service)}
                               />
                             </div>
                           ))}
@@ -1323,11 +1423,11 @@ const PremiumCategoryPage = () => {
                             <ServiceCard
                               key={service.id}
                               service={service}
-                              quantity={quantities[service.id] || 0}
+                              quantity={quantities[String(service.id)] || quantities[String(service._id)] || 0}
                               onAdd={handleAdd}
                               onIncrease={handleIncrease}
                               onDecrease={handleDecrease}
-                              onOpen={() => navigate(`/user/service/${service.id}`, { state: { service, category: activeCategory } })}
+                              onOpen={() => handleOpenService(service)}
                             />
                           </div>
                         ))}
@@ -1759,6 +1859,93 @@ const PremiumCategoryPage = () => {
               </div>
             </motion.div>
           </>
+        )}
+      </AnimatePresence>
+
+      {/* Floating Menu Button */}
+      {subCategories.length > 0 && (
+        <div 
+          className={`fixed left-1/2 -translate-x-1/2 z-40 transition-all duration-300 pointer-events-auto ${
+            cartCount > 0 ? 'bottom-24' : 'bottom-6'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setShowMenuModal(true)}
+            className="flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-white hover:bg-gray-100 text-black shadow-[0_8px_25px_rgba(0,0,0,0.15)] border-[1.5px] border-black transition-all duration-200 active:scale-95 cursor-pointer"
+          >
+            <FiMenu className="w-4 h-4 text-black stroke-[2.5]" />
+            <span className="text-xs font-bold text-black tracking-wide">Menu</span>
+          </button>
+        </div>
+      )}
+
+      {/* Subcategory Menu Popup Modal */}
+      <AnimatePresence>
+        {showMenuModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            {/* Backdrop */}
+            <motion.div
+              key="menu-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="fixed inset-0 bg-black/75 backdrop-blur-[2px]"
+              onClick={() => setShowMenuModal(false)}
+            />
+            {/* Centered Modal Container */}
+            <motion.div
+              key="menu-modal"
+              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.9, opacity: 0, y: 20 }}
+              transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+              className="relative z-10 flex flex-col items-center w-full max-w-[340px] pointer-events-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Main Card */}
+              <div className="w-full bg-white dark:bg-zinc-900 rounded-[28px] p-5 shadow-2xl overflow-hidden border border-black/5 dark:border-white/10">
+                <div className="max-h-[65vh] overflow-y-auto pr-0.5 scrollbar-none">
+                  <div className="grid grid-cols-3 gap-x-3 gap-y-5">
+                    {subCategories.map((sub) => {
+                      const subId = String(sub.id || sub._id || '');
+                      const subImage = toAssetUrl(sub.iconUrl || sub.icon || sub.image) || getServiceDummyImage(sub.title);
+                      return (
+                        <button
+                          key={subId}
+                          type="button"
+                          onClick={() => handleMenuSubCategoryClick(sub)}
+                          className="flex flex-col items-center group cursor-pointer active:scale-95 transition-transform text-center w-full focus:outline-none"
+                        >
+                          <div className="w-full aspect-square rounded-2xl bg-[#F4F4F6] dark:bg-zinc-800 p-2.5 flex items-center justify-center overflow-hidden mb-1.5 border border-gray-100 dark:border-zinc-700/50 group-hover:scale-105 transition-transform">
+                            <img
+                              src={subImage}
+                              alt={sub.title}
+                              className="w-full h-full object-contain"
+                              loading="lazy"
+                            />
+                          </div>
+                          <span className="text-[11px] font-medium text-gray-800 dark:text-zinc-200 text-center leading-tight line-clamp-2">
+                            {sub.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Round Close Button Below Modal */}
+              <button
+                type="button"
+                onClick={() => setShowMenuModal(false)}
+                className="mt-4 w-11 h-11 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-105 active:scale-90 transition-all border border-gray-100 dark:border-zinc-700 cursor-pointer"
+              >
+                <FiX className="w-5 h-5 stroke-[2.5]" />
+              </button>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
     </div>

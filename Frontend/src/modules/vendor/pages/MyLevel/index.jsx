@@ -106,6 +106,7 @@ const MyLevel = () => {
       key: 'L3',
       name: dynamicConfig?.L3?.badge || dynamicConfig?.L3?.name || 'Level 3',
       badge: dynamicConfig?.L3?.badge || 'Bronze Partner',
+      badgeImage: dynamicConfig?.L3?.badgeImage || '',
       color: dynamicConfig?.L3?.color || '#D97706',
       bg: `linear-gradient(135deg, ${(dynamicConfig?.L3?.color || '#D97706')}15 0%, ${(dynamicConfig?.L3?.color || '#D97706')}30 100%)`,
       text: dynamicConfig?.L3?.color || '#D97706',
@@ -126,6 +127,7 @@ const MyLevel = () => {
       key: 'L2',
       name: dynamicConfig?.L2?.badge || dynamicConfig?.L2?.name || 'Level 2',
       badge: dynamicConfig?.L2?.badge || 'Silver Partner',
+      badgeImage: dynamicConfig?.L2?.badgeImage || '',
       color: dynamicConfig?.L2?.color || '#0D9488',
       bg: `linear-gradient(135deg, ${(dynamicConfig?.L2?.color || '#0D9488')}15 0%, ${(dynamicConfig?.L2?.color || '#0D9488')}30 100%)`,
       text: dynamicConfig?.L2?.color || '#0D9488',
@@ -146,6 +148,7 @@ const MyLevel = () => {
       key: 'L1',
       name: dynamicConfig?.L1?.badge || dynamicConfig?.L1?.name || 'Level 1',
       badge: dynamicConfig?.L1?.badge || 'Gold Elite Partner',
+      badgeImage: dynamicConfig?.L1?.badgeImage || '',
       color: dynamicConfig?.L1?.color || '#EAB308',
       bg: `linear-gradient(135deg, ${(dynamicConfig?.L1?.color || '#EAB308')}15 0%, ${(dynamicConfig?.L1?.color || '#EAB308')}30 100%)`,
       text: dynamicConfig?.L1?.color || '#EAB308',
@@ -264,12 +267,18 @@ const MyLevel = () => {
                       CURRENT
                     </span>
                   )}
-                  <div
-                    className="w-9 h-9 rounded-full flex items-center justify-center mb-1 shadow-md border-2 border-white"
-                    style={{ backgroundColor: lvl.color }}
-                  >
-                    <FiAward className="w-5 h-5 text-white" />
-                  </div>
+                  {lvl.badgeImage ? (
+                    <div className="w-9 h-9 rounded-full overflow-hidden mb-1 shadow-md border-2 border-white bg-white">
+                      <img src={lvl.badgeImage} alt={lvl.badge} className="w-full h-full object-contain" />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center mb-1 shadow-md border-2 border-white"
+                      style={{ backgroundColor: lvl.color }}
+                    >
+                      <FiAward className="w-5 h-5 text-white" />
+                    </div>
+                  )}
 
                   <h2
                     className="text-base font-black tracking-tight mb-0.5 capitalize flex items-center gap-1"

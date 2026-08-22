@@ -17,6 +17,7 @@ import {
   FiXCircle
 } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
+import { userAuthService } from '../../../../services/authService';
 import NotificationBell from '../../components/common/NotificationBell';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
 
@@ -98,6 +99,13 @@ const BookingConfirmation = () => {
   const [loading, setLoading] = useState(true);
   const [isSearching, setIsSearching] = useState(!location.state?.noVendorsFound); // Respect passed state
   const [confirmDialog, setConfirmDialog] = useState(false);
+  const [showArrivalTime, setShowArrivalTime] = useState(true);
+
+  useEffect(() => {
+    userAuthService.getCheckoutData()
+      .then((response) => setShowArrivalTime(response?.settings?.showArrivalTime ?? true))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const loadBooking = async () => {
@@ -269,6 +277,18 @@ const BookingConfirmation = () => {
         </header>
 
         <main className="px-4 py-6">
+          {/* Instant booking arrival promise — driven by admin's instantBookingWindowHours
+              ("Booking Buffer") value baked into this exact booking's timeSlot.end at checkout,
+              gated by the admin's showArrivalTime toggle (InstantBookingSettings). */}
+          {booking?.bookingType === 'instant' && showArrivalTime && booking?.timeSlot?.end && (
+            <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-xl px-4 py-3 mb-4">
+              <span className="text-yellow-500 text-lg">⚡</span>
+              <p className="text-sm font-semibold text-yellow-700">
+                Your professional will arrive within {booking.timeSlot.end}
+              </p>
+            </div>
+          )}
+
           {/* Searching Animation - Show at top when searching for vendor */}
           {isSearching && (
             <div className="bg-white rounded-2xl shadow-md border border-gray-100 mb-4 overflow-hidden">
@@ -413,22 +433,40 @@ const BookingConfirmation = () => {
               {booking.bookedItems && booking.bookedItems.length > 0 ? (
                 <div className="pt-3 border-t border-dashed border-gray-100 space-y-2">
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Services Booked</p>
-                  {booking.bookedItems.map((item, idx) => (
-                    <div key={idx} className="flex justify-between items-start bg-gray-50 rounded-xl p-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold px-1.5 py-0.5 rounded border"
-                            style={{ color: themeColors.button, backgroundColor: 'rgba(0,166,166,0.08)', borderColor: 'rgba(0,166,166,0.2)' }}>
-                            ×{item.quantity}
-                          </span>
-                          <span className="text-sm font-semibold text-gray-900 truncate">{item.card?.title || 'Service'}</span>
+                  {booking.bookedItems.map((item, idx) => {
+                    const itemVariants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                    return (
+                      <div key={idx} className="flex justify-between items-start bg-gray-50 rounded-xl p-3">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold px-1.5 py-0.5 rounded border"
+                              style={{ color: themeColors.button, backgroundColor: 'rgba(0,166,166,0.08)', borderColor: 'rgba(0,166,166,0.2)' }}>
+                              ×{item.quantity}
+                            </span>
+                            <span className="text-sm font-semibold text-gray-900 truncate">{item.card?.title || 'Service'}</span>
+                          </div>
+                          {/* card.subtitle is the parent service's generic description — for a
+                              customized/variant selection it never names which specific option
+                              (e.g. "Double Battery") was actually picked; selectedVariants does. */}
+                          {itemVariants.length > 0 ? (
+                            <div className="mt-1 ml-8 space-y-0.5">
+                              {itemVariants.map((v, vi) => (
+                                <div key={vi} className="flex items-center gap-1.5 text-xs text-gray-400">
+                                  <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: themeColors.button }} />
+                                  <span className="truncate">{v.title || 'Selected option'}</span>
+                                  {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            item.card?.subtitle && <p className="text-xs text-gray-400 mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>
+                          )}
+                          {item.card?.duration && <p className="text-xs text-gray-400 mt-0.5 ml-8">⏱ {item.card.duration}</p>}
                         </div>
-                        {item.card?.subtitle && <p className="text-xs text-gray-400 mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>}
-                        {item.card?.duration && <p className="text-xs text-gray-400 mt-0.5 ml-8">⏱ {item.card.duration}</p>}
+                        <span className="text-sm font-bold text-gray-900 ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
                       </div>
-                      <span className="text-sm font-bold text-gray-900 ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : null}
             </div>

@@ -58,13 +58,15 @@ const cartItemSchema = new mongoose.Schema({
     default: 1,
     min: 1
   },
+  // No default — a rating/review count nobody actually set should read as "not rated yet" on
+  // the cart line, not a fabricated "4.8 (10k+)" that made every item look identically reviewed.
   rating: {
     type: String,
-    default: '4.8'
+    default: null
   },
   reviews: {
     type: String,
-    default: '10k+'
+    default: null
   },
   // Section / Brand info (from service catalog)
   sectionTitle: {
@@ -122,6 +124,18 @@ const cartItemSchema = new mongoose.Schema({
     enum: ['minute_base', 'package_base', 'image_base', 'multi_visit', 'dynamic_base'],
     default: 'package_base'
   },
+  // Set when this line was added as ONE individual item picked out of a serviceGroup (e.g.
+  // "Distilled Water Filling" out of an Inverter service's options), as opposed to a whole
+  // package/service selection. PremiumServiceDetailPage used to infer this after the fact by
+  // re-matching item.title against service.serviceGroups[].items[].title every time it needed to
+  // decide whether an existing cart line was safe to keep — any mismatch (stale service data,
+  // a renamed group item, etc.) made it silently treat a genuine sub-item as "a whole package"
+  // and wipe it via removeServiceItems when a second sub-item was added right after. Recording
+  // the fact directly at add time removes that guesswork entirely.
+  isGroupSubItem: {
+    type: Boolean,
+    default: false
+  },
   workflow: {
     type: mongoose.Schema.Types.Mixed,
     default: null
@@ -142,7 +156,16 @@ const cartSchema = new mongoose.Schema({
     default: Date.now
   }
 }, {
-  timestamps: true
+  timestamps: true,
+  // addToCart does a read -> modify items[] in memory -> save() round trip. Two adds fired close
+  // together (e.g. add an Electrician item, then immediately navigate to a different service and
+  // add that one too — the exact BUG-031 scenario) can both read the cart before either has
+  // saved; the second save then overwrites the first's item with no idea it ever existed, since
+  // Mongoose's default document.save() has no built-in check for this. optimisticConcurrency
+  // makes save() compare the document's version against what's actually in the DB and throw a
+  // VersionError on a stale write instead of silently clobbering it — addToCart retries on that
+  // error (re-reading the now-current cart) rather than losing the earlier item.
+  optimisticConcurrency: true
 });
 
 // Update updatedAt on save

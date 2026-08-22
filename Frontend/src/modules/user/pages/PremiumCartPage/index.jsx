@@ -1,10 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiMapPin, FiPackage, FiStar, FiMinus, FiPlus, FiShoppingBag, FiArrowLeft, FiCalendar } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
+import api from '../../../../services/api';
+import CategoryBillBreakdownModal from '../Checkout/components/CategoryBillBreakdownModal';
 
 /* ── helper: compute visit dates from workflow steps ─────────── */
 const computeVisitDates = (workflow) => {
@@ -43,6 +45,21 @@ const PremiumCartPage = () => {
   const { isDark } = useTheme();
   const { cartItems, removeItem, updateItem, cartCount } = useCart();
 
+  // Est Govt taxes / platform fee breakdown popup — same admin-set global defaults and same
+  // modal component the Checkout page uses (CategoryBillBreakdownModal). Booking type (instant
+  // vs scheduled) isn't chosen yet on this page, so the popup here never shows an Instant line.
+  const [gstPercentage, setGstPercentage] = useState(18);
+  const [commissionPercentage, setCommissionPercentage] = useState(20);
+  const [activeCategoryBreakdown, setActiveCategoryBreakdown] = useState(null);
+
+  useEffect(() => {
+    api.get('/public/config').then((res) => {
+      const settings = res.data?.settings || res.data?.data?.settings;
+      if (settings?.serviceGstPercentage) setGstPercentage(settings.serviceGstPercentage);
+      if (settings?.commissionPercentage) setCommissionPercentage(settings.commissionPercentage);
+    }).catch(() => {});
+  }, []);
+
   const groupedItems = useMemo(() => {
     return cartItems.reduce((acc, item) => {
       const key = item.categoryTitle || item.category || 'Other';
@@ -51,6 +68,24 @@ const PremiumCartPage = () => {
       return acc;
     }, {});
   }, [cartItems]);
+
+  const lineTotal = (item) =>
+    (item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1);
+
+  // Each category is booked on its own, so every card shows the amount that card alone will
+  // charge — a single combined total would misrepresent what any one "Book" press costs.
+  const categoryTotals = useMemo(() => {
+    const totals = {};
+    Object.entries(groupedItems).forEach(([category, items]) => {
+      totals[category] = {
+        amount: items.reduce((sum, item) => sum + lineTotal(item), 0),
+        count: items.reduce((sum, item) => sum + (item.serviceCount || 1), 0)
+      };
+    });
+    return totals;
+  }, [groupedItems]);
+
+  const categoryNames = Object.keys(groupedItems);
 
   const itemCount = cartItems.reduce((sum, item) => sum + (item.serviceCount || 1), 0);
 
@@ -72,7 +107,12 @@ const PremiumCartPage = () => {
 
   const savings = Math.max(0, originalTotal - total);
 
-  const handleCheckout = () => {
+  // One category still = one booking — a single job has to be fulfillable by a single vendor, and
+  // no vendor covers every category. What is shared is the CHECKOUT: address, slot and payment are
+  // entered once for the whole cart, and the server then creates one booking per category (see
+  // bookingGroupController). Navigating without a `category` in state is what puts the checkout
+  // into that group mode; passing one keeps the original single-category flow.
+  const handleCheckoutAll = () => {
     if (!cartItems.length) {
       toast.error('Your cart is empty');
       return;
@@ -165,6 +205,13 @@ const PremiumCartPage = () => {
                     >
                       {category}
                     </p>
+                    <span
+                      className="ml-auto text-[9px] sm:text-[10px] font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {categoryTotals[category]?.count || 0}{' '}
+                      {(categoryTotals[category]?.count || 0) === 1 ? 'item' : 'items'}
+                    </span>
                   </div>
 
                   {/* Items */}
@@ -181,22 +228,46 @@ const PremiumCartPage = () => {
                               {item.card?.title || item.title}
                             </p>
 
+                            {/* card.title for a customized selection is just "... - Customized
+                                Items" — it never names which specific option (e.g. "Double
+                                Battery") was actually picked. selectedVariants does. */}
+                            {Array.isArray(item.selectedVariants) && item.selectedVariants.length > 0 && (
+                              <div className="mt-1 space-y-0.5">
+                                {item.selectedVariants.map((v, vi) => (
+                                  <div key={vi} className="flex items-center gap-1.5 text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
+                                    <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: 'var(--primary)' }} />
+                                    <span className="truncate">{v.title || 'Selected option'}</span>
+                                    {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
                             {/* Rating */}
-                            <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
-                              <FiStar
-                                className="w-2.5 h-2.5 sm:w-3 sm:h-3"
-                                style={{ color: '#F59E0B', fill: '#F59E0B' }}
-                              />
-                              <span
-                                className="text-[11px] sm:text-xs font-semibold"
-                                style={{ color: '#F59E0B' }}
-                              >
-                                {item.rating || 4.5}
-                              </span>
-                              <span className="text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
-                                ({item.reviews || '1.2k'} reviews)
-                              </span>
-                            </div>
+                            {/* Real admin-set rating/review count only — no fabricated placeholder */}
+                            {(item.rating || item.reviews) && (
+                              <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
+                                {item.rating && (
+                                  <>
+                                    <FiStar
+                                      className="w-2.5 h-2.5 sm:w-3 sm:h-3"
+                                      style={{ color: '#F59E0B', fill: '#F59E0B' }}
+                                    />
+                                    <span
+                                      className="text-[11px] sm:text-xs font-semibold"
+                                      style={{ color: '#F59E0B' }}
+                                    >
+                                      {item.rating}
+                                    </span>
+                                  </>
+                                )}
+                                {item.reviews && (
+                                  <span className="text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
+                                    ({item.reviews} reviews)
+                                  </span>
+                                )}
+                              </div>
+                            )}
 
                             {/* Selected Add-Ons / Dynamic Fields */}
                             {Array.isArray(item.dynamicFields) && item.dynamicFields.length > 0 && (() => {
@@ -402,6 +473,23 @@ const PremiumCartPage = () => {
                       </div>
                     ))}
                   </div>
+
+                  {/* This card's own subtotal. There is no per-card Book button any more — the
+                      whole cart checks out together from the summary panel. Tap to see the
+                      Item Total / Other Taxes breakdown. */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryBreakdown({ categoryTitle: category, subtotal: categoryTotals[category]?.amount || 0 })}
+                    className="w-full px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    <p className="text-[10px] sm:text-[11px] underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-muted)' }}>
+                      {category} total
+                    </p>
+                    <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+                      ₹{categoryTotals[category]?.amount || 0}
+                    </p>
+                  </button>
                 </div>
               ))}
             </div>
@@ -417,7 +505,7 @@ const PremiumCartPage = () => {
               }}
             >
               <h2 className="text-sm sm:text-base font-bold mb-2 sm:mb-3" style={{ color: 'var(--text-primary)' }}>
-                Payment summary
+                Cart summary
               </h2>
               <div className="space-y-2 sm:space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -438,12 +526,36 @@ const PremiumCartPage = () => {
                     </span>
                   </div>
                 )}
+
+                <div className="border-t pt-2 sm:pt-2.5 space-y-1.5" style={{ borderColor: 'var(--border)' }}>
+                  <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    {categoryNames.length === 1
+                      ? 'Books as 1 booking'
+                      : `One payment · ${categoryNames.length} separate bookings`}
+                  </p>
+                  {categoryNames.map((name) => (
+                    <button
+                      type="button"
+                      key={name}
+                      onClick={() => setActiveCategoryBreakdown({ categoryTitle: name, subtotal: categoryTotals[name]?.amount || 0 })}
+                      className="w-full flex items-center justify-between"
+                    >
+                      <span className="text-xs sm:text-sm truncate pr-2 underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
+                        {name}
+                      </span>
+                      <span className="text-xs sm:text-sm font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
+                        ₹{categoryTotals[name]?.amount || 0}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
                 <div
                   className="border-t pt-2 sm:pt-2.5 flex items-center justify-between"
                   style={{ borderColor: 'var(--border)' }}
                 >
                   <span className="text-xs sm:text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    Total amount
+                    Cart total
                   </span>
                   <span className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
                     ₹{total}
@@ -452,19 +564,43 @@ const PremiumCartPage = () => {
               </div>
             </div>
 
-            {/* Continue / Order button */}
             <button
               type="button"
-              onClick={handleCheckout}
-              className="w-full py-2.5 sm:py-3.5 rounded-lg text-sm font-bold text-white transition-all active:scale-[0.98] hover:opacity-90"
+              onClick={handleCheckoutAll}
+              className="w-full mb-3 px-4 py-3 sm:py-3.5 rounded-xl text-sm sm:text-base font-bold text-white transition-all active:scale-[0.98] hover:opacity-90 shadow-md"
               style={{ backgroundColor: 'var(--primary)' }}
             >
-              Continue
+              Book All · ₹{total}
             </button>
+
+            {categoryNames.length > 1 && (
+              <div
+                className="rounded-xl border p-3 text-[11px] sm:text-xs leading-relaxed"
+                style={{
+                  backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : '#F0F4FF',
+                  borderColor: isDark ? 'rgba(99,102,241,0.15)' : '#DBEAFE',
+                  color: 'var(--text-secondary)'
+                }}
+              >
+                Book everything in one go and pay once. Each category is still handled by its own
+                specialist, so it becomes {categoryNames.length} separate bookings you can track —
+                and cancel — individually.
+              </div>
+            )}
             </div>
           </div>
         )}
       </div>
+
+      <CategoryBillBreakdownModal
+        isOpen={!!activeCategoryBreakdown}
+        onClose={() => setActiveCategoryBreakdown(null)}
+        categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
+        subtotal={activeCategoryBreakdown?.subtotal || 0}
+        instantFee={0}
+        gstPercentage={gstPercentage}
+        commissionPercentage={commissionPercentage}
+      />
     </div>
   );
 };

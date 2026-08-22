@@ -239,7 +239,9 @@ export const SocketProvider = ({ children }) => {
             // For verification notifications, don't navigate to booking
             if (!isVerificationNotif && data.relatedId) {
               if (userType === 'vendor') navigate(`/vendor/booking/${data.relatedId}`);
-              else if (userType === 'worker') navigate(`/worker/job/${data.relatedId}`);
+              // Worker routes are mounted as /worker/booking/:id (WorkerRoutes.jsx) — there is no
+              // /worker/job/:id route, so this tap used to land on a blank screen.
+              else if (userType === 'worker') navigate(`/worker/booking/${data.relatedId}`);
               else navigate(`/user/booking/${data.relatedId}`);
             }
           }}
@@ -331,6 +333,12 @@ export const SocketProvider = ({ children }) => {
         // Always show the global alert instead of navigating
         const event = new CustomEvent('showDashboardBookingAlert', { detail: newJob });
         window.dispatchEvent(event);
+
+        try {
+          newSocket.emit('booking_alert_received', { bookingId: data.bookingId });
+        } catch (ackErr) {
+          console.warn('booking_alert_received emit failed:', ackErr);
+        }
       });
 
       // Listen for booking_taken - when another vendor accepts a job

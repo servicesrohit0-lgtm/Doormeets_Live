@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
+import { acceptBooking, rejectBooking } from '../../services/bookingService';
+import { getWorkers } from '../../services/workerService';
 import BookingAlertModal from '../../components/bookings/BookingAlertModal';
 import { toast } from 'react-hot-toast';
 import { useSocket } from '../../../../context/SocketContext'; // Import socket context
@@ -13,6 +14,27 @@ const BookingAlert = () => {
   const [loading, setLoading] = useState(true);
 
   const [maxSearchTime, setMaxSearchTime] = useState(5);
+  // Same reasoning as GlobalBookingAlert.jsx's popup: "Assign" only makes sense when the vendor
+  // has an active worker to assign the job TO. This is the standalone full-page version of that
+  // same popup (reached via notification tap / direct navigation to /vendor/booking-alert/:id)
+  // and was never given the same gate, so a vendor with zero workers still saw an Assign button
+  // here even after the popup version was fixed.
+  const [hasActiveWorkers, setHasActiveWorkers] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await getWorkers();
+        const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
+        const activeCount = Array.isArray(list) ? list.filter((w) => w.isActive !== false).length : 0;
+        if (!cancelled) setHasActiveWorkers(activeCount > 0);
+      } catch {
+        if (!cancelled) setHasActiveWorkers(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const loadBooking = async () => {
@@ -135,7 +157,7 @@ const BookingAlert = () => {
       isOpen={true}
       booking={booking}
       onAccept={handleSelfAssign}
-      onAssign={handleAssign}
+      onAssign={!hasActiveWorkers ? undefined : handleAssign}
       onReject={handleReject}
       onMinimize={() => navigate('/vendor/dashboard', { replace: true })}
       maxSearchTimeMins={maxSearchTime}

@@ -33,6 +33,20 @@ const answerSchema = new mongoose.Schema({
   isCorrect: { type: Boolean, required: true }
 }, { _id: false });
 
+// One entry per video that has a checkpoint quiz attached (TrainingQuestion.videoId). Submitting
+// is what unlocks the next video — correctness is recorded for admin visibility only, it is not
+// a gate (see trainingController.submitCheckpoint).
+const checkpointSchema = new mongoose.Schema({
+  videoId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'TrainingVideo',
+    required: true
+  },
+  completedAt: { type: Date, default: Date.now },
+  totalQuestions: { type: Number, default: 0 },
+  correctAnswers: { type: Number, default: 0 }
+}, { _id: false });
+
 const trainingAttemptSchema = new mongoose.Schema({
   vendorId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -64,6 +78,8 @@ const trainingAttemptSchema = new mongoose.Schema({
   answers: [answerSchema],
   // Videos watched before this attempt (progress tracking)
   videoWatchData: [videoWatchSchema],
+  // Per-video checkpoint quizzes submitted before this attempt (progress tracking)
+  checkpointsCompleted: [checkpointSchema],
   // When the vendor clicked "Submit Test"
   completedAt: {
     type: Date,

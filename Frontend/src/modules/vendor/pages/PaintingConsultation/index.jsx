@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import ActiveConsultations from './ActiveConsultations';
-import VendorQuoteWizard from './VendorQuoteWizard';
+// The Urban-Company-style room-by-room scoping flow. Replaces the old flat-total-area,
+// pick-one-brand-for-everything wizard (VendorQuoteWizard.jsx, kept on disk but no longer
+// routed anywhere — see its own header comment for why it was superseded).
+import RoomScopingFlow from './RoomScopingFlow';
 import InspectionTracker from './InspectionTracker';
 import { getAvailableConsultations } from '../../services/paintingConsultationService';
 import { toast } from 'react-hot-toast';
@@ -86,7 +89,7 @@ const PaintingConsultations = () => {
 
   if (view === 'wizard' && selectedConsultation) {
     return (
-      <VendorQuoteWizard
+      <RoomScopingFlow
         consultation={selectedConsultation}
         onBack={() => {
           // If still in tracking status, go back to tracker

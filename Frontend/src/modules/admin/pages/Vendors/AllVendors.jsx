@@ -8,6 +8,7 @@ import Modal from '../UserCategories/components/Modal';
 import adminVendorService from '../../../../services/adminVendorService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import VendorLocationPicker from '../../components/VendorLocationPicker';
 
 const AllVendors = () => {
   const [vendors, setVendors] = useState([]);
@@ -22,7 +23,10 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', zoneId: '' });
+  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', gstin: '', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
+  const [activePickerZoneId, setActivePickerZoneId] = useState(null);
+  const [togglingVendorId, setTogglingVendorId] = useState(null);
+  const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
   const navigate = useNavigate();
 
   // Load vendors from backend
@@ -68,17 +72,34 @@ const AllVendors = () => {
           subCategories: vendor.subCategories || [],
           brands: vendor.brands || [],
           zoneId: vendor.zoneId || null,
-          zoneName: typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null),
+          zoneIds: vendor.zoneIds || [],
+          zoneLocations: vendor.zoneLocations || [],
+          address: vendor.address || {},
+          // The admin's zoneIds[] assignment wins outright over the legacy single zoneId (same
+          // precedence as vendorMatchService.zoneMatchCondition) — this used to only ever read
+          // zoneId, so a vendor assigned 3 zones showed just 1 badge here (whichever zone
+          // happened to be zoneId), looking like the other 2 had silently vanished on refresh
+          // when in fact all 3 were saved correctly; the list just never displayed them.
+          zoneName: Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0
+            ? vendor.zoneIds.map(z => (typeof z === 'object' ? z?.name : null)).filter(Boolean).join(', ')
+            : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
-          city: vendor.address?.city || 'Not specified',
           aadhar: vendor.aadhar?.number,
           pan: vendor.pan?.number,
           documents: {
             aadhar: vendor.aadhar?.document,
             aadharBack: vendor.aadhar?.backDocument,
             pan: vendor.pan?.document,
-            other: vendor.otherDocuments?.[0]
+            // All 4 optional "Other Document" slots — the view/edit modal used to only ever
+            // receive doc1 here, so a vendor's doc2/3/4 uploads never showed up for admin at all.
+            other1: vendor.otherDocuments?.doc1,
+            other2: vendor.otherDocuments?.doc2,
+            other3: vendor.otherDocuments?.doc3,
+            other4: vendor.otherDocuments?.doc4,
+            gstCertificate: vendor.gstCertificate
           },
+          gstin: vendor.gstin || null,
+          vendorType: vendor.vendorType || 'unregistered',
           policeVerification: vendor.policeVerification,
           training: vendor.training,
           currentLevel: vendor.currentLevel,
@@ -240,11 +261,90 @@ const AllVendors = () => {
     }
   };
 
+  const handleToggleActiveClick = (vendor) => {
+    setToggleConfirmVendor(vendor);
+  };
+
+  const handleToggleActiveConfirm = async () => {
+    if (!toggleConfirmVendor) return;
+    const vendor = toggleConfirmVendor;
+    const newActive = !vendor.isActive;
+
+    try {
+      setTogglingVendorId(vendor.id);
+      const response = await adminVendorService.toggleStatus(vendor.id, newActive);
+      if (response.success) {
+        setVendors(prev => prev.map(v =>
+          v.id === vendor.id
+            ? {
+              ...v,
+              isActive: newActive,
+              isOnline: newActive ? (response.data?.isOnline ?? v.isOnline) : false
+            }
+            : v
+        ));
+        toast.success(response.message || (newActive ? 'Vendor activated' : 'Vendor deactivated'));
+        setToggleConfirmVendor(null);
+      } else {
+        toast.error(response.message || 'Failed to update vendor status');
+      }
+    } catch (error) {
+      console.error('Error toggling vendor status:', error);
+      toast.error(error.response?.data?.message || 'Failed to update vendor status');
+    } finally {
+      setTogglingVendorId(null);
+    }
+  };
+
+  const isValidCoord = (lat, lng) => {
+    const nLat = Number(lat);
+    const nLng = Number(lng);
+    return (
+      Number.isFinite(nLat) &&
+      Number.isFinite(nLng) &&
+      (Math.abs(nLat) > 0.001 || Math.abs(nLng) > 0.001) &&
+      Math.abs(nLat) <= 90 &&
+      Math.abs(nLng) <= 180
+    );
+  };
+
   const handleEditClick = (vendor) => {
     setSelectedVendor(vendor);
-    const existingZoneIds = Array.isArray(vendor.zoneIds) 
-      ? vendor.zoneIds.map(z => typeof z === 'object' ? z._id : z)
-      : (vendor.zoneId ? [typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId] : []);
+    const existingZoneIds = Array.isArray(vendor.zoneIds)
+      ? vendor.zoneIds.map(z => typeof z === 'object' ? (z._id || z.id) : z)
+      : (vendor.zoneId ? [typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId] : []);
+
+    // Build zoneLocations dictionary from vendor.zoneLocations array
+    const zLocMap = {};
+    if (Array.isArray(vendor.zoneLocations)) {
+      vendor.zoneLocations.forEach(zl => {
+        if (!zl) return;
+        const zid = String(typeof zl.zoneId === 'object' ? (zl.zoneId?._id || zl.zoneId?.id) : zl.zoneId);
+        if (zid && isValidCoord(zl.lat, zl.lng)) {
+          zLocMap[zid] = {
+            lat: Number(zl.lat),
+            lng: Number(zl.lng),
+            address: zl.address || ''
+          };
+        }
+      });
+    }
+
+    const primaryLat = isValidCoord(vendor.address?.lat, vendor.address?.lng) ? Number(vendor.address.lat) : null;
+    const primaryLng = isValidCoord(vendor.address?.lat, vendor.address?.lng) ? Number(vendor.address.lng) : null;
+    const primaryAddr = vendor.address?.fullAddress || [vendor.address?.city, vendor.address?.state].filter(Boolean).join(', ');
+
+    // If vendor has default address lat/lng and exactly 1 assigned zone, pre-fill if not present
+    if (existingZoneIds.length === 1 && primaryLat && primaryLng) {
+      const firstZId = String(existingZoneIds[0]);
+      if (!zLocMap[firstZId]) {
+        zLocMap[firstZId] = {
+          lat: primaryLat,
+          lng: primaryLng,
+          address: primaryAddr
+        };
+      }
+    }
 
     setEditFormData({
       isActive: vendor.isActive,
@@ -252,9 +352,18 @@ const AllVendors = () => {
       subCategories: Array.isArray(vendor.subCategories) ? vendor.subCategories : [],
       brands: Array.isArray(vendor.brands) ? vendor.brands : [],
       currentLevel: vendor.currentLevel || 'L3',
-      zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId) : '',
-      zoneIds: existingZoneIds
+      vendorType: vendor.vendorType || 'unregistered',
+      gstin: vendor.gstin || '',
+      zoneId: vendor.zoneId ? (typeof vendor.zoneId === 'object' ? (vendor.zoneId._id || vendor.zoneId.id) : vendor.zoneId) : '',
+      zoneIds: existingZoneIds,
+      zoneLocations: zLocMap,
+      lat: primaryLat,
+      lng: primaryLng,
+      locationAddress: primaryAddr
     });
+
+    const initialZone = existingZoneIds.length > 0 ? String(existingZoneIds[0]) : (zones[0] ? String(zones[0]._id || zones[0].id) : null);
+    setActivePickerZoneId(initialZone);
     setExpandedCategory(null);
     setIsEditModalOpen(true);
   };
@@ -291,27 +400,132 @@ const AllVendors = () => {
     }
   };
 
+  /**
+   * Ticking a category grants every sub-service under it; unticking takes them all back.
+   *
+   * Sub-categories decide dispatch now — a booking only reaches a vendor assigned ALL of its
+   * sub-services — so a category held with nothing under it can never receive a single booking.
+   * Granting the full set up front makes the default state useful and keeps the screen honest
+   * about what the vendor actually covers; narrowing is then a matter of unticking the ones they
+   * don't do. Leaving stale sub-categories behind on removal would be just as misleading.
+   */
+  const handleToggleCategory = async (category, checked) => {
+    const categoryId = category.id || category._id;
+
+    let subs = subCategoriesData[categoryId];
+    if (!subs) {
+      try {
+        const response = await subCategoryService.getAll({ categoryId });
+        subs = response.success ? (response.subcategories || response.data || []) : [];
+        setSubCategoriesData(prev => ({ ...prev, [categoryId]: subs }));
+      } catch (err) {
+        console.error('Error fetching subcategories:', err);
+        subs = [];
+      }
+    }
+
+    const subIds = subs.map(s => s._id);
+    const subTitles = subs.map(s => s.title);
+
+    setEditFormData(prev => {
+      const withoutThisCategory = prev.subCategories.filter(
+        s => !subIds.includes(s) && !subTitles.includes(s)
+      );
+      return checked
+        ? {
+          ...prev,
+          service: [...prev.service, categoryId],
+          subCategories: [...withoutThisCategory, ...subIds]
+        }
+        : {
+          ...prev,
+          service: prev.service.filter(
+            s => s !== category.title && s !== category.id && s !== category._id
+          ),
+          subCategories: withoutThisCategory
+        };
+    });
+  };
+
   const handleUpdateVendor = async () => {
+    // Determine all required assigned zones
+    const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
+    const requiredZones = isAll
+      ? zones
+      : zones.filter(z => (editFormData.zoneIds || []).includes(z._id || z.id));
+
+    // MANDATORY VALIDATION: Admin must set a location pin for EVERY assigned zone
+    const missingZones = requiredZones.filter(z => {
+      const zid = String(z._id || z.id);
+      const loc = editFormData.zoneLocations?.[zid];
+      return !loc || !isValidCoord(loc.lat, loc.lng);
+    });
+
+    if (missingZones.length > 0) {
+      const missingNames = missingZones.map(z => z.name).join(', ');
+      toast.error(`Please set the vendor location pin for all assigned zones before saving. Missing: ${missingNames}`, {
+        duration: 6000,
+        style: {
+          background: '#FEF2F2',
+          color: '#991B1B',
+          border: '1px solid #F87171'
+        },
+        icon: '📍'
+      });
+      // Switch active tab on map to the first missing zone
+      setActivePickerZoneId(String(missingZones[0]._id || missingZones[0].id));
+      return;
+    }
+
     try {
-      const response = await adminVendorService.updateVendor(selectedVendor.id, editFormData);
+      // Transform zoneLocations map into array format for backend
+      const zoneLocationsArray = Object.entries(editFormData.zoneLocations || {})
+        .filter(([zid, loc]) => loc && isValidCoord(loc.lat, loc.lng))
+        .map(([zid, loc]) => ({
+          zoneId: zid,
+          lat: Number(loc.lat),
+          lng: Number(loc.lng),
+          address: loc.address || ''
+        }));
+
+      const firstLoc = zoneLocationsArray[0];
+
+      const payload = {
+        ...editFormData,
+        lat: firstLoc ? firstLoc.lat : editFormData.lat,
+        lng: firstLoc ? firstLoc.lng : editFormData.lng,
+        locationAddress: firstLoc ? (firstLoc.address || editFormData.locationAddress) : editFormData.locationAddress,
+        zoneLocations: zoneLocationsArray
+      };
+
+      const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
         const assignedZoneNames = zones
           .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id))
           .map(z => z.name);
 
-        setVendors(prev => prev.map(v => 
-          v.id === selectedVendor.id 
-            ? { 
-                ...v, 
-                isActive: editFormData.isActive, 
-                service: editFormData.service, 
-                subCategories: editFormData.subCategories, 
-                brands: editFormData.brands, 
-                currentLevel: editFormData.currentLevel, 
-                zoneId: editFormData.zoneIds?.[0] || null, 
-                zoneIds: editFormData.zoneIds || [],
-                zoneName: assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null 
+        setVendors(prev => prev.map(v =>
+          v.id === selectedVendor.id
+            ? {
+              ...v,
+              isActive: editFormData.isActive,
+              service: editFormData.service,
+              subCategories: editFormData.subCategories,
+              brands: editFormData.brands,
+              currentLevel: editFormData.currentLevel,
+              vendorType: editFormData.vendorType,
+              gstin: editFormData.gstin,
+              zoneId: editFormData.zoneIds?.[0] || null,
+              zoneIds: editFormData.zoneIds || [],
+              zoneLocations: zoneLocationsArray,
+              zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
+              address: {
+                ...(v.address || {}),
+                ...(payload.locationAddress ? { fullAddress: payload.locationAddress } : {}),
+                lat: payload.lat,
+                lng: payload.lng
               }
+            }
             : v
         ));
         toast.success('Vendor updated successfully');
@@ -472,9 +686,14 @@ const AllVendors = () => {
                           </div>
                           <p className="text-[10px] text-gray-500">{vendor.phone}</p>
                           <p className="text-[10px] text-gray-400">{vendor.email}</p>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <span className="text-[10px] font-semibold text-blue-600">{vendor.city}</span>
-                            {vendor.zoneName && (
+                          <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                            {Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0 ? (
+                              vendor.zoneIds.map(z => (typeof z === 'object' ? z : null)).filter(Boolean).map(z => (
+                                <span key={z._id} className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
+                                  📍 {z.name}
+                                </span>
+                              ))
+                            ) : vendor.zoneName && (
                               <span className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
                                 📍 {vendor.zoneName}
                               </span>
@@ -485,33 +704,40 @@ const AllVendors = () => {
                       <td className="px-4 py-3">
                         <div>
                           <p className="font-bold text-gray-800 text-xs">{vendor.businessName || 'N/A'}</p>
-                          <p 
+                          <p
                             className="text-[10px] text-blue-600 font-medium mt-0.5 line-clamp-2"
                             title={Array.isArray(vendor.resolvedService) ? vendor.resolvedService.join(', ') : vendor.resolvedService}
                           >
-                            {Array.isArray(vendor.resolvedService) 
-                              ? (vendor.resolvedService.length > 3 
-                                  ? `${vendor.resolvedService.slice(0, 3).join(', ')} + ${vendor.resolvedService.length - 3} more` 
-                                  : vendor.resolvedService.join(', ')) 
+                            {Array.isArray(vendor.resolvedService)
+                              ? (vendor.resolvedService.length > 3
+                                ? `${vendor.resolvedService.slice(0, 3).join(', ')} + ${vendor.resolvedService.length - 3} more`
+                                : vendor.resolvedService.join(', '))
                               : (vendor.resolvedService || 'No service')}
                           </p>
+                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${vendor.vendorType === 'registered'
+                              ? 'bg-teal-50 text-teal-700 border-teal-200'
+                              : vendor.vendorType === 'composite'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : 'bg-gray-50 text-gray-500 border-gray-200'
+                            }`}>
+                            {vendor.vendorType === 'registered' ? '✓ Registered' : vendor.vendorType === 'composite' ? 'Composite' : 'Unregistered'}
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         {vendor.training?.status === 'completed' ? (
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${
-                            vendor.currentLevel === 'L1' 
-                              ? 'bg-amber-50 text-amber-700 border-amber-200' 
-                              : vendor.currentLevel === 'L2' 
-                              ? 'bg-blue-50 text-blue-700 border-blue-200' 
-                              : 'bg-red-50 text-red-700 border-red-200'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.currentLevel === 'L1'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : vendor.currentLevel === 'L2'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : 'bg-red-50 text-red-700 border-red-200'
+                            }`}>
                             {vendor.currentLevel || 'L3'} — {
-                              vendor.currentLevel === 'L1' 
-                                ? 'Premium' 
-                                : vendor.currentLevel === 'L2' 
-                                ? 'Standard' 
-                                : 'Basic'
+                              vendor.currentLevel === 'L1'
+                                ? 'Premium'
+                                : vendor.currentLevel === 'L2'
+                                  ? 'Standard'
+                                  : 'Basic'
                             }
                           </span>
                         ) : (
@@ -520,12 +746,22 @@ const AllVendors = () => {
                         <p className="text-[9px] text-gray-400 mt-1">{vendor.totalJobs || 0} Total Jobs</p>
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.approvalStatus === 'approved' ? 'bg-green-50 text-green-700 border-green-100' :
-                          vendor.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700 border-red-100' :
-                          'bg-yellow-50 text-yellow-700 border-yellow-100'
-                          }`}>
-                          {vendor.approvalStatus === 'pending' ? 'Signup Only' : vendor.approvalStatus}
-                        </span>
+                        <div className="space-y-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.approvalStatus === 'approved' ? 'bg-green-50 text-green-700 border-green-100' :
+                            vendor.approvalStatus === 'rejected' ? 'bg-red-50 text-red-700 border-red-100' :
+                              'bg-yellow-50 text-yellow-700 border-yellow-100'
+                            }`}>
+                            {vendor.approvalStatus === 'pending' ? 'Signup Only' : vendor.approvalStatus}
+                          </span>
+                          <div>
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.isActive !== false
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-gray-100 text-gray-600 border-gray-200'
+                              }`}>
+                              {vendor.isActive !== false ? 'Account Active' : 'Account Inactive'}
+                            </span>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
@@ -565,6 +801,25 @@ const AllVendors = () => {
                                 <FiX className="w-3.5 h-3.5" />
                               </button>
                             </>
+                          )}
+
+                          {/* Activate / Deactivate account */}
+                          {vendor.approvalStatus === 'approved' && (
+                            <button
+                              onClick={() => handleToggleActiveClick(vendor)}
+                              disabled={togglingVendorId === vendor.id}
+                              className={`p-1.5 rounded-lg transition-colors disabled:opacity-60 ${vendor.isActive !== false
+                                  ? 'text-orange-500 hover:bg-orange-50'
+                                  : 'text-green-600 hover:bg-green-50'
+                                }`}
+                              title={vendor.isActive !== false ? 'Deactivate vendor (force offline)' : 'Activate vendor'}
+                            >
+                              {togglingVendorId === vendor.id ? (
+                                <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <FiPower className="w-3.5 h-3.5" />
+                              )}
+                            </button>
                           )}
 
                           {/* Delete Vendor */}
@@ -621,8 +876,8 @@ const AllVendors = () => {
                   {Array.isArray(selectedVendor.resolvedService) && selectedVendor.resolvedService.length > 0
                     ? selectedVendor.resolvedService.join(', ')
                     : (Array.isArray(selectedVendor.service) && selectedVendor.service.length > 0
-                        ? selectedVendor.service.join(', ')
-                        : (selectedVendor.service || 'N/A'))}
+                      ? selectedVendor.service.join(', ')
+                      : (selectedVendor.service || 'N/A'))}
                 </div>
               </div>
               <div>
@@ -642,14 +897,18 @@ const AllVendors = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">City</label>
-                <div className="text-gray-900">{selectedVendor.city}</div>
-              </div>
-              <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Assigned Service Zone</label>
                 <div className="text-sm font-bold text-purple-700">
                   {selectedVendor.zoneName ? `📍 ${selectedVendor.zoneName}` : 'All Zones (Global)'}
                 </div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">GSTIN</label>
+                <div className="text-gray-900">{selectedVendor.gstin || 'Not provided'}</div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Type</label>
+                <div className="text-gray-900 capitalize">{selectedVendor.vendorType || 'unregistered'}</div>
               </div>
             </div>
 
@@ -676,7 +935,7 @@ const AllVendors = () => {
                   <div>
                     <label className="block text-xs text-purple-600 mb-1">Assigned Level</label>
                     <div className="font-bold text-purple-900">
-                      Level {selectedVendor.training.assignedLevel || (selectedVendor.currentLevel === 'L1' ? 1 : selectedVendor.currentLevel === 'L2' ? 2 : 3)} 
+                      Level {selectedVendor.training.assignedLevel || (selectedVendor.currentLevel === 'L1' ? 1 : selectedVendor.currentLevel === 'L2' ? 2 : 3)}
                       <span className="text-xs font-normal text-purple-700 ml-1">
                         ({(selectedVendor.training.assignedLevel || (selectedVendor.currentLevel === 'L1' ? 1 : selectedVendor.currentLevel === 'L2' ? 2 : 3)) === 1 ? 'Expert' : (selectedVendor.training.assignedLevel || (selectedVendor.currentLevel === 'L1' ? 1 : selectedVendor.currentLevel === 'L2' ? 2 : 3)) === 2 ? 'Professional' : 'Beginner'})
                       </span>
@@ -744,7 +1003,48 @@ const AllVendors = () => {
                     </button>
                   </div>
                 )}
+                {[1, 2, 3, 4].map(n => selectedVendor.documents[`other${n}`] && (
+                  <div key={n}>
+                    <label className="block text-xs text-gray-600 mb-2">Other Document {n}</label>
+                    <img
+                      src={selectedVendor.documents[`other${n}`]}
+                      alt={`Other Document ${n}`}
+                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents[`other${n}`], `Other_Document_${n}_${selectedVendor.name || 'Vendor'}.jpg`)}
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      <FiDownload className="w-4 h-4" />
+                      Download
+                    </button>
+                  </div>
+                ))}
+                {selectedVendor.documents.gstCertificate && (
+                  <div>
+                    <label className="block text-xs text-gray-600 mb-2">GST Certificate{selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}</label>
+                    <img
+                      src={selectedVendor.documents.gstCertificate}
+                      alt="GST Certificate"
+                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.gstCertificate, `GST_Certificate_${selectedVendor.name || 'Vendor'}.jpg`)}
+                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      <FiDownload className="w-4 h-4" />
+                      Download
+                    </button>
+                  </div>
+                )}
               </div>
+              {!selectedVendor.documents.aadhar && !selectedVendor.documents.aadharBack && !selectedVendor.documents.pan &&
+                !selectedVendor.documents.other1 && !selectedVendor.documents.other2 && !selectedVendor.documents.other3 && !selectedVendor.documents.other4 &&
+                !selectedVendor.documents.gstCertificate && (
+                  <p className="text-sm text-gray-400">No documents uploaded yet.</p>
+                )}
             </div>
 
             {(selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
@@ -782,7 +1082,7 @@ const AllVendors = () => {
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
         title="Edit Vendor Settings"
-        size="md"
+        size="lg"
       >
         <div className="space-y-6">
           {/* Active Status */}
@@ -812,6 +1112,37 @@ const AllVendors = () => {
               <option value="L3">Level 3 — Basic / Beginner (Under 50% Rating)</option>
             </select>
             <p className="text-xs text-gray-500 mt-1">Directly upgrades/downgrades vendor ranking level manually.</p>
+          </div>
+
+          {/* Vendor Registration Type — overrides whatever the vendor picked at signup; drives
+              which of Settings > Financial Configuration's 3 tax rates applies to their payouts. */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Type (Tax Category)</label>
+            <select
+              value={editFormData.vendorType}
+              onChange={(e) => setEditFormData(prev => ({ ...prev, vendorType: e.target.value }))}
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-xs font-semibold"
+            >
+              <option value="unregistered">Unregistered</option>
+              <option value="registered">Registered</option>
+              <option value="composite">Composite Vendor</option>
+            </select>
+            <p className="text-xs text-gray-500 mt-1">Overrides the vendor's own registration choice. Determines which GST % (set in Settings) applies to their payouts going forward.</p>
+          </div>
+
+          {/* GSTIN — vendor enters this at signup (or Edit Profile); admin can correct it here.
+              Printed as "Business GSTIN" on the partner tax invoice. */}
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1">GSTIN</label>
+            <input
+              type="text"
+              maxLength={15}
+              value={editFormData.gstin}
+              onChange={(e) => setEditFormData(prev => ({ ...prev, gstin: e.target.value.toUpperCase().slice(0, 15) }))}
+              placeholder="15-character GSTIN (optional)"
+              className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-xs font-semibold uppercase"
+            />
+            <p className="text-xs text-gray-500 mt-1">Shown on the vendor's tax invoice. Leave blank to omit it.</p>
           </div>
 
           {/* Assigned Service Zones (Multi-Select) */}
@@ -869,6 +1200,64 @@ const AllVendors = () => {
             <p className="text-xs text-gray-500 mt-1">Check all the zones where this vendor should be able to receive booking requests.</p>
           </div>
 
+          {/* Operating Location Pin (Multi-Zone Polygon-Aware Picker) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-semibold text-gray-700">Vendor Operating Location Pin (Per-Zone)</label>
+              <span className="text-xs text-purple-600 font-medium">Auto-fitted to zone polygons</span>
+            </div>
+            <p className="text-xs text-gray-500 mb-2.5">
+              Set the vendor's location point in each assigned zone. Distance for booking dispatch and service sorting is calculated from the vendor's pin in that zone.
+            </p>
+            <VendorLocationPicker
+              zones={zones}
+              selectedZoneIds={editFormData.zoneIds}
+              isAllZones={!editFormData.zoneIds || editFormData.zoneIds.length === 0}
+              zoneLocations={editFormData.zoneLocations || {}}
+              activeZoneIdProp={activePickerZoneId}
+              onActiveZoneChange={setActivePickerZoneId}
+              onZoneLocationChange={(zoneId, locData) => {
+                setEditFormData(prev => {
+                  const updatedLocations = {
+                    ...(prev.zoneLocations || {}),
+                    [zoneId]: locData
+                  };
+                  return {
+                    ...prev,
+                    zoneLocations: updatedLocations,
+                    lat: locData.lat !== null ? locData.lat : prev.lat,
+                    lng: locData.lng !== null ? locData.lng : prev.lng,
+                    locationAddress: locData.address || prev.locationAddress
+                  };
+                });
+              }}
+              onApplyPinToAllZones={(pinData) => {
+                setEditFormData(prev => {
+                  const targetZones = (!prev.zoneIds || prev.zoneIds.length === 0)
+                    ? zones
+                    : zones.filter(z => (prev.zoneIds || []).includes(z._id || z.id));
+
+                  const updatedLocations = { ...(prev.zoneLocations || {}) };
+                  targetZones.forEach(z => {
+                    const zid = String(z._id || z.id);
+                    updatedLocations[zid] = { ...pinData };
+                  });
+
+                  return {
+                    ...prev,
+                    zoneLocations: updatedLocations,
+                    lat: pinData.lat,
+                    lng: pinData.lng,
+                    locationAddress: pinData.address || prev.locationAddress
+                  };
+                });
+                toast.success('Pin applied to all assigned zones');
+              }}
+              value={{ lat: editFormData.lat, lng: editFormData.lng, address: editFormData.locationAddress }}
+              onChange={({ lat, lng, address }) => setEditFormData(prev => ({ ...prev, lat, lng, locationAddress: address }))}
+            />
+          </div>
+
           {/* Categories */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-3">Allowed Categories</label>
@@ -880,18 +1269,12 @@ const AllVendors = () => {
                       <input
                         type="checkbox"
                         checked={editFormData.service.includes(category.title) || editFormData.service.includes(category.id) || editFormData.service.includes(category._id)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setEditFormData(prev => ({ ...prev, service: [...prev.service, category.id || category._id] }));
-                          } else {
-                            setEditFormData(prev => ({ ...prev, service: prev.service.filter(s => s !== category.title && s !== category.id && s !== category._id) }));
-                          }
-                        }}
+                        onChange={(e) => handleToggleCategory(category, e.target.checked)}
                         className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
                       />
                       <span className="text-sm font-semibold text-gray-800">{category.title}</span>
                     </label>
-                    <button 
+                    <button
                       onClick={() => handleExpandCategory(category.id || category._id)}
                       className="p-1.5 text-gray-500 hover:bg-gray-100 rounded-lg"
                     >
@@ -904,7 +1287,10 @@ const AllVendors = () => {
                     <div className="pl-6 pr-2 pb-3 bg-gray-50/50 space-y-4 border-t border-gray-50 pt-2">
                       {/* SubCategories */}
                       <div>
-                        <p className="text-xs font-semibold text-gray-500 mb-2">Sub Categories</p>
+                        <p className="text-xs font-semibold text-gray-500">Sub Categories</p>
+                        <p className="text-[11px] text-gray-400 mb-2">
+                          A booking only reaches this vendor if they are ticked for <strong>every</strong> sub-service on it.
+                        </p>
                         <div className="space-y-1.5 pl-2">
                           {(subCategoriesData[category.id || category._id] || []).map(subCat => (
                             <label key={subCat._id} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 hover:text-gray-900">
@@ -981,6 +1367,60 @@ const AllVendors = () => {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Activate / Deactivate confirmation */}
+      <Modal
+        isOpen={!!toggleConfirmVendor}
+        onClose={() => !togglingVendorId && setToggleConfirmVendor(null)}
+        title={toggleConfirmVendor?.isActive !== false ? 'Deactivate Vendor' : 'Activate Vendor'}
+        size="sm"
+      >
+        {toggleConfirmVendor && (
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600 leading-relaxed">
+              {toggleConfirmVendor.isActive !== false ? (
+                <>
+                  Deactivate <span className="font-bold text-gray-900">{toggleConfirmVendor.name}</span>?
+                  They will be <span className="font-semibold text-red-600">forced offline</span> in their app immediately.
+                </>
+              ) : (
+                <>
+                  Activate <span className="font-bold text-gray-900">{toggleConfirmVendor.name}</span>?
+                  They will be able to go <span className="font-semibold text-green-600">online</span> in their app again.
+                </>
+              )}
+            </p>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setToggleConfirmVendor(null)}
+                disabled={!!togglingVendorId}
+                className="flex-1 px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleActiveConfirm}
+                disabled={!!togglingVendorId}
+                className={`flex-1 px-4 py-2.5 text-white rounded-xl font-semibold transition-colors disabled:opacity-60 flex items-center justify-center gap-2 ${toggleConfirmVendor.isActive !== false
+                    ? 'bg-orange-500 hover:bg-orange-600'
+                    : 'bg-green-600 hover:bg-green-700'
+                  }`}
+              >
+                {togglingVendorId === toggleConfirmVendor.id ? (
+                  <>
+                    <FiLoader className="w-4 h-4 animate-spin" />
+                    Updating...
+                  </>
+                ) : (
+                  toggleConfirmVendor.isActive !== false ? 'Deactivate' : 'Activate'
+                )}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div >
   );

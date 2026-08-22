@@ -105,6 +105,23 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
   // A single booking can bundle several services/packages together (e.g. "Switch Repair" +
   // "Socket Replacement" booked in one go) — show every one of them, not just the first.
   const bookedItemsList = Array.isArray(booking.bookedItems) ? booking.bookedItems.filter(i => i?.card?.title) : [];
+  // The single-item case has its own title + the customer's actual picks within that one item
+  // (e.g. "2x Switch" on a customized-items service) — both get lost if this falls through to
+  // getBookingDisplayTitle()'s generic fallback below, which only knows about the service name.
+  const singleBookedItem = bookedItemsList.length === 1 ? bookedItemsList[0] : null;
+  const singleItemVariants = Array.isArray(singleBookedItem?.selectedVariants) ? singleBookedItem.selectedVariants : [];
+  // card.title for a customized-selection service is literally "<Service Name> - Customized
+  // Items" — a placeholder that's true of every such booking, not a description of THIS one.
+  // When we actually know which variant(s) the customer picked, show that instead of the
+  // placeholder; the generic title only remains as a fallback when there's nothing more specific
+  // to show (e.g. an older booking saved before selectedVariants started being recorded).
+  const singleItemDisplayTitle = (() => {
+    const rawTitle = singleBookedItem?.card?.title || '';
+    if (singleItemVariants.length === 0) return rawTitle;
+    const base = rawTitle.replace(/\s*-\s*Customized Items?\s*$/i, '').trim();
+    const variantNames = singleItemVariants.map(v => v.title || 'Selected option').join(', ');
+    return base ? `${base} - ${variantNames}` : variantNames;
+  })();
 
   const getBookingDisplayTitle = () => {
     if (booking.dynamicFields && booking.dynamicFields.length > 0) {
@@ -129,7 +146,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
   };
 
   return (
-    <div className="bg-white w-full sm:w-[320px] flex-none rounded-[2.5rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
+    // w-full used to overflow past the viewport here: it's a flex ITEM inside a
+    // no-explicit-width wrapper (`flex gap-4 m-auto`), which is itself inside the scrollable,
+    // px-8-padded carousel container below — "100%" had nothing reliable to resolve against, so
+    // the card (and its Accept/Decline buttons) could render wider than the screen with no
+    // visible way to scroll to them. Sizing directly off the viewport, minus that container's
+    // own horizontal padding, is what actually keeps it on-screen.
+    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2.5rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
       {/* Header Section */}
       <div className={`relative h-24 flex flex-col items-center justify-center transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-600 to-purple-700' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-600 to-indigo-700' : 'bg-gradient-to-br from-teal-600 to-emerald-700')}`}>
         <div className="absolute inset-0 opacity-10 pointer-events-none">
@@ -215,6 +238,25 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                     </div>
                   ))}
                 </div>
+              </div>
+            ) : singleBookedItem ? (
+              <div>
+                <h4 className="text-[15px] font-black text-gray-900 leading-tight">
+                  {singleItemDisplayTitle}
+                </h4>
+                {/* Variant names are already folded into the title above — this only adds back
+                    per-variant quantity when it's more than one of something, which the title
+                    alone doesn't convey. */}
+                {singleItemVariants.some(v => Number(v.quantity) > 1) && (
+                  <div className="mt-1.5 space-y-0.5">
+                    {singleItemVariants.filter(v => Number(v.quantity) > 1).map((v, vi) => (
+                      <div key={vi} className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-gray-500">{v.title || 'Selected option'}</span>
+                        <span className="text-[10px] font-black text-gray-400 shrink-0">x{v.quantity}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <h4 className="text-[15px] font-black text-gray-900 leading-tight">

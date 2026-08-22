@@ -23,7 +23,9 @@ try {
     serviceAccount = require(path.resolve(__dirname, '..', serviceAccountPath));
   }
 } catch (error) {
-  initError = error.message;
+  initError = error.code === 'MODULE_NOT_FOUND'
+    ? 'credentials file not found'
+    : String(error.message || error).split('\n')[0];
 }
 
 // Initialize only if not already initialized
@@ -34,7 +36,7 @@ if (!admin.apps.length && serviceAccount) {
     });
     console.log('✅ Firebase Admin SDK initialized');
   } catch (error) {
-    initError = error.message;
+    initError = String(error.message || error).split('\n')[0];
   }
 }
 
@@ -42,23 +44,9 @@ const isFirebaseReady = () => admin.apps.length > 0 && !initError;
 const getFirebaseInitError = () => initError;
 
 if (!isFirebaseReady()) {
-  // Announce once, loudly, at startup. Previously this failed silently per-send and
-  // buried thousands of identical lines in error.log while push delivery was dead.
-  const banner = [
-    '',
-    '='.repeat(72),
-    '  PUSH NOTIFICATIONS ARE DISABLED',
-    `  Firebase Admin SDK failed to initialize: ${initError || 'no credentials provided'}`,
-    '  Set FIREBASE_CONFIG or FIREBASE_SERVICE_ACCOUNT_PATH to enable push delivery.',
-    '='.repeat(72),
-    ''
-  ].join('\n');
-
+  const reason = initError || 'no credentials provided';
   if (process.env.NODE_ENV === 'production') {
-    // In production a missing credential is a real outage, not a local convenience.
-    console.error(banner);
-  } else {
-    console.warn(banner);
+    console.error(`Push notifications disabled: ${reason}`);
   }
 }
 

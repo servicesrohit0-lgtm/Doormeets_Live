@@ -4,6 +4,7 @@
  */
 
 const Redis = require('ioredis');
+const { ok, fail } = require('../utils/statusLog');
 
 let redis = null;
 let isConnected = false;
@@ -13,7 +14,7 @@ let isConnected = false;
  */
 const initRedis = () => {
   if (process.env.REDIS_ENABLED !== 'true') {
-    console.log('[Redis] Disabled via REDIS_ENABLED env variable');
+    fail('Redis disabled');
     return null;
   }
 
@@ -29,7 +30,7 @@ const initRedis = () => {
         password: process.env.REDIS_PASSWORD || undefined,
         retryStrategy: (times) => {
           if (times > 3) {
-            console.log('[Redis] Max retries reached, giving up');
+            fail('Redis max retries reached');
             return null;
           }
           return Math.min(times * 200, 2000);
@@ -39,22 +40,22 @@ const initRedis = () => {
 
     redis.on('connect', () => {
       isConnected = true;
-      console.log('[Redis] ✅ Connected successfully');
+      ok('Redis connected');
     });
 
     redis.on('error', (err) => {
       isConnected = false;
-      console.error('[Redis] ❌ Error:', err.message);
+      fail(`Redis error: ${err.message}`);
     });
 
     redis.on('close', () => {
       isConnected = false;
-      console.log('[Redis] Connection closed');
     });
 
     return redis;
   } catch (error) {
     console.error('[Redis] Init failed:', error);
+    fail(`Redis init failed: ${error.message}`);
     return null;
   }
 };

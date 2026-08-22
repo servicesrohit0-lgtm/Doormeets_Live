@@ -479,6 +479,7 @@ const Signup = () => {
                           type="tel"
                           inputMode="tel"
                           autoComplete="tel"
+                          maxLength={10}
                           required
                           value={formData.phoneNumber}
                           onChange={(e) => {
@@ -488,13 +489,9 @@ const Signup = () => {
                               digits = digits.slice(2);
                             } else if (digits.length > 10 && digits.startsWith('0')) {
                               digits = digits.slice(1);
-                            } else if (digits.length === 11 && digits.startsWith('0')) {
-                              digits = digits.slice(1);
                             }
-                            if (digits.length > 10) {
-                              digits = digits.slice(-10);
-                            }
-                            const updatedVal = /^[6-9]/.test(digits) ? digits.slice(0, 10) : '';
+                            digits = digits.slice(0, 10);
+                            const updatedVal = /^[6-9]/.test(digits) ? digits : (digits === '' ? '' : '');
                             setFormData(prev => ({ ...prev, phoneNumber: updatedVal }));
                             if (touched.phoneNumber) {
                               const err = validateField('phoneNumber', updatedVal, { ...formData, phoneNumber: updatedVal });

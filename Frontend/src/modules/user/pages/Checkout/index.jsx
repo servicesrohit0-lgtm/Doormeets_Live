@@ -2160,7 +2160,7 @@ const Checkout = () => {
   };
 
   return (
-    <div className="min-h-screen pb-80" style={{ backgroundColor: 'var(--background)' }}>
+    <div className="min-h-screen pb-40" style={{ backgroundColor: 'var(--background)' }}>
       {/* Header */}
       <header className="border-b" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center gap-3">

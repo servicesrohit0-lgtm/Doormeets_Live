@@ -96,7 +96,7 @@ const SupportTickets = () => {
             You haven't submitted any support requests yet.
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {tickets.map(ticket => (
               <div
                 key={ticket._id}

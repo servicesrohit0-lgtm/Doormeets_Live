@@ -7,6 +7,8 @@ import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
 import AddressSelectionModal from './components/AddressSelectionModal';
 import TimeSlotModal from './components/TimeSlotModal';
+import CategoryBillBreakdownModal from './components/CategoryBillBreakdownModal';
+import CouponsListModal from './components/CouponsListModal';
 import VendorSearchModal from './components/VendorSearchModal';
 import api from '../../../../services/api';
 import { bookingService } from '../../../../services/bookingService';
@@ -62,6 +64,8 @@ const Checkout = () => {
   const [fetchError, setFetchError] = useState(false);
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
+  const [activeCategoryBreakdown, setActiveCategoryBreakdown] = useState(null); // the category summary object, or null when closed
+  const [showCouponsModal, setShowCouponsModal] = useState(false);
   const [address, setAddress] = useState('');
   const [houseNumber, setHouseNumber] = useState('');
   const [addressDetails, setAddressDetails] = useState(null);
@@ -109,6 +113,10 @@ const Checkout = () => {
   const [selectedTime, setSelectedTime] = useState(null);
   const [visitedFee, setVisitedFee] = useState(0);
   const [gstPercentage, setGstPercentage] = useState(18);
+  // Global platform-commission % (Settings.commissionPercentage) — used only to estimate the
+  // "Other Taxes" line in the per-category bill breakdown popup; no vendor is matched yet at
+  // checkout time so this is always an estimate, never the real per-vendor commission.
+  const [commissionPercentage, setCommissionPercentage] = useState(20);
   const [bookingType, setBookingType] = useState('scheduled'); // 'instant' | 'scheduled'
 
   // Dynamic Builder States
@@ -138,8 +146,11 @@ const Checkout = () => {
   const [minCartAmount, setMinCartAmount] = useState(0);
   const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
 
-  const handleApplyPromo = async () => {
-    if (!promoCode.trim()) {
+  // Accepts an optional codeOverride so the "Coupons and Offers" list modal can apply a code
+  // directly (tap-to-apply) without a round-trip through the promoCode input state first.
+  const handleApplyPromo = async (codeOverride) => {
+    const codeToApply = (codeOverride ?? promoCode).trim();
+    if (!codeToApply) {
       setPromoError('Please enter a promo code');
       return;
     }
@@ -157,7 +168,7 @@ const Checkout = () => {
       // 1. Try standard Promo Code validation
       try {
         const response = await promoService.applyPromo(
-          promoCode.trim().toUpperCase(),
+          codeToApply.toUpperCase(),
           serviceId,
           itemTotal,
           quantity,
@@ -169,6 +180,7 @@ const Checkout = () => {
           // promo code's discount is now always recomputed and enforced server-side, never
           // trusted from this client-side number (see promoCode handling on submit below).
           setAppliedPromo({ ...response.data, source: 'promo' });
+          setPromoCode(codeToApply);
           toast.success(response.message || 'Promo code applied!');
           setPromoLoading(false);
           return;
@@ -182,7 +194,7 @@ const Checkout = () => {
 
       // 2. Try Gift Voucher redemption if promo code was invalid/not found
       const response = await voucherService.redeemVoucher(
-        promoCode.trim().toUpperCase(),
+        codeToApply.toUpperCase(),
         serviceId,
         itemTotal,
         quantity
@@ -291,6 +303,7 @@ const Checkout = () => {
           if (response.success) {
             setVisitedFee(0); // Plans usually have 0 visitor fee
             setGstPercentage(response.settings?.serviceGstPercentage || 18);
+            setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
@@ -355,6 +368,7 @@ const Checkout = () => {
             // Set Config
             setVisitedFee(response.settings?.visitedCharges || 29);
             setGstPercentage(response.settings?.serviceGstPercentage || 18);
+            setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
@@ -1775,6 +1789,29 @@ const Checkout = () => {
   }, 0);
 
   const savings = Math.max(0, totalOriginalPrice - itemTotal);
+
+  // Bill Summary is grouped by category (Urban Company style) — one row per category, tap to see
+  // that category's own Item Total / Instant / Other Taxes breakdown. Purely a display grouping:
+  // uses the exact same per-item `original` figure the flat totalOriginalPrice sum already used
+  // (so the rows always add up to the same totalOriginalPrice), and doesn't change what's
+  // actually charged — bookingGroupController.js re-derives real categories server-side from
+  // each item's Service.categoryId regardless of this client-side grouping.
+  const categorySummaries = (() => {
+    const groups = {};
+    const order = [];
+    cartItems.forEach((item) => {
+      const key = item.categoryTitle || item.category || 'Other';
+      const original = (item.originalPrice || item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1);
+      if (!groups[key]) {
+        groups[key] = { categoryTitle: key, subtotal: 0, items: [] };
+        order.push(key);
+      }
+      groups[key].subtotal += original;
+      groups[key].items.push(item);
+    });
+    return order.map((key) => groups[key]);
+  })();
+
   const taxesAndFee = 0; // GST is already included in the finalCustomerPrice from backend
   // Visited fee logic: if Total is 0 (All free), user might still pay visited fee?
   // User says "no payemtn". So maybe visited fee also waived? Or user pays visited fee?
@@ -1783,7 +1820,13 @@ const Checkout = () => {
   const finalVisitedFee = 0;
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
-  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
+  // Instant markup is charged per booking, and bookingGroupController.js creates one Booking per
+  // category — a 2-category instant order is really charged instantBookingMarkup × 2 server-side.
+  // This was previously shown as a flat single markup regardless of category count, undercounting
+  // the preview for multi-category carts; multiplying by categorySummaries.length here makes the
+  // displayed Total Payable match what was already being charged (no new charge introduced).
+  const instantFeePerCategory = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
+  const instantSurcharge = instantFeePerCategory * Math.max(1, categorySummaries.length);
   const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
   const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
   // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
@@ -2428,12 +2471,19 @@ const Checkout = () => {
 
         {/* Promo Code Application Panel */}
         <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
-              <FiCheckCircle className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setShowCouponsModal(true)}
+            className="w-full flex items-center justify-between gap-2 mb-3"
+          >
+            <span className="flex items-center gap-2">
+              <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                <FiCheckCircle className="w-4 h-4" />
+              </span>
+              <h3 className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Coupons and offers</h3>
             </span>
-            <h3 className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Promo Code</h3>
-          </div>
+            <span className="text-xs font-bold" style={{ color: themeColors.button }}>View all ›</span>
+          </button>
 
           {appliedPromo ? (
             <div className="bg-green-50 border border-green-100 rounded-md p-3.5 flex items-center justify-between">
@@ -2478,7 +2528,7 @@ const Checkout = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={handleApplyPromo}
+                  onClick={() => handleApplyPromo()}
                   disabled={promoLoading || !promoCode.trim()}
                   className="px-5 py-2.5 disabled:opacity-50 text-white rounded-md text-sm font-bold transition-all shrink-0 active:scale-95"
                   style={{ backgroundColor: 'var(--primary)' }}
@@ -2785,13 +2835,23 @@ const Checkout = () => {
           </h3>
 
           <div className="space-y-3">
-            {/* Original Price (before plan) */}
-            <div className="flex justify-between items-center">
-              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Item Total</span>
-              <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                ₹{totalOriginalPrice.toLocaleString('en-IN')}
-              </span>
-            </div>
+            {/* One row per category — tap to see that category's Item Total / Instant /
+                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. */}
+            {categorySummaries.map((cat) => (
+              <button
+                key={cat.categoryTitle}
+                type="button"
+                onClick={() => setActiveCategoryBreakdown(cat)}
+                className="w-full flex justify-between items-center group"
+              >
+                <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
+                  {cat.categoryTitle}
+                </span>
+                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                  ₹{cat.subtotal.toLocaleString('en-IN')}
+                </span>
+              </button>
+            ))}
 
             {/* Discount Line */}
             {savings > 0 && (
@@ -3228,6 +3288,28 @@ const Checkout = () => {
         instantBookingWindowHours={instantBookingWindowHours}
         loadingSlots={loadingSlots}
         noVendorsInArea={noVendorsInArea}
+      />
+
+      {/* Category Bill Breakdown Modal */}
+      <CategoryBillBreakdownModal
+        isOpen={!!activeCategoryBreakdown}
+        onClose={() => setActiveCategoryBreakdown(null)}
+        categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
+        subtotal={activeCategoryBreakdown?.subtotal || 0}
+        instantFee={instantFeePerCategory}
+        gstPercentage={gstPercentage}
+        commissionPercentage={commissionPercentage}
+      />
+
+      {/* Coupons & Offers List Modal */}
+      <CouponsListModal
+        isOpen={showCouponsModal}
+        onClose={() => setShowCouponsModal(false)}
+        applying={promoLoading}
+        onApply={(code) => {
+          handleApplyPromo(code);
+          setShowCouponsModal(false);
+        }}
       />
     </div>
   );

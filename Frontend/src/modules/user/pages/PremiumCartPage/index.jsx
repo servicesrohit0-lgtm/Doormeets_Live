@@ -1,10 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiMapPin, FiPackage, FiStar, FiMinus, FiPlus, FiShoppingBag, FiArrowLeft, FiCalendar } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
+import api from '../../../../services/api';
+import CategoryBillBreakdownModal from '../Checkout/components/CategoryBillBreakdownModal';
 
 /* ── helper: compute visit dates from workflow steps ─────────── */
 const computeVisitDates = (workflow) => {
@@ -42,6 +44,21 @@ const PremiumCartPage = () => {
   const { currentCity } = useCity();
   const { isDark } = useTheme();
   const { cartItems, removeItem, updateItem, cartCount } = useCart();
+
+  // Est Govt taxes / platform fee breakdown popup — same admin-set global defaults and same
+  // modal component the Checkout page uses (CategoryBillBreakdownModal). Booking type (instant
+  // vs scheduled) isn't chosen yet on this page, so the popup here never shows an Instant line.
+  const [gstPercentage, setGstPercentage] = useState(18);
+  const [commissionPercentage, setCommissionPercentage] = useState(20);
+  const [activeCategoryBreakdown, setActiveCategoryBreakdown] = useState(null);
+
+  useEffect(() => {
+    api.get('/public/config').then((res) => {
+      const settings = res.data?.settings || res.data?.data?.settings;
+      if (settings?.serviceGstPercentage) setGstPercentage(settings.serviceGstPercentage);
+      if (settings?.commissionPercentage) setCommissionPercentage(settings.commissionPercentage);
+    }).catch(() => {});
+  }, []);
 
   const groupedItems = useMemo(() => {
     return cartItems.reduce((acc, item) => {
@@ -458,18 +475,21 @@ const PremiumCartPage = () => {
                   </div>
 
                   {/* This card's own subtotal. There is no per-card Book button any more — the
-                      whole cart checks out together from the summary panel. */}
-                  <div
-                    className="px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
+                      whole cart checks out together from the summary panel. Tap to see the
+                      Item Total / Other Taxes breakdown. */}
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryBreakdown({ categoryTitle: category, subtotal: categoryTotals[category]?.amount || 0 })}
+                    className="w-full px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
                     style={{ borderColor: 'var(--border)' }}
                   >
-                    <p className="text-[10px] sm:text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-[10px] sm:text-[11px] underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-muted)' }}>
                       {category} total
                     </p>
                     <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
                       ₹{categoryTotals[category]?.amount || 0}
                     </p>
-                  </div>
+                  </button>
                 </div>
               ))}
             </div>
@@ -514,14 +534,19 @@ const PremiumCartPage = () => {
                       : `One payment · ${categoryNames.length} separate bookings`}
                   </p>
                   {categoryNames.map((name) => (
-                    <div key={name} className="flex items-center justify-between">
-                      <span className="text-xs sm:text-sm truncate pr-2" style={{ color: 'var(--text-secondary)' }}>
+                    <button
+                      type="button"
+                      key={name}
+                      onClick={() => setActiveCategoryBreakdown({ categoryTitle: name, subtotal: categoryTotals[name]?.amount || 0 })}
+                      className="w-full flex items-center justify-between"
+                    >
+                      <span className="text-xs sm:text-sm truncate pr-2 underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
                         {name}
                       </span>
                       <span className="text-xs sm:text-sm font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
                         ₹{categoryTotals[name]?.amount || 0}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
 
@@ -566,6 +591,16 @@ const PremiumCartPage = () => {
           </div>
         )}
       </div>
+
+      <CategoryBillBreakdownModal
+        isOpen={!!activeCategoryBreakdown}
+        onClose={() => setActiveCategoryBreakdown(null)}
+        categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
+        subtotal={activeCategoryBreakdown?.subtotal || 0}
+        instantFee={0}
+        gstPercentage={gstPercentage}
+        commissionPercentage={commissionPercentage}
+      />
     </div>
   );
 };

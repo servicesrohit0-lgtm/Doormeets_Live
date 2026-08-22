@@ -6,6 +6,7 @@ import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import { publicCatalogService } from '../../../../services/catalogService';
 import { vendorAuthService } from '../../../../services/authService';
+import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 import { z } from "zod";
 import flutterBridge from '../../../../utils/flutterBridge';
@@ -195,28 +196,18 @@ const EditProfile = () => {
     loadProfile();
   }, []);
 
-  // Upload file helper
+  // Upload file helper — routed through the shared `api` axios instance so the vendor's auth
+  // token is attached automatically (a raw fetch() here never sent it, so every upload 401'd)
+  // and the base URL always matches whatever the rest of the app is actually talking to.
   const uploadFile = async (file) => {
     const formData = new FormData();
     formData.append('file', file);
 
-    let baseUrl = import.meta.env.VITE_API_BASE_URL || '';
-    if (!baseUrl) {
-      // If no env var, check hostname to determine dev vs prod
-      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-        baseUrl = 'http://localhost:5000';
-      } else {
-        // In production, fallback to same origin (relative path)
-        baseUrl = window.location.origin;
-      }
-    }
-    baseUrl = baseUrl.replace(/\/api$/, '');
-    const response = await fetch(`${baseUrl}/api/image/upload`, {
-      method: 'POST',
-      body: formData,
+    const response = await api.post('/image/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
     });
 
-    const data = await response.json();
+    const data = response.data;
     if (!data.success) throw new Error(data.message || 'Upload failed');
     return data.imageUrl;
   };

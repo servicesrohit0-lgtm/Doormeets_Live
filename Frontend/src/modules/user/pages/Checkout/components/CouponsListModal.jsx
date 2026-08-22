@@ -1,0 +1,139 @@
+import React, { useState, useEffect } from 'react';
+import { FiX, FiTag, FiLoader } from 'react-icons/fi';
+import { themeColors } from '../../../../../theme';
+import { promoService } from '../../../../../services/promoService';
+
+const describeDiscount = (promo) => {
+  if (promo.discountType === 'percentage') {
+    const cap = promo.maxDiscountAmount ? ` up to ₹${promo.maxDiscountAmount}` : '';
+    return `${promo.discountValue}% off${cap}`;
+  }
+  return `₹${promo.discountValue} off`;
+};
+
+const describeScope = (promo) => {
+  if (promo.appliesTo === 'category' && promo.categoryId?.title) return `Valid on ${promo.categoryId.title}`;
+  if (promo.appliesTo === 'service' && promo.serviceId?.title) return `Valid on ${promo.serviceId.title}`;
+  return 'Valid on all categories';
+};
+
+/**
+ * "View all" coupons/offers list — tap a code to apply it directly, no need to type it in.
+ * Category/service-scoped promos are informational here only ("Valid on X"); the actual
+ * targeting is already handled server-side (bookingGroupController.js's resolvePromoTargetIndex
+ * for multi-category carts, validateAndCalculatePromo otherwise) — applying just hands the same
+ * code to the existing handleApplyPromo flow.
+ */
+const CouponsListModal = ({ isOpen, onClose, onApply, applying = false }) => {
+  const [isClosing, setIsClosing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [promos, setPromos] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.width = '100%';
+      setLoading(true);
+      setError('');
+      promoService.getActivePromos()
+        .then((res) => {
+          if (res.success) setPromos(res.data || []);
+          else setError(res.message || 'Failed to load offers');
+        })
+        .catch((err) => setError(err.message || 'Failed to load offers'))
+        .finally(() => setLoading(false));
+    } else {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+      setIsClosing(false);
+    }
+    return () => {
+      document.body.style.overflow = '';
+      document.body.style.position = '';
+      document.body.style.width = '';
+    };
+  }, [isOpen]);
+
+  const handleClose = () => {
+    setIsClosing(true);
+    setTimeout(() => {
+      onClose();
+      setIsClosing(false);
+    }, 200);
+  };
+
+  if (!isOpen && !isClosing) return null;
+
+  return (
+    <>
+      <div
+        className={`fixed inset-0 bg-black/50 z-50 transition-opacity ${isClosing ? 'opacity-0' : 'opacity-100'}`}
+        onClick={handleClose}
+      />
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          className={`rounded-md w-full max-w-md shadow-2xl transition-all duration-300 ${
+            isClosing ? 'scale-95 opacity-0' : 'scale-100 opacity-100'
+          }`}
+          style={{ backgroundColor: 'var(--card-bg)', maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="sticky top-0 border-b px-5 py-4 flex items-center justify-between shrink-0" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Coupons &amp; Offers</h2>
+            <button onClick={handleClose} className="p-1.5 rounded-full" style={{ color: 'var(--text-secondary)' }}>
+              <FiX className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="px-5 py-4 overflow-y-auto flex-1" style={{ WebkitOverflowScrolling: 'touch' }}>
+            {loading ? (
+              <div className="flex items-center justify-center py-10">
+                <FiLoader className="w-6 h-6 animate-spin" style={{ color: themeColors.button }} />
+              </div>
+            ) : error ? (
+              <p className="text-sm text-center py-6" style={{ color: 'var(--text-secondary)' }}>{error}</p>
+            ) : promos.length === 0 ? (
+              <p className="text-sm text-center py-10" style={{ color: 'var(--text-secondary)' }}>No offers available right now.</p>
+            ) : (
+              <div className="space-y-3">
+                {promos.map((promo) => (
+                  <div key={promo._id} className="border rounded-md p-3.5" style={{ borderColor: 'var(--border)' }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+                          <FiTag className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold uppercase tracking-wide" style={{ color: 'var(--text-primary)' }}>{promo.code}</p>
+                          <p className="text-xs font-semibold mt-0.5" style={{ color: 'var(--text-secondary)' }}>{describeDiscount(promo)}</p>
+                          <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>{describeScope(promo)}</p>
+                          {promo.minOrderValue > 0 && (
+                            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Min order ₹{promo.minOrderValue}</p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={applying}
+                        onClick={() => onApply(promo.code)}
+                        className="shrink-0 px-3.5 py-1.5 rounded-md text-xs font-bold text-white disabled:opacity-50 transition-all active:scale-95"
+                        style={{ backgroundColor: themeColors.button }}
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+};
+
+export default CouponsListModal;

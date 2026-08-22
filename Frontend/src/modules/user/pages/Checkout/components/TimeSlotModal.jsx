@@ -178,7 +178,7 @@ const TimeSlotModal = ({
                 </div>
               ) : (
                 <div
-                  className="grid grid-cols-3 gap-2 pb-2"
+                  className="grid grid-cols-2 sm:grid-cols-3 gap-2 pb-2"
                   style={{
                     maxHeight: '280px',
                     overflowY: 'auto',
@@ -199,7 +199,7 @@ const TimeSlotModal = ({
                         onClick={() => !isFull && onTimeSelect(slot.value)}
                         disabled={isFull}
                         title={isFull ? 'Fully booked — please choose another time' : undefined}
-                        className={`px-3 py-2.5 rounded-md border-2 text-sm font-normal transition-all relative ${
+                        className={`px-2.5 py-2.5 rounded-md border-2 text-xs sm:text-sm font-medium transition-all relative text-center flex items-center justify-center ${
                           isFull ? 'cursor-not-allowed line-through' : ''
                         }`}
                         style={

@@ -132,6 +132,8 @@ const PremiumCategoryPage = () => {
   // Variants popup states
   const [showVariantPopup, setShowVariantPopup] = useState(false);
   const [showMenuModal, setShowMenuModal] = useState(false);
+  const [showFloatingMenu, setShowFloatingMenu] = useState(false);
+  const subcategoriesGridRef = useRef(null);
   const [editingPackage, setEditingPackage] = useState(null);
   const [customizedOptions, setCustomizedOptions] = useState({}); // groupId -> selectedItemId (or 'skip')
   const [selectedServiceForPopup, setSelectedServiceForPopup] = useState(null);
@@ -199,6 +201,30 @@ const PremiumCategoryPage = () => {
     window.addEventListener('scroll', handleScrollSpy, { passive: true });
     return () => window.removeEventListener('scroll', handleScrollSpy);
   }, [subCategories, activeSubId]);
+
+  // Show floating Menu button only after user scrolls past the top subcategory grid
+  useEffect(() => {
+    const handleScrollForMenu = () => {
+      if (subcategoriesGridRef.current) {
+        const rect = subcategoriesGridRef.current.getBoundingClientRect();
+        // Show menu button when the bottom of the top subcategory grid is above 120px from top
+        if (rect.bottom < 120) {
+          setShowFloatingMenu(true);
+        } else {
+          setShowFloatingMenu(false);
+        }
+      } else {
+        setShowFloatingMenu(window.scrollY > 300);
+      }
+    };
+
+    window.addEventListener('scroll', handleScrollForMenu, { passive: true });
+    handleScrollForMenu();
+
+    return () => {
+      window.removeEventListener('scroll', handleScrollForMenu);
+    };
+  }, [subCategories]);
 
   const cityId = currentCity?._id || currentCity?.id;
   const activeCategoryId = activeCategory?.id || activeCategory?._id;
@@ -818,7 +844,7 @@ const PremiumCategoryPage = () => {
       <main className="lg:hidden max-w-7xl mx-auto px-4 md:px-6 mt-6 relative z-10">
         {/* Mobile Subcategories Grid */}
         {subCategories.length > 0 && (
-          <div className="mb-8">
+          <div ref={subcategoriesGridRef} className="mb-8">
             <div className="grid grid-cols-3 gap-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
               {subCategories.map((sub, index) => {
                 const subImage = toAssetUrl(sub.iconUrl) || 'https://images.unsplash.com/photo-1581092921461-eab62e97a780?w=150&auto=format&fit=crop&q=80';
@@ -1862,23 +1888,29 @@ const PremiumCategoryPage = () => {
         )}
       </AnimatePresence>
 
-      {/* Floating Menu Button */}
-      {subCategories.length > 0 && (
-        <div 
-          className={`fixed left-1/2 -translate-x-1/2 z-40 transition-all duration-300 pointer-events-auto ${
-            cartCount > 0 ? 'bottom-24' : 'bottom-6'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setShowMenuModal(true)}
-            className="flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-white hover:bg-gray-100 text-black shadow-[0_8px_25px_rgba(0,0,0,0.15)] border-[1.5px] border-black transition-all duration-200 active:scale-95 cursor-pointer"
+      {/* Floating Menu Button (Appears only after scrolling past subcategory grid) */}
+      <AnimatePresence>
+        {showFloatingMenu && subCategories.length > 0 && (
+          <motion.div 
+            initial={{ opacity: 0, y: 20, scale: 0.85 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.85 }}
+            transition={{ duration: 0.2 }}
+            className={`fixed left-1/2 -translate-x-1/2 z-40 transition-all duration-300 pointer-events-auto ${
+              cartCount > 0 ? 'bottom-24' : 'bottom-6'
+            }`}
           >
-            <FiMenu className="w-4 h-4 text-black stroke-[2.5]" />
-            <span className="text-xs font-bold text-black tracking-wide">Menu</span>
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setShowMenuModal(true)}
+              className="flex items-center gap-2 px-4.5 py-2.5 rounded-full bg-white hover:bg-gray-100 text-black shadow-[0_8px_25px_rgba(0,0,0,0.15)] border-[1.5px] border-black transition-all duration-200 active:scale-95 cursor-pointer"
+            >
+              <FiMenu className="w-4 h-4 text-black stroke-[2.5]" />
+              <span className="text-xs font-bold text-black tracking-wide">Menu</span>
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Subcategory Menu Popup Modal */}
       <AnimatePresence>

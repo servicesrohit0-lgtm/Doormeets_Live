@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
@@ -744,6 +744,10 @@ const AllVendors = () => {
                           <span className="text-[10px] font-medium text-gray-400">Not Certified</span>
                         )}
                         <p className="text-[9px] text-gray-400 mt-1">{vendor.totalJobs || 0} Total Jobs</p>
+                        <p className="text-[9px] font-bold mt-0.5 flex items-center gap-0.5" style={{ color: vendor.rating > 0 ? '#D97706' : '#9CA3AF' }}>
+                          <FiStar className={`w-2.5 h-2.5 ${vendor.rating > 0 ? 'fill-amber-500 text-amber-500' : ''}`} />
+                          {vendor.rating > 0 ? vendor.rating.toFixed(1) : 'No rating'}
+                        </p>
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-1">
@@ -909,6 +913,20 @@ const AllVendors = () => {
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Type</label>
                 <div className="text-gray-900 capitalize">{selectedVendor.vendorType || 'unregistered'}</div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">Rating</label>
+                <div className="flex items-center gap-1.5">
+                  {selectedVendor.rating > 0 ? (
+                    <>
+                      <FiStar className="w-4 h-4 fill-amber-500 text-amber-500" />
+                      <span className="text-sm font-bold text-gray-900">{selectedVendor.rating.toFixed(1)}</span>
+                      <span className="text-xs text-gray-400">({selectedVendor.totalJobs || 0} jobs)</span>
+                    </>
+                  ) : (
+                    <span className="text-sm text-gray-400">No rating yet</span>
+                  )}
+                </div>
               </div>
             </div>
 

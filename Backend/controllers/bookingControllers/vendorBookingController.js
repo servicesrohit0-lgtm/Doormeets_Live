@@ -445,7 +445,20 @@ const acceptBooking = async (req, res) => {
     const booking = bookingCheck;
     const isInstant = booking.bookingType === 'instant';
     const statusToSet = isInstant ? BOOKING_STATUS.CONFIRMED : BOOKING_STATUS.ACCEPTED;
-    const isSelfJobToSet = isInstant ? (activeSelfJob ? false : true) : false;
+
+    // A vendor with nobody to hand the job off to has only one real choice, so skip the
+    // "Do it Myself / Assign Worker" prompt and self-assign right on accept. A vendor who does
+    // have workers keeps the existing behaviour (scheduled bookings ask; instant bookings still
+    // auto self-assign, same as before) — this only changes the no-worker case.
+    let hasWorkers = false;
+    try {
+      const Worker = require('../../models/Worker');
+      hasWorkers = (await Worker.countDocuments({ vendorId, isDeleted: { $ne: true } })) > 0;
+    } catch (workerCountErr) {
+      console.error('[AcceptBooking] Failed to check vendor worker count:', workerCountErr);
+    }
+
+    const isSelfJobToSet = !hasWorkers ? true : (isInstant ? (activeSelfJob ? false : true) : false);
 
     // Check if the booking is already accepted by another vendor
     if (booking.vendorId && booking.vendorId.toString() !== vendorId.toString()) {
@@ -495,6 +508,10 @@ const acceptBooking = async (req, res) => {
       if (vendorCredits < requiredMinCredits) {
         return res.status(400).json({
           success: false,
+          code: 'WALLET_RECHARGE_REQUIRED',
+          requiredAmount: minWalletBalanceRs,
+          requiredCredits: requiredMinCredits,
+          currentCredits: vendorCredits,
           message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
         });
       }

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders } from 'react-icons/fi';
-import { MdStar } from 'react-icons/md';
+import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders, FiGift } from 'react-icons/fi';
+import { MdStar, MdAccountBalanceWallet } from 'react-icons/md';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
 import AddressSelectionModal from './components/AddressSelectionModal';
@@ -2581,22 +2581,22 @@ const Checkout = () => {
           )}
         </div>
 
-        {/* Wallet Balance Panel */}
-        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-base shrink-0">
-                  👛
-                </span>
-                <div>
-                  <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>User Wallet Balance</h3>
-                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    Available: ₹{walletBalance}
-                  </p>
+        {/* Wallet Balance Panel — hidden entirely when the user has no wallet balance to use */}
+        {walletBalance > 0 && (
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md shrink-0">
+                    <MdAccountBalanceWallet className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>User Wallet Balance</h3>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Available: ₹{walletBalance}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              {walletBalance > 0 ? (
                 <input
                   type="checkbox"
                   checked={useWallet}
@@ -2606,102 +2606,96 @@ const Checkout = () => {
                   }}
                   className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
                 />
-              ) : (
-                <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Balance</span>
+              </div>
+
+              {useWallet && (
+                <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
+                  Max Allowed: ₹{maxWalletRedeemable}
+                </span>
               )}
-            </div>
 
-            {useWallet && walletBalance > 0 && (
-              <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
-                Max Allowed: ₹{maxWalletRedeemable}
-              </span>
-            )}
-
-            {useWallet && walletBalance > 0 && (
-              <div className="space-y-2 mt-1">
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max={maxWalletRedeemable}
-                      step="any"
-                      placeholder="Enter amount to redeem"
-                      value={walletInputVal}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === '') {
-                          setWalletInputVal('');
-                          return;
-                        }
-                        const num = parseFloat(val);
-                        if (num > maxWalletRedeemable) {
-                          setWalletInputVal(maxWalletRedeemable.toString());
-                          toast.error(`Maximum allowable wallet usage is ₹${maxWalletRedeemable}`);
-                        } else if (num < 0) {
-                          setWalletInputVal('0');
-                        } else {
-                          setWalletInputVal(val);
-                        }
-                      }}
-                      className="w-full pl-7 pr-12 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
-                      style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setWalletInputVal(maxWalletRedeemable.toString())}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-lg transition-all"
-                    >
-                      MAX
-                    </button>
+              {useWallet && (
+                <div className="space-y-2 mt-1">
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={maxWalletRedeemable}
+                        step="any"
+                        placeholder="Enter amount to redeem"
+                        value={walletInputVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            setWalletInputVal('');
+                            return;
+                          }
+                          const num = parseFloat(val);
+                          if (num > maxWalletRedeemable) {
+                            setWalletInputVal(maxWalletRedeemable.toString());
+                            toast.error(`Maximum allowable wallet usage is ₹${maxWalletRedeemable}`);
+                          } else if (num < 0) {
+                            setWalletInputVal('0');
+                          } else {
+                            setWalletInputVal(val);
+                          }
+                        }}
+                        className="w-full pl-7 pr-12 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
+                        style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setWalletInputVal(maxWalletRedeemable.toString())}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-lg transition-all"
+                      >
+                        MAX
+                      </button>
+                    </div>
                   </div>
-                </div>
-                {walletDiscount > 0 && (
-                  <p className="text-xs text-green-600 font-bold pl-1 flex items-center gap-1">
-                    <span>✓</span> Deducted from wallet: -₹{walletDiscount}
-                  </p>
-                )}
-                {walletBalance > 0 && (
+                  {walletDiscount > 0 && (
+                    <p className="text-xs text-green-600 font-bold pl-1 flex items-center gap-1">
+                      <span>✓</span> Deducted from wallet: -₹{walletDiscount}
+                    </p>
+                  )}
                   <p className="text-[10px] text-slate-400 pl-1">
                     (Max {maxWalletUsagePercentage}% usage per booking: ₹{walletLimit} max)
                   </p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Loyalty Points Panel */}
-        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-base shrink-0">
-                🎁
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Loyalty Points</h3>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Balance: {loyaltyPoints} points (1 Point = ₹{loyaltyRedemptionRate})</p>
-              </div>
+                </div>
+              )}
             </div>
-            {loyaltyPoints > 0 ? (
+          </div>
+        )}
+
+        {/* Loyalty Points Panel — hidden entirely when the user has no points to use */}
+        {loyaltyPoints > 0 && (
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 bg-amber-50 text-amber-500 rounded-md shrink-0">
+                  <FiGift className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Loyalty Points</h3>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Balance: {loyaltyPoints} points (1 Point = ₹{loyaltyRedemptionRate})</p>
+                </div>
+              </div>
               <input
                 type="checkbox"
                 checked={useLoyaltyPoints}
                 onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
                 className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
               />
-            ) : (
-              <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Points</span>
+            </div>
+            {useLoyaltyPoints && maxLoyaltyRedeemable > 0 && (
+              <div className="mt-2.5 pt-2.5 border-t border-dashed flex justify-between text-xs text-green-600 font-medium" style={{ borderColor: 'var(--border)' }}>
+                <span>Points to redeem:</span>
+                <span>-{maxLoyaltyRedeemable} points (Saved ₹{maxLoyaltyRedeemable * loyaltyRedemptionRate})</span>
+              </div>
             )}
           </div>
-          {useLoyaltyPoints && maxLoyaltyRedeemable > 0 && (
-            <div className="mt-2.5 pt-2.5 border-t border-dashed flex justify-between text-xs text-green-600 font-medium" style={{ borderColor: 'var(--border)' }}>
-              <span>Points to redeem:</span>
-              <span>-{maxLoyaltyRedeemable} points (Saved ₹{maxLoyaltyRedeemable * loyaltyRedemptionRate})</span>
-            </div>
-          )}
-        </div>
+        )}
 
         {/* Payment Method is no longer chosen here — it's now a popup (PaymentMethodModal)
             shown right when the customer taps the main CTA button, just before vendor search

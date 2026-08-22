@@ -77,43 +77,204 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
     }
   }, [isOpen]);
 
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const activeSearchQueryRef = useRef('');
+
+  // Relevance ranking algorithm: Exact match (0) > Starts with (1) > Word starts with (2) > Contains (3)
+  const getSearchScore = (title = '', q = '') => {
+    const t = (title || '').toLowerCase().trim();
+    const queryStr = (q || '').toLowerCase().trim();
+    if (!t || !queryStr) return 999;
+
+    // Exact match
+    if (t === queryStr) return 0;
+
+    // Starts with search query (e.g. "Fan Repair" for "fan")
+    if (t.startsWith(queryStr)) return 1;
+
+    // Word within title starts with search query (e.g. "Ceiling Fan" for "fan")
+    const words = t.split(/[\s\-&/,]+/);
+    if (words.some(w => w.startsWith(queryStr))) return 2;
+
+    // Substring match
+    if (t.includes(queryStr)) return 3;
+
+    return 4;
+  };
+
   // Debounced search
   useEffect(() => {
+    const cleanQuery = query.trim();
+    activeSearchQueryRef.current = cleanQuery;
+
+    if (!cleanQuery) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+
     const timer = setTimeout(async () => {
-      const cleanQuery = query.trim();
-      if (cleanQuery.length >= 1) {
-        setLoading(true);
-        try {
-          const lowerQ = cleanQuery.toLowerCase();
+      // Guard against stale asynchronous searches
+      if (activeSearchQueryRef.current !== cleanQuery) return;
 
-          // 1. Search Categories (Local)
-          const categoryMatches = categories.filter(c =>
-            c.title.toLowerCase().includes(lowerQ)
-          ).map(c => ({ ...c, isCategory: true }));
+      try {
+        const lowerQ = cleanQuery.toLowerCase();
+        const currentCats = categoriesRef.current || [];
 
-          // 2. Search Services (API)
-          const response = await publicCatalogService.getServices({ search: cleanQuery });
-          let serviceMatches = [];
+        // 1. Search Categories (Local)
+        const categoryMatches = currentCats
+          .filter(c => c.title?.toLowerCase().includes(lowerQ))
+          .map(c => ({
+            ...c,
+            id: c.id || c._id,
+            isCategory: true,
+            typeLabel: 'Category',
+            subtext: 'Browse category'
+          }));
 
-          if (response.success) {
-            serviceMatches = response.services;
-          }
+        // 2. Search Services & inner items (API)
+        const zoneId = localStorage.getItem('user_zone_id');
+        const cityId = localStorage.getItem('selectedCityId');
+        const response = await publicCatalogService.getServices({ search: cleanQuery, zoneId, cityId });
 
-          // Combine: Categories first, then Services
-          setResults([...categoryMatches, ...serviceMatches]);
+        if (activeSearchQueryRef.current !== cleanQuery) return;
 
-        } catch (error) {
-          console.error("Search failed", error);
-        } finally {
-          setLoading(false);
+        let serviceItems = [];
+        if (response?.success && Array.isArray(response.services)) {
+          response.services.forEach(svc => {
+            const svcId = svc.id || svc._id;
+            const svcTitle = svc.title || '';
+            const svcImage = svc.icon || svc.imageUrl || svc.image;
+
+            // Check if any packages match
+            const matchedPackages = (svc.packages || []).filter(pkg =>
+              pkg.title?.toLowerCase().includes(lowerQ) ||
+              pkg.description?.toLowerCase().includes(lowerQ) ||
+              (pkg.includedItems || []).some(inc => inc.selectedItemTitle?.toLowerCase().includes(lowerQ))
+            );
+
+            // Check if any variants match
+            const matchedVariants = (svc.variants || []).filter(v =>
+              v.title?.toLowerCase().includes(lowerQ) ||
+              v.category?.toLowerCase().includes(lowerQ)
+            );
+
+            // Check if any service groups / options match
+            const matchedGroupItems = [];
+            (svc.serviceGroups || []).forEach(grp => {
+              (grp.items || []).forEach(gi => {
+                if (gi.title?.toLowerCase().includes(lowerQ)) {
+                  matchedGroupItems.push({ ...gi, groupTitle: grp.title });
+                }
+              });
+            });
+
+            // Add base service match
+            serviceItems.push({
+              ...svc,
+              id: svcId,
+              _id: svcId,
+              resultKey: `${svcId}-base`,
+              targetServiceId: svcId,
+              title: svcTitle,
+              imageUrl: svcImage,
+              isService: true,
+              typeLabel: 'Service',
+              subtext: svc.category || svc.subCategoryTitle || 'Service'
+            });
+
+            // Also add matched packages as distinct clickable sub-items
+            matchedPackages.forEach((pkg, pIdx) => {
+              if (pkg.title?.toLowerCase() !== svcTitle.toLowerCase()) {
+                serviceItems.push({
+                  ...svc,
+                  id: svcId,
+                  _id: svcId,
+                  resultKey: `${svcId}-pkg-${pkg._id || pIdx}`,
+                  targetServiceId: svcId,
+                  title: pkg.title,
+                  imageUrl: pkg.imageUrl || svcImage,
+                  isPackage: true,
+                  typeLabel: 'Package',
+                  subtext: `Package in ${svcTitle}`,
+                  price: pkg.price || svc.price
+                });
+              }
+            });
+
+            // Also add matched variants
+            matchedVariants.forEach((v, vIdx) => {
+              if (v.title?.toLowerCase() !== svcTitle.toLowerCase()) {
+                serviceItems.push({
+                  ...svc,
+                  id: svcId,
+                  _id: svcId,
+                  resultKey: `${svcId}-var-${v._id || vIdx}`,
+                  targetServiceId: svcId,
+                  title: v.title,
+                  imageUrl: v.iconUrl || svcImage,
+                  isVariant: true,
+                  typeLabel: 'Option',
+                  subtext: `Option in ${svcTitle}`
+                });
+              }
+            });
+
+            // Also add matched group items
+            matchedGroupItems.forEach((gi, gIdx) => {
+              if (gi.title?.toLowerCase() !== svcTitle.toLowerCase()) {
+                serviceItems.push({
+                  ...svc,
+                  id: svcId,
+                  _id: svcId,
+                  resultKey: `${svcId}-gi-${gi._id || gIdx}`,
+                  targetServiceId: svcId,
+                  title: gi.title,
+                  imageUrl: gi.imageUrl || svcImage,
+                  isOption: true,
+                  typeLabel: 'Option',
+                  subtext: `${gi.groupTitle || 'Option'} in ${svcTitle}`
+                });
+              }
+            });
+          });
         }
-      } else {
-        setResults([]);
+
+        // Deduplicate by unique title + typeLabel to avoid clutter
+        const seen = new Set();
+        const uniqueResults = [];
+        [...categoryMatches, ...serviceItems].forEach(item => {
+          const key = `${item.title?.toLowerCase()}_${item.typeLabel}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            uniqueResults.push(item);
+          }
+        });
+
+        // Sort by relevance score: Starts with > Word starts with > Contains
+        uniqueResults.sort((a, b) => {
+          const scoreA = getSearchScore(a.title, cleanQuery);
+          const scoreB = getSearchScore(b.title, cleanQuery);
+          if (scoreA !== scoreB) {
+            return scoreA - scoreB;
+          }
+          return (a.title?.length || 0) - (b.title?.length || 0);
+        });
+
+        setResults(uniqueResults);
+
+      } catch (error) {
+        console.error("Search failed", error);
+      } finally {
+        setLoading(false);
       }
-    }, 400);
+    }, 300);
 
     return () => clearTimeout(timer);
-  }, [query, categories]);
+  }, [query]);
 
   const handleResultClick = (item) => {
     const newRecent = [item.title, ...recentSearches.filter(s => s !== item.title)].slice(0, 5);
@@ -128,10 +289,10 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
       return;
     }
 
-    // 2. If item is a Service, navigate directly to Service Detail Page
-    const serviceSlugOrId = item.slug || item.id || item._id;
-    if (serviceSlugOrId) {
-      navigate(`/user/service/${serviceSlugOrId}`);
+    // 2. If item is a Service / Package / Option, navigate directly to Service Detail Page
+    const targetServiceId = item.targetServiceId || item.slug || item.id || item._id;
+    if (targetServiceId) {
+      navigate(`/user/service/${targetServiceId}`, { state: { service: item } });
       return;
     }
 
@@ -196,7 +357,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search for services..."
+                  placeholder="Search for services, packages, repairs..."
                   className="w-full pl-10 pr-10 py-3 rounded-xl focus:ring-2 transition-all border outline-none text-base font-medium"
                   style={{
                     backgroundColor: 'var(--card-bg)',
@@ -219,7 +380,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
 
             {/* Content Area */}
             <div className="flex-1 overflow-y-auto" style={{ backgroundColor: 'var(--background)' }}>
-              {query.length >= 2 ? (
+              {query.trim().length >= 1 ? (
                 // Search Results
                 <div className="py-4 space-y-3">
                   {loading ? (
@@ -248,7 +409,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
                       </div>
                       {results.map((item) => (
                         <div
-                          key={item.id}
+                          key={item.resultKey || item.id}
                           onClick={() => handleResultClick(item)}
                           className="flex items-center gap-4 p-4 rounded-2xl active:scale-[0.98] transition-all cursor-pointer border group"
                           style={{
@@ -272,7 +433,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
                           </div>
                           <div className="flex-1 min-w-0">
                             <h4
-                              className="font-normal text-[15px] truncate transition-colors"
+                              className="font-semibold text-[15px] truncate transition-colors"
                               style={{ color: 'var(--text-primary)' }}
                             >
                               {item.title}
@@ -282,17 +443,30 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
                                 <span className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30 dark:text-emerald-400">
                                   Category
                                 </span>
+                              ) : item.isPackage ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-purple-50 text-purple-600 dark:bg-purple-950/30 dark:text-purple-400">
+                                  Package
+                                </span>
+                              ) : item.isVariant || item.isOption ? (
+                                <span className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-amber-50 text-amber-600 dark:bg-amber-950/30 dark:text-amber-400">
+                                  Option
+                                </span>
                               ) : (
                                 <span className="text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider bg-blue-50 text-blue-600 dark:bg-blue-950/30 dark:text-blue-400">
                                   Service
                                 </span>
                               )}
-                              <span className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                                in {item.category || 'Catalog'}
+                              <span className="text-[11px] font-medium truncate" style={{ color: 'var(--text-muted)' }}>
+                                {item.subtext || (item.category ? `in ${item.category}` : 'Catalog')}
                               </span>
                             </div>
                           </div>
-                          <FiChevronRight className="w-5 h-5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" style={{ color: 'var(--text-primary)' }} />
+                          {item.price > 0 && (
+                            <span className="text-xs font-bold text-gray-900 dark:text-white shrink-0">
+                              ₹{item.price}
+                            </span>
+                          )}
+                          <FiChevronRight className="w-5 h-5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0" style={{ color: 'var(--text-primary)' }} />
                         </div>
                       ))}
                     </>

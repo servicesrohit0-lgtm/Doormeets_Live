@@ -368,13 +368,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           </div>
         )}
 
-        <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-100 rounded-2xl p-3 mb-4">
-          <span className="w-7 h-7 rounded-full bg-blue-100 flex items-center justify-center shrink-0">
-            <FiShield className="w-3.5 h-3.5 text-blue-600" />
+        <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-100 rounded-2xl p-3 mb-4">
+          <span className="w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
+            <FiShield className="w-3.5 h-3.5 text-emerald-600" />
           </span>
           <div>
-            <p className="text-[11px] font-black text-blue-800 leading-none">Safe. Verified. Trusted.</p>
-            <p className="text-[10px] font-medium text-blue-500 mt-1 leading-snug">Your safety and satisfaction are our top priority.</p>
+            <p className="text-[11px] font-black text-emerald-800 leading-none">Safe. Verified. Trusted.</p>
+            <p className="text-[10px] font-medium text-emerald-600 mt-1 leading-snug">Your safety and satisfaction are our top priority.</p>
           </div>
         </div>
 

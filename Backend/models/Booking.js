@@ -15,12 +15,9 @@ const bookingSchema = new mongoose.Schema({
     unique: true,
     required: true
   },
-  // bookingNumber (BK<13-digit timestamp><5 random chars>) is the real unique identifier and
-  // stays that way — too much (uniqueness constraints, anything already keying off its format)
-  // depends on it to change. This is a short, human-readable reference for the same booking —
-  // easy to read aloud on a support call, easy to type back. sparse+unique so it's optional on
-  // any booking created before this field existed (that DB migration is a separate, deliberate
-  // step, not something this schema change does on its own).
+  // Kept alongside the now-equally-short bookingNumber for backward compatibility — older
+  // bookings saved before bookingNumber itself became short still have a readable reference
+  // here. sparse+unique so it's optional on any booking created before this field existed.
   shortReference: {
     type: String,
     unique: true,
@@ -819,27 +816,38 @@ const bookingSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Generate unique 8-character booking number (e.g., BK8X492A)
-bookingSchema.pre('save', async function (next) {
+// Generate a short, readable booking number (e.g., DM-8F42K) — no 0/O/1/I so it's unambiguous
+// read aloud on a support call or typed back by a customer. Must run pre('validate'), not
+// pre('save') — bookingNumber is `required: true`, and validation runs BEFORE save hooks, so a
+// save hook setting it here would always be too late and every new booking would fail schema
+// validation with "bookingNumber is required".
+const BOOKING_NUMBER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+bookingSchema.pre('validate', async function (next) {
   if (this.isNew && !this.bookingNumber) {
     let unique = false;
     let newBookingNo = '';
     let attempts = 0;
     while (!unique && attempts < 10) {
       attempts++;
-      const randomStr = Math.random().toString(36).substring(2, 8).toUpperCase();
-      newBookingNo = `BK${randomStr}`;
+      let code = '';
+      for (let i = 0; i < 5; i++) {
+        code += BOOKING_NUMBER_ALPHABET[Math.floor(Math.random() * BOOKING_NUMBER_ALPHABET.length)];
+      }
+      newBookingNo = `DM-${code}`;
       const existing = await mongoose.model('Booking').findOne({ bookingNumber: newBookingNo });
       if (!existing) {
         unique = true;
       }
     }
     if (!unique) {
-      newBookingNo = `BK${Date.now().toString().slice(-6)}`;
+      newBookingNo = `DM-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     }
     this.bookingNumber = newBookingNo;
   }
+  next();
+});
 
+bookingSchema.pre('save', async function (next) {
   // Refund loyalty points and wallet applied if cancelled or search failed
   if (this.isModified('status') && (this.status === 'cancelled' || this.status === 'no_vendors')) {
     if (this.loyaltyPointsRedeemed > 0 && !this.loyaltyPointsRefunded) {

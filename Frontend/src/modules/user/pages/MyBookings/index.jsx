@@ -502,7 +502,12 @@ const MyBookings = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              navigate(`/user/my-rating`, { state: { booking } });
+                              // /user/my-rating is a read-only list of past ratings — it never
+                              // read the `booking` passed via state, so this used to be a dead
+                              // end with no way to actually submit a review for this booking.
+                              // The booking detail page already has a fully working review flow
+                              // (ReviewCard + RatingModal), so send the customer there instead.
+                              navigate(`/user/booking/${booking._id || booking.id}`);
                             }}
                             className="text-xs font-semibold text-brand hover:underline cursor-pointer"
                           >

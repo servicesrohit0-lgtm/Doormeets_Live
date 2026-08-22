@@ -1,6 +1,11 @@
 import React, { useEffect } from 'react'; // Updated index to .jsx
 import { BrowserRouter, useLocation, useNavigationType } from 'react-router-dom';
-import { Toaster } from 'react-hot-toast';
+import { Toaster, toast } from 'react-hot-toast';
+
+// App-wide: no red error toasts anywhere (user/vendor/admin/worker) — every call site still runs
+// its own error handling (state, redirects, etc.), this only silences the toast.error() popup
+// itself. Patched once here since every module imports the same 'react-hot-toast' singleton.
+toast.error = () => '';
 import AppRoutes from './routes';
 import { SocketProvider } from './context/SocketContext';
 import { CartProvider } from './context/CartContext';
@@ -142,14 +147,6 @@ function App() {
                   success: {
                     duration: 1000,
                     style: {
-                      zIndex: 999999,
-                    },
-                  },
-                  error: {
-                    duration: 3000,
-                    style: {
-                      background: '#EF4444',
-                      color: '#fff',
                       zIndex: 999999,
                     },
                   },

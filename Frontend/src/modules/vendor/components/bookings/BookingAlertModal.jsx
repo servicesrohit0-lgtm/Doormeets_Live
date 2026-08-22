@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiMapPin, FiClock, FiDollarSign, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck } from 'react-icons/fi';
+import { FiX, FiMapPin, FiClock, FiDollarSign, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiPhone, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
@@ -119,6 +119,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     const rawTitle = singleBookedItem?.card?.title || '';
     if (singleItemVariants.length === 0) return rawTitle;
     const base = rawTitle.replace(/\s*-\s*Customized Items?\s*$/i, '').trim();
+    // Only append the variant names when the title actually WAS the generic
+    // "<Service> - Customized Items" placeholder (i.e. the strip above changed something). When
+    // the title is already specific (e.g. "Switch socket repair - Regular switch"), it already
+    // names the variant — appending selectedVariants again duplicated it ("... - Regular switch
+    // - Regular switch").
+    const wasPlaceholder = base !== rawTitle.trim();
+    if (!wasPlaceholder) return rawTitle;
     const variantNames = singleItemVariants.map(v => v.title || 'Selected option').join(', ');
     return base ? `${base} - ${variantNames}` : variantNames;
   })();
@@ -145,6 +152,14 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     return booking.serviceType || booking.serviceName || 'Service Request';
   };
 
+  const customerPhone = booking.user?.phone || booking.customerPhone;
+  const timeDisplay = booking.bookingType === 'instant'
+    ? 'ASAP'
+    : ([
+        booking.timeSlot?.date || (booking.scheduledDate ? new Date(booking.scheduledDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null),
+        booking.timeSlot?.time || booking.timeSlot?.start || booking.scheduledTime
+      ].filter(Boolean).join(' at ') || 'Time N/A');
+
   return (
     // w-full used to overflow past the viewport here: it's a flex ITEM inside a
     // no-explicit-width wrapper (`flex gap-4 m-auto`), which is itself inside the scrollable,
@@ -152,32 +167,30 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     // the card (and its Accept/Decline buttons) could render wider than the screen with no
     // visible way to scroll to them. Sizing directly off the viewport, minus that container's
     // own horizontal padding, is what actually keeps it on-screen.
-    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2.5rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
-      {/* Header Section */}
-      <div className={`relative h-24 flex flex-col items-center justify-center transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-600 to-purple-700' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-600 to-indigo-700' : 'bg-gradient-to-br from-teal-600 to-emerald-700')}`}>
-        <div className="absolute inset-0 opacity-10 pointer-events-none">
-          <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }} transition={{ duration: 4, repeat: Infinity }} className="absolute -top-10 -left-10 w-32 h-32 bg-white rounded-full" />
+    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
+      {/* Header Section — deliberately has no close/dismiss control. This alert must stay up
+          until the vendor explicitly accepts/declines/assigns, or the countdown runs out. */}
+      <div className={`relative pt-5 pb-8 px-5 flex items-center gap-3 transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-700 to-purple-800' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-700 to-indigo-800' : 'bg-gradient-to-br from-slate-800 to-slate-900')}`}>
+        <div className="absolute inset-0 opacity-10 pointer-events-none overflow-hidden">
+          <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }} transition={{ duration: 4, repeat: Infinity }} className="absolute -top-10 -right-10 w-32 h-32 bg-white rounded-full" />
         </div>
-
-        <div className="flex items-center gap-3 relative z-10 w-full px-4 justify-center">
-          <div className="w-10 h-10 bg-white/10 backdrop-blur-xl rounded-xl border border-white/20 flex items-center justify-center shadow-md relative">
-            {isWaiting ? <FiClock className="w-5 h-5 text-white animate-pulse" /> : <FiBell className="w-5 h-5 text-white animate-bounce" />}
-          </div>
-          <div>
-            <h2 className="text-white text-lg font-black tracking-tight leading-none">
-              {isWaiting ? 'USER IS WAITING' : (booking.assignedByAdmin ? 'Admin Assigned!' : 'New Order!')}
-            </h2>
-            <div className="text-[8px] font-black text-white/70 uppercase tracking-widest mt-1">
-              {isWaiting ? 'Comparing quotes... 5:00' : (booking.assignedByAdmin ? 'Manual Assignment Required' : 'Action Required Immediately')}
-            </div>
-          </div>
+        <div className="w-11 h-11 bg-emerald-500 rounded-full flex items-center justify-center shadow-md relative z-10 shrink-0">
+          {isWaiting ? <FiClock className="w-5 h-5 text-white animate-pulse" /> : <FiBell className="w-5 h-5 text-white animate-bounce" />}
+        </div>
+        <div className="relative z-10">
+          <h2 className="text-white text-xl font-black tracking-tight leading-none">
+            {isWaiting ? 'User Is Waiting' : (booking.assignedByAdmin ? 'Admin Assigned!' : 'New Order!')}
+          </h2>
+          <p className="text-[11px] font-semibold text-white/60 mt-1">
+            {isWaiting ? 'Comparing quotes...' : (booking.assignedByAdmin ? 'Manual assignment required' : 'Action required immediately')}
+          </p>
         </div>
       </div>
 
       {/* Body Section */}
       <div className="px-5 py-4">
-        <div className="flex justify-center -mt-10 mb-4 relative z-20">
-          <div className="relative w-18 h-18 bg-white rounded-full flex items-center justify-center shadow-xl p-1">
+        <div className="flex flex-col items-center -mt-10 mb-4 relative z-20">
+          <div className="relative w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-xl p-1">
             <svg className="absolute inset-0 w-full h-full -rotate-90 transform" viewBox="0 0 60 60">
               <circle cx="30" cy="30" r={radius} fill="none" stroke="#F3F4F6" strokeWidth="4" />
               <motion.circle
@@ -187,12 +200,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                 strokeLinecap="round" className="transition-all duration-1000 ease-linear"
               />
             </svg>
-            <div className="text-center mt-0.5">
-              <span className={`text-xl font-black block leading-none ${isWaiting ? 'text-indigo-600' : (timeLeft <= 20 ? 'text-red-500' : 'text-emerald-600')}`}>
+            <div className="text-center">
+              <span className={`text-lg font-black block leading-none ${isWaiting ? 'text-indigo-600' : (timeLeft <= 20 ? 'text-red-500' : 'text-emerald-600')}`}>
                 {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
               </span>
             </div>
           </div>
+          <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest mt-1.5">Time Left</span>
         </div>
 
         {isWaiting && (
@@ -212,64 +226,91 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         )}
 
         <div className="mb-4 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-100 px-2 py-1 rounded-lg">
-              <span className="text-[10px] font-black tracking-widest text-gray-700 uppercase">
-                {booking.serviceCategory || 'General Service'}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 bg-slate-900 px-2.5 py-1.5 rounded-xl min-w-0">
+              <span className="w-4 h-4 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                <FiAlertCircle className="w-2.5 h-2.5 text-white" />
               </span>
+              <p className="text-[11px] font-black text-white truncate leading-none">{booking.serviceCategory || 'General Service'}</p>
             </div>
-            <div className="flex items-center gap-1 text-[10px] font-black text-emerald-600 uppercase bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-100">
-               <FiMapPin /> {booking.location?.distance || 'Nearby'}
+            <div className="flex items-center gap-1 text-[10px] font-black text-emerald-600 uppercase bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-100 shrink-0">
+              <FiMapPin className="w-3 h-3" /> {booking.location?.distance || 'Nearby'}
             </div>
           </div>
 
           <div className="bg-white rounded-[1.2rem] p-4 border border-gray-100 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
-            {bookedItemsList.length > 1 ? (
-              <div>
-                <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">{bookedItemsList.length} Services Booked</span>
-                <div className="mt-1.5 space-y-1">
-                  {bookedItemsList.map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-black text-gray-900 leading-tight truncate">{item.card?.title}</span>
-                      {Number(item.quantity) > 1 && (
-                        <span className="text-[10px] font-bold text-gray-400 shrink-0">x{item.quantity}</span>
-                      )}
+            <div className="flex items-start gap-2.5">
+              <span className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0">
+                <FiClipboard className="w-3.5 h-3.5 text-indigo-500" />
+              </span>
+              <div className="min-w-0 flex-1">
+                {bookedItemsList.length > 1 ? (
+                  <div>
+                    <span className="text-[9px] font-black text-indigo-500 uppercase tracking-widest">{bookedItemsList.length} Services Booked</span>
+                    <div className="mt-1.5 space-y-1">
+                      {bookedItemsList.map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-black text-gray-900 leading-tight truncate">{idx + 1}. {item.card?.title}</span>
+                          {Number(item.quantity) > 1 && (
+                            <span className="text-[10px] font-bold text-gray-400 shrink-0">x{item.quantity}</span>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
-            ) : singleBookedItem ? (
-              <div>
-                <h4 className="text-[15px] font-black text-gray-900 leading-tight">
-                  {singleItemDisplayTitle}
-                </h4>
-                {/* Variant names are already folded into the title above — this only adds back
-                    per-variant quantity when it's more than one of something, which the title
-                    alone doesn't convey. */}
-                {singleItemVariants.some(v => Number(v.quantity) > 1) && (
-                  <div className="mt-1.5 space-y-0.5">
-                    {singleItemVariants.filter(v => Number(v.quantity) > 1).map((v, vi) => (
-                      <div key={vi} className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-gray-500">{v.title || 'Selected option'}</span>
-                        <span className="text-[10px] font-black text-gray-400 shrink-0">x{v.quantity}</span>
-                      </div>
-                    ))}
                   </div>
+                ) : singleBookedItem ? (
+                  <div>
+                    <h4 className="text-[15px] font-black text-gray-900 leading-tight">
+                      {singleItemDisplayTitle}
+                    </h4>
+                    {/* Variant names are already folded into the title above — this only adds back
+                        per-variant quantity when it's more than one of something, which the title
+                        alone doesn't convey. */}
+                    {singleItemVariants.some(v => Number(v.quantity) > 1) && (
+                      <div className="mt-1.5 space-y-0.5">
+                        {singleItemVariants.filter(v => Number(v.quantity) > 1).map((v, vi) => (
+                          <div key={vi} className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-gray-500">{v.title || 'Selected option'}</span>
+                            <span className="text-[10px] font-black text-gray-400 shrink-0">x{v.quantity}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <h4 className="text-[15px] font-black text-gray-900 leading-tight">
+                    {getBookingDisplayTitle()}
+                  </h4>
                 )}
               </div>
-            ) : (
-              <h4 className="text-[15px] font-black text-gray-900 leading-tight">
-                {getBookingDisplayTitle()}
-              </h4>
-            )}
-            <div className="flex items-center gap-2 mt-2">
-              <span className="text-[10px] font-bold text-gray-400">Customer:</span>
-              <span className="text-[10px] font-black text-gray-800 uppercase">{booking.customerName}</span>
             </div>
+
+            <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-100">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
+                  <FiUser className="w-3.5 h-3.5 text-gray-400" />
+                </span>
+                <div className="min-w-0">
+                  <span className="text-[9px] font-bold text-gray-400 block leading-none">Customer</span>
+                  <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{booking.customerName}</span>
+                </div>
+              </div>
+              {customerPhone && (
+                <a
+                  href={`tel:${customerPhone}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center shrink-0 text-gray-600 hover:bg-gray-100 transition-colors"
+                >
+                  <FiPhone className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+
             {(booking.deductionAmount > 0 || booking.requiredCredits > 0) && (
-              <div className="flex items-center gap-2 mt-2 bg-red-50 p-2 rounded-lg border border-red-100">
-                <span className="text-[10px] font-bold text-red-500">Deduction on Acceptance:</span>
+              <div className="flex items-center gap-2 mt-3 bg-red-50 p-2.5 rounded-xl border border-red-100">
+                <FiDollarSign className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                <span className="text-[10px] font-bold text-red-500 flex-1">Deduction on Acceptance</span>
                 <span className="text-[12px] font-black text-red-600">{booking.requiredCredits || booking.deductionAmount} Credits</span>
               </div>
             )}
@@ -301,27 +342,50 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         )}
 
         {!isProduct && (
-          <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-6 text-xs space-y-2.5">
-            <div className="flex items-start gap-2">
+          <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-3 text-xs space-y-2.5">
+            <div className="flex items-start gap-2 min-w-0">
               <FiMapPin className="text-gray-400 w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-bold text-gray-800 leading-snug">{booking.location?.address || 'Address N/A'}</span>
+              <div className="min-w-0">
+                <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Location</p>
+                <p className="font-bold text-gray-800 leading-snug">{booking.location?.address || 'Address N/A'}</p>
+              </div>
             </div>
-            <div className="flex items-start gap-2 pt-2 border-t border-gray-200/60">
-              <FiClock className="text-gray-400 w-4 h-4 shrink-0 mt-0.5" />
-              <span className="font-bold text-gray-800">{booking.timeSlot?.date} at {booking.timeSlot?.time}</span>
+            <div className="flex items-start justify-between gap-2 pt-2 border-t border-gray-200/60">
+              <div className="flex items-start gap-2 min-w-0">
+                <FiClock className="text-gray-400 w-4 h-4 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Preferred Time</p>
+                  <p className="font-bold text-gray-800">{timeDisplay}</p>
+                </div>
+              </div>
+              {booking.bookingType === 'instant' && (
+                <span className="shrink-0 flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-100">
+                  <FiCheck className="w-3 h-3" /> Flexible
+                </span>
+              )}
             </div>
           </div>
         )}
+
+        <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-100 rounded-2xl p-3 mb-4">
+          <span className="w-7 h-7 rounded-full bg-blue-100 flex items-center justify-center shrink-0">
+            <FiShield className="w-3.5 h-3.5 text-blue-600" />
+          </span>
+          <div>
+            <p className="text-[11px] font-black text-blue-800 leading-none">Safe. Verified. Trusted.</p>
+            <p className="text-[10px] font-medium text-blue-500 mt-1 leading-snug">Your safety and satisfaction are our top priority.</p>
+          </div>
+        </div>
 
         <div className="flex gap-2">
           <button
             disabled={!!loadingAction}
             onClick={() => handleAction(onReject, 'reject')}
-            className="flex-1 py-3.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-500 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
+            className="flex-1 py-3.5 rounded-xl bg-white hover:bg-red-50 border-2 border-red-200 text-red-500 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
-            {loadingAction === 'reject' ? '...' : 'Decline'}
+            {loadingAction === 'reject' ? '...' : (<><FiX className="w-3.5 h-3.5" /> Decline</>)}
           </button>
-          
+
           {!isProduct && onAssign && (
             <button
               disabled={!!loadingAction}
@@ -340,9 +404,14 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           <button
             disabled={!!loadingAction}
             onClick={() => handleAction(onAccept, 'accept')}
-            className={`py-3.5 rounded-xl text-white font-black text-[10px] uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${isProduct ? 'flex-[2] bg-purple-600 shadow-purple-200' : 'flex-1 bg-gray-900 shadow-gray-200'}`}
+            className={`py-3.5 rounded-xl text-white font-black text-[10px] uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${isProduct ? 'flex-[2] bg-purple-600 shadow-purple-200' : 'flex-1 bg-slate-900 shadow-slate-300'}`}
           >
-            {loadingAction === 'accept' ? 'Processing...' : (isProduct ? 'Send Quote' : 'Accept')}
+            {loadingAction === 'accept' ? 'Processing...' : (
+              <>
+                <FiCheck className="w-3.5 h-3.5" />
+                {isProduct ? 'Send Quote' : 'Accept Order'}
+              </>
+            )}
           </button>
         </div>
       </div>

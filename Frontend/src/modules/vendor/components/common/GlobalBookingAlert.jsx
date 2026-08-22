@@ -5,8 +5,52 @@ import { BookingAlertModal } from '../bookings';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
 import { getWorkers } from '../../services/workerService';
 import { playAlertRing, stopAlertRing } from '../../../../utils/notificationSound';
-import { FiMapPin, FiClock } from 'react-icons/fi';
+import { FiMapPin, FiClock, FiCreditCard } from 'react-icons/fi';
 import useAppNotifications from '../../../../hooks/useAppNotifications';
+
+// A plain toast.error(message) for the wallet-balance-too-low case rendered as a wall of red
+// text with no visual hierarchy — the amount needed and the "what to do next" action were both
+// buried in one sentence. This renders the same info (amount, credits, why) with an icon, clear
+// hierarchy, and a direct "Recharge Now" action instead.
+const showWalletRechargeToast = (errData, navigate) => {
+  toast.custom(
+    (t) => (
+      <div
+        className={`max-w-sm w-full bg-white shadow-xl rounded-2xl pointer-events-auto border border-amber-100 overflow-hidden transition-all ${t.visible ? 'animate-in fade-in slide-in-from-top-2' : 'opacity-0'}`}
+      >
+        <div className="flex items-start gap-3 p-4">
+          <div className="shrink-0 w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center">
+            <FiCreditCard className="w-5 h-5 text-amber-600" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-gray-900">Low Wallet Balance</p>
+            <p className="text-xs text-gray-500 mt-0.5 leading-snug">
+              This category needs at least <span className="font-bold text-gray-700">₹{errData.requiredAmount}</span> ({errData.requiredCredits} credits) in your wallet to accept bookings.
+            </p>
+            <div className="flex items-center gap-2 mt-3">
+              <button
+                onClick={() => {
+                  toast.dismiss(t.id);
+                  navigate('/vendor/wallet/credit-purchase');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-colors"
+              >
+                Recharge Now
+              </button>
+              <button
+                onClick={() => toast.dismiss(t.id)}
+                className="px-3 py-1.5 rounded-lg text-gray-500 hover:bg-gray-50 text-xs font-semibold transition-colors"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ),
+    { duration: 8000 }
+  );
+};
 
 export default function GlobalBookingAlert() {
   const [activeAlertBookings, setActiveAlertBookings] = useState([]);
@@ -301,7 +345,11 @@ export default function GlobalBookingAlert() {
               window.dispatchEvent(new Event('vendorJobsUpdated'));
               window.dispatchEvent(new Event('vendorStatsUpdated'));
             } catch (e) {
-              toast.error(e.response?.data?.message || 'Failed to claim job');
+              if (e.response?.data?.code === 'WALLET_RECHARGE_REQUIRED') {
+                showWalletRechargeToast(e.response.data, navigate);
+              } else {
+                toast.error(e.response?.data?.message || 'Failed to claim job');
+              }
             }
           }}
           // Undefined (not just a no-op) when the vendor has nobody to assign to — BookingAlertModal
@@ -325,7 +373,11 @@ export default function GlobalBookingAlert() {
               toast.success('Job claimed! Redirecting to assign...');
               navigate(`/vendor/booking/${id}/assign-worker`);
             } catch (e) {
-              toast.error(e.response?.data?.message || 'Failed to claim job');
+              if (e.response?.data?.code === 'WALLET_RECHARGE_REQUIRED') {
+                showWalletRechargeToast(e.response.data, navigate);
+              } else {
+                toast.error(e.response?.data?.message || 'Failed to claim job');
+              }
             }
           }}
           onReject={async (id) => {
@@ -345,9 +397,6 @@ export default function GlobalBookingAlert() {
               toast.success('Booking application rejected');
               window.dispatchEvent(new Event('vendorJobsUpdated'));
             }
-          }}
-          onMinimize={() => {
-            setActiveAlertBookings([]); // simply minimizes current visible ones. We can fetch them later from pending.
           }}
         />
       )}

@@ -91,6 +91,9 @@ const BookingTimeline = () => {
           'visited': 5,
           'in_progress': 5,
           'work_done': 7,
+          'work_done_submitted': 6,
+          'payment_collected': 7,
+          'worker_paid': 8,
           'completed': 8,
         };
 
@@ -386,7 +389,7 @@ const BookingTimeline = () => {
           return currentStage === 5 ? () => setIsWorkDoneModalOpen(true) : null;
         }
         // For worker job, just mark it done directly (the 'simple' way)
-        return (booking?.assignedTo && currentStage >= 3 && booking?.status !== 'work_done' && booking?.status !== 'completed')
+        return (booking?.assignedTo && currentStage >= 3 && !['work_done', 'work_done_submitted', 'completed'].includes(booking?.status))
           ? handleWorkDone
           : null;
       })(),

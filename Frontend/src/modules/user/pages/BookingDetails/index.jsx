@@ -619,8 +619,13 @@ const BookingDetails = () => {
         setShowRatingModal(false);
         // getById is stale-while-revalidate — without invalidating first, a still-fresh cache
         // entry (up to 15s old) makes loadBooking() hand back the pre-review booking, so the
-        // "Write a Review" button kept showing until the cache happened to expire.
+        // "Write a Review" button kept showing until the cache happened to expire. The bookings
+        // LIST (My Bookings) has its own separate SWR cache keyed 'user:bookings:...' — this
+        // only ever invalidated the single-booking key, so going back to My Bookings right after
+        // reviewing still showed the stale pre-review row (and its own "Write a review" link)
+        // for up to 15-30s until that cache separately expired.
         apiCache.invalidate(`user:booking:${id}`);
+        apiCache.invalidatePrefix('user:bookings:');
         loadBooking();
       } else {
         toast.error(response.message || 'Failed to submit review');
@@ -630,6 +635,7 @@ const BookingDetails = () => {
         toast.success('Your feedback was already recorded!');
         setShowRatingModal(false);
         apiCache.invalidate(`user:booking:${id}`);
+        apiCache.invalidatePrefix('user:bookings:');
         loadBooking();
       } else {
         toast.error('Failed to submit review');
@@ -760,7 +766,12 @@ const BookingDetails = () => {
   // Final Total
   const hasBill = !!bill;
   const finalTotal = bill?.grandTotal || (booking.finalAmount || booking.totalAmount || 0);
-  const isAddonPending = (booking.finalAmount || 0) > (booking.totalAmount || 0) && services.length > 0;
+  // finalAmount stays permanently higher than totalAmount once an add-on is billed — that alone
+  // can't signal "still owed", or this banner/button never goes away even after the add-on is
+  // paid. status only reaches 'completed' once the vendor has actually collected the (add-on
+  // inclusive) final amount — cash or online — so it's the reliable "already settled" signal.
+  const isAddonPending = (booking.finalAmount || 0) > (booking.totalAmount || 0) && services.length > 0
+    && !['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
 
   // Resolved once so the guard and the .toFixed() call below cannot drift apart.
   const partnerRating =

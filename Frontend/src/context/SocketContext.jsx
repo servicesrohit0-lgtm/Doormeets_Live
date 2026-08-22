@@ -410,9 +410,6 @@ export const SocketProvider = ({ children }) => {
           localStorage.setItem('vendorStats', JSON.stringify(stats));
         }
 
-        // Show toast warning
-        toast.error(data.message || 'Booking has been cancelled by the customer.', { icon: '🚫' });
-
         // Dispatch specific remove event for instant UI update
         window.dispatchEvent(new CustomEvent('removeVendorBooking', { detail: { id: bookingId } }));
         window.dispatchEvent(new Event('vendorJobsUpdated'));

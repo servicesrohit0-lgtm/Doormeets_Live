@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders } from 'react-icons/fi';
-import { MdStar } from 'react-icons/md';
+import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders, FiGift } from 'react-icons/fi';
+import { MdStar, MdAccountBalanceWallet } from 'react-icons/md';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
 import AddressSelectionModal from './components/AddressSelectionModal';
@@ -178,6 +178,25 @@ const Checkout = () => {
 
       const quantity = firstItem?.serviceCount || 1;
 
+      // Multi-category checkout: one group per category, each with its OWN subtotal and service
+      // ids — so a service/category-scoped promo is matched, and its discount computed, against
+      // just that one category rather than the combined cart total (e.g. 15% off a ₹881
+      // Electrician booking must never be computed as 15% of ₹881+₹178 just because a Carpenter
+      // booking is also in this checkout). Single-category checkout (or a plan) never builds
+      // this, so that request/response shape is completely unchanged.
+      const categoryGroups = isGroupMode
+        ? categorySummaries.map((group) => ({
+            categoryTitle: group.categoryTitle,
+            basePrice: group.subtotal,
+            serviceIds: group.items
+              .map((item) => (typeof item?.serviceId === 'object'
+                ? item.serviceId._id || item.serviceId.id
+                : item?.serviceId || item?._id))
+              .filter(Boolean),
+            quantity: group.items.reduce((sum, item) => sum + (item.serviceCount || 1), 0)
+          }))
+        : undefined;
+
       // 1. Try standard Promo Code validation
       try {
         const response = await promoService.applyPromo(
@@ -186,7 +205,8 @@ const Checkout = () => {
           itemTotal,
           quantity,
           { lat: addressDetails?.lat, lng: addressDetails?.lng },
-          serviceIds
+          serviceIds,
+          categoryGroups
         );
 
         if (response.success) {
@@ -2581,22 +2601,22 @@ const Checkout = () => {
           )}
         </div>
 
-        {/* Wallet Balance Panel */}
-        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex flex-col gap-3">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-base shrink-0">
-                  👛
-                </span>
-                <div>
-                  <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>User Wallet Balance</h3>
-                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                    Available: ₹{walletBalance}
-                  </p>
+        {/* Wallet Balance Panel — hidden entirely when the user has no wallet balance to use */}
+        {walletBalance > 0 && (
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md shrink-0">
+                    <MdAccountBalanceWallet className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>User Wallet Balance</h3>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Available: ₹{walletBalance}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              {walletBalance > 0 ? (
                 <input
                   type="checkbox"
                   checked={useWallet}
@@ -2606,102 +2626,96 @@ const Checkout = () => {
                   }}
                   className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
                 />
-              ) : (
-                <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Balance</span>
+              </div>
+
+              {useWallet && (
+                <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
+                  Max Allowed: ₹{maxWalletRedeemable}
+                </span>
               )}
-            </div>
 
-            {useWallet && walletBalance > 0 && (
-              <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
-                Max Allowed: ₹{maxWalletRedeemable}
-              </span>
-            )}
-
-            {useWallet && walletBalance > 0 && (
-              <div className="space-y-2 mt-1">
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max={maxWalletRedeemable}
-                      step="any"
-                      placeholder="Enter amount to redeem"
-                      value={walletInputVal}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === '') {
-                          setWalletInputVal('');
-                          return;
-                        }
-                        const num = parseFloat(val);
-                        if (num > maxWalletRedeemable) {
-                          setWalletInputVal(maxWalletRedeemable.toString());
-                          toast.error(`Maximum allowable wallet usage is ₹${maxWalletRedeemable}`);
-                        } else if (num < 0) {
-                          setWalletInputVal('0');
-                        } else {
-                          setWalletInputVal(val);
-                        }
-                      }}
-                      className="w-full pl-7 pr-12 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
-                      style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setWalletInputVal(maxWalletRedeemable.toString())}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-lg transition-all"
-                    >
-                      MAX
-                    </button>
+              {useWallet && (
+                <div className="space-y-2 mt-1">
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={maxWalletRedeemable}
+                        step="any"
+                        placeholder="Enter amount to redeem"
+                        value={walletInputVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            setWalletInputVal('');
+                            return;
+                          }
+                          const num = parseFloat(val);
+                          if (num > maxWalletRedeemable) {
+                            setWalletInputVal(maxWalletRedeemable.toString());
+                            toast.error(`Maximum allowable wallet usage is ₹${maxWalletRedeemable}`);
+                          } else if (num < 0) {
+                            setWalletInputVal('0');
+                          } else {
+                            setWalletInputVal(val);
+                          }
+                        }}
+                        className="w-full pl-7 pr-12 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
+                        style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setWalletInputVal(maxWalletRedeemable.toString())}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-lg transition-all"
+                      >
+                        MAX
+                      </button>
+                    </div>
                   </div>
-                </div>
-                {walletDiscount > 0 && (
-                  <p className="text-xs text-green-600 font-bold pl-1 flex items-center gap-1">
-                    <span>✓</span> Deducted from wallet: -₹{walletDiscount}
-                  </p>
-                )}
-                {walletBalance > 0 && (
+                  {walletDiscount > 0 && (
+                    <p className="text-xs text-green-600 font-bold pl-1 flex items-center gap-1">
+                      <span>✓</span> Deducted from wallet: -₹{walletDiscount}
+                    </p>
+                  )}
                   <p className="text-[10px] text-slate-400 pl-1">
                     (Max {maxWalletUsagePercentage}% usage per booking: ₹{walletLimit} max)
                   </p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Loyalty Points Panel */}
-        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-base shrink-0">
-                🎁
-              </span>
-              <div>
-                <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Loyalty Points</h3>
-                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Balance: {loyaltyPoints} points (1 Point = ₹{loyaltyRedemptionRate})</p>
-              </div>
+                </div>
+              )}
             </div>
-            {loyaltyPoints > 0 ? (
+          </div>
+        )}
+
+        {/* Loyalty Points Panel — hidden entirely when the user has no points to use */}
+        {loyaltyPoints > 0 && (
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 bg-amber-50 text-amber-500 rounded-md shrink-0">
+                  <FiGift className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Loyalty Points</h3>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Balance: {loyaltyPoints} points (1 Point = ₹{loyaltyRedemptionRate})</p>
+                </div>
+              </div>
               <input
                 type="checkbox"
                 checked={useLoyaltyPoints}
                 onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
                 className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
               />
-            ) : (
-              <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Points</span>
+            </div>
+            {useLoyaltyPoints && maxLoyaltyRedeemable > 0 && (
+              <div className="mt-2.5 pt-2.5 border-t border-dashed flex justify-between text-xs text-green-600 font-medium" style={{ borderColor: 'var(--border)' }}>
+                <span>Points to redeem:</span>
+                <span>-{maxLoyaltyRedeemable} points (Saved ₹{maxLoyaltyRedeemable * loyaltyRedemptionRate})</span>
+              </div>
             )}
           </div>
-          {useLoyaltyPoints && maxLoyaltyRedeemable > 0 && (
-            <div className="mt-2.5 pt-2.5 border-t border-dashed flex justify-between text-xs text-green-600 font-medium" style={{ borderColor: 'var(--border)' }}>
-              <span>Points to redeem:</span>
-              <span>-{maxLoyaltyRedeemable} points (Saved ₹{maxLoyaltyRedeemable * loyaltyRedemptionRate})</span>
-            </div>
-          )}
-        </div>
+        )}
 
         {/* Payment Method is no longer chosen here — it's now a popup (PaymentMethodModal)
             shown right when the customer taps the main CTA button, just before vendor search
@@ -2811,22 +2825,39 @@ const Checkout = () => {
 
           <div className="space-y-3">
             {/* One row per category — tap to see that category's Item Total / Instant /
-                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. */}
-            {categorySummaries.map((cat) => (
-              <button
-                key={cat.categoryTitle}
-                type="button"
-                onClick={() => setActiveCategoryBreakdown(cat)}
-                className="w-full flex justify-between items-center group"
-              >
-                <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
-                  {cat.categoryTitle}
-                </span>
-                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  ₹{cat.subtotal.toLocaleString('en-IN')}
-                </span>
-              </button>
-            ))}
+                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. In a
+                multi-category checkout, a service/category-scoped promo is attributed directly
+                under the ONE category it discounts (appliedPromo.categoryTitle, set only when
+                the applyPromo response came back from the categoryGroups path) — never shown as
+                a blanket reduction of every category. */}
+            {categorySummaries.map((cat) => {
+              const isPromoCategory = appliedPromo && appliedPromo.categoryTitle === cat.categoryTitle;
+              return (
+                <div key={cat.categoryTitle}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryBreakdown(cat)}
+                    className="w-full flex justify-between items-center group"
+                  >
+                    <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
+                      {cat.categoryTitle}
+                    </span>
+                    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                      ₹{cat.subtotal.toLocaleString('en-IN')}
+                    </span>
+                  </button>
+                  {isPromoCategory && (
+                    <div className="flex justify-between items-center pl-3 mt-1">
+                      <span className="text-xs font-medium text-indigo-600 flex items-center gap-1">
+                        <span className="bg-indigo-50 text-indigo-600 text-[9px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                        applied on this category
+                      </span>
+                      <span className="text-xs font-bold text-indigo-600">-₹{appliedPromo.discountAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {/* Discount Line */}
             {savings > 0 && (
@@ -2836,11 +2867,16 @@ const Checkout = () => {
               </div>
             )}
 
-            {/* Promo Discount Line */}
+            {/* Promo Discount Line — the single-category total already shown above the fold, so
+                this stays as the one line that reduces Total Payable. In group mode it's already
+                attributed to its category right above; here it's just the number, not repeated
+                with the code badge again to avoid duplicating the same information twice. */}
             {appliedPromo && (
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-indigo-600 flex items-center gap-1">
-                  <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                  {!appliedPromo.categoryTitle && (
+                    <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                  )}
                   Promo Discount
                 </span>
                 <span className="text-sm font-bold text-indigo-600">-₹{appliedPromo.discountAmount.toLocaleString('en-IN')}</span>
@@ -3271,6 +3307,20 @@ const Checkout = () => {
         onClose={() => setActiveCategoryBreakdown(null)}
         categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
         subtotal={activeCategoryBreakdown?.subtotal || 0}
+        // If a promo/coupon discount is attributed to THIS exact category (appliedPromo.categoryTitle
+        // only gets set when the server actually resolved the code against this category — see
+        // applyPromo's categoryGroups path), show it as its own line rather than silently folding
+        // it into subtotal, so it's visible here the same way it already is in Payment Summary.
+        discountAmount={
+          appliedPromo && appliedPromo.categoryTitle === activeCategoryBreakdown?.categoryTitle
+            ? appliedPromo.discountAmount
+            : 0
+        }
+        discountCode={
+          appliedPromo && appliedPromo.categoryTitle === activeCategoryBreakdown?.categoryTitle
+            ? appliedPromo.code
+            : ''
+        }
         instantFee={instantFeePerCategory}
         gstPercentage={gstPercentage}
         commissionPercentage={commissionPercentage}
@@ -3281,6 +3331,9 @@ const Checkout = () => {
         isOpen={showCouponsModal}
         onClose={() => setShowCouponsModal(false)}
         applying={promoLoading}
+        // Only a real promo code (never a gift voucher, which this modal doesn't list at all)
+        // shows as "Applied" here.
+        appliedCode={appliedPromo?.source === 'promo' ? appliedPromo.code : null}
         onApply={(code) => {
           handleApplyPromo(code);
           setShowCouponsModal(false);

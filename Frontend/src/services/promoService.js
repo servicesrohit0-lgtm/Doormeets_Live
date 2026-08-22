@@ -8,7 +8,13 @@ export const promoService = {
   // matched against server-side — passing only the first item's id let a promo targeting the
   // 2nd+ different service in the cart be wrongly rejected. `serviceId` (singular) is kept for
   // any other caller and as the server's legacy fallback.
-  applyPromo: async (code, serviceId, basePrice, quantity, coords, serviceIds) => {
+  //
+  // `categoryGroups` (only sent by a multi-category checkout — one booking per category) is an
+  // array of `{ categoryTitle, basePrice, serviceIds, quantity }`, one entry per category. When
+  // present, the server tries the promo against each category's OWN amount (never the combined
+  // cart total) and returns which one it matched — this is what makes the discount preview equal
+  // exactly what the real per-category booking will charge.
+  applyPromo: async (code, serviceId, basePrice, quantity, coords, serviceIds, categoryGroups) => {
     try {
       const response = await api.post('/public/promos/apply', {
         code,
@@ -17,7 +23,8 @@ export const promoService = {
         basePrice,
         quantity,
         lat: typeof coords?.lat === 'number' ? coords.lat : undefined,
-        lng: typeof coords?.lng === 'number' ? coords.lng : undefined
+        lng: typeof coords?.lng === 'number' ? coords.lng : undefined,
+        categoryGroups
       });
       return response.data;
     } catch (error) {

@@ -21,7 +21,14 @@ const CategoryBillBreakdownModal = ({
   subtotal = 0,
   instantFee = 0,
   gstPercentage = 18,
-  commissionPercentage = 20
+  commissionPercentage = 20,
+  // A promo/coupon discount attributed to THIS category (Checkout only passes this when
+  // appliedPromo.categoryTitle matches, i.e. the coupon was actually resolved against this
+  // category — never a blanket cart-wide guess). Kept as its own line rather than baked into
+  // `subtotal` so the item/tax split above stays the real pre-discount figures, and the discount
+  // is visible here exactly like it already is in the main Payment Summary.
+  discountAmount = 0,
+  discountCode = ''
 }) => {
   const [isClosing, setIsClosing] = useState(false);
 
@@ -58,7 +65,7 @@ const CategoryBillBreakdownModal = ({
   const platformFee = taxableBase * ((commissionPercentage || 0) / 100);
   const itemTotal = round2(subtotal - govtTax - platformFee);
   const otherTaxes = round2(subtotal - itemTotal);
-  const total = round2(itemTotal + otherTaxes + instantFee);
+  const total = round2(itemTotal + otherTaxes + instantFee - (discountAmount || 0));
 
   return (
     <>
@@ -98,6 +105,17 @@ const CategoryBillBreakdownModal = ({
               <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Other taxes</span>
               <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>₹{otherTaxes.toLocaleString('en-IN')}</span>
             </div>
+            {discountAmount > 0 && (
+              <div className="flex justify-between items-center">
+                <span className="text-sm font-medium text-indigo-600 flex items-center gap-1">
+                  {discountCode && (
+                    <span className="bg-indigo-50 text-indigo-600 text-[9px] font-black px-1.5 py-0.5 rounded uppercase">{discountCode}</span>
+                  )}
+                  Coupon Discount
+                </span>
+                <span className="text-sm font-bold text-indigo-600">-₹{discountAmount.toLocaleString('en-IN')}</span>
+              </div>
+            )}
             <div className="border-t pt-3 mt-1 flex justify-between items-center" style={{ borderColor: 'var(--border)' }}>
               <span className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Total</span>
               <span className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>₹{total.toLocaleString('en-IN')}</span>

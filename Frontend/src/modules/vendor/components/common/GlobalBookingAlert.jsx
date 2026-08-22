@@ -394,7 +394,6 @@ export default function GlobalBookingAlert() {
               window.dispatchEvent(new CustomEvent('removeVendorBooking', { detail: { id } }));
               setActiveAlertBookings(prev => prev.filter(b => String(b.id || b._id) !== String(id)));
 
-              toast.success('Booking application rejected');
               window.dispatchEvent(new Event('vendorJobsUpdated'));
             }
           }}

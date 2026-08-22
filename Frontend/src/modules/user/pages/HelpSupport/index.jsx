@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft, FiSearch, FiMessageCircle, FiMail, FiPhone,
   FiChevronRight, FiHelpCircle, FiBook, FiAlertCircle,
-  FiCheckCircle, FiClock, FiSend
+  FiCheckCircle, FiClock, FiSend, FiCreditCard, FiUser,
+  FiShield, FiTool, FiPackage, FiSettings
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
@@ -11,11 +12,19 @@ import { configService } from '../../../../services/configService';
 
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 
+// Maps the icon name an admin picks in the Help Category manager back to the actual
+// react-icons/fi component — the backend only ever stores the string.
+const HELP_CATEGORY_ICONS = {
+  FiBook, FiClock, FiAlertCircle, FiHelpCircle, FiCreditCard,
+  FiUser, FiShield, FiTool, FiPackage, FiSettings
+};
+
 const HelpSupport = () => {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [showContactForm, setShowContactForm] = useState(false);
+  const [categories, setCategories] = useState([]);
   const [supportInfo, setSupportInfo] = useState({
     email: 'support@doormeets.com',
     phone: '',
@@ -51,6 +60,25 @@ const HelpSupport = () => {
     fetchSettings();
   }, []);
 
+  useEffect(() => {
+    const fetchHelpCategories = async () => {
+      try {
+        const res = await api.get('/public/help-categories');
+        const list = res.data?.categories || [];
+        setCategories(list.map(cat => ({
+          id: cat._id,
+          title: cat.title,
+          icon: HELP_CATEGORY_ICONS[cat.icon] || FiHelpCircle,
+          color: cat.color || '#3B82F6',
+          questions: cat.questions || []
+        })));
+      } catch (error) {
+        console.error('Failed to fetch help categories:', error);
+      }
+    };
+    fetchHelpCategories();
+  }, []);
+
   // Lock body & root scroll when modal is active
   useEffect(() => {
     if (showContactForm) {
@@ -71,70 +99,6 @@ const HelpSupport = () => {
       document.documentElement.style.height = '';
     };
   }, [showContactForm]);
-
-  // FAQ Categories
-  const categories = [
-    {
-      id: 'booking',
-      title: 'Booking & Services',
-      icon: FiBook,
-      color: '#3B82F6',
-      questions: [
-        {
-          q: 'How do I book a service?',
-          a: 'Navigate to the home page, select your desired service category, choose a service provider, select time slot, and confirm booking.'
-        },
-        {
-          q: 'Can I cancel or reschedule my booking?',
-          a: 'Yes, you can cancel or reschedule your booking from the My Bookings page up to 2 hours before the scheduled time.'
-        },
-        {
-          q: 'What payment methods are accepted?',
-          a: 'We accept all major payment methods including UPI, Credit/Debit cards, Net Banking, and Wallets.'
-        },
-      ]
-    },
-    {
-      id: 'payment',
-      title: 'Payments & Wallet',
-      icon: FiClock,
-      color: '#10B981',
-      questions: [
-        {
-          q: 'How do I add money to my wallet?',
-          a: 'Go to Wallet page, click on "Add Money", enter amount, and complete the payment using your preferred method.'
-        },
-        {
-          q: 'Is my payment information secure?',
-          a: 'Yes, we use industry-standard encryption and never store your complete card details on our servers.'
-        },
-        {
-          q: 'How long does refund take?',
-          a: 'Refunds are processed within 5-7 business days and will be credited to your original payment method or wallet.'
-        },
-      ]
-    },
-    {
-      id: 'account',
-      title: 'Account & Profile',
-      icon: FiAlertCircle,
-      color: '#F59E0B',
-      questions: [
-        {
-          q: 'How do I update my profile?',
-          a: 'Go to Account page, tap on the edit icon next to your name, update your details, and save changes.'
-        },
-        {
-          q: 'How do I change my phone number?',
-          a: 'Phone number can be changed from Settings > Update Phone Number. OTP verification will be required.'
-        },
-        {
-          q: 'Can I delete my account?',
-          a: 'Yes, you can request account deletion from Settings > Account Management > Delete Account.'
-        },
-      ]
-    },
-  ];
 
   // Quick actions
   const quickActions = [

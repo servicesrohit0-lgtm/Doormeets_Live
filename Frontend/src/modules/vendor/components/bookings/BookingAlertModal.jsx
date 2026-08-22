@@ -7,6 +7,7 @@ import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../..
 const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTimeMins = 1 }) => {
   const [isWaiting, setIsWaiting] = useState(false);
   const [loadingAction, setLoadingAction] = useState(null);
+  const [showRejectConfirm, setShowRejectConfirm] = useState(false);
 
   // Calculate initial time
   const calculateInitialRemaining = () => {
@@ -380,7 +381,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         <div className="flex gap-2">
           <button
             disabled={!!loadingAction}
-            onClick={() => handleAction(onReject, 'reject')}
+            onClick={() => setShowRejectConfirm(true)}
             className="flex-1 py-3.5 rounded-xl bg-white hover:bg-red-50 border-2 border-red-200 text-red-500 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             {loadingAction === 'reject' ? '...' : (<><FiX className="w-3.5 h-3.5" /> Decline</>)}
@@ -415,6 +416,35 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           </button>
         </div>
       </div>
+
+      {/* Decline Confirmation Overlay */}
+      {showRejectConfirm && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/95 backdrop-blur-sm rounded-[2rem] px-6 py-8">
+          <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center mb-4">
+            <FiX className="w-7 h-7 text-red-500" />
+          </div>
+          <h3 className="text-lg font-black text-gray-900 mb-1.5 text-center">Decline this order?</h3>
+          <p className="text-xs text-gray-500 text-center mb-6 leading-relaxed">
+            This job will be offered to another professional. You won't be able to undo this.
+          </p>
+          <div className="w-full space-y-2.5">
+            <button
+              disabled={!!loadingAction}
+              onClick={() => { setShowRejectConfirm(false); handleAction(onReject, 'reject'); }}
+              className="w-full py-3 bg-red-500 text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all active:scale-95 disabled:opacity-60"
+            >
+              {loadingAction === 'reject' ? 'Declining...' : 'Yes, Decline'}
+            </button>
+            <button
+              disabled={!!loadingAction}
+              onClick={() => setShowRejectConfirm(false)}
+              className="w-full py-3 bg-gray-50 text-gray-700 rounded-xl font-bold text-xs uppercase tracking-widest transition-all active:scale-95"
+            >
+              Keep Order
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

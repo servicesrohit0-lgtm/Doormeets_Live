@@ -9,6 +9,7 @@ import AddressSelectionModal from './components/AddressSelectionModal';
 import TimeSlotModal from './components/TimeSlotModal';
 import CategoryBillBreakdownModal from './components/CategoryBillBreakdownModal';
 import CouponsListModal from './components/CouponsListModal';
+import PaymentMethodModal from './components/PaymentMethodModal';
 import VendorSearchModal from './components/VendorSearchModal';
 import api from '../../../../services/api';
 import { bookingService } from '../../../../services/bookingService';
@@ -66,6 +67,7 @@ const Checkout = () => {
   const [showTimeSlotModal, setShowTimeSlotModal] = useState(false);
   const [activeCategoryBreakdown, setActiveCategoryBreakdown] = useState(null); // the category summary object, or null when closed
   const [showCouponsModal, setShowCouponsModal] = useState(false);
+  const [showPaymentMethodModal, setShowPaymentMethodModal] = useState(false);
   const [address, setAddress] = useState('');
   const [houseNumber, setHouseNumber] = useState('');
   const [addressDetails, setAddressDetails] = useState(null);
@@ -129,6 +131,7 @@ const Checkout = () => {
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
   const [loyaltyRedemptionRate, setLoyaltyRedemptionRate] = useState(1);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [useWallet, setUseWallet] = useState(false);
   const [walletInputVal, setWalletInputVal] = useState('');
   const [maxWalletUsagePercentage, setMaxWalletUsagePercentage] = useState(30);
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
@@ -934,6 +937,20 @@ const Checkout = () => {
       socket.disconnect();
     };
   }, [currentStep, bookingRequest, groupBookings]);
+
+  // Gates the main CTA before it ever reaches handleSearchVendors (left completely untouched
+  // below — "searching mein kuch disturb nahi karna"). Two things must happen first, in order:
+  // 1) a scheduled booking needs a date/time — this used to just show an error toast instead of
+  //    actually opening the picker, so tapping "Select Date & Time Slot" appeared to do nothing;
+  // 2) the payment method (Online / Pay At Home), now chosen via a popup right before the search
+  //    starts instead of an always-visible inline section on the page.
+  const handleMainCTAClick = () => {
+    if (bookingType === 'scheduled' && (!selectedDate || !selectedTime)) {
+      setShowTimeSlotModal(true);
+      return;
+    }
+    setShowPaymentMethodModal(true);
+  };
 
   // Search for nearby vendors
   const handleSearchVendors = async () => {
@@ -1879,7 +1896,7 @@ const Checkout = () => {
   const walletLimit = parseFloat((netAfterLoyalty * (maxWalletUsagePercentage / 100)).toFixed(2));
   const maxWalletRedeemable = Math.min(walletBalance, walletLimit);
   const parsedWalletInput = parseFloat(walletInputVal) || 0;
-  const walletDiscount = Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable));
+  const walletDiscount = useWallet ? Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable)) : 0;
   
   const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount);
 
@@ -2539,39 +2556,17 @@ const Checkout = () => {
               </button>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    placeholder="Enter coupon code (e.g. FLAT50)"
-                    value={promoCode}
-                    onChange={(e) => {
-                      setPromoCode(e.target.value.toUpperCase());
-                      setPromoError('');
-                    }}
-                    disabled={promoLoading}
-                    className="w-full px-3.5 py-2.5 border rounded-md text-sm font-semibold placeholder:text-gray-400 focus:outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all uppercase"
-                    style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleApplyPromo()}
-                  disabled={promoLoading || !promoCode.trim()}
-                  className="px-5 py-2.5 disabled:opacity-50 text-white rounded-md text-sm font-bold transition-all shrink-0 active:scale-95"
-                  style={{ backgroundColor: 'var(--primary)' }}
-                >
-                  {promoLoading ? 'Applying...' : 'Apply'}
-                </button>
-              </div>
+            <>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Tap "View all" to pick an offer and apply it.
+              </p>
               {promoError && (
-                <p className="text-xs font-bold text-red-600 flex items-center gap-1 mt-1 pl-1">
+                <p className="text-xs font-bold text-red-600 flex items-center gap-1 mt-2">
                   <FiInfo className="w-3.5 h-3.5 shrink-0" />
                   {promoError}
                 </p>
               )}
-            </div>
+            </>
           )}
         </div>
 
@@ -2590,14 +2585,28 @@ const Checkout = () => {
                   </p>
                 </div>
               </div>
-              {walletBalance > 0 && (
-                <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md">
-                  Max Allowed: ₹{maxWalletRedeemable}
-                </span>
+              {walletBalance > 0 ? (
+                <input
+                  type="checkbox"
+                  checked={useWallet}
+                  onChange={(e) => {
+                    setUseWallet(e.target.checked);
+                    if (!e.target.checked) setWalletInputVal('');
+                  }}
+                  className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
+                />
+              ) : (
+                <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Balance</span>
               )}
             </div>
 
-            {walletBalance > 0 ? (
+            {useWallet && walletBalance > 0 && (
+              <span className="text-[10px] text-gray-400 font-bold bg-slate-50 border px-2.5 py-1 rounded-md self-start">
+                Max Allowed: ₹{maxWalletRedeemable}
+              </span>
+            )}
+
+            {useWallet && walletBalance > 0 && (
               <div className="space-y-2 mt-1">
                 <div className="flex gap-2">
                   <div className="relative flex-1">
@@ -2648,11 +2657,6 @@ const Checkout = () => {
                   </p>
                 )}
               </div>
-            ) : (
-              <div className="flex justify-between items-center bg-slate-50 p-2.5 rounded-md border border-dashed text-xs text-slate-400 font-semibold">
-                <span>Wallet is empty</span>
-                <span className="text-[10px] font-bold uppercase bg-gray-150 px-2 py-0.5 rounded">0 Balance</span>
-              </div>
             )}
           </div>
         </div>
@@ -2670,15 +2674,12 @@ const Checkout = () => {
               </div>
             </div>
             {loyaltyPoints > 0 ? (
-              <button
-                type="button"
-                onClick={() => setUseLoyaltyPoints(prev => !prev)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${useLoyaltyPoints ? 'bg-teal-600' : 'bg-gray-200 dark:bg-zinc-700'}`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${useLoyaltyPoints ? 'translate-x-5' : 'translate-x-0'}`}
-                />
-              </button>
+              <input
+                type="checkbox"
+                checked={useLoyaltyPoints}
+                onChange={(e) => setUseLoyaltyPoints(e.target.checked)}
+                className="w-4 h-4 rounded border-gray-300 accent-indigo-600 cursor-pointer shrink-0"
+              />
             ) : (
               <span className="text-[10px] text-gray-400 font-bold uppercase bg-gray-50 border px-2 py-0.5 rounded">0 Points</span>
             )}
@@ -2691,75 +2692,9 @@ const Checkout = () => {
           )}
         </div>
 
-        {/* Payment Method Selector */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-lg">💰</span>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Payment Method</h3>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {/* Online Payment */}
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('online')}
-                className={`flex flex-col items-center gap-0.5 p-1.5 rounded-md border-2 transition-all w-full max-w-[160px] min-h-[80px] justify-center ${
-                  paymentMethod === 'online'
-                    ? 'border-red-600 bg-transparent'
-                    : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
-                }`}
-              >
-                <span className="text-base">📱</span>
-                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }}>Online Payment</span>
-                <span className="text-[8px] text-gray-400 leading-none">UPI/Card/NetBank</span>
-                {paymentMethod === 'online' && (
-                  <span className="text-[8px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
-                )}
-              </button>
-            </div>
-
-            {/* Cash on Delivery */}
-            <div className="flex justify-center">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('pay_at_home')}
-                className={`flex flex-col items-center gap-0.5 p-1.5 rounded-md border-2 transition-all w-full max-w-[160px] min-h-[80px] justify-center ${
-                  paymentMethod === 'pay_at_home'
-                    ? 'border-red-600 bg-transparent'
-                    : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
-                }`}
-              >
-                <span className="text-base">💵</span>
-                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }}>Pay At Home</span>
-                <span className="text-[8px] text-gray-400 leading-none">Pay after service</span>
-                {paymentMethod === 'pay_at_home' && (
-                  <span className="text-[8px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
-                )}
-              </button>
-            </div>
-          </div>
-          {paymentMethod === 'pay_at_home' && (
-            <div className="mt-3 bg-red-50/50 dark:bg-zinc-900/50 border border-red-100 dark:border-zinc-800 rounded-lg p-3">
-              <div className="flex items-start gap-2">
-                <span className="text-red-500 text-xs">ℹ️</span>
-                <div className="text-[11px] font-semibold text-gray-700 dark:text-gray-300 space-y-1">
-                  <p className="leading-relaxed">
-                    {finalCodAdvanceAmount > 0 ? (
-                      <span>
-                        As per booking rules, an advance payment of <strong className="text-red-600 font-extrabold">₹{finalCodAdvanceAmount}</strong> is required online to place this booking.
-                      </span>
-                    ) : (
-                      <span>No advance payment is required for Pay At Home (COD).</span>
-                    )}
-                  </p>
-                  <p className="text-[10px] text-gray-450 dark:text-gray-500 font-bold">
-                    Remaining amount payable after service: <span className="text-gray-900 dark:text-gray-150">₹{finalCodRemainingAmount}</span>
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Payment Method is no longer chosen here — it's now a popup (PaymentMethodModal)
+            shown right when the customer taps the main CTA button, just before vendor search
+            starts. See handleMainCTAClick. */}
         </div>
 
         {/* RIGHT COLUMN: Sidebar (Sticky on Desktop) */}
@@ -3037,7 +2972,7 @@ const Checkout = () => {
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?
-                (currentStep === 'payment' ? handlePayment : handleSearchVendors) :
+                (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
             className="w-full text-white py-4 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
@@ -3047,7 +2982,7 @@ const Checkout = () => {
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
-                    (selectedDate && selectedTime && houseNumber ?
+                    (selectedDate && selectedTime ?
                       'Find Vendors for Slot' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
@@ -3174,7 +3109,7 @@ const Checkout = () => {
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?
-                (currentStep === 'payment' ? handlePayment : handleSearchVendors) :
+                (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
             className="w-full text-white py-3 rounded-md text-base font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
@@ -3184,7 +3119,7 @@ const Checkout = () => {
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
-                    (selectedDate && selectedTime && houseNumber ?
+                    (selectedDate && selectedTime ?
                       'Find Vendors for Slot' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
@@ -3339,6 +3274,17 @@ const Checkout = () => {
           handleApplyPromo(code);
           setShowCouponsModal(false);
         }}
+      />
+
+      {/* Payment Method Modal — shown right before vendor search starts (see handleMainCTAClick) */}
+      <PaymentMethodModal
+        isOpen={showPaymentMethodModal}
+        onClose={() => setShowPaymentMethodModal(false)}
+        paymentMethod={paymentMethod}
+        setPaymentMethod={setPaymentMethod}
+        finalCodAdvanceAmount={finalCodAdvanceAmount}
+        finalCodRemainingAmount={finalCodRemainingAmount}
+        onConfirm={handleSearchVendors}
       />
     </div>
   );

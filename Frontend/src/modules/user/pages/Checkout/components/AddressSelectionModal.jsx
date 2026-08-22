@@ -100,7 +100,7 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
-          <div className="sticky top-0 border-b px-4 py-3 z-10 shrink-0 flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="sticky top-0 border-b px-4 py-3 z-20 shrink-0 flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <div className="flex items-center gap-3">
               <button onClick={handleClose} className="p-1 rounded-full transition-colors" style={{ color: 'var(--text-primary)' }}>
                 <FiArrowLeft className="w-5 h-5" />
@@ -112,9 +112,16 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
             </button>
           </div>
 
-          {/* Info Card - Styled with Crisp Category Card Sharpness */}
-          <div className="px-4 pt-4 shrink-0">
-            <div className="rounded-xl p-3 mb-2 border transition-all" style={{ backgroundColor: 'rgba(179, 58, 53, 0.08)', borderColor: 'rgba(179, 58, 53, 0.25)' }}>
+          {/* Unified Scrollable Body */}
+          <div
+            className="p-4 space-y-4 overflow-y-auto flex-1 pb-48"
+            style={{
+              WebkitOverflowScrolling: 'touch',
+              overscrollBehavior: 'contain'
+            }}
+          >
+            {/* Info Card - Styled with Crisp Category Card Sharpness */}
+            <div className="rounded-xl p-3 border transition-all" style={{ backgroundColor: 'rgba(179, 58, 53, 0.08)', borderColor: 'rgba(179, 58, 53, 0.25)' }}>
               <div className="flex items-start gap-3">
                 <FiMapPin className="w-5 h-5 mt-0.5 flex-shrink-0 text-[#B33A35]" />
                 <div>
@@ -125,28 +132,24 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Map Section */}
-          <div className="px-4 pb-2 shrink-0">
-            <div className="rounded-xl overflow-hidden shadow-sm border" style={{ borderColor: 'var(--border)' }}>
-              <LocationPicker
-                onLocationSelect={handleLocationSelect}
-                initialPosition={selectedLocation}
-              />
+            {/* Map Section */}
+            <div>
+              <div className="rounded-xl overflow-hidden shadow-sm border" style={{ borderColor: 'var(--border)' }}>
+                <LocationPicker
+                  onLocationSelect={handleLocationSelect}
+                  initialPosition={selectedLocation}
+                />
+              </div>
+              {mapAddress && (
+                <p className="mt-2 text-xs font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-zinc-800 p-2.5 rounded-xl border border-gray-100 dark:border-zinc-700">
+                  📍 <span className="font-bold text-gray-800 dark:text-gray-100">{mapAddress}</span>
+                </p>
+              )}
             </div>
-          </div>
 
-          {/* Address Details - Scrollable */}
-          <div
-            className="px-4 py-2 pb-8 overflow-y-auto flex-1"
-            style={{
-              WebkitOverflowScrolling: 'touch',
-              overscrollBehavior: 'contain'
-            }}
-          >
             {/* Address Search */}
-            <div className="mb-4">
+            <div>
               <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5 ml-1" style={{ color: 'var(--text-muted)' }}>
                 Pinpoint your Address
               </label>
@@ -166,6 +169,11 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
                       placeholder="Search for area, street name..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
+                      onFocus={(e) => {
+                        setTimeout(() => {
+                          e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }, 300);
+                      }}
                       className="w-full pl-9 pr-10 py-3 border rounded-xl text-sm focus:ring-1 focus:ring-primary-500 transition-all font-medium"
                       style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                     />
@@ -194,7 +202,7 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
 
             {/* Saved Addresses List */}
             {savedAddresses.length > 0 && (
-              <div className="mb-6">
+              <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest mb-2.5 ml-1" style={{ color: 'var(--text-muted)' }}>
                   Choose from Saved Addresses
                 </label>
@@ -259,7 +267,7 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
             )}
 
             {/* House/Flat Number - NEW */}
-            <div className="mb-6">
+            <div>
               <label className="block text-[10px] font-black uppercase tracking-widest mb-1.5 ml-1" style={{ color: 'var(--text-muted)' }}>
                 House / Flat / Office No. (Optional)
               </label>
@@ -270,6 +278,11 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
                   placeholder="e.g. Flat 101, Doormeets Tower"
                   value={houseNumber}
                   onChange={(e) => onHouseNumberChange(e.target.value)}
+                  onFocus={(e) => {
+                    setTimeout(() => {
+                      e.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 300);
+                  }}
                   className="w-full pl-9 pr-4 py-3 border rounded-xl text-sm focus:ring-1 focus:ring-primary-500 transition-all font-medium"
                   style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                 />
@@ -277,13 +290,15 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
             </div>
 
             {/* Save Button */}
-            <button
-              onClick={() => onSave(houseNumber, selectedLocation)}
-              disabled={!mapAddress}
-              className="w-full py-3.5 rounded-xl font-bold text-white transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-md mb-8 uppercase tracking-wider text-xs bg-[#B33A35] hover:brightness-110"
-            >
-              Verify & Save Address
-            </button>
+            <div className="pt-2">
+              <button
+                onClick={() => onSave(houseNumber, selectedLocation)}
+                disabled={!mapAddress}
+                className="w-full py-3.5 rounded-xl font-bold text-white transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-md uppercase tracking-wider text-xs bg-[#B33A35] hover:brightness-110 cursor-pointer"
+              >
+                Verify & Save Address
+              </button>
+            </div>
           </div>
         </div>
       </div>

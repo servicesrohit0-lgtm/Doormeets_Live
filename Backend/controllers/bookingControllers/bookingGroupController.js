@@ -146,13 +146,15 @@ const resolvePromoTargetIndex = async ({ promoCode, groups, userId, zoneId }) =>
   const { validateAndCalculatePromo } = require('../../utils/promoValidator');
 
   for (let i = 0; i < groups.length; i += 1) {
-    const primaryServiceId = lineServiceId(groups[i].items[0]);
-    if (!primaryServiceId) continue;
+    // Every service in THIS category's bucket, not just the first item — a service-scoped promo
+    // targeting the 2nd+ different service under one category must still match it here too.
+    const groupServiceIds = groups[i].items.map(lineServiceId).filter(Boolean);
+    if (groupServiceIds.length === 0) continue;
     try {
       await validateAndCalculatePromo({
         code: promoCode,
         basePrice: groups[i].subtotal,
-        serviceId: primaryServiceId,
+        serviceIds: groupServiceIds,
         quantity: groups[i].items.length,
         userId,
         zoneId: zoneId || null

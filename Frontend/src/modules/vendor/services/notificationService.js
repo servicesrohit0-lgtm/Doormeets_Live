@@ -1,8 +1,9 @@
 import api from '../../../services/api';
+import { apiCache } from '../../../utils/apiCache';
 
 /**
  * Notification Service
- * Handles all notification-related API calls
+ * Handles all notification-related API calls with instant caching
  */
 
 const BASE_URL = '/notifications';
@@ -13,6 +14,7 @@ const BASE_URL = '/notifications';
  * @returns {Promise<Array>} List of notifications
  */
 export const getNotifications = async (filters = {}) => {
+  const cacheKey = `vendor:notifications:${JSON.stringify(filters)}`;
   try {
     const params = new URLSearchParams();
     if (filters.isRead !== undefined) params.append('isRead', filters.isRead);
@@ -22,17 +24,27 @@ export const getNotifications = async (filters = {}) => {
     const response = await api.get(`${BASE_URL}/vendor?${params.toString()}`);
 
     if (response.data.success) {
-      return response.data.data.map(n => ({
+      const items = (response.data.data || []).map(n => ({
         ...n,
-        id: n._id,
+        id: n._id || n.id,
         read: n.isRead,
-        time: new Date(n.createdAt).toLocaleString()
+        time: n.createdAt ? new Date(n.createdAt).toLocaleString() : ''
       }));
+      apiCache.set(cacheKey, items, 60);
+      try {
+        localStorage.setItem('vendor_cached_notifications', JSON.stringify(items));
+      } catch {}
+      return items;
     }
     return [];
   } catch (error) {
     console.error('Error fetching notifications:', error);
-    // Fallback to empty array to prevents app crash
+    const stale = apiCache.getStale(cacheKey);
+    if (stale && Array.isArray(stale) && stale.length > 0) return stale;
+    try {
+      const local = localStorage.getItem('vendor_cached_notifications');
+      if (local) return JSON.parse(local);
+    } catch {}
     return [];
   }
 };
@@ -45,13 +57,14 @@ export const getNotifications = async (filters = {}) => {
 export const markAsRead = async (notificationId) => {
   try {
     const response = await api.put(`${BASE_URL}/${notificationId}/read`);
+    apiCache.invalidatePrefix('vendor:notifications');
     if (response.data.success) {
       const n = response.data.data;
       return {
         ...n,
-        id: n._id,
+        id: n._id || n.id,
         read: n.isRead,
-        time: new Date(n.createdAt).toLocaleString()
+        time: n.createdAt ? new Date(n.createdAt).toLocaleString() : ''
       };
     }
     return null;
@@ -68,6 +81,7 @@ export const markAsRead = async (notificationId) => {
 export const markAllAsRead = async () => {
   try {
     const response = await api.put(`${BASE_URL}/read-all`);
+    apiCache.invalidatePrefix('vendor:notifications');
     return response.data.success;
   } catch (error) {
     console.error('Error marking all notifications as read:', error);
@@ -83,6 +97,7 @@ export const markAllAsRead = async () => {
 export const deleteNotification = async (notificationId) => {
   try {
     const response = await api.delete(`${BASE_URL}/${notificationId}`);
+    apiCache.invalidatePrefix('vendor:notifications');
     return response.data.success;
   } catch (error) {
     console.error('Error deleting notification:', error);
@@ -97,6 +112,10 @@ export const deleteNotification = async (notificationId) => {
 export const deleteAllNotifications = async () => {
   try {
     const response = await api.delete(`${BASE_URL}/delete-all`);
+    apiCache.invalidatePrefix('vendor:notifications');
+    try {
+      localStorage.removeItem('vendor_cached_notifications');
+    } catch {}
     return response.data.success;
   } catch (error) {
     console.error('Error deleting all notifications:', error);

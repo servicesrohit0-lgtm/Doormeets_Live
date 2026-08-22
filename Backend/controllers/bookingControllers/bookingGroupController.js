@@ -258,7 +258,14 @@ const createBookingGroup = async (req, res) => {
         });
       }
 
-      created.push({ ...payload.data, serviceCategory: payload.data.serviceCategory || group.categoryTitle });
+      created.push({
+        ...payload.data,
+        serviceCategory: payload.data.serviceCategory || group.categoryTitle,
+        // Preserved from the sub-call's top-level payload (createBooking sets it as a sibling of
+        // `data`, not inside it) - dropping it here would silently hide the case where THIS
+        // category found no vendor while others in the group did.
+        noVendorsFound: payload.noVendorsFound || false
+      });
     }
 
     return res.status(201).json({
@@ -266,6 +273,9 @@ const createBookingGroup = async (req, res) => {
       message: `${created.length} bookings created. We are finding professionals for each of them.`,
       bookingGroupId,
       bookings: created,
+      // True when at least one category found nobody immediately (that booking still went
+      // pending_admin) - checked the same way a single booking's own noVendorsFound is.
+      noVendorsFound: created.some((b) => b.noVendorsFound),
       totalPayable: r2(created.reduce((sum, b) => sum + (Number(b.finalAmount) || 0), 0))
     });
   } catch (error) {

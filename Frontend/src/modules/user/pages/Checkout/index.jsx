@@ -1067,7 +1067,12 @@ const Checkout = () => {
         })
       ];
 
-      const bookingResponse = await bookingService.create({
+      // In group mode the server buckets bookedItems by each line's real category and creates
+      // one booking per bucket; otherwise this is the untouched single-booking call. This is
+      // the ACTUAL submit path once an address exists (handleProceed only runs before one does),
+      // so it needs the same group-mode branch handleProceed already has.
+      const submitVendorSearch = isGroupMode ? bookingService.createGroup : bookingService.create;
+      const bookingResponse = await submitVendorSearch({
         bookingType, // 'instant' or 'scheduled'
         serviceId: serviceId,
         address: addressObj,
@@ -1113,19 +1118,36 @@ const Checkout = () => {
         return;
       }
 
-      const booking = bookingResponse.data;
-      setBookingRequest(booking);
+      // The group endpoint answers with `bookings[]` + `bookingGroupId`; a single booking (or a
+      // group-mode cart that turned out to hold one category) answers with `data`. Normalising
+      // here lets everything below stay written against one booking plus an optional list -
+      // mirrors the same normalisation handleProceed already does for its own submit path.
+      //
+      // createBooking puts `noVendorsFound` as a SIBLING of `data`, not inside it - folding it
+      // onto the single-booking fallback here is what lets `primaryBooking.noVendorsFound` work
+      // uniformly below for both the plain single-booking response and the group one (where each
+      // entry in `bookings[]` already carries its own noVendorsFound, merged in server-side).
+      const createdBookings = Array.isArray(bookingResponse.bookings) && bookingResponse.bookings.length > 0
+        ? bookingResponse.bookings
+        : [{ ...bookingResponse.data, noVendorsFound: bookingResponse.noVendorsFound || false }];
+      const primaryBooking = createdBookings[0];
+
+      setBookingRequest(primaryBooking);
+      setGroupBookings(createdBookings);
+      setBookingGroupId(bookingResponse.bookingGroupId || null);
       toast.dismiss();
 
       if (paymentMethod === 'pay_at_home' && finalCodAdvanceAmount > 0) {
         setSearchingVendors(false);
         setShowVendorModal(false);
         setCurrentStep('details');
-        await handleUpfrontPayment(booking);
+        await handleUpfrontPayment(primaryBooking, bookingResponse.bookingGroupId || null);
         return;
       }
 
-      // Clear cart immediately as search starts (consumes items)
+      // Clear cart immediately as search starts (consumes items). Group mode has no single
+      // `category` (that is what puts the page into group mode in the first place), so this
+      // already falls through to clearing the whole cart - every category just got booked.
       try {
         if (category) {
           await removeCategoryGlobal(category);
@@ -1137,17 +1159,24 @@ const Checkout = () => {
         console.error('Failed to clear cart after search start', err);
       }
 
-      // If no vendors found, route immediately to admin details
-      if (bookingResponse.noVendorsFound) {
+      // If no vendors found for the FIRST (foreground) booking, route immediately to admin
+      // details for it - the same behaviour a single booking already had. A sibling category
+      // that separately found nobody is not a search failure for this modal; it is tracked on
+      // its own entry in groupBookings and surfaced by the background-bookings panel instead.
+      if (primaryBooking.noVendorsFound) {
         toast.dismiss();
         setSearchingVendors(false);
         setShowVendorModal(false);
         toast.success('No immediate professionals found. Request sent to Admin for manual assignment!', { icon: '🛡️' });
-        navigate(`/user/booking/${booking._id}`, { replace: true });
+        navigate(`/user/booking/${primaryBooking._id}`, { replace: true });
       } else {
         // Move to waiting state - alerts sent to nearby vendors
         setCurrentStep('waiting');
-        toast.success('Finding nearby vendors... Alerts sent to vendors within 10km!');
+        toast.success(
+          createdBookings.length > 1
+            ? `Finding nearby vendors for ${createdBookings.length} bookings... Alerts sent to vendors within 10km!`
+            : 'Finding nearby vendors... Alerts sent to vendors within 10km!'
+        );
       }
 
       // REMOVED local setCartItems([]) - The summary should remain visible while searching

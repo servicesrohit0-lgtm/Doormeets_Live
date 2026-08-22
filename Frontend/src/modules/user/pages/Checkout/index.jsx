@@ -166,6 +166,16 @@ const Checkout = () => {
         ? firstItem.serviceId._id || firstItem.serviceId.id
         : firstItem?.serviceId || firstItem?._id;
 
+      // Every service actually in the cart, not just the first line — a `service`-scoped promo
+      // targeting the 2nd+ different service (e.g. the customer added "Ceiling Fan Repair" first
+      // and the promo is for "Switchboard Repair") must still match. Same normalization as the
+      // single-item case above, just run over every cart line.
+      const serviceIds = cartItems
+        .map((item) => (typeof item?.serviceId === 'object'
+          ? item.serviceId._id || item.serviceId.id
+          : item?.serviceId || item?._id))
+        .filter(Boolean);
+
       const quantity = firstItem?.serviceCount || 1;
 
       // 1. Try standard Promo Code validation
@@ -175,7 +185,8 @@ const Checkout = () => {
           serviceId,
           itemTotal,
           quantity,
-          { lat: addressDetails?.lat, lng: addressDetails?.lng }
+          { lat: addressDetails?.lat, lng: addressDetails?.lng },
+          serviceIds
         );
 
         if (response.success) {

@@ -253,6 +253,7 @@ const Login = () => {
                           WebkitTextFillColor: isDark ? '#ffffff' : '#111827',
                           caretColor: isDark ? '#ffffff' : '#111827'
                         }}
+                        maxLength={10}
                         placeholder="Enter 10-digit number"
                         value={phoneNumber}
                         onChange={(e) => {
@@ -262,18 +263,14 @@ const Login = () => {
                             digits = digits.slice(2);
                           } else if (digits.length > 10 && digits.startsWith('0')) {
                             digits = digits.slice(1);
-                          } else if (digits.length === 11 && digits.startsWith('0')) {
-                            digits = digits.slice(1);
                           }
-                          if (digits.length > 10) {
-                            digits = digits.slice(-10);
-                          }
+                          digits = digits.slice(0, 10);
                           if (digits.length === 0) {
                             setPhoneNumber('');
                             return;
                           }
                           if (/^[6-9]/.test(digits)) {
-                            setPhoneNumber(digits.slice(0, 10));
+                            setPhoneNumber(digits);
                           }
                         }}
                       />

@@ -383,6 +383,7 @@ export const publicCatalogService = {
     if (params.categoryId) queryParams.append('categoryId', params.categoryId);
     if (params.subCategoryId) queryParams.append('subCategoryId', params.subCategoryId);
     if (params.cityId) queryParams.append('cityId', params.cityId);
+    if (params.search) queryParams.append('search', params.search);
 
     // Zone: prefer an explicit param, otherwise fall back to the zone the user already
     // resolved into. This is what actually drives price resolution in getPublicServices —
@@ -401,7 +402,15 @@ export const publicCatalogService = {
       queryParams.append('lng', lng);
     }
 
-    const response = await api.get(`/public/services${queryParams.toString() ? `?${queryParams.toString()}` : ''}`);
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+    const cacheKey = `public:services:${queryString}`;
+    const cached = apiCache.get(cacheKey);
+    if (cached) return cached;
+
+    const response = await api.get(`/public/services${queryString}`);
+    if (response.data?.success) {
+      apiCache.set(cacheKey, response.data, 30);
+    }
     return response.data;
   },
 

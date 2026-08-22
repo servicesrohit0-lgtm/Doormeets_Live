@@ -178,6 +178,25 @@ const Checkout = () => {
 
       const quantity = firstItem?.serviceCount || 1;
 
+      // Multi-category checkout: one group per category, each with its OWN subtotal and service
+      // ids — so a service/category-scoped promo is matched, and its discount computed, against
+      // just that one category rather than the combined cart total (e.g. 15% off a ₹881
+      // Electrician booking must never be computed as 15% of ₹881+₹178 just because a Carpenter
+      // booking is also in this checkout). Single-category checkout (or a plan) never builds
+      // this, so that request/response shape is completely unchanged.
+      const categoryGroups = isGroupMode
+        ? categorySummaries.map((group) => ({
+            categoryTitle: group.categoryTitle,
+            basePrice: group.subtotal,
+            serviceIds: group.items
+              .map((item) => (typeof item?.serviceId === 'object'
+                ? item.serviceId._id || item.serviceId.id
+                : item?.serviceId || item?._id))
+              .filter(Boolean),
+            quantity: group.items.reduce((sum, item) => sum + (item.serviceCount || 1), 0)
+          }))
+        : undefined;
+
       // 1. Try standard Promo Code validation
       try {
         const response = await promoService.applyPromo(
@@ -186,7 +205,8 @@ const Checkout = () => {
           itemTotal,
           quantity,
           { lat: addressDetails?.lat, lng: addressDetails?.lng },
-          serviceIds
+          serviceIds,
+          categoryGroups
         );
 
         if (response.success) {
@@ -2811,22 +2831,39 @@ const Checkout = () => {
 
           <div className="space-y-3">
             {/* One row per category — tap to see that category's Item Total / Instant /
-                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. */}
-            {categorySummaries.map((cat) => (
-              <button
-                key={cat.categoryTitle}
-                type="button"
-                onClick={() => setActiveCategoryBreakdown(cat)}
-                className="w-full flex justify-between items-center group"
-              >
-                <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
-                  {cat.categoryTitle}
-                </span>
-                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  ₹{cat.subtotal.toLocaleString('en-IN')}
-                </span>
-              </button>
-            ))}
+                Other Taxes breakdown. Rows always sum to totalOriginalPrice below. In a
+                multi-category checkout, a service/category-scoped promo is attributed directly
+                under the ONE category it discounts (appliedPromo.categoryTitle, set only when
+                the applyPromo response came back from the categoryGroups path) — never shown as
+                a blanket reduction of every category. */}
+            {categorySummaries.map((cat) => {
+              const isPromoCategory = appliedPromo && appliedPromo.categoryTitle === cat.categoryTitle;
+              return (
+                <div key={cat.categoryTitle}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryBreakdown(cat)}
+                    className="w-full flex justify-between items-center group"
+                  >
+                    <span className="text-sm underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
+                      {cat.categoryTitle}
+                    </span>
+                    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                      ₹{cat.subtotal.toLocaleString('en-IN')}
+                    </span>
+                  </button>
+                  {isPromoCategory && (
+                    <div className="flex justify-between items-center pl-3 mt-1">
+                      <span className="text-xs font-medium text-indigo-600 flex items-center gap-1">
+                        <span className="bg-indigo-50 text-indigo-600 text-[9px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                        applied on this category
+                      </span>
+                      <span className="text-xs font-bold text-indigo-600">-₹{appliedPromo.discountAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
             {/* Discount Line */}
             {savings > 0 && (
@@ -2836,11 +2873,16 @@ const Checkout = () => {
               </div>
             )}
 
-            {/* Promo Discount Line */}
+            {/* Promo Discount Line — the single-category total already shown above the fold, so
+                this stays as the one line that reduces Total Payable. In group mode it's already
+                attributed to its category right above; here it's just the number, not repeated
+                with the code badge again to avoid duplicating the same information twice. */}
             {appliedPromo && (
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-indigo-600 flex items-center gap-1">
-                  <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                  {!appliedPromo.categoryTitle && (
+                    <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
+                  )}
                   Promo Discount
                 </span>
                 <span className="text-sm font-bold text-indigo-600">-₹{appliedPromo.discountAmount.toLocaleString('en-IN')}</span>
@@ -3271,6 +3313,20 @@ const Checkout = () => {
         onClose={() => setActiveCategoryBreakdown(null)}
         categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
         subtotal={activeCategoryBreakdown?.subtotal || 0}
+        // If a promo/coupon discount is attributed to THIS exact category (appliedPromo.categoryTitle
+        // only gets set when the server actually resolved the code against this category — see
+        // applyPromo's categoryGroups path), show it as its own line rather than silently folding
+        // it into subtotal, so it's visible here the same way it already is in Payment Summary.
+        discountAmount={
+          appliedPromo && appliedPromo.categoryTitle === activeCategoryBreakdown?.categoryTitle
+            ? appliedPromo.discountAmount
+            : 0
+        }
+        discountCode={
+          appliedPromo && appliedPromo.categoryTitle === activeCategoryBreakdown?.categoryTitle
+            ? appliedPromo.code
+            : ''
+        }
         instantFee={instantFeePerCategory}
         gstPercentage={gstPercentage}
         commissionPercentage={commissionPercentage}
@@ -3281,6 +3337,9 @@ const Checkout = () => {
         isOpen={showCouponsModal}
         onClose={() => setShowCouponsModal(false)}
         applying={promoLoading}
+        // Only a real promo code (never a gift voucher, which this modal doesn't list at all)
+        // shows as "Applied" here.
+        appliedCode={appliedPromo?.source === 'promo' ? appliedPromo.code : null}
         onApply={(code) => {
           handleApplyPromo(code);
           setShowCouponsModal(false);

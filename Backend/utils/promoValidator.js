@@ -207,6 +207,50 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
 };
 
 /**
+ * Multi-category resolution: tries the promo against each category's OWN basePrice/serviceIds in
+ * turn (in the order given) and returns the first one it validates against.
+ *
+ * This is the single source of truth for "which of my several categories does this promo apply
+ * to, and for how much" — used by BOTH the real multi-category booking creation
+ * (bookingGroupController.createBookingGroup) and the checkout preview
+ * (promoController.applyPromo's categoryGroups path). Before this existed, the preview computed
+ * the discount against the CART'S COMBINED total across every category, while the real booking
+ * correctly scoped it to just the targeted category — so a 15% code on a ₹881 Electrician booking
+ * previewed as 15% of ₹1059 (₹881 Electrician + ₹178 Carpenter) instead of the correct ₹881.
+ * Sharing this one function is what makes that impossible to drift apart again.
+ *
+ * @param {Object} params
+ * @param {string} params.code
+ * @param {Array<{ label: string, basePrice: number, serviceIds: string[], quantity?: number }>} params.groups
+ *   - one entry per category, in the order they should be tried
+ * @param {string} [params.userId]
+ * @param {string} [params.zoneId]
+ * @returns {Promise<{ groupIndex: number, label: string, promo: Object, discountAmount: number }>}
+ * @throws {PromoValidationError} the error from the LAST group tried, if none matched — the same
+ *   message a single-category checkout would show for that category
+ */
+const resolvePromoAcrossGroups = async ({ code, groups, userId, zoneId }) => {
+  let lastError = new PromoValidationError('No categories to apply this promo code to.');
+  for (let i = 0; i < groups.length; i += 1) {
+    const group = groups[i];
+    try {
+      const { promo, discountAmount } = await validateAndCalculatePromo({
+        code,
+        basePrice: group.basePrice,
+        serviceIds: group.serviceIds,
+        quantity: group.quantity,
+        userId,
+        zoneId
+      });
+      return { groupIndex: i, label: group.label, promo, discountAmount };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+};
+
+/**
  * Atomically reserves one usage slot on a promo (compare-and-increment), so concurrent bookings
  * can never push usageCount past usageLimit — the previous background `$inc` had no such guard.
  * @returns {Promise<Object|null>} the updated PromoCode doc, or null if the limit was already hit
@@ -234,6 +278,7 @@ const releasePromoUsage = async (promoId) => {
 module.exports = {
   PromoValidationError,
   validateAndCalculatePromo,
+  resolvePromoAcrossGroups,
   reservePromoUsage,
   releasePromoUsage,
   // exported for unit tests

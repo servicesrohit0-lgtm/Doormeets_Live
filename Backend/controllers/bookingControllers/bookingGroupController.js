@@ -136,36 +136,34 @@ const splitWalletAcrossGroups = (requested, groups) => {
  *
  * PromoCode.appliesTo scopes a code to a single service or a single category, so a code the
  * customer holds for Electrician must discount the Electrician booking and leave Carpenter at
- * full price. Rather than duplicating that rule, each category's primary service is run through
- * the real validateAndCalculatePromo and the first one it accepts wins; the others are created
- * with no promo at all. Passing the code to every booking would instead make the validator reject
- * the non-matching categories outright and abort their bookings.
+ * full price. Delegates to promoValidator.resolvePromoAcrossGroups — the same function the
+ * checkout preview (promoController.applyPromo) uses for its categoryGroups path — so the amount
+ * previewed to the customer can never drift from what gets charged here. A code that matches no
+ * category simply ends up unused rather than failing the whole checkout.
  */
 const resolvePromoTargetIndex = async ({ promoCode, groups, userId, zoneId }) => {
   if (!promoCode) return -1;
-  const { validateAndCalculatePromo } = require('../../utils/promoValidator');
+  const { resolvePromoAcrossGroups } = require('../../utils/promoValidator');
 
-  for (let i = 0; i < groups.length; i += 1) {
-    // Every service in THIS category's bucket, not just the first item — a service-scoped promo
-    // targeting the 2nd+ different service under one category must still match it here too.
-    const groupServiceIds = groups[i].items.map(lineServiceId).filter(Boolean);
-    if (groupServiceIds.length === 0) continue;
-    try {
-      await validateAndCalculatePromo({
-        code: promoCode,
-        basePrice: groups[i].subtotal,
-        serviceIds: groupServiceIds,
-        quantity: groups[i].items.length,
-        userId,
-        zoneId: zoneId || null
-      });
-      return i;
-    } catch (_err) {
-      // Not applicable to this category — try the next one. A code that matches nothing simply
-      // ends up unused rather than failing the whole checkout.
-    }
+  try {
+    const { groupIndex } = await resolvePromoAcrossGroups({
+      code: promoCode,
+      groups: groups.map((g) => ({
+        // Every service in THIS category's bucket, not just the first item — a service-scoped
+        // promo targeting the 2nd+ different service under one category must still match it.
+        serviceIds: g.items.map(lineServiceId).filter(Boolean),
+        basePrice: g.subtotal,
+        quantity: g.items.length,
+        label: g.categoryTitle
+      })),
+      userId,
+      zoneId: zoneId || null
+    });
+    return groupIndex;
+  } catch (_err) {
+    // Not applicable to any category — the code simply ends up unused, exactly as before.
+    return -1;
   }
-  return -1;
 };
 
 /**

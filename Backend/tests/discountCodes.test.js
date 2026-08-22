@@ -21,7 +21,10 @@ const makeModelStub = () => ({
   findOne: async function () { return this.doc; },
   findById: function () {
     const doc = this.doc;
-    return { select: async () => doc, lean: async () => doc, then: (r) => r(doc) };
+    // Chainable: supports both `await Model.findById(x)` directly and the
+    // `.select(...).lean()` chain promoValidator's category branch uses.
+    const chain = { select: () => chain, lean: async () => doc, then: (resolve) => resolve(doc) };
+    return chain;
   },
   // The validator issues two different counts against Booking. Distinguish them by filter so
   // each can be controlled independently:
@@ -51,7 +54,7 @@ stubs['models/Booking'] = BookingStub;
 stubs['models/Service'] = ServiceStub;
 
 const {
-  validateAndCalculatePromo, PromoValidationError
+  validateAndCalculatePromo, resolvePromoAcrossGroups, PromoValidationError
 } = require('../utils/promoValidator');
 const {
   validateAndCalculateVoucher, reserveVoucherUsage, VoucherValidationError
@@ -224,6 +227,90 @@ test('NEW: an explicit perUserLimit widens the implicit cap', async () => {
   });
   assert.strictEqual(discountAmount, 100);
   BookingStub.promoUsageCount = 0;
+});
+
+// ─────────────────── MULTI-CATEGORY CHECKOUT (resolvePromoAcrossGroups) ───────────────────
+
+test('CRITICAL: a service-scoped promo discounts only ITS OWN category, not the combined cart', () => {
+  // Reproduces the exact reported bug: Electrician ₹881 + Carpenter ₹178 in one multi-category
+  // checkout, ELEC1000 (15% off) scoped to a specific Electrician service. Before this fix, the
+  // preview computed 15% of the COMBINED ₹1059 (=₹158.85); the real per-category booking always
+  // correctly computed 15% of Electrician's own ₹881 (=₹132.15). They must now agree.
+  return (async () => {
+    PromoCodeStub.doc = basePromo({
+      code: 'ELEC1000', discountType: 'percentage', discountValue: 15,
+      appliesTo: 'service', serviceId: 'svcElec'
+    });
+
+    const groups = [
+      { label: 'Electrician', basePrice: 881, serviceIds: ['svcElec'], quantity: 1 },
+      { label: 'Carpenter', basePrice: 178, serviceIds: ['svcCarp'], quantity: 1 }
+    ];
+
+    const result = await resolvePromoAcrossGroups({ code: 'ELEC1000', groups });
+
+    assert.strictEqual(result.groupIndex, 0);
+    assert.strictEqual(result.label, 'Electrician');
+    assert.strictEqual(result.discountAmount, 132.15, 'must be 15% of ₹881, never 15% of the combined ₹1059');
+  })();
+});
+
+test('resolvePromoAcrossGroups finds the matching category regardless of its position', () => {
+  return (async () => {
+    PromoCodeStub.doc = basePromo({
+      code: 'CAR100', discountType: 'flat', discountValue: 20,
+      appliesTo: 'service', serviceId: 'svcCarp'
+    });
+
+    const groups = [
+      { label: 'Electrician', basePrice: 881, serviceIds: ['svcElec'], quantity: 1 },
+      { label: 'Carpenter', basePrice: 178, serviceIds: ['svcCarp'], quantity: 1 }
+    ];
+
+    const result = await resolvePromoAcrossGroups({ code: 'CAR100', groups });
+    assert.strictEqual(result.groupIndex, 1);
+    assert.strictEqual(result.label, 'Carpenter');
+    assert.strictEqual(result.discountAmount, 20);
+  })();
+});
+
+test('resolvePromoAcrossGroups throws when no category matches, same message a single category would give', () => {
+  return (async () => {
+    PromoCodeStub.doc = basePromo({
+      code: 'PLUMB50', appliesTo: 'service', serviceId: 'svcPlumber'
+    });
+
+    const groups = [
+      { label: 'Electrician', basePrice: 881, serviceIds: ['svcElec'], quantity: 1 },
+      { label: 'Carpenter', basePrice: 178, serviceIds: ['svcCarp'], quantity: 1 }
+    ];
+
+    await rejects(
+      () => resolvePromoAcrossGroups({ code: 'PLUMB50', groups }),
+      PromoValidationError,
+      /not applicable to the selected service/i
+    );
+  })();
+});
+
+test('a category-scoped promo still applies to the one category it belongs to in a multi-category cart', () => {
+  return (async () => {
+    ServiceStub.doc = { categoryId: 'catElectrician' };
+    PromoCodeStub.doc = basePromo({
+      code: 'CATELEC', discountType: 'percentage', discountValue: 10,
+      appliesTo: 'category', categoryId: 'catElectrician'
+    });
+
+    const groups = [
+      { label: 'Electrician', basePrice: 881, serviceIds: ['svcElec'], quantity: 1 },
+      { label: 'Carpenter', basePrice: 178, serviceIds: ['svcCarp'], quantity: 1 }
+    ];
+
+    const result = await resolvePromoAcrossGroups({ code: 'CATELEC', groups });
+    assert.strictEqual(result.groupIndex, 0);
+    assert.strictEqual(result.discountAmount, 88.1, 'must be 10% of Electrician\'s own ₹881');
+    ServiceStub.doc = null;
+  })();
 });
 
 // ─────────────────────────── GIFT VOUCHERS ───────────────────────────

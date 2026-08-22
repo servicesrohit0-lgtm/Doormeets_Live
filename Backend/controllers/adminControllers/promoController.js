@@ -188,7 +188,12 @@ exports.applyPromo = async (req, res) => {
   try {
     // serviceIds (every line in the cart) is preferred; serviceId (legacy, first line only) is
     // kept for any older caller — validateAndCalculatePromo falls back to it automatically.
-    const { code, serviceId, serviceIds, basePrice, quantity, lat, lng } = req.body;
+    //
+    // `categoryGroups` is only sent by a MULTI-category checkout (one booking per category —
+    // see bookingGroupController) — one entry per category, each with its OWN basePrice/
+    // serviceIds. A single-category checkout never sends it, so that path is completely
+    // unchanged below.
+    const { code, serviceId, serviceIds, basePrice, quantity, lat, lng, categoryGroups } = req.body;
 
     // Resolve the zone the same way createBooking does — from coordinates, server-side, never
     // from a client-supplied zoneId. Keeping both call sites on findZoneByLocation is what stops
@@ -204,6 +209,46 @@ exports.applyPromo = async (req, res) => {
       } catch (zoneErr) {
         console.error('Apply promo: zone resolution failed, skipping zone check:', zoneErr);
       }
+    }
+
+    if (Array.isArray(categoryGroups) && categoryGroups.length > 0) {
+      // Multi-category preview: the SAME resolution bookingGroupController.createBookingGroup
+      // uses for the real bookings, so the amount shown here can never drift from what actually
+      // gets charged — this is the fix for the bug where a service-scoped code previewed its
+      // discount against the cart's COMBINED total instead of just the category it targets.
+      const { resolvePromoAcrossGroups } = require('../../utils/promoValidator');
+      const { label, promo, discountAmount } = await resolvePromoAcrossGroups({
+        code,
+        groups: categoryGroups.map((g) => ({
+          label: g.categoryTitle,
+          basePrice: g.basePrice,
+          serviceIds: g.serviceIds,
+          quantity: g.quantity
+        })),
+        userId: req.user?.id || null,
+        zoneId
+      });
+
+      const targetGroup = categoryGroups.find((g) => g.categoryTitle === label);
+      const targetBasePrice = Number(targetGroup?.basePrice) || 0;
+
+      return res.status(200).json({
+        success: true,
+        message: 'Promo code applied successfully!',
+        data: {
+          code: promo.code,
+          discountType: promo.discountType,
+          discountValue: promo.discountValue,
+          discountAmount,
+          // Which category this discount belongs to, and that category's own price before/after
+          // the discount — so the checkout can attribute the discount to the right line instead
+          // of subtracting it from the combined total.
+          categoryTitle: label,
+          categoryBasePrice: targetBasePrice,
+          categoryFinalPrice: Number((targetBasePrice - discountAmount).toFixed(2)),
+          finalPrice: Number((Number(basePrice) - discountAmount).toFixed(2))
+        }
+      });
     }
 
     // Preview runs the same validation the booking will, including the per-user limit and zone

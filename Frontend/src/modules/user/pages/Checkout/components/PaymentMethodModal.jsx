@@ -60,28 +60,28 @@ const PaymentMethodModal = ({
           style={{ backgroundColor: 'var(--card-bg)' }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="flex items-center justify-between px-5 py-4 border-b" style={{ borderColor: 'var(--border)' }}>
-            <h2 className="text-lg font-bold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-              <FiCreditCard className="w-5 h-5" style={{ color: themeColors.button }} /> Payment Method
+          <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
+            <h2 className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+              <FiCreditCard className="w-4 h-4" style={{ color: themeColors.button }} /> Payment Method
             </h2>
-            <button onClick={handleClose} className="p-1.5 rounded-full" style={{ color: 'var(--text-secondary)' }}>
-              <FiX className="w-5 h-5" />
+            <button onClick={handleClose} className="p-1 rounded-full" style={{ color: 'var(--text-secondary)' }}>
+              <FiX className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="px-5 py-5">
-            <div className="grid grid-cols-2 gap-3">
+          <div className="px-4 py-4">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('online')}
-                className={`flex flex-col items-center gap-1 p-3 rounded-md border-2 transition-all min-h-[92px] justify-center ${
+                className={`flex flex-col items-center gap-1 p-2.5 rounded-md border-2 transition-all min-h-[76px] justify-center ${
                   paymentMethod === 'online'
                     ? 'border-red-600 bg-transparent'
                     : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
                 }`}
               >
-                <FiSmartphone className="w-6 h-6" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }} />
-                <span className="text-xs font-bold" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }}>Online Payment</span>
+                <FiSmartphone className="w-5 h-5" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }} />
+                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'online' ? '#dc2626' : 'var(--text-secondary)' }}>Online Payment</span>
                 <span className="text-[9px] text-gray-400 leading-none">UPI/Card/NetBank</span>
                 {paymentMethod === 'online' && (
                   <span className="text-[9px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
@@ -91,14 +91,14 @@ const PaymentMethodModal = ({
               <button
                 type="button"
                 onClick={() => setPaymentMethod('pay_at_home')}
-                className={`flex flex-col items-center gap-1 p-3 rounded-md border-2 transition-all min-h-[92px] justify-center ${
+                className={`flex flex-col items-center gap-1 p-2.5 rounded-md border-2 transition-all min-h-[76px] justify-center ${
                   paymentMethod === 'pay_at_home'
                     ? 'border-red-600 bg-transparent'
                     : 'border-gray-200 dark:border-zinc-700 hover:border-gray-300 bg-transparent'
                 }`}
               >
-                <FiHome className="w-6 h-6" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }} />
-                <span className="text-xs font-bold" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }}>Pay At Home</span>
+                <FiHome className="w-5 h-5" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }} />
+                <span className="text-[11px] font-bold" style={{ color: paymentMethod === 'pay_at_home' ? '#dc2626' : 'var(--text-secondary)' }}>Pay At Home</span>
                 <span className="text-[9px] text-gray-400 leading-none">Pay after service</span>
                 {paymentMethod === 'pay_at_home' && (
                   <span className="text-[9px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
@@ -129,16 +129,16 @@ const PaymentMethodModal = ({
             )}
           </div>
 
-          <div className="px-5 pb-5">
+          <div className="px-4 pb-4">
             <button
               onClick={() => {
                 handleClose();
                 onConfirm();
               }}
-              className="w-full py-3.5 rounded-md text-sm font-bold text-white transition-colors"
+              className="w-full py-2.5 rounded-md text-sm font-bold text-white transition-colors"
               style={{ backgroundColor: themeColors.button }}
             >
-              Continue
+              Find Partner
             </button>
           </div>
         </div>

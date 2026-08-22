@@ -2056,7 +2056,7 @@ const Checkout = () => {
               >
                 <FiArrowLeft className="w-6 h-6" />
               </button>
-              <h1 className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
+              <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
             </div>
           </div>
           <div className="border-b" style={{ borderColor: 'var(--border)' }}></div>
@@ -2064,7 +2064,7 @@ const Checkout = () => {
         <main className="px-4 py-4">
           <div className="flex flex-col items-center justify-center py-20">
             <FiShoppingCart className="w-16 h-16 mb-4" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-lg font-normal" style={{ color: 'var(--text-secondary)' }}>Your cart is empty</p>
+            <p className="text-base font-normal" style={{ color: 'var(--text-secondary)' }}>Your cart is empty</p>
             <p className="text-sm mt-2" style={{ color: 'var(--text-muted)' }}>Add services to get started</p>
           </div>
         </main>
@@ -2160,7 +2160,7 @@ const Checkout = () => {
           >
             <FiArrowLeft className="w-6 h-6" />
           </button>
-          <h1 className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>
             {category ? `${category} Checkout` : 'Your cart'}
           </h1>
         </div>
@@ -2216,9 +2216,9 @@ const Checkout = () => {
 
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1 pr-4">
-                    <h3 className="text-base font-normal mb-1 leading-snug" style={{ color: 'var(--text-primary)' }}>{item.title}</h3>
+                    <h3 className="text-sm font-normal mb-1 leading-snug" style={{ color: 'var(--text-primary)' }}>{item.title}</h3>
                     {item.description && (
-                      <p className="text-sm line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
+                      <p className="text-xs line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
                     )}
                     {item.duration && (
                       <div className="flex items-center gap-1 mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -2262,7 +2262,7 @@ const Checkout = () => {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-base font-normal" style={{ color: 'var(--text-primary)' }}>
+                  <span className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>
                     {item.isPriceDisclosed === false ? (
                       <span className="text-[11px] font-normal uppercase tracking-tighter px-2 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
                     ) : calculateItemPrice(item) === 0 ? (
@@ -2298,7 +2298,7 @@ const Checkout = () => {
 
         {/* Dynamic Fields Section */}
         {dynamicFieldsConfig.length > 0 && (
-          <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-normal mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
               <span className="p-1 bg-indigo-50 text-indigo-600 rounded">
                 <FiSliders className="w-4 h-4" />
@@ -2516,7 +2516,7 @@ const Checkout = () => {
         </div>
 
         {/* Promo Code Application Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <button
             type="button"
             onClick={() => setShowCouponsModal(true)}
@@ -2571,11 +2571,11 @@ const Checkout = () => {
         </div>
 
         {/* Wallet Balance Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <div className="flex flex-col gap-3">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-lg shrink-0">
+                <span className="p-2 bg-emerald-50 text-emerald-500 rounded-md text-base shrink-0">
                   👛
                 </span>
                 <div>
@@ -2662,10 +2662,10 @@ const Checkout = () => {
         </div>
 
         {/* Loyalty Points Panel */}
-        <div className="border rounded-md p-5 mb-4 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-lg shrink-0">
+              <span className="p-2 bg-amber-50 text-amber-500 rounded-md text-base shrink-0">
                 🎁
               </span>
               <div>
@@ -2789,12 +2789,12 @@ const Checkout = () => {
           </div>
 
         {/* Payment Summary */}
-        <div className="border-2 rounded-md p-5 mb-6 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border-2 rounded-md p-4 mb-4 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           {/* Decorative Background for Header */}
           <div className="absolute top-0 left-0 right-0 h-1" style={{ background: themeColors.gradient }}></div>
 
-          <h3 className="text-lg font-normal mb-5 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-            <FiShoppingCart className="w-5 h-5" style={{ color: themeColors.button }} />
+          <h3 className="text-base font-normal mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+            <FiShoppingCart className="w-4 h-4" style={{ color: themeColors.button }} />
             Payment Summary
           </h3>
 
@@ -2888,17 +2888,17 @@ const Checkout = () => {
             {/* Divider */}
             <div className="border-t pt-4 mt-2" style={{ borderColor: 'var(--border)' }}>
               <div className="flex justify-between items-center">
-                <span className="text-base font-normal" style={{ color: 'var(--text-primary)' }}>Total Payable</span>
+                <span className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>Total Payable</span>
                 <div className="flex flex-col items-end">
                   {totalAmount === 0 ? (
                     <>
-                      <span className="text-sm font-medium text-gray-400 line-through">
+                      <span className="text-xs font-medium text-gray-400 line-through">
                         ₹{Math.round(totalOriginalPrice + displayTax + displayFee).toLocaleString('en-IN')}
                       </span>
-                      <span className="text-xl font-normal text-green-600">FREE</span>
+                      <span className="text-lg font-normal text-green-600">FREE</span>
                     </>
                   ) : (
-                    <span className="text-xl font-normal" style={{ color: 'var(--text-primary)' }}>
+                    <span className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>
                       ₹{totalAmount.toLocaleString('en-IN')}
                     </span>
                   )}
@@ -2942,7 +2942,7 @@ const Checkout = () => {
                 <FiCheckCircle className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h3 className="text-lg font-normal text-green-600 mb-1">Covered by {planBenefits.name}</h3>
+                <h3 className="text-base font-normal text-green-600 mb-1">Covered by {planBenefits.name}</h3>
                 <p className="text-sm leading-relaxed font-medium opacity-90" style={{ color: 'var(--text-secondary)' }}>
                   You save <span className="font-normal">₹{Math.round(totalOriginalPrice + displayTax + displayFee).toLocaleString('en-IN')}</span> on this booking!
                   Your plan covers all costs.
@@ -2953,9 +2953,9 @@ const Checkout = () => {
         )}
 
         {/* Cancellation Policy */}
-        <div className="border rounded-md p-4 mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <h3 className="text-base font-normal mb-2" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
-          <p className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>
+        <div className="border rounded-md p-3 mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
+          <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
             Free cancellations if done more than 12 hrs before the service or if a professional isn't assigned. A fee will be charged otherwise.
           </p>
           <button
@@ -2975,7 +2975,7 @@ const Checkout = () => {
                 (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
-            className="w-full text-white py-4 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
+            className="w-full text-white py-3 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
             {searchingVendors ? 'Searching for vendors...' :
@@ -2983,7 +2983,7 @@ const Checkout = () => {
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
                     (selectedDate && selectedTime ?
-                      'Find Vendors for Slot' :
+                      'Select Payment Method' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
         </div>
@@ -2994,26 +2994,26 @@ const Checkout = () => {
       <div className="fixed bottom-0 left-0 right-0 z-40 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
 
         {/* Booking Type Toggle */}
-        <div className="px-4 pt-3 pb-0">
-          <div className="flex p-1 rounded-[4px] mb-1" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
+        <div className="px-2.5 pt-1.5 pb-0">
+          <div className="flex p-0.5 rounded-[4px] mb-0.5" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
             <button
               onClick={() => setBookingType('scheduled')}
-              className="flex-1 py-2 text-sm font-normal rounded-md transition-all flex items-center justify-center gap-2"
+              className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
               style={bookingType === 'scheduled' ? { backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' } : { color: 'var(--text-muted)' }}
             >
-              <span>📅</span> Slot Booking
+              <span className="text-[11px]">📅</span> Slot Booking
             </button>
             {isInstantBookingEnabled && (
               <button
                 onClick={() => setBookingType('instant')}
-                className="flex-1 py-2 text-sm font-normal rounded-md transition-all flex items-center justify-center gap-2"
+                className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
                 style={bookingType === 'instant'
                   ? { backgroundColor: '#fef9c3', color: '#854d0e', fontWeight: 600 }
                   : { color: 'var(--text-muted)' }}
               >
-                <span className="text-yellow-500">⚡</span> Instant
+                <span className="text-yellow-500 text-[11px]">⚡</span> Instant
                 {instantBookingMarkup > 0 && (
-                  <span className="text-[10px] font-bold bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded-full">
+                  <span className="text-[8px] font-bold bg-yellow-100 text-yellow-700 px-1 py-0.5 rounded-full">
                     +₹{instantBookingMarkup}
                   </span>
                 )}
@@ -3021,50 +3021,50 @@ const Checkout = () => {
             )}
           </div>
           {bookingType === 'scheduled' && (
-            <p className="text-[10px] text-center font-medium mt-1 mb-1" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[8px] text-center font-medium mt-0.5 mb-0.5" style={{ color: 'var(--text-muted)' }}>
               📅 Choose a date & time slot below
             </p>
           )}
           {bookingType === 'instant' && isInstantBookingEnabled && (
-            <p className="text-xs text-center text-yellow-700 font-medium mt-1 mb-1">
+            <p className="text-[9px] text-center text-yellow-700 font-medium mt-0.5 mb-0.5">
               ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup} surcharge
             </p>
           )}
         </div>
 
         {/* Address and Slot Display */}
-        <div className="px-4 pt-2 pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="px-2.5 pt-1 pb-1 border-b" style={{ borderColor: 'var(--border)' }}>
           {(houseNumber || addressDetails) ? (
-            <div className="space-y-2.5">
+            <div className="space-y-1">
               {/* Address */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                  <FiHome className="w-4 h-4" style={{ color: themeColors.button }} />
+              <div className="flex items-start gap-1.5">
+                <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
+                  <FiHome className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs mb-0.5" style={{ color: 'var(--text-muted)' }}>Address</p>
-                  <p className="text-sm font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                  <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Address</p>
+                  <p className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                     {houseNumber ? `${houseNumber}, ` : ''}{address || 'Select Address'}
                   </p>
                 </div>
                 <button
                   onClick={() => setShowAddressModal(true)}
-                  className="p-1.5 rounded-full transition-colors shrink-0 mt-0.5"
+                  className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  <FiEdit2 className="w-4 h-4" />
+                  <FiEdit2 className="w-3 h-3" />
                 </button>
               </div>
 
               {/* Time Slot (Only for Scheduled) */}
               {bookingType === 'scheduled' && (
-                <div className="flex items-start gap-2.5">
-                  <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                    <FiClock className="w-4 h-4" style={{ color: themeColors.button }} />
+                <div className="flex items-start gap-1.5">
+                  <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
+                    <FiClock className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs mb-0.5" style={{ color: 'var(--text-muted)' }}>Time Slot</p>
-                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                    <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Time Slot</p>
+                    <p className="text-[11px] font-medium" style={{ color: 'var(--text-primary)' }}>
                       {selectedDate ? (() => {
                         const { day, date: dateNum } = formatDate(selectedDate);
                         const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -3078,10 +3078,10 @@ const Checkout = () => {
                   </div>
                   <button
                     onClick={() => setShowTimeSlotModal(true)}
-                    className="p-1.5 rounded-full transition-colors shrink-0 mt-0.5"
+                    className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
                     style={{ color: 'var(--text-primary)' }}
                   >
-                    <FiEdit2 className="w-4 h-4" />
+                    <FiEdit2 className="w-3 h-3" />
                   </button>
                 </div>
               )}
@@ -3089,30 +3089,30 @@ const Checkout = () => {
           ) : (
             <div
               onClick={() => setShowAddressModal(true)}
-              className="flex items-center justify-between p-3 bg-red-50/10 border border-red-100/30 rounded-md cursor-pointer active:scale-[0.98] transition-all"
+              className="flex items-center justify-between p-2 bg-red-50/10 border border-red-100/30 rounded-md cursor-pointer active:scale-[0.98] transition-all"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                  <FiHome className="w-5 h-5 text-red-600" />
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                  <FiHome className="w-3.5 h-3.5 text-red-600" />
                 </div>
                 <div>
-                  <p className="text-sm font-normal text-red-600">Delivery Address Missing</p>
-                  <p className="text-xs text-red-500">Please add address to see availability</p>
+                  <p className="text-[11px] font-normal text-red-600">Delivery Address Missing</p>
+                  <p className="text-[9px] text-red-500">Please add address to see availability</p>
                 </div>
               </div>
-              <FiEdit2 className="w-4 h-4 text-red-400" />
+              <FiEdit2 className="w-3 h-3 text-red-400" />
             </div>
           )}
         </div>
 
-        <div className="p-4">
+        <div className="p-2.5">
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?
                 (currentStep === 'payment' ? handlePayment : handleMainCTAClick) :
                 handleProceed}
             disabled={searchingVendors}
-            className="w-full text-white py-3 rounded-md text-base font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
+            className="w-full text-white py-2 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
             {searchingVendors ? 'Searching for vendors...' :
@@ -3120,7 +3120,7 @@ const Checkout = () => {
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
                     (selectedDate && selectedTime ?
-                      'Find Vendors for Slot' :
+                      'Select Payment Method' :
                       (houseNumber || addressDetails) ? 'Select Date & Time Slot' : 'Add address to proceed')}
           </button>
         </div>
@@ -3160,7 +3160,7 @@ const Checkout = () => {
       {showContactModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-2xl p-6 shadow-xl animate-scale-in border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-            <h3 className="text-xl font-bold mb-4" style={{ color: 'var(--text-primary)' }}>Update Contact Details</h3>
+            <h3 className="text-base font-bold mb-4" style={{ color: 'var(--text-primary)' }}>Update Contact Details</h3>
             <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>These details will be used for this booking only.</p>
 
             <div className="space-y-4">

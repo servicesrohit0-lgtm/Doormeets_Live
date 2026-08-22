@@ -778,12 +778,12 @@ const PremiumCategoryPage = () => {
           {/* Diagonal Gradient Cover */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
-          {/* Float Back Button */}
+          {/* Float Back Button (Fixed so it stays on scroll) */}
           <button
             onClick={() => navigate(-1)}
-            className="absolute top-4 left-4 z-20 w-7 h-7 flex items-center justify-center rounded-full bg-white/90 dark:bg-zinc-900/90 text-slate-900 dark:text-zinc-100 shadow-md hover:scale-105 active:scale-95 transition-all"
+            className="fixed top-4 left-4 z-40 w-8 h-8 flex items-center justify-center rounded-full bg-white/95 dark:bg-zinc-900/95 text-slate-900 dark:text-zinc-100 shadow-md backdrop-blur-sm hover:scale-105 active:scale-95 transition-all cursor-pointer border border-black/5 dark:border-white/10"
           >
-            <FiArrowLeft className="w-3.5 h-3.5" />
+            <FiArrowLeft className="w-4 h-4" />
           </button>
         </div>
 

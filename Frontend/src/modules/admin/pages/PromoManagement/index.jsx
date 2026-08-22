@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FiPlus, FiEdit2, FiTrash2, FiPercent, FiX, FiTag, FiBarChart2, FiClock, FiExternalLink, FiSearch } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../../services/api';
+import { adminUserService } from '../../../../services/adminUserService';
 import { toast } from 'react-hot-toast';
 
 const PromoManagement = () => {
@@ -27,6 +28,14 @@ const PromoManagement = () => {
   // services, which is unusable as a bare dropdown. Kept out of formData so it is never submitted.
   const [serviceSearch, setServiceSearch] = useState('');
 
+  // Specific-user picker for "Audience: Specific Users". The customer list can be large, so this
+  // searches server-side (adminUserService.getAllUsers, same endpoint/search behaviour Admin ->
+  // Users -> All Users already uses) rather than loading everyone up front. Kept out of formData
+  // like serviceSearch — only formData.allowedUsers (the actual selection) is submitted.
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [userSearchResults, setUserSearchResults] = useState([]);
+  const [userSearchLoading, setUserSearchLoading] = useState(false);
+
   const [formData, setFormData] = useState({
     code: '',
     discountType: 'percentage',
@@ -41,6 +50,13 @@ const PromoManagement = () => {
     usageLimit: '',
     perUserLimit: '',
     firstBookingOnly: false,
+    // Audience: 'all' (default, today's only behaviour) or 'specific' — allowedUsers holds the
+    // full {id, name, phone} objects (for the chip UI); handleSubmit maps it down to plain ids.
+    userScope: 'all',
+    allowedUsers: [],
+    // Independent of audience — hides this promo from the customer-facing offers list while
+    // leaving it fully redeemable by typing the exact code.
+    isHidden: false,
     isActive: true
   });
 
@@ -98,6 +114,42 @@ const PromoManagement = () => {
     }
   }, [formData.discountType, formData.appliesTo, formData.serviceId, services, formData.discountValue]);
 
+  // Debounced server-side user search for the "Specific Users" audience picker. 300ms so it
+  // doesn't fire a request on every keystroke; cleared on unmount/query-change via the timeout
+  // cleanup, same pattern most debounced search boxes in this codebase use.
+  useEffect(() => {
+    if (formData.userScope !== 'specific' || !userSearchQuery.trim()) {
+      setUserSearchResults([]);
+      return;
+    }
+    setUserSearchLoading(true);
+    const timeout = setTimeout(async () => {
+      try {
+        const res = await adminUserService.getAllUsers({ search: userSearchQuery.trim(), limit: 20 });
+        setUserSearchResults(res.success ? (res.data || []) : []);
+      } catch (err) {
+        console.error('Error searching users for promo audience:', err);
+        setUserSearchResults([]);
+      } finally {
+        setUserSearchLoading(false);
+      }
+    }, 300);
+    return () => clearTimeout(timeout);
+  }, [userSearchQuery, formData.userScope]);
+
+  const addAllowedUser = (user) => {
+    const id = user._id || user.id;
+    if (formData.allowedUsers.some(u => u.id === id)) return;
+    setFormData(prev => ({
+      ...prev,
+      allowedUsers: [...prev.allowedUsers, { id, name: user.name, phone: user.phone }]
+    }));
+  };
+
+  const removeAllowedUser = (id) => {
+    setFormData(prev => ({ ...prev, allowedUsers: prev.allowedUsers.filter(u => u.id !== id) }));
+  };
+
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -135,6 +187,13 @@ const PromoManagement = () => {
         usageLimit: promo.usageLimit || '',
         perUserLimit: promo.perUserLimit || '',
         firstBookingOnly: Boolean(promo.firstBookingOnly),
+        userScope: promo.userScope === 'specific' ? 'specific' : 'all',
+        // getAllPromos populates allowedUserIds with { _id, name, phone }, so this is already
+        // the shape the chip UI needs — no extra lookup required.
+        allowedUsers: Array.isArray(promo.allowedUserIds)
+          ? promo.allowedUserIds.map(u => ({ id: u._id || u, name: u.name, phone: u.phone }))
+          : [],
+        isHidden: Boolean(promo.isHidden),
         isActive: promo.isActive
       });
     } else {
@@ -152,12 +211,17 @@ const PromoManagement = () => {
         usageLimit: '',
     perUserLimit: '',
     firstBookingOnly: false,
+        userScope: 'all',
+        allowedUsers: [],
+        isHidden: false,
         isActive: true
       });
     }
     // Start each open with an unfiltered list — a stale filter from the previous promo would
-    // hide the service this one actually needs.
+    // hide the service/user this one actually needs.
     setServiceSearch('');
+    setUserSearchQuery('');
+    setUserSearchResults([]);
     setIsModalOpen(true);
   };
 
@@ -184,6 +248,9 @@ const PromoManagement = () => {
     if (formData.appliesTo === 'category' && !formData.categoryId) {
       return toast.error('Please select a specific category');
     }
+    if (formData.userScope === 'specific' && formData.allowedUsers.length === 0) {
+      return toast.error('Select at least one user for a specific-user promo code');
+    }
 
     setSaving(true);
     try {
@@ -196,8 +263,13 @@ const PromoManagement = () => {
         perUserLimit: formData.perUserLimit ? Number(formData.perUserLimit) : null,
         firstBookingOnly: Boolean(formData.firstBookingOnly),
         maxDiscountAmount: formData.maxDiscountAmount ? Number(formData.maxDiscountAmount) : null,
-        maxDiscountQty: formData.maxDiscountQty ? Number(formData.maxDiscountQty) : null
+        maxDiscountQty: formData.maxDiscountQty ? Number(formData.maxDiscountQty) : null,
+        // The server wants plain ids, not the {id, name, phone} chip objects this form keeps for
+        // display — mapped down here rather than carrying two parallel representations in state.
+        allowedUserIds: formData.userScope === 'specific' ? formData.allowedUsers.map(u => u.id) : [],
+        isHidden: Boolean(formData.isHidden)
       };
+      delete payload.allowedUsers;
 
       if (currentPromo) {
         const res = await api.put(`/admin/promos/${currentPromo._id}`, payload);
@@ -325,6 +397,19 @@ const PromoManagement = () => {
                       {promo.firstBookingOnly && (
                         <span className="ml-1 px-2 py-0.5 bg-amber-50 text-amber-700 rounded-full border border-amber-100 whitespace-nowrap">
                           ✨ 1st booking
+                        </span>
+                      )}
+                      {promo.userScope === 'specific' && (
+                        <span
+                          className="ml-1 px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-full border border-indigo-100 whitespace-nowrap"
+                          title={(promo.allowedUserIds || []).map(u => u.name || u.phone).join(', ')}
+                        >
+                          👤 {(promo.allowedUserIds || []).length} user{(promo.allowedUserIds || []).length === 1 ? '' : 's'}
+                        </span>
+                      )}
+                      {promo.isHidden && (
+                        <span className="ml-1 px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full border border-gray-200 whitespace-nowrap">
+                          🙈 Hidden
                         </span>
                       )}
                     </td>
@@ -761,6 +846,119 @@ const PromoManagement = () => {
                     </div>
                   );
                 })()}
+
+                {/* Audience — independent of Applies To Scope above: that decides WHICH service/
+                    category the discount is valid on, this decides WHO may redeem it at all. */}
+                <div className="pt-2">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Audience *</label>
+                  <select
+                    className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                    value={formData.userScope}
+                    onChange={(e) => setFormData({ ...formData, userScope: e.target.value })}
+                  >
+                    <option value="all">All Users</option>
+                    <option value="specific">Specific Users</option>
+                  </select>
+                </div>
+
+                {formData.userScope === 'specific' && (
+                  <div className="pt-2">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Select Users *</label>
+
+                    {formData.allowedUsers.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {formData.allowedUsers.map(u => (
+                          <span
+                            key={u.id}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded-full pl-3 pr-1.5 py-1"
+                          >
+                            {u.name || u.phone || u.id}
+                            <button
+                              type="button"
+                              onClick={() => removeAllowedUser(u.id)}
+                              className="p-0.5 rounded-full hover:bg-blue-100 cursor-pointer"
+                              title="Remove"
+                            >
+                              <FiX className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="relative mb-1">
+                      <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={userSearchQuery}
+                        onChange={(e) => setUserSearchQuery(e.target.value)}
+                        placeholder="Search users by name, phone or email..."
+                        className="w-full pl-9 pr-8 p-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                      {userSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setUserSearchQuery('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 cursor-pointer"
+                          title="Clear search"
+                        >
+                          <FiX className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    {userSearchQuery.trim() && (
+                      <div className="border border-gray-200 rounded-lg max-h-40 overflow-y-auto divide-y divide-gray-100">
+                        {userSearchLoading ? (
+                          <p className="text-xs text-gray-400 italic p-2">Searching...</p>
+                        ) : userSearchResults.length === 0 ? (
+                          <p className="text-xs text-gray-400 italic p-2">No matching users.</p>
+                        ) : (
+                          userSearchResults.map(u => {
+                            const alreadyAdded = formData.allowedUsers.some(a => a.id === (u._id || u.id));
+                            return (
+                              <button
+                                type="button"
+                                key={u._id || u.id}
+                                onClick={() => addAllowedUser(u)}
+                                disabled={alreadyAdded}
+                                className="w-full flex items-center justify-between gap-2 p-2 text-left text-xs hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                <span>
+                                  <span className="font-semibold text-gray-800">{u.name}</span>
+                                  <span className="text-gray-400"> · {u.phone}</span>
+                                </span>
+                                <span className="text-blue-600 font-bold text-[11px]">{alreadyAdded ? 'Added' : 'Add'}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                    <p className="text-[11px] text-gray-500 mt-1">
+                      Only these {formData.allowedUsers.length || ''} selected user{formData.allowedUsers.length === 1 ? '' : 's'} will be able to redeem this code.
+                    </p>
+                  </div>
+                )}
+
+                <div className="pt-2">
+                  <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 w-4 h-4 rounded accent-blue-600"
+                      checked={formData.isHidden}
+                      onChange={(e) => setFormData({ ...formData, isHidden: e.target.checked })}
+                    />
+                    <span>
+                      <span className="block text-xs font-semibold text-gray-700">Hide from public offers list</span>
+                      <span className="block text-[10px] text-gray-500 mt-0.5">
+                        {formData.userScope === 'specific'
+                          ? "Not even the selected users will see this in their offers list — they must type the exact code to redeem it."
+                          : 'Nobody will see this browsing offers — anyone can still redeem it by typing the exact code.'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
 
                 <div className="pt-4">
                   <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold">

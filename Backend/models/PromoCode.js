@@ -84,13 +84,37 @@ const promoCodeSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Who may redeem this code at all. 'all' = every customer (today's only behaviour, and the
+  // default so existing promos are unaffected). 'specific' restricts redemption to exactly the
+  // customers listed in allowedUserIds — enforced in utils/promoValidator.js.
+  userScope: {
+    type: String,
+    enum: ['all', 'specific'],
+    default: 'all'
+  },
+  // Only meaningful when userScope === 'specific'. Always cleared back to [] when userScope
+  // switches to 'all' (see promoController.createPromo/updatePromo) so a stale list can never
+  // linger and silently re-restrict a promo the admin meant to open up to everyone.
+  allowedUserIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  }],
+  // Independent of userScope: a hidden promo is never shown in the customer-facing "available
+  // offers" list (getActivePublicPromos), for 'all' users or for the specific ones it targets —
+  // it is still fully redeemable if the exact code is typed in at checkout. Lets an admin run a
+  // code that's shared privately (SMS, WhatsApp, influencer) without it leaking into the public
+  // offers feed.
+  isHidden: {
+    type: Boolean,
+    default: false
+  },
   isActive: {
     type: Boolean,
     default: true,
     index: true
   }
-}, { 
-  timestamps: true 
+}, {
+  timestamps: true
 });
 
 module.exports = mongoose.model('PromoCode', promoCodeSchema);

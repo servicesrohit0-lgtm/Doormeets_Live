@@ -559,6 +559,11 @@ const createBooking = async (req, res) => {
           code: promoCode,
           basePrice,
           serviceId,
+          // Every line's service, not just the primary one — a service-scoped promo targeting
+          // the 2nd+ different service in this booking's cart must still match (see
+          // promoValidator's "THE FIX" comment). lineServiceIds is already computed above from
+          // the same bookedItems, deduped.
+          serviceIds: lineServiceIds,
           quantity: discountQuantity,
           userId,
           zoneId: resolvedBookingZone?._id || null

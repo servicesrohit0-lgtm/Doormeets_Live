@@ -50,16 +50,29 @@ const generateSlots = (startTimeStr = '09:00 AM', endTimeStr = '09:00 PM', inter
   const slots = [];
   for (let current = startMinutes; current <= endMinutes; current += gap) {
     const next = current + gap;
+    const startFormatted = formatMinutesTo12Hour(current);
+    const endFormatted = formatMinutesTo12Hour(next);
+    const rangeFormatted = `${startFormatted} - ${endFormatted}`;
+
     slots.push({
       start: formatMinutesTo24Hour(current),
       end: formatMinutesTo24Hour(next),
-      display: formatMinutesTo12Hour(current),
-      displayRange: `${formatMinutesTo12Hour(current)} - ${formatMinutesTo12Hour(next)}`
+      display: rangeFormatted,
+      startDisplay: startFormatted,
+      endDisplay: endFormatted,
+      displayRange: rangeFormatted
     });
   }
 
   if (slots.length === 0) {
-    return [{ start: '09:00', end: '10:00', display: '9:00 AM', displayRange: '9:00 AM - 10:00 AM' }];
+    return [{
+      start: '09:00',
+      end: '10:00',
+      display: '9:00 AM - 10:00 AM',
+      startDisplay: '9:00 AM',
+      endDisplay: '10:00 AM',
+      displayRange: '9:00 AM - 10:00 AM'
+    }];
   }
   return slots;
 };

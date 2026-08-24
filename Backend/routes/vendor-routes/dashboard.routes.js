@@ -12,11 +12,14 @@ const {
 const { checkSubscription } = require('../../middleware/roleMiddleware');
 
 // Routes
-router.get('/dashboard/stats', authenticate, isVendor, checkSubscription, getDashboardStats);
+// stats/banners deliberately NOT behind checkSubscription — the dashboard itself must load for a
+// vendor without an active subscription so they can see the locked Subscription/Training tiles
+// and the renewal popup, instead of being redirected away before ever seeing the page.
+router.get('/dashboard/stats', authenticate, isVendor, getDashboardStats);
 router.get('/dashboard/revenue', authenticate, isVendor, checkSubscription, getRevenueAnalytics);
 router.get('/dashboard/workers', authenticate, isVendor, checkSubscription, getWorkerPerformance);
 router.get('/dashboard/services', authenticate, isVendor, checkSubscription, getServicePerformance);
-router.get('/dashboard/banners', authenticate, isVendor, checkSubscription, getActiveBanners);
+router.get('/dashboard/banners', authenticate, isVendor, getActiveBanners);
 
 module.exports = router;
 

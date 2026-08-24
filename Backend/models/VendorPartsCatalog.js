@@ -61,7 +61,15 @@ const vendorPartsCatalogSchema = new mongoose.Schema({
   description: {
     type: String,
     trim: true
-  }
+  },
+  // Zones this add-on is available in (empty = every zone — same "no restriction" convention as
+  // Category.zoneIds). A vendor's add-on picker only ever shows entries whose zoneIds is empty or
+  // includes one of that vendor's own assigned zones.
+  zoneIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Zone',
+    index: true
+  }]
 }, {
   timestamps: true
 });

@@ -85,6 +85,40 @@ const PremiumCartPage = () => {
     return totals;
   }, [groupedItems]);
 
+  // Category-wise minimum-cart service charge preview — same rule as Checkout (no top-up to the
+  // minimum, just the actual subtotal plus a flat fee), run per category since each is booked
+  // independently. item.categoryId is the same populated category doc Checkout.jsx already reads
+  // minCartAmount/minCartServiceCharge off of.
+  const categoryMinCartCharge = useMemo(() => {
+    const result = {};
+    Object.entries(groupedItems).forEach(([category, items]) => {
+      const catDoc = items[0]?.categoryId;
+      const minCartAmount = (catDoc && typeof catDoc === 'object') ? Number(catDoc.minCartAmount) || 0 : 0;
+      const minCartServiceCharge = (catDoc && typeof catDoc === 'object') ? Number(catDoc.minCartServiceCharge) || 0 : 0;
+      const subtotal = categoryTotals[category]?.amount || 0;
+      const applies = minCartAmount > 0 && subtotal < minCartAmount;
+      result[category] = applies ? minCartServiceCharge : 0;
+    });
+    return result;
+  }, [groupedItems, categoryTotals]);
+
+  // What each category (and the cart as a whole) actually costs, INCLUDING the minimum-cart
+  // service charge — categoryTotals[x].amount stays the raw item subtotal (used for the
+  // breakdown modal's own "Item total" line), this is what every visible total/price/Book button
+  // on this page must show instead, since the charge is real money the customer will pay.
+  const categoryFinalTotal = useMemo(() => {
+    const result = {};
+    Object.keys(groupedItems).forEach((category) => {
+      result[category] = (categoryTotals[category]?.amount || 0) + (categoryMinCartCharge[category] || 0);
+    });
+    return result;
+  }, [groupedItems, categoryTotals, categoryMinCartCharge]);
+
+  const grandTotal = useMemo(
+    () => Object.values(categoryFinalTotal).reduce((sum, v) => sum + v, 0),
+    [categoryFinalTotal]
+  );
+
   const categoryNames = Object.keys(groupedItems);
 
   const itemCount = cartItems.reduce((sum, item) => sum + (item.serviceCount || 1), 0);
@@ -473,7 +507,7 @@ const PremiumCartPage = () => {
                       Item Total / Other Taxes breakdown. */}
                   <button
                     type="button"
-                    onClick={() => setActiveCategoryBreakdown({ categoryTitle: category, subtotal: categoryTotals[category]?.amount || 0 })}
+                    onClick={() => setActiveCategoryBreakdown({ categoryTitle: category, subtotal: categoryTotals[category]?.amount || 0, minCartCharge: categoryMinCartCharge[category] || 0 })}
                     className="w-full px-3 py-2.5 sm:px-4 sm:py-3 border-t flex items-center justify-between gap-3"
                     style={{ borderColor: 'var(--border)' }}
                   >
@@ -481,7 +515,7 @@ const PremiumCartPage = () => {
                       {category} total
                     </p>
                     <p className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                      ₹{categoryTotals[category]?.amount || 0}
+                      ₹{categoryFinalTotal[category] || 0}
                     </p>
                   </button>
                 </div>
@@ -531,18 +565,29 @@ const PremiumCartPage = () => {
                     <button
                       type="button"
                       key={name}
-                      onClick={() => setActiveCategoryBreakdown({ categoryTitle: name, subtotal: categoryTotals[name]?.amount || 0 })}
+                      onClick={() => setActiveCategoryBreakdown({ categoryTitle: name, subtotal: categoryTotals[name]?.amount || 0, minCartCharge: categoryMinCartCharge[name] || 0 })}
                       className="w-full flex items-center justify-between"
                     >
                       <span className="text-xs sm:text-sm truncate pr-2 underline decoration-dotted underline-offset-4" style={{ color: 'var(--text-secondary)' }}>
                         {name}
                       </span>
                       <span className="text-xs sm:text-sm font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
-                        ₹{categoryTotals[name]?.amount || 0}
+                        ₹{categoryFinalTotal[name] || 0}
                       </span>
                     </button>
                   ))}
                 </div>
+
+                {Object.values(categoryMinCartCharge).some((c) => c > 0) && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
+                      Minimum Cart Charge
+                    </span>
+                    <span className="text-xs sm:text-sm font-semibold text-amber-600">
+                      +₹{Object.values(categoryMinCartCharge).reduce((sum, c) => sum + c, 0)}
+                    </span>
+                  </div>
+                )}
 
                 <div
                   className="border-t pt-2 sm:pt-2.5 flex items-center justify-between"
@@ -552,7 +597,7 @@ const PremiumCartPage = () => {
                     Cart total
                   </span>
                   <span className="text-sm sm:text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-                    ₹{total}
+                    ₹{grandTotal}
                   </span>
                 </div>
               </div>
@@ -564,7 +609,7 @@ const PremiumCartPage = () => {
               className="w-full mb-3 px-4 py-2 rounded-md text-xs font-semibold text-white transition-all active:scale-[0.98] hover:opacity-90 shadow-md"
               style={{ backgroundColor: 'var(--primary)' }}
             >
-              Book All · ₹{total}
+              Book All · ₹{grandTotal}
             </button>
 
             {categoryNames.length > 1 && (
@@ -592,6 +637,7 @@ const PremiumCartPage = () => {
         categoryTitle={activeCategoryBreakdown?.categoryTitle || ''}
         subtotal={activeCategoryBreakdown?.subtotal || 0}
         instantFee={0}
+        minCartCharge={activeCategoryBreakdown?.minCartCharge || 0}
         gstPercentage={gstPercentage}
         commissionPercentage={commissionPercentage}
       />

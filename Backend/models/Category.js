@@ -112,6 +112,21 @@ const categorySchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // How minCartServiceCharge is split between the platform and the vendor who does the job.
+  // adminShare + vendorShare must equal minCartServiceCharge (validated in categoryController.js)
+  // whenever minCartServiceCharge > 0. Snapshotted onto Booking at creation (see
+  // userBookingController.createBooking) so a later edit here never changes an already-placed
+  // booking's payout math.
+  minCartServiceChargeAdminShare: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  minCartServiceChargeVendorShare: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   homeOrder: {
     type: Number,
     default: 0,

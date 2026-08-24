@@ -3,6 +3,22 @@ const { validationResult } = require('express-validator');
 const { SERVICE_STATUS } = require('../../utils/constants');
 
 /**
+ * Admin's + vendor's share of minCartServiceCharge must sum to the total charge (floating-point
+ * epsilon tolerance) whenever a charge is actually configured. Returns an error message string,
+ * or null when the split is valid / there's no charge to split.
+ */
+const validateMinCartShareSplit = (minCartServiceCharge, adminShare, vendorShare) => {
+  const charge = Number(minCartServiceCharge) || 0;
+  if (charge <= 0) return null;
+  const admin = Number(adminShare) || 0;
+  const vendor = Number(vendorShare) || 0;
+  if (Math.abs(admin + vendor - charge) > 0.01) {
+    return `Admin Share (₹${admin}) + Vendor Share (₹${vendor}) must equal the Minimum Cart Service Charge (₹${charge})`;
+  }
+  return null;
+};
+
+/**
  * Get all categories
  * GET /api/admin/categories
  */
@@ -75,6 +91,8 @@ const getAllCategories = async (req, res) => {
         minWalletBalance: cat.minWalletBalance || 0,
         minCartAmount: cat.minCartAmount || 0,
         minCartServiceCharge: cat.minCartServiceCharge || 0,
+        minCartServiceChargeAdminShare: cat.minCartServiceChargeAdminShare || 0,
+        minCartServiceChargeVendorShare: cat.minCartServiceChargeVendorShare || 0,
         sacCode: cat.sacCode || null,
         createdAt: cat.createdAt,
         updatedAt: cat.updatedAt
@@ -142,6 +160,8 @@ const getCategoryById = async (req, res) => {
         minWalletBalance: category.minWalletBalance || 0,
         minCartAmount: category.minCartAmount || 0,
         minCartServiceCharge: category.minCartServiceCharge || 0,
+        minCartServiceChargeAdminShare: category.minCartServiceChargeAdminShare || 0,
+        minCartServiceChargeVendorShare: category.minCartServiceChargeVendorShare || 0,
         sacCode: category.sacCode || null,
         createdAt: category.createdAt,
         updatedAt: category.updatedAt
@@ -214,10 +234,17 @@ const createCategory = async (req, res) => {
       minWalletBalance,
       minCartAmount,
       minCartServiceCharge,
+      minCartServiceChargeAdminShare,
+      minCartServiceChargeVendorShare,
       sacCode
     } = req.body;
 
     console.log('Creating category with payload:', req.body);
+
+    const splitError = validateMinCartShareSplit(minCartServiceCharge, minCartServiceChargeAdminShare, minCartServiceChargeVendorShare);
+    if (splitError) {
+      return res.status(400).json({ success: false, message: splitError });
+    }
 
     // Check for duplicate slug ONLY within the same cities
     // Logic:
@@ -286,6 +313,8 @@ const createCategory = async (req, res) => {
         existingCategory.minWalletBalance = minWalletBalance !== undefined ? Number(minWalletBalance) : 0;
         existingCategory.minCartAmount = minCartAmount !== undefined ? Number(minCartAmount) : 0;
         existingCategory.minCartServiceCharge = minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : 0;
+        existingCategory.minCartServiceChargeAdminShare = minCartServiceChargeAdminShare !== undefined ? Number(minCartServiceChargeAdminShare) : 0;
+        existingCategory.minCartServiceChargeVendorShare = minCartServiceChargeVendorShare !== undefined ? Number(minCartServiceChargeVendorShare) : 0;
         if (sacCode !== undefined) existingCategory.sacCode = sacCode || null;
         
         await existingCategory.save();
@@ -316,7 +345,9 @@ const createCategory = async (req, res) => {
             updatedAt: existingCategory.updatedAt,
             minWalletBalance: existingCategory.minWalletBalance,
             minCartAmount: existingCategory.minCartAmount || 0,
-            minCartServiceCharge: existingCategory.minCartServiceCharge || 0
+            minCartServiceCharge: existingCategory.minCartServiceCharge || 0,
+            minCartServiceChargeAdminShare: existingCategory.minCartServiceChargeAdminShare || 0,
+            minCartServiceChargeVendorShare: existingCategory.minCartServiceChargeVendorShare || 0
           }
         });
       }
@@ -362,6 +393,8 @@ const createCategory = async (req, res) => {
       minWalletBalance: minWalletBalance !== undefined ? Number(minWalletBalance) : 0,
       minCartAmount: minCartAmount !== undefined ? Number(minCartAmount) : 0,
       minCartServiceCharge: minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : 0,
+      minCartServiceChargeAdminShare: minCartServiceChargeAdminShare !== undefined ? Number(minCartServiceChargeAdminShare) : 0,
+      minCartServiceChargeVendorShare: minCartServiceChargeVendorShare !== undefined ? Number(minCartServiceChargeVendorShare) : 0,
       sacCode: sacCode || null
     });
 
@@ -401,6 +434,8 @@ const createCategory = async (req, res) => {
         minWalletBalance: category.minWalletBalance || 0,
         minCartAmount: category.minCartAmount || 0,
         minCartServiceCharge: category.minCartServiceCharge || 0,
+        minCartServiceChargeAdminShare: category.minCartServiceChargeAdminShare || 0,
+        minCartServiceChargeVendorShare: category.minCartServiceChargeVendorShare || 0,
         sacCode: category.sacCode || null,
         createdAt: category.createdAt,
         updatedAt: category.updatedAt
@@ -482,6 +517,8 @@ const updateCategory = async (req, res) => {
       minWalletBalance,
       minCartAmount,
       minCartServiceCharge,
+      minCartServiceChargeAdminShare,
+      minCartServiceChargeVendorShare,
       sacCode
     } = req.body;
 
@@ -492,6 +529,17 @@ const updateCategory = async (req, res) => {
         success: false,
         message: 'Category not found'
       });
+    }
+
+    // Validate against the FINAL resolved values, not just whatever this particular request sent
+    // — a partial update might only touch one of the three fields, leaving the others as
+    // whatever's already stored.
+    const effectiveCharge = minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : category.minCartServiceCharge;
+    const effectiveAdminShare = minCartServiceChargeAdminShare !== undefined ? Number(minCartServiceChargeAdminShare) : category.minCartServiceChargeAdminShare;
+    const effectiveVendorShare = minCartServiceChargeVendorShare !== undefined ? Number(minCartServiceChargeVendorShare) : category.minCartServiceChargeVendorShare;
+    const splitError = validateMinCartShareSplit(effectiveCharge, effectiveAdminShare, effectiveVendorShare);
+    if (splitError) {
+      return res.status(400).json({ success: false, message: splitError });
     }
 
     // Check for duplicate slug ONLY within the same cities
@@ -566,6 +614,14 @@ const updateCategory = async (req, res) => {
       category.minCartServiceCharge = Number(minCartServiceCharge);
       category.markModified('minCartServiceCharge');
     }
+    if (minCartServiceChargeAdminShare !== undefined) {
+      category.minCartServiceChargeAdminShare = Number(minCartServiceChargeAdminShare);
+      category.markModified('minCartServiceChargeAdminShare');
+    }
+    if (minCartServiceChargeVendorShare !== undefined) {
+      category.minCartServiceChargeVendorShare = Number(minCartServiceChargeVendorShare);
+      category.markModified('minCartServiceChargeVendorShare');
+    }
     if (sacCode !== undefined) {
       category.sacCode = sacCode || null;
       category.markModified('sacCode');
@@ -593,6 +649,8 @@ const updateCategory = async (req, res) => {
     if (minWalletBalance !== undefined) directUpdate.minWalletBalance = Number(minWalletBalance);
     if (minCartAmount !== undefined) directUpdate.minCartAmount = Number(minCartAmount);
     if (minCartServiceCharge !== undefined) directUpdate.minCartServiceCharge = Number(minCartServiceCharge);
+    if (minCartServiceChargeAdminShare !== undefined) directUpdate.minCartServiceChargeAdminShare = Number(minCartServiceChargeAdminShare);
+    if (minCartServiceChargeVendorShare !== undefined) directUpdate.minCartServiceChargeVendorShare = Number(minCartServiceChargeVendorShare);
     if (sacCode !== undefined) directUpdate.sacCode = sacCode || null;
     if (Object.keys(directUpdate).length > 0) {
       await Category.updateOne({ _id: id }, { $set: directUpdate });
@@ -640,6 +698,8 @@ const updateCategory = async (req, res) => {
         minWalletBalance: savedCategory.minWalletBalance || 0,
         minCartAmount: savedCategory.minCartAmount || 0,
         minCartServiceCharge: savedCategory.minCartServiceCharge || 0,
+        minCartServiceChargeAdminShare: savedCategory.minCartServiceChargeAdminShare || 0,
+        minCartServiceChargeVendorShare: savedCategory.minCartServiceChargeVendorShare || 0,
         sacCode: savedCategory.sacCode || null,
         createdAt: savedCategory.createdAt,
         updatedAt: savedCategory.updatedAt

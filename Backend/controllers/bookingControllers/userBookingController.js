@@ -105,7 +105,7 @@ const createBooking = async (req, res) => {
 
     // 2. Fetch Category if exists
     const categoryId = service.categoryId || service.categoryIds?.[0];
-    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge').lean() : null;
+    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge minCartServiceChargeAdminShare minCartServiceChargeVendorShare').lean() : null;
 
     // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
     //
@@ -646,14 +646,15 @@ const createBooking = async (req, res) => {
     // only changes what it costs, never blocks it. Plan-covered bookings are exempt, same as the
     // instant markup below.
     //
-    // There is no separate "top-up" charge: once the cart is below the minimum, the item itself
-    // is simply billed at the minimum amount (calculateMinCartCharge's effectiveBase) instead of
-    // its own lower total, plus the flat service charge. gapToMinimum below is only the internal
-    // arithmetic needed to bridge finalAmount (which isn't literally totalServiceValue at this
-    // point — it went through its own basePrice/discount/tax path above) up to that effective
-    // base; it is never stored or shown on its own.
+    // The item/service is never topped up to the minimum — the customer pays their actual cart
+    // total plus the flat service charge on top, nothing more.
     let minCartApplied = false;
     let minCartServiceCharge = 0;
+    // Snapshot of the category's configured admin/vendor split at the moment this booking is
+    // created — see Booking.js's minCartServiceChargeAdminShare/VendorShare comment. Only
+    // meaningful when minCartApplied is true; left at 0 otherwise.
+    let minCartServiceChargeAdminShare = 0;
+    let minCartServiceChargeVendorShare = 0;
     if (!usePlanBenefits) {
       const { calculateMinCartCharge } = require('../../utils/minCartPricing');
       const minCart = calculateMinCartCharge({
@@ -664,8 +665,9 @@ const createBooking = async (req, res) => {
       minCartApplied = minCart.applies;
       minCartServiceCharge = minCart.serviceCharge;
       if (minCartApplied) {
-        const gapToMinimum = parseFloat((minCart.effectiveBase - totalServiceValue).toFixed(2));
-        finalAmount = parseFloat((finalAmount + gapToMinimum + minCartServiceCharge).toFixed(2));
+        finalAmount = parseFloat((finalAmount + minCartServiceCharge).toFixed(2));
+        minCartServiceChargeAdminShare = Number(category?.minCartServiceChargeAdminShare) || 0;
+        minCartServiceChargeVendorShare = Number(category?.minCartServiceChargeVendorShare) || 0;
       }
     }
 
@@ -927,6 +929,8 @@ const createBooking = async (req, res) => {
       instantMarkupCharged,
       minCartApplied,
       minCartServiceCharge,
+      minCartServiceChargeAdminShare,
+      minCartServiceChargeVendorShare,
       // Only set when this booking is one of several created together by createBookingGroup —
       // null for every ordinary single-category booking.
       bookingGroupId: req.body.bookingGroupId || null,

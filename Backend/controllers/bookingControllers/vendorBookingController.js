@@ -1939,7 +1939,8 @@ const vendorReachedLocation = async (req, res) => {
     }
 
     if (reachedPhotos) {
-      booking.reachedPhotos = reachedPhotos;
+      const { uploadBookingPhotos } = require('../../utils/bookingPhotoUpload');
+      booking.reachedPhotos = await uploadBookingPhotos(reachedPhotos);
       await booking.save();
     }
 
@@ -2086,7 +2087,12 @@ const completeSelfJob = async (req, res) => {
   try {
     const vendorId = req.user.id;
     const { id } = req.params;
-    const { workPhotos, workDoneDetails, billDetails } = req.body;
+    const { workPhotos: rawWorkPhotos, workDoneDetails, billDetails } = req.body;
+    // Uploaded to Cloudinary and swapped for their URLs here, once, before anything below stores
+    // them — the client sends raw base64 (a single phone photo is a few MB, several of them push
+    // a Booking document past 10MB), and saving that directly on the document was what made every
+    // later fetch of that booking (admin panel, vendor list/detail) slow to the point of hanging.
+    const workPhotos = rawWorkPhotos ? await require('../../utils/bookingPhotoUpload').uploadBookingPhotos(rawWorkPhotos) : rawWorkPhotos;
 
     let query = { _id: id };
     const isWorkerRole = req.userRole === 'WORKER' || req.user?.role === 'WORKER';
@@ -2187,7 +2193,7 @@ const completeSelfJob = async (req, res) => {
       const Vendor = require('../../models/Vendor');
       const settings = await Settings.findOne({ type: 'global' });
       const actualVendorId = isWorkerRole ? booking.vendorId : vendorId;
-      const vendor = await Vendor.findById(actualVendorId).select('commissionRate level');
+      const vendor = await Vendor.findById(actualVendorId).select('commissionRate level vendorType');
 
       // Dynamic split based on vendor performance
       // If it's a cash job, we calculate commission now to add to DUES.
@@ -2412,8 +2418,30 @@ const completeSelfJob = async (req, res) => {
       }
       const vendorPartsEarning = parseFloat(calculatedPartsEarning.toFixed(2));
 
+      // Category-wise minimum-cart service charge (Booking.minCartServiceCharge), split between
+      // admin and vendor per the category's configured shares (snapshotted onto the booking at
+      // creation) and taxed — admin's share gets platform GST, vendor's share gets their own
+      // registration-type tax. Added on top of the ordinary service/parts earnings computed
+      // above, never in place of them.
+      let serviceChargeBreakdown = null;
+      if (booking.minCartServiceCharge > 0) {
+        const { calculateServiceChargeSplit } = require('../../utils/minCartPricing');
+        serviceChargeBreakdown = calculateServiceChargeSplit({
+          adminShareConfigured: booking.minCartServiceChargeAdminShare,
+          vendorShareConfigured: booking.minCartServiceChargeVendorShare,
+          vendorType: vendor?.vendorType,
+          settings
+        });
+        vendorServiceEarning = parseFloat((vendorServiceEarning + serviceChargeBreakdown.vendorNet).toFixed(2));
+      }
+
       const vendorTotalEarning = parseFloat((vendorServiceEarning + vendorPartsEarning).toFixed(2));
       const companyRevenue = parseFloat((grandTotal - vendorTotalEarning).toFixed(2));
+
+      if (serviceChargeBreakdown) {
+        booking.taxBreakdown = { ...(booking.taxBreakdown || {}), serviceCharge: serviceChargeBreakdown };
+        booking.markModified('taxBreakdown');
+      }
 
       // ═══════════════════════════════════════════
       // STEP 6: PERSIST BILL

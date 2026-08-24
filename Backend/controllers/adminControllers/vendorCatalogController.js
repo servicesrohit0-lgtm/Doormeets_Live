@@ -14,6 +14,7 @@ const getAllVendorServices = async (req, res) => {
       VendorServiceCatalog.find()
         .populate('categoryId', 'title')
         .populate('serviceIds', 'title')
+        .populate('zoneIds', 'name')
         .sort({ createdAt: -1 }),
       Brand.find({ vendorId: { $exists: true }, type: 'service' })
         .populate('categoryId', 'title')
@@ -50,7 +51,7 @@ const getAllVendorServices = async (req, res) => {
  */
 const createVendorService = async (req, res) => {
   try {
-    const { name, price, basePrice, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase } = req.body;
+    const { name, price, basePrice, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds } = req.body;
     // Handle either price or basePrice from frontend
     const finalPrice = price || basePrice;
 
@@ -62,7 +63,8 @@ const createVendorService = async (req, res) => {
       categoryId,
       serviceIds,
       customerPrice,
-      vendorPayoutBase
+      vendorPayoutBase,
+      zoneIds
     });
     res.status(201).json({ success: true, service });
   } catch (error) {
@@ -133,6 +135,7 @@ const getAllVendorParts = async (req, res) => {
       VendorPartsCatalog.find()
         .populate('categoryId', 'title')
         .populate('serviceIds', 'title')
+        .populate('zoneIds', 'name')
         .sort({ createdAt: -1 }),
       Brand.find({ vendorId: { $exists: true }, type: 'product' })
         .populate('categoryId', 'title')
@@ -170,7 +173,7 @@ const getAllVendorParts = async (req, res) => {
  */
 const createVendorPart = async (req, res) => {
   try {
-    const { name, price, basePrice, hsnCode, gstApplicable, gstPercentage, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase } = req.body;
+    const { name, price, basePrice, hsnCode, gstApplicable, gstPercentage, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds } = req.body;
     const finalPrice = price || basePrice;
     const part = await VendorPartsCatalog.create({
       name,
@@ -183,7 +186,8 @@ const createVendorPart = async (req, res) => {
       categoryId,
       serviceIds,
       customerPrice,
-      vendorPayoutBase
+      vendorPayoutBase,
+      zoneIds
     });
     res.status(201).json({ success: true, part });
   } catch (error) {

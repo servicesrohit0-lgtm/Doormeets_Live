@@ -233,6 +233,20 @@ const bookingSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Snapshot of Category.minCartServiceChargeAdminShare/VendorShare at the moment this booking
+  // was created — never re-read from Category later, so an admin editing the split afterward
+  // can't retroactively change an already-placed booking's payout. Tax on each share is computed
+  // at completion time (minCartPricing.calculateServiceChargeSplit, called from completeSelfJob /
+  // commissionService.processBookingCompletion) since the vendor's tax type isn't known until a
+  // vendor has actually accepted the job.
+  minCartServiceChargeAdminShare: {
+    type: Number,
+    default: 0
+  },
+  minCartServiceChargeVendorShare: {
+    type: Number,
+    default: 0
+  },
   // Set when several bookings were created together from one multi-category checkout: they share
   // this id so a single payment can cover all of them, while each stays a fully independent
   // booking (own vendor, own status, own cancellation/refund). null for every single-category

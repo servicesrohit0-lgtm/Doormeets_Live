@@ -52,6 +52,14 @@ const trainingVideoSchema = new mongoose.Schema({
     ref: 'Category',
     default: null
   },
+  // Zones this video is available in (empty = every zone — same "no restriction" convention as
+  // Category.zoneIds and the vendor add-on catalogs). A vendor only ever sees a video whose
+  // zoneIds is empty or includes one of their own assigned zones.
+  zoneIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Zone',
+    index: true
+  }],
   isActive: {
     type: Boolean,
     default: true

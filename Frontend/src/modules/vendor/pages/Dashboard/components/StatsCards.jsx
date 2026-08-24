@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiClock, FiBriefcase, FiUsers, FiCheckCircle } from 'react-icons/fi';
+import { FiClock, FiBriefcase, FiUsers, FiCheckCircle, FiLock, FiCreditCard, FiBookOpen } from 'react-icons/fi';
 
 import { vendorTheme as themeColors } from '../../../../../theme';
 
@@ -39,6 +39,31 @@ const StatsCards = memo(({ stats }) => {
       gradient: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
       accent: '#ea580c',
       onClick: () => navigate('/vendor/my-services')
+    },
+    {
+      // Bookings never reach a vendor without BOTH an active subscription and completed
+      // training (see Backend/services/locationService.js's _buildVendorQuery) — this tile is
+      // always reachable to purchase/renew, but reads "Locked" until it's actually active.
+      title: 'Subscription',
+      value: stats.isSubscriptionActive ? 'Active' : 'Locked',
+      icon: stats.isSubscriptionActive ? FiCreditCard : FiLock,
+      gradient: stats.isSubscriptionActive
+        ? 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)'
+        : 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)',
+      accent: stats.isSubscriptionActive ? '#16a34a' : '#dc2626',
+      onClick: () => navigate('/vendor/subscription')
+    },
+    {
+      // Training itself is always watchable regardless of subscription status — only the
+      // ability to receive bookings depends on both together.
+      title: 'Training',
+      value: stats.trainingStatus === 'completed' ? 'Completed' : stats.trainingStatus === 'in_progress' ? 'In Progress' : 'Start Now',
+      icon: stats.trainingStatus === 'completed' ? FiCheckCircle : FiBookOpen,
+      gradient: stats.trainingStatus === 'completed'
+        ? 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)'
+        : 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+      accent: stats.trainingStatus === 'completed' ? '#16a34a' : '#d97706',
+      onClick: () => navigate('/vendor/training')
     }
   ];
 

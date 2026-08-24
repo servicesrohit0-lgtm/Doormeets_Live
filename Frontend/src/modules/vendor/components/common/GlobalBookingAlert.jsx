@@ -59,6 +59,10 @@ export default function GlobalBookingAlert() {
   const ignoredBookingIds = useRef(new Set());
   const navigate = useNavigate();
   const location = useLocation();
+  // Read inside the heartbeat's setInterval callback below (which only ever runs the one closure
+  // captured on mount) so it always sees the CURRENT route without re-creating the interval on
+  // every navigation.
+  const pathRef = useRef(location.pathname);
   const socket = useAppNotifications();
 
   const [maxSearchTime, setMaxSearchTime] = useState(1);
@@ -84,6 +88,10 @@ export default function GlobalBookingAlert() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    pathRef.current = location.pathname;
+  }, [location.pathname]);
 
   useEffect(() => {
     // 1. Logic to sync with localStorage and Server (always polls now — see note below)
@@ -204,7 +212,17 @@ export default function GlobalBookingAlert() {
 
     // 3. Heartbeat: Periodic sync (with tab visibility check to save network and CPU). 5s keeps
     // the worst-case detection latency for a missed socket event well inside the 60s wave window.
+    // While the vendor is actually on a specific booking's detail page (mid-job — reaching,
+    // uploading work-done photos, collecting payment) this same full-list request was firing
+    // every 5s alongside that page's own booking/bill/save calls, competing for the same backend
+    // capacity and making an already-slow action feel even slower. Throttled to every ~20s there
+    // instead — still well inside the 60s wave window for catching a missed new-offer socket
+    // event, just not fighting for bandwidth during an in-progress job's own critical requests.
+    let tick = 0;
     const heartbeat = setInterval(() => {
+      tick += 1;
+      const onBookingDetailPage = /^\/(vendor|worker)\/booking\/[^/]+$/.test(pathRef.current || '');
+      if (onBookingDetailPage && tick % 4 !== 0) return;
       syncAlerts();
     }, 5000);
 

@@ -5,6 +5,7 @@ const ServiceWorkflow = require('../models/ServiceWorkflow');
 const Vendor = require('../models/Vendor');
 const Transaction = require('../models/Transaction');
 const { BOOKING_STATUS, PAYMENT_STATUS } = require('../utils/constants');
+const { uploadBookingPhotos } = require('../utils/bookingPhotoUpload');
 
 const VISIT_ACTIVE_STATUSES = ['pending', 'assigned', 'on_the_way', 'in_progress'];
 
@@ -236,10 +237,11 @@ const markIntermediateVisitWorkDone = async ({ booking, visit, workPhotos, workD
   }
 
   visitDoc.workDoneAt = new Date();
-  if (workPhotos) visitDoc.workPhotos = workPhotos;
+  const uploadedWorkPhotos = workPhotos ? await uploadBookingPhotos(workPhotos) : null;
+  if (uploadedWorkPhotos) visitDoc.workPhotos = uploadedWorkPhotos;
   await visitDoc.save();
 
-  if (workPhotos) booking.workPhotos = workPhotos;
+  if (uploadedWorkPhotos) booking.workPhotos = uploadedWorkPhotos;
   if (workDoneDetails && typeof workDoneDetails === 'object') {
     booking.workDoneDetails = {
       ...(booking.workDoneDetails || {}),

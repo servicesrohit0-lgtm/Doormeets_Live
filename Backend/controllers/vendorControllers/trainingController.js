@@ -43,14 +43,37 @@ const canAttemptTest = (vendor) => {
 };
 
 /**
+ * Training videos are zone-scoped (admin assigns each video to one or more zones; empty =
+ * every zone, same convention as Category.zoneIds). A vendor only ever sees a video whose
+ * zoneIds is empty or includes one of their own assigned zones. `user` here is the vendor
+ * document already attached by authMiddleware (req.user) — no extra DB fetch needed.
+ */
+const buildVendorZoneMatch = (user) => {
+  const assignedZones = (Array.isArray(user?.zoneIds) && user.zoneIds.length > 0)
+    ? user.zoneIds
+    : (user?.zoneId ? [user.zoneId] : []);
+  return {
+    $or: [
+      { zoneIds: { $exists: false } },
+      { zoneIds: { $size: 0 } },
+      { zoneIds: { $in: assignedZones } }
+    ]
+  };
+};
+
+/**
  * Sequential video-lock + checkpoint state for one vendor. The first video is always unlocked;
  * each following video stays locked until the previous one is fully watched AND — if it has a
  * checkpoint quiz (a TrainingQuestion with videoId pointing at it) — that checkpoint has been
  * submitted. Checkpoint questions are excluded from the final certification pool (see
  * getTestQuestions's videoId: null filter), so this never touches L1/L2/L3 scoring.
+ *
+ * `zoneMatch` restricts the sequence to the vendor's own zone-visible videos (see
+ * buildVendorZoneMatch) — pass it whenever the caller has the vendor's zone info, so locking
+ * order is computed within the same subset the vendor actually sees, not the global video list.
  */
-const computeVideoSequenceState = async (vendorId) => {
-  const videos = await TrainingVideo.find({ isActive: true }).sort({ order: 1, createdAt: 1 });
+const computeVideoSequenceState = async (vendorId, zoneMatch = {}) => {
+  const videos = await TrainingVideo.find({ isActive: true, ...zoneMatch }).sort({ order: 1, createdAt: 1 });
 
   const latestAttempt = await TrainingAttempt.findOne({ vendorId })
     .sort({ createdAt: -1 })
@@ -133,11 +156,26 @@ const getTrainingStatus = async (req, res) => {
  */
 const getTrainingVideos = async (req, res) => {
   try {
-    const videos = await TrainingVideo.find({ isActive: true })
+    // No zone assigned yet at all (admin hasn't set one on this vendor from All Vendors) — show
+    // a clear "zone not assigned" state instead of an empty or unfiltered video list.
+    const hasZone = (Array.isArray(req.user.zoneIds) && req.user.zoneIds.length > 0) || !!req.user.zoneId;
+    if (!hasZone) {
+      return res.status(200).json({
+        success: true,
+        zoneNotAssigned: true,
+        data: [],
+        totalRequired: 0,
+        totalWatched: 0,
+        canTakeTest: false
+      });
+    }
+
+    const zoneMatch = buildVendorZoneMatch(req.user);
+    const videos = await TrainingVideo.find({ isActive: true, ...zoneMatch })
       .sort({ order: 1, createdAt: 1 })
       .select('-createdBy -totalViews');
 
-    const { byId } = await computeVideoSequenceState(req.user.id);
+    const { byId } = await computeVideoSequenceState(req.user.id, zoneMatch);
 
     const videosWithProgress = videos.map(v => {
       const state = byId.get(v._id.toString()) || {};
@@ -190,7 +228,7 @@ const markVideoWatched = async (req, res) => {
     // Sequential lock — reject watching a video whose predecessor isn't done yet. Defense in
     // depth: the frontend already hides/disables locked videos, but this is what actually
     // enforces it.
-    const { byId: lockStateById } = await computeVideoSequenceState(req.user.id);
+    const { byId: lockStateById } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
     const lockState = lockStateById.get(videoId.toString());
     if (lockState?.locked) {
       return res.status(403).json({
@@ -250,8 +288,9 @@ const markVideoWatched = async (req, res) => {
     }
 
     // Recompute overall sequence state now that this watch was recorded
-    const { byId } = await computeVideoSequenceState(req.user.id);
-    const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true }).select('_id');
+    const watchZoneMatch = buildVendorZoneMatch(req.user);
+    const { byId } = await computeVideoSequenceState(req.user.id, watchZoneMatch);
+    const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...watchZoneMatch }).select('_id');
     const requiredCount = allRequiredVideos.length;
     const watchedCount = allRequiredVideos.filter(v => byId.get(v._id.toString())?.isWatched).length;
     const canTakeTest = allRequiredVideos.every(v => {
@@ -293,7 +332,7 @@ const getCheckpointQuestions = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Training video not found' });
     }
 
-    const { byId } = await computeVideoSequenceState(req.user.id);
+    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
     const state = byId.get(videoId.toString());
     if (!state || state.locked) {
       return res.status(403).json({ success: false, message: 'Watch this video first.' });
@@ -353,7 +392,7 @@ const submitCheckpoint = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Training video not found' });
     }
 
-    const { byId } = await computeVideoSequenceState(req.user.id);
+    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
     const state = byId.get(videoId.toString());
     if (!state || state.locked) {
       return res.status(403).json({ success: false, message: 'Watch this video first.' });
@@ -636,8 +675,9 @@ const submitTest = async (req, res) => {
       vendorUpdate['training.nextAttemptAllowedAt'] = nextAllowed;
     } else {
       vendorUpdate['training.nextAttemptAllowedAt'] = null;
-      // Mark vendor as approved once training is passed
-      vendorUpdate.approvalStatus = 'approved';
+      // Approval is admin-only (adminVendorController.js's approveVendor, gated on police
+      // verification) — training completion is a separate, dashboard-side requirement that no
+      // longer happens during registration, so it must not auto-approve the vendor account.
     }
 
     await Vendor.findByIdAndUpdate(vendor._id, { $set: vendorUpdate });

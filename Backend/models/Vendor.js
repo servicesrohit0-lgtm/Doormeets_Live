@@ -76,33 +76,6 @@ const vendorSchema = new mongoose.Schema({
     type: [String],
     default: []
   },
-  training: {
-    status: {
-      type: String,
-      enum: ['pending', 'completed', 'failed'],
-      default: 'pending'
-    },
-    score: {
-      type: Number,
-      default: 0
-    },
-    attemptCount: {
-      type: Number,
-      default: 0
-    },
-    totalQuestions: {
-      type: Number,
-      default: 0
-    },
-    correctAnswers: {
-      type: Number,
-      default: 0
-    },
-    assignedLevel: {
-      type: Number,
-      default: 3 // 1: Expert, 2: Professional, 3: Beginner
-    }
-  },
   subscription: {
     planId: {
       type: mongoose.Schema.Types.ObjectId,

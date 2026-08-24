@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import api from '../../../../services/api';
 import { useNavigate, useParams } from 'react-router-dom';
 import html2pdf from 'html2pdf.js';
@@ -167,6 +167,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const billService = adminMode ? adminBillService : vendorBillService;
   const bookingCacheKey = adminMode ? `admin_booking_manage_${id}` : `vendor_booking_${id}`;
   const cashService = adminMode ? adminBookingManageService : vendorWalletService;
+  // loadBooking() gets triggered from many places (socket events, the app-wide 'vendorJobsUpdated'
+  // event, every action's own follow-up refresh) and the backend can take several seconds to
+  // respond under load. Without this, an older call that started before an action (e.g. marking
+  // work done) but is still slow to resolve could land AFTER the newer one and overwrite the
+  // just-updated state with stale data — the booking visibly reverting to an earlier stage.
+  const loadBookingSeqRef = useRef(0);
 
   const isSelfJobBooking = (b = booking) => {
     if (!b) return false;
@@ -855,6 +861,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // flips this page back into its skeleton/loading state either.
     const hasCache = !!sessionStorage.getItem(bookingCacheKey);
     const shouldShowSpinner = showSpinner && !hasCache;
+    const mySeq = ++loadBookingSeqRef.current;
     try {
       setError(null);
       console.log("[loadBooking] Fetching booking details for ID:", id);
@@ -942,6 +949,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         finalSettlementStatus: apiData.finalSettlementStatus
       };
 
+      // A newer loadBooking() call has already started since this one began — this response is
+      // stale (e.g. an old pre-action snapshot arriving late from a slow request) and must not
+      // overwrite whatever the newer call already applied or is about to apply.
+      if (mySeq !== loadBookingSeqRef.current) return;
+
       try {
         sessionStorage.setItem(bookingCacheKey, JSON.stringify(mappedBooking));
       } catch (storageErr) {
@@ -951,10 +963,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       // the same as what's already on screen — see the comment on `shouldShowSpinner` above.
       setBooking((prev) => (prev && JSON.stringify(prev) === JSON.stringify(mappedBooking) ? prev : mappedBooking));
     } catch (err) {
+      if (mySeq !== loadBookingSeqRef.current) return;
       console.error("[loadBooking] Error mapping or fetching booking:", err);
       if (shouldShowSpinner) setError(err.response?.data?.message || err.message || 'Failed to load booking details');
     } finally {
-      if (shouldShowSpinner) setLoading(false);
+      if (mySeq === loadBookingSeqRef.current && shouldShowSpinner) setLoading(false);
     }
   };
 

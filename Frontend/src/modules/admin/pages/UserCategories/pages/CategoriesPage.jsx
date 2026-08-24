@@ -35,6 +35,8 @@ const categorySchema = z.object({
   minWalletBalance: z.number().optional().default(0),
   minCartAmount: z.number().optional().default(0),
   minCartServiceCharge: z.number().optional().default(0),
+  minCartServiceChargeAdminShare: z.number().optional().default(0),
+  minCartServiceChargeVendorShare: z.number().optional().default(0),
   sacCode: z.string().optional().nullable(),
 });
 
@@ -73,6 +75,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
     minWalletBalance: 0,
     minCartAmount: 0,
     minCartServiceCharge: 0,
+    minCartServiceChargeAdminShare: 0,
+    minCartServiceChargeVendorShare: 0,
     sacCode: "",
   });
   const [uploadingIcon, setUploadingIcon] = useState(false);
@@ -156,6 +160,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             minWalletBalance: cat.minWalletBalance || 0,
             minCartAmount: cat.minCartAmount || 0,
             minCartServiceCharge: cat.minCartServiceCharge || 0,
+            minCartServiceChargeAdminShare: cat.minCartServiceChargeAdminShare || 0,
+            minCartServiceChargeVendorShare: cat.minCartServiceChargeVendorShare || 0,
             sacCode: cat.sacCode || "",
           }));
 
@@ -206,6 +212,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         minWalletBalance: 0,
         minCartAmount: 0,
         minCartServiceCharge: 0,
+        minCartServiceChargeAdminShare: 0,
+        minCartServiceChargeVendorShare: 0,
         sacCode: "",
       });
       return;
@@ -241,6 +249,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       minWalletBalance: safe.minWalletBalance || 0,
       minCartAmount: safe.minCartAmount || 0,
       minCartServiceCharge: safe.minCartServiceCharge || 0,
+      minCartServiceChargeAdminShare: safe.minCartServiceChargeAdminShare || 0,
+      minCartServiceChargeVendorShare: safe.minCartServiceChargeVendorShare || 0,
       sacCode: safe.sacCode || "",
     });
   }, [editing, selectedZone]);
@@ -278,6 +288,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       minWalletBalance: 0,
       minCartAmount: 0,
       minCartServiceCharge: 0,
+      minCartServiceChargeAdminShare: 0,
+      minCartServiceChargeVendorShare: 0,
       sacCode: "",
     });
     setIsModalOpen(false);
@@ -340,6 +352,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       minWalletBalance: Number(form.minWalletBalance) || 0,
       minCartAmount: Number(form.minCartAmount) || 0,
       minCartServiceCharge: Number(form.minCartServiceCharge) || 0,
+      minCartServiceChargeAdminShare: Number(form.minCartServiceChargeAdminShare) || 0,
+      minCartServiceChargeVendorShare: Number(form.minCartServiceChargeVendorShare) || 0,
       sacCode: form.sacCode || null,
     });
 
@@ -349,7 +363,14 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       return;
     }
 
-    const { title, slug, homeIconUrl, bannerImage, description, homeBadge, hasSaleBadge, hasBrands, hasSubCategory, hasBrand, templateId, enableBrands, brandRequired, enableConsultantBooking, enableWarranty, enableMultiVisit, enablePricingMatrix, showOnHome, categoryType, status, minWalletBalance, minCartAmount, minCartServiceCharge, sacCode } = validationResult.data;
+    const { title, slug, homeIconUrl, bannerImage, description, homeBadge, hasSaleBadge, hasBrands, hasSubCategory, hasBrand, templateId, enableBrands, brandRequired, enableConsultantBooking, enableWarranty, enableMultiVisit, enablePricingMatrix, showOnHome, categoryType, status, minWalletBalance, minCartAmount, minCartServiceCharge, minCartServiceChargeAdminShare, minCartServiceChargeVendorShare, sacCode } = validationResult.data;
+
+    // Admin Share + Vendor Share must equal the total service charge whenever a charge is set —
+    // mirrors the server-side validateMinCartShareSplit guard in categoryController.js.
+    if (minCartServiceCharge > 0 && Math.abs(minCartServiceChargeAdminShare + minCartServiceChargeVendorShare - minCartServiceCharge) > 0.01) {
+      toast.error(`Admin Share (₹${minCartServiceChargeAdminShare}) + Vendor Share (₹${minCartServiceChargeVendorShare}) must equal the Minimum Cart Service Charge (₹${minCartServiceCharge})`);
+      return;
+    }
 
     try {
       setLoading(true);
@@ -407,6 +428,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         minWalletBalance: Number(minWalletBalance) || 0,
         minCartAmount: Number(minCartAmount) || 0,
         minCartServiceCharge: Number(minCartServiceCharge) || 0,
+        minCartServiceChargeAdminShare: Number(minCartServiceChargeAdminShare) || 0,
+        minCartServiceChargeVendorShare: Number(minCartServiceChargeVendorShare) || 0,
         sacCode: sacCode || null,
       };
 
@@ -447,6 +470,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
           minWalletBalance: cat.minWalletBalance !== undefined ? cat.minWalletBalance : (existing?.minWalletBalance || 0),
           minCartAmount: cat.minCartAmount !== undefined ? cat.minCartAmount : (existing?.minCartAmount || 0),
           minCartServiceCharge: cat.minCartServiceCharge !== undefined ? cat.minCartServiceCharge : (existing?.minCartServiceCharge || 0),
+          minCartServiceChargeAdminShare: cat.minCartServiceChargeAdminShare !== undefined ? cat.minCartServiceChargeAdminShare : (existing?.minCartServiceChargeAdminShare || 0),
+          minCartServiceChargeVendorShare: cat.minCartServiceChargeVendorShare !== undefined ? cat.minCartServiceChargeVendorShare : (existing?.minCartServiceChargeVendorShare || 0),
           sacCode: cat.sacCode ?? existing?.sacCode ?? "",
         };
       };
@@ -546,6 +571,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             minWalletBalance: cat.minWalletBalance || 0,
             minCartAmount: cat.minCartAmount || 0,
             minCartServiceCharge: cat.minCartServiceCharge || 0,
+            minCartServiceChargeAdminShare: cat.minCartServiceChargeAdminShare || 0,
+            minCartServiceChargeVendorShare: cat.minCartServiceChargeVendorShare || 0,
             sacCode: cat.sacCode || "",
           }));
           const freshNext = { ...catalog, categories: freshMapped };
@@ -806,6 +833,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   minWalletBalance: 0,
                   minCartAmount: 0,
                   minCartServiceCharge: 0,
+                  minCartServiceChargeAdminShare: 0,
+                  minCartServiceChargeVendorShare: 0,
                   sacCode: "",
                 });
                 setIsModalOpen(true);
@@ -1278,6 +1307,47 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
               <p className="text-xs text-gray-500 mt-1">Extra flat fee charged only when the cart is below the minimum above.</p>
             </div>
           </div>
+
+          {/* Service Charge Split — Admin Share + Vendor Share must sum to the charge above.
+              Admin's share is taxed at the platform GST rate; vendor's share at their own
+              registration-type tax — both computed at job completion, never here. */}
+          {Number(form.minCartServiceCharge) > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-base font-bold text-gray-900 mb-2">Service Charge — Admin Share (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.minCartServiceChargeAdminShare ?? 0}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setForm((p) => ({ ...p, minCartServiceChargeAdminShare: v === '' ? '' : Number(v) }));
+                  }}
+                  placeholder="e.g. 40"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-base font-bold text-gray-900 mb-2">Service Charge — Vendor Share (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.minCartServiceChargeVendorShare ?? 0}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setForm((p) => ({ ...p, minCartServiceChargeVendorShare: v === '' ? '' : Number(v) }));
+                  }}
+                  placeholder="e.g. 60"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                />
+              </div>
+              {Math.abs((Number(form.minCartServiceChargeAdminShare) || 0) + (Number(form.minCartServiceChargeVendorShare) || 0) - Number(form.minCartServiceCharge)) > 0.01 && (
+                <p className="sm:col-span-2 text-xs font-semibold text-red-600">
+                  Admin Share + Vendor Share must equal the Service Charge (₹{Number(form.minCartServiceCharge)}) — currently ₹{((Number(form.minCartServiceChargeAdminShare) || 0) + (Number(form.minCartServiceChargeVendorShare) || 0)).toFixed(2)}.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* SAC Code input */}
           <div>

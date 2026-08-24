@@ -273,7 +273,9 @@ const { checkSubscription } = require('./middleware/roleMiddleware');
 app.use('/api/vendors/auth', require('./routes/vendor-routes/auth.routes'));
 app.use('/api/vendors/subscription', require('./routes/vendor-routes/subscription.routes'));
 
-// Training routes (require subscription but NOT training completion — they ARE the training step)
+// Training routes — deliberately NOT gated by checkSubscription. Training videos are watchable
+// regardless of subscription status; only actual booking dispatch requires both an active
+// subscription AND completed training (see Backend/services/locationService.js's _buildVendorQuery).
 app.use('/api/vendors/training', require('./routes/vendor-routes/training.routes'));
 
 // Verification pipeline routes (Police Verification, etc.)
@@ -283,7 +285,10 @@ app.use('/api/vendors/verification', require('./routes/vendor-routes/verificatio
 app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/profile.routes'));
 app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/settings.routes'));
 app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/wallet.routes'));
-app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/dashboard.routes'));
+// dashboard.routes.js applies checkSubscription per-route itself (stats/banners are exempt so
+// the dashboard can load and show locked Subscription/Training tiles; revenue/workers/services
+// analytics stay gated) — not applied at the mount level here like the others.
+app.use('/api/vendors', require('./routes/vendor-routes/dashboard.routes'));
 app.use('/api/vendors', checkSubscription, require('./routes/vendor-routes/service.routes'));
 app.use('/api/vendors/bookings', checkSubscription, require('./routes/vendor-routes/booking.routes'));
 app.use('/api/vendors/workers', checkSubscription, require('./routes/vendor-routes/worker.routes'));

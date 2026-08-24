@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, memo, useRef, lazy, Suspense } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiBriefcase, FiUsers, FiBell, FiArrowRight, FiUser, FiClock, FiMapPin, FiCheckCircle, FiTrendingUp, FiChevronRight, FiBox, FiPlayCircle, FiX } from 'react-icons/fi';
+import { FiBriefcase, FiUsers, FiBell, FiArrowRight, FiUser, FiClock, FiMapPin, FiCheckCircle, FiTrendingUp, FiChevronRight, FiBox, FiPlayCircle, FiX, FiAlertTriangle } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
@@ -78,7 +78,10 @@ const Dashboard = memo(() => {
     level: 3,
     currentLevel: 'L3',
     performanceScore: 100,
-    commissionRate: 15
+    commissionRate: 15,
+    isSubscriptionActive: false,
+    subscriptionEndDate: null,
+    trainingStatus: 'not_started'
   });
   const [isOnline, setIsOnline] = useState(false);
   const [isToggling, setIsToggling] = useState(false);
@@ -100,6 +103,21 @@ const Dashboard = memo(() => {
 
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
   const bannerContainerRef = useRef(null);
+
+  // Shown once per session while an existing subscription has actually EXPIRED (not just "never
+  // subscribed" — that case is already fully covered by the Subscription tile itself). Dismissed
+  // per-session, not permanently, so it resurfaces on the vendor's next app open while still expired.
+  const [showSubExpiredPopup, setShowSubExpiredPopup] = useState(false);
+  useEffect(() => {
+    const isExpired = !stats.isSubscriptionActive && stats.subscriptionEndDate && new Date(stats.subscriptionEndDate) < new Date();
+    if (isExpired && !sessionStorage.getItem('vendor_sub_expired_dismissed')) {
+      setShowSubExpiredPopup(true);
+    }
+  }, [stats.isSubscriptionActive, stats.subscriptionEndDate]);
+  const dismissSubExpiredPopup = () => {
+    sessionStorage.setItem('vendor_sub_expired_dismissed', '1');
+    setShowSubExpiredPopup(false);
+  };
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -263,7 +281,10 @@ const Dashboard = memo(() => {
       performanceScore: apiStats.performanceScore || 0,
       level: apiStats.level || 3,
       currentLevel: apiStats.currentLevel || 'L3',
-      commissionRate: apiStats.commissionRate || 15
+      commissionRate: apiStats.commissionRate || 15,
+      isSubscriptionActive: !!apiStats.isSubscriptionActive,
+      subscriptionEndDate: apiStats.subscriptionEndDate || null,
+      trainingStatus: apiStats.trainingStatus || 'not_started'
     });
 
     // Set online status from API
@@ -1018,6 +1039,35 @@ const Dashboard = memo(() => {
           </div>
         )}
       </AnimatePresence>
+
+      {showSubExpiredPopup && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl">
+            <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-4">
+              <FiAlertTriangle className="w-6 h-6 text-red-600" />
+            </div>
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Subscription Expired</h3>
+            <p className="text-sm text-gray-500 mb-5">
+              Your subscription has expired — renew now to keep receiving new bookings.
+            </p>
+            <div className="space-y-2">
+              <button
+                onClick={() => { dismissSubExpiredPopup(); navigate('/vendor/subscription'); }}
+                className="w-full py-3 rounded-xl font-bold text-white transition-all active:scale-95"
+                style={{ background: themeColors.button || '#00a6a6' }}
+              >
+                Renew Now
+              </button>
+              <button
+                onClick={dismissSubExpiredPopup}
+                className="w-full py-3 rounded-xl font-semibold text-gray-500 hover:bg-gray-50 transition-colors"
+              >
+                Maybe Later
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 });

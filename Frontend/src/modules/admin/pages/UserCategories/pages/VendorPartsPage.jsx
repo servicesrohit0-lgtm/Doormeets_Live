@@ -3,7 +3,7 @@ import { FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiSearch } from "react-icons/fi
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
 import Modal from "../components/Modal";
-import { vendorCatalogService, categoryService, serviceService } from "../../../../../services/catalogService";
+import { vendorCatalogService, categoryService, serviceService, zoneService } from "../../../../../services/catalogService";
 import api from "../../../../../services/api";
 import { z } from "zod";
 
@@ -15,13 +15,15 @@ const schema = z.object({
   categoryId: z.string().min(1, "Category is required"),
   serviceIds: z.array(z.string()).optional(),
   customerPrice: z.number().min(0).optional(),
-  vendorPayoutBase: z.number().min(0).optional()
+  vendorPayoutBase: z.number().min(0).optional(),
+  zoneIds: z.array(z.string()).optional()
 });
 
 const VendorPartsPage = ({ selectedCity }) => {
   const [parts, setParts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [servicesList, setServicesList] = useState([]);
+  const [zones, setZones] = useState([]);
   const [globalSettings, setGlobalSettings] = useState(null);
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
@@ -38,7 +40,9 @@ const VendorPartsPage = ({ selectedCity }) => {
     categoryId: "",
     serviceIds: [],
     customerPrice: "",
-    vendorPayoutBase: ""
+    vendorPayoutBase: "",
+    allZones: true,
+    zoneIds: []
   });
 
   // Fetch global settings to calculate GST splits on preview
@@ -63,7 +67,17 @@ const VendorPartsPage = ({ selectedCity }) => {
   useEffect(() => {
     loadData();
     loadServicesList();
+    loadZones();
   }, []);
+
+  const loadZones = async () => {
+    try {
+      const response = await zoneService.getAll();
+      setZones(response.zones || response.data || []);
+    } catch (error) {
+      console.error("Failed to load zones:", error);
+    }
+  };
 
   const loadServicesList = async () => {
     try {
@@ -107,7 +121,8 @@ const VendorPartsPage = ({ selectedCity }) => {
       categoryId: form.categoryId || undefined,
       serviceIds: form.serviceIds || [],
       customerPrice: Number(form.customerPrice || 0),
-      vendorPayoutBase: Number(form.vendorPayoutBase || 0)
+      vendorPayoutBase: Number(form.vendorPayoutBase || 0),
+      zoneIds: form.allZones ? [] : (form.zoneIds || [])
     };
 
     const result = schema.safeParse(data);
@@ -172,13 +187,16 @@ const VendorPartsPage = ({ selectedCity }) => {
       categoryId: "",
       serviceIds: [],
       customerPrice: "",
-      vendorPayoutBase: ""
+      vendorPayoutBase: "",
+      allZones: true,
+      zoneIds: []
     });
     setIsModalOpen(false);
   };
 
   const openEdit = (part) => {
     setEditingId(part._id || part.id);
+    const existingZoneIds = (part.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
     setForm({
       name: part.name,
       hsnCode: part.hsnCode || "",
@@ -187,7 +205,9 @@ const VendorPartsPage = ({ selectedCity }) => {
       categoryId: part.categoryId?._id || part.categoryId || "",
       serviceIds: (part.serviceIds || []).map(id => id._id || id),
       customerPrice: part.customerPrice || part.price || part.basePrice || 0,
-      vendorPayoutBase: part.vendorPayoutBase || part.price || part.basePrice || 0
+      vendorPayoutBase: part.vendorPayoutBase || part.price || part.basePrice || 0,
+      allZones: existingZoneIds.length === 0,
+      zoneIds: existingZoneIds
     });
     setIsModalOpen(true);
   };
@@ -295,6 +315,7 @@ const VendorPartsPage = ({ selectedCity }) => {
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">HSN</th>
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Name</th>
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Linked Services</th>
+                  <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Zones</th>
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Cust. Price</th>
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Vendor Base</th>
                   <th className="p-3.5 text-xs font-bold text-gray-500 uppercase">Description</th>
@@ -336,6 +357,19 @@ const VendorPartsPage = ({ selectedCity }) => {
                           <span className="text-gray-400 italic text-xs">All Category Services</span>
                         )}
                       </div>
+                    </td>
+                    <td className="p-3.5">
+                      {(!s.zoneIds || s.zoneIds.length === 0) ? (
+                        <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded text-[10px] font-bold">All Zones</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1 max-w-[140px]">
+                          {s.zoneIds.map((z, i) => (
+                            <span key={i} className="px-2 py-0.5 bg-purple-50 text-purple-700 rounded text-[10px] font-bold">
+                              {z.name || z}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="p-3.5 font-bold text-emerald-600">₹{s.customerPrice || s.price || 0}</td>
                     <td className="p-3.5 font-bold text-indigo-600">₹{s.vendorPayoutBase || s.price || 0}</td>
@@ -458,6 +492,63 @@ const VendorPartsPage = ({ selectedCity }) => {
               rows={2}
             />
           </div>
+
+          {/* Zone Assignment */}
+          <div className="border border-purple-200 rounded-xl p-4 bg-purple-50/50">
+            <label className="block text-sm font-bold text-gray-900 mb-3">📍 Zone Availability</label>
+            <div className="flex items-center gap-3 mb-3">
+              <input
+                id="partAllZonesToggle"
+                type="checkbox"
+                checked={form.allZones}
+                onChange={(e) => {
+                  const isChecked = e.target.checked;
+                  setForm(p => ({ ...p, allZones: isChecked, zoneIds: isChecked ? [] : p.zoneIds }));
+                }}
+                className="h-4 w-4 accent-purple-600"
+              />
+              <label htmlFor="partAllZonesToggle" className="text-sm font-semibold text-gray-800">
+                Global / All Zones (visible to every vendor)
+              </label>
+            </div>
+            {!form.allZones && (
+              <div className="space-y-2">
+                <p className="text-xs text-gray-500 mb-2">Only vendors in these zones will see this add-on:</p>
+                {zones.length === 0 ? (
+                  <p className="text-xs text-gray-400 font-medium">No zones configured yet in Vendors Zone manager.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {zones.map(zone => {
+                      const zid = String(zone._id || zone.id);
+                      const isSelected = (form.zoneIds || []).some(id => String(id) === zid);
+                      return (
+                        <button
+                          key={zid}
+                          type="button"
+                          onClick={() => {
+                            setForm(p => {
+                              const newZoneIds = isSelected
+                                ? (p.zoneIds || []).filter(id => String(id) !== zid)
+                                : [...(p.zoneIds || []), zid];
+                              return { ...p, zoneIds: newZoneIds };
+                            });
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${
+                            isSelected
+                              ? 'bg-purple-600 text-white border-purple-600 shadow-md'
+                              : 'bg-white text-gray-600 border-gray-300 hover:border-purple-400'
+                          }`}
+                        >
+                          {isSelected ? '✓ ' : ''}{zone.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             onClick={handleSave}
             disabled={loading}

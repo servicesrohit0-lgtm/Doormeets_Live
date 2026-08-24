@@ -20,6 +20,10 @@ const CategoryBillBreakdownModal = ({
   categoryTitle,
   subtotal = 0,
   instantFee = 0,
+  // Flat fee for this category's cart being below its own Category.minCartAmount (see
+  // minCartPricing.calculateMinCartCharge) — never taxed/split here, that only happens server-side
+  // at completion. Added on top of the item/tax breakdown below exactly like instantFee is.
+  minCartCharge = 0,
   gstPercentage = 18,
   commissionPercentage = 20,
   // A promo/coupon discount attributed to THIS category (Checkout only passes this when
@@ -65,7 +69,7 @@ const CategoryBillBreakdownModal = ({
   const platformFee = taxableBase * ((commissionPercentage || 0) / 100);
   const itemTotal = round2(subtotal - govtTax - platformFee);
   const otherTaxes = round2(subtotal - itemTotal);
-  const total = round2(itemTotal + otherTaxes + instantFee - (discountAmount || 0));
+  const total = round2(itemTotal + otherTaxes + instantFee + minCartCharge - (discountAmount || 0));
 
   return (
     <>
@@ -105,6 +109,12 @@ const CategoryBillBreakdownModal = ({
               <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Other taxes</span>
               <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>₹{otherTaxes.toLocaleString('en-IN')}</span>
             </div>
+            {minCartCharge > 0 && (
+              <div className="flex justify-between items-center">
+                <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Minimum cart service charge</span>
+                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>₹{minCartCharge.toLocaleString('en-IN')}</span>
+              </div>
+            )}
             {discountAmount > 0 && (
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-indigo-600 flex items-center gap-1">

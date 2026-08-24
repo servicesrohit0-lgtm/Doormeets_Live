@@ -1,9 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FiPlayCircle,
-  FiCheckCircle,
-  FiAward,
   FiShield,
   FiUploadCloud,
   FiClock,
@@ -11,17 +8,11 @@ import {
   FiArrowRight,
   FiArrowLeft,
   FiFileText,
-  FiCalendar,
-  FiMaximize,
-  FiMinimize
+  FiCalendar
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../services/api';
-import { configService } from '../../../services/configService';
 import LogoLoader from '../../../components/common/LogoLoader';
-import SubscriptionSelection from './Subscription/SubscriptionSelection'; // Reusing existing component
-import MCQTest from './Training/MCQTest'; // Import MCQ Test
-import CheckpointQuiz from '../components/training/CheckpointQuiz';
 import { useSocket } from '../../../context/SocketContext';
 
 const VerificationPage = () => {
@@ -55,71 +46,9 @@ const VerificationPage = () => {
   const [policeDoc, setPoliceDoc] = useState('');
   const [submittingPV, setSubmittingPV] = useState(false);
 
-  // Step 3: Training Video
-  const [video, setVideo] = useState(null);
-  const [videos, setVideos] = useState([]);
-  const [currentVideoIndex, setCurrentVideoIndex] = useState(0);
-  const [videoWatched, setVideoWatched] = useState(false);
-  // Video whose checkpoint quiz is currently shown — sequential: the next video/step stays put
-  // until this closes.
-  const [checkpointVideoId, setCheckpointVideoId] = useState(null);
-
   // State for tracking overall step
   const [step, setStep] = useState(1);
-  // 1 = Aadhaar & PAN Upload, 2 = Police Verification upload, 3 = Video, 4 = MCQ, 5 = Subscription
-  const [levelInfo, setLevelInfo] = useState(null);
-  const [canSubmitVideo, setCanSubmitVideo] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(30);
-  const [adminLevelConfig, setAdminLevelConfig] = useState(null);
-
-  useEffect(() => {
-    configService.getSettings().then(res => {
-      if (res?.success && res?.settings?.levelConfig) {
-        setAdminLevelConfig(res.settings.levelConfig);
-      }
-    }).catch(() => {});
-  }, []);
-
-  // Refs for tracking HTML5 and YouTube watch times
-  const playerRef = React.useRef(null);
-  const videoContainerRef = React.useRef(null);
-  const lastHtml5Time = React.useRef(0);
-  const maxHtml5Time = React.useRef(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      setIsFullscreen(!!(document.fullscreenElement || document.webkitFullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
-    };
-  }, []);
-
-  const toggleFullScreen = (e) => {
-    if (e) e.stopPropagation();
-    const elem = videoContainerRef.current;
-    if (!elem) return;
-
-    if (document.fullscreenElement || document.webkitFullscreenElement) {
-      if (document.exitFullscreen) {
-        document.exitFullscreen();
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      }
-    } else {
-      if (elem.requestFullscreen) {
-        elem.requestFullscreen();
-      } else if (elem.webkitRequestFullscreen) {
-        elem.webkitRequestFullscreen();
-      } else if (elem.msRequestFullscreen) {
-        elem.msRequestFullscreen();
-      }
-    }
-  };
+  // 1 = Aadhaar & PAN Upload, 2 = Police Verification upload, then Subscription/Dashboard
 
   useEffect(() => {
     const fetchGraceDays = async () => {
@@ -134,145 +63,6 @@ const VerificationPage = () => {
     };
     fetchGraceDays();
   }, []);
-
-  // Load YouTube Iframe API if not loaded
-  useEffect(() => {
-    if (!window.YT) {
-      const tag = document.createElement('script');
-      tag.src = 'https://www.youtube.com/iframe_api';
-      const firstScriptTag = document.getElementsByTagName('script')[0];
-      firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
-    }
-  }, []);
-
-  // Reset initial countdown timer when video changes
-  useEffect(() => {
-    if (step === 3 && video) {
-      const targetSec = video.durationSeconds || 30;
-      setSecondsLeft(targetSec);
-      setCanSubmitVideo(video.isWatched || false);
-    }
-  }, [step, video]);
-
-const extractYouTubeId = (url) => {
-  if (!url || typeof url !== 'string') return null;
-  const cleanUrl = url.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(cleanUrl)) return cleanUrl;
-  const regExp = /(?:youtube\.com\/(?:[^/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
-  const match = cleanUrl.match(regExp);
-  return (match && match[1] && match[1].length === 11) ? match[1] : null;
-};
-
-  // Track YouTube watch progress
-  useEffect(() => {
-    if (step !== 3 || !video || !video.videoUrl) return;
-
-    const ytId = extractYouTubeId(video.videoUrl);
-    if (!ytId) return;
-
-    let interval;
-    let checkYT;
-    let lastTime = 0;
-    let maxTime = 0;
-    let initialized = false;
-
-    const initPlayer = () => {
-      if (initialized) return;
-      initialized = true;
-
-      const container = document.getElementById('yt-player');
-      if (!container) {
-        initialized = false; // retry on next tick if DOM element isn't ready
-        return;
-      }
-
-      playerRef.current = new window.YT.Player('yt-player', {
-        height: '100%',
-        width: '100%',
-        videoId: ytId,
-        playerVars: {
-          rel: 0,
-          modestbranding: 1,
-          controls: 1,
-          fs: 1,
-          playsinline: 1
-        },
-        events: {
-          onReady: (event) => {
-            const player = event.target;
-            playerRef.current = player;
-            interval = setInterval(() => {
-              const playerState = typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1;
-              const isPlaying = playerState === 1; // 1 = YT.PlayerState.PLAYING
-
-              if (isPlaying) {
-                const currentTime = player.getCurrentTime();
-                const actualDuration = player.getDuration() || 300;
-                const requiredDuration = video.durationSeconds || actualDuration;
-                const targetDuration = Math.min(actualDuration, requiredDuration);
-                const rate = player.getPlaybackRate();
-
-                // 1. Prevent speed change
-                if (rate > 1) {
-                  player.setPlaybackRate(1);
-                  toast.error('Speeding up the training video is not allowed.');
-                }
-
-                // 2. Prevent skipping forward
-                if (currentTime - lastTime > 2.0) {
-                  player.seekTo(maxTime, true);
-                  toast.error('Skipping forward is not allowed.');
-                } else {
-                  lastTime = currentTime;
-                  if (currentTime > maxTime) {
-                    maxTime = currentTime;
-                  }
-                }
-
-                // 3. Decrement timer based on actual watch time
-                const remaining = Math.max(0, Math.ceil(targetDuration - maxTime));
-                setSecondsLeft(remaining);
-
-                // 4. Enable submit button when 95% of target duration is watched
-                if (maxTime >= targetDuration * 0.95 || remaining === 0) {
-                  setCanSubmitVideo(true);
-                }
-              }
-            }, 500);
-          }
-        }
-      });
-    };
-
-    if (window.YT && window.YT.Player) {
-      initPlayer();
-    } else {
-      window.onYouTubeIframeAPIReady = () => {
-        initPlayer();
-      };
-    }
-
-    // Polling backup to cover all script load race conditions or DOM render delays
-    checkYT = setInterval(() => {
-      if (window.YT && window.YT.Player) {
-        initPlayer();
-        if (initialized) {
-          clearInterval(checkYT);
-        }
-      }
-    }, 200);
-
-    return () => {
-      if (interval) clearInterval(interval);
-      if (checkYT) clearInterval(checkYT);
-      if (playerRef.current && typeof playerRef.current.destroy === 'function') {
-        try {
-          playerRef.current.destroy();
-        } catch (e) {}
-        playerRef.current = null;
-      }
-    };
-  }, [step, video]);
 
   const fetchStatus = async () => {
     try {
@@ -340,65 +130,10 @@ const extractYouTubeId = (url) => {
           navigate('/vendor/pending-approval', { replace: true });
           return;
         }
-        // Proceed with training video, MCQ test, and subscription
+        // Docs approved by admin — training now lives in the dashboard (Training tile), not
+        // registration. Proceed straight to subscription/dashboard.
         else {
-          let hasWatchedVideo = false;
-          let hasPassedMcq = false;
-
-          // Check training status from backend
-          try {
-            const statusRes = await api.get('/vendors/training/status');
-            if (statusRes.data?.success) {
-              const trainingStatus = statusRes.data.data?.training?.status;
-              if (trainingStatus === 'completed') {
-                hasWatchedVideo = true;
-                hasPassedMcq = true;
-              } else if (trainingStatus === 'in_progress') {
-                hasWatchedVideo = false;
-                hasPassedMcq = false;
-              }
-            }
-          } catch (e) {
-            console.log('Training status check failed, falling back to video check');
-          }
-
-          if (!hasPassedMcq) {
-            try {
-              const videoRes = await api.get('/vendors/training/videos');
-              if (videoRes.data?.success && videoRes.data?.data?.length > 0) {
-                const allVideos = videoRes.data.data;
-                setVideos(allVideos);
-                const unwatchedIdx = allVideos.findIndex(v => v.isRequired && !v.isWatched);
-                const activeIdx = unwatchedIdx !== -1 ? unwatchedIdx : 0;
-                setCurrentVideoIndex(activeIdx);
-                setVideo(allVideos[activeIdx]);
-
-                // A video already watched but whose checkpoint quiz wasn't submitted yet — show
-                // that instead of dropping the vendor straight into the next video's player.
-                const pendingCheckpoint = allVideos.find(v => v.isWatched && v.hasCheckpoint && !v.checkpointDone);
-                if (pendingCheckpoint) setCheckpointVideoId(pendingCheckpoint._id);
-
-                // canTakeTest already accounts for both watched videos AND their checkpoint
-                // quizzes (see trainingController.computeVideoSequenceState) — single source
-                // of truth instead of re-deriving it from totalRequired/totalWatched here.
-                hasWatchedVideo = !!videoRes.data.canTakeTest;
-              } else {
-                hasWatchedVideo = true;
-              }
-            } catch (e) {
-              hasWatchedVideo = true;
-            }
-          }
-
-          setVideoWatched(hasWatchedVideo);
-
-          if (!hasWatchedVideo) {
-            setStep(3); // Training Video is now Step 3
-          } else if (!hasPassedMcq) {
-            setStep(4); // MCQ Test is now Step 4
-          } else {
-            handleSubscriptionComplete();
-          }
+          handleSubscriptionComplete();
         }
       }
     } catch (error) {
@@ -541,102 +276,12 @@ const extractYouTubeId = (url) => {
     }
   };
 
-  const handleTimeUpdate = (e) => {
-    const videoEl = e.target;
-    const currentTime = videoEl.currentTime;
-
-    // Prevent skipping forward
-    if (currentTime - lastHtml5Time.current > 2.0) {
-      videoEl.currentTime = maxHtml5Time.current;
-      toast.error('Skipping forward is not allowed.');
-    } else {
-      lastHtml5Time.current = currentTime;
-      if (currentTime > maxHtml5Time.current) {
-        maxHtml5Time.current = currentTime;
-      }
-    }
-
-    // Enable submit at 95% completion of target duration
-    const actualDuration = videoEl.duration || 300;
-    const requiredDuration = video?.durationSeconds || actualDuration;
-    const targetDuration = Math.min(actualDuration, requiredDuration);
-    const remaining = Math.max(0, Math.ceil(targetDuration - maxHtml5Time.current));
-    setSecondsLeft(remaining);
-
-    if (maxHtml5Time.current >= targetDuration * 0.95 || remaining === 0) {
-      setCanSubmitVideo(true);
-    }
-  };
-
-  const handleRateChange = (e) => {
-    const videoEl = e.target;
-    if (videoEl.playbackRate > 1.0) {
-      videoEl.playbackRate = 1.0;
-      toast.error('Speeding up the training video is not allowed.');
-    }
-  };
-
-  // Moves on to the next video (or MCQ test if this was the last one) — called directly after a
-  // video with no checkpoint quiz, or after handleCheckpointComplete for one that has one.
-  const advanceAfterVideo = () => {
-    const nextUnwatchedIdx = videos.findIndex((v, i) => i > currentVideoIndex && v.isRequired && !v.isWatched);
-    if (nextUnwatchedIdx !== -1) {
-      setCurrentVideoIndex(nextUnwatchedIdx);
-      setVideo(videos[nextUnwatchedIdx]);
-      setCanSubmitVideo(false);
-      setSecondsLeft(videos[nextUnwatchedIdx]?.durationSeconds || 30);
-      toast.success(`Moving to Video ${nextUnwatchedIdx + 1} of ${videos.length}`);
-    } else if (currentVideoIndex < videos.length - 1) {
-      // Move to next sequential video
-      const nextIdx = currentVideoIndex + 1;
-      setCurrentVideoIndex(nextIdx);
-      setVideo(videos[nextIdx]);
-      setCanSubmitVideo(videos[nextIdx]?.isWatched || false);
-      setSecondsLeft(videos[nextIdx]?.durationSeconds || 30);
-      toast.success(`Moving to Video ${nextIdx + 1} of ${videos.length}`);
-    } else {
-      setVideoWatched(true);
-      setStep(4); // Move to MCQ Test
-      toast.success('All training videos completed. Moving to MCQ Test.');
-    }
-  };
-
-  const handleVideoWatched = async () => {
-    try {
-      const currentVid = videos[currentVideoIndex] || video;
-      if (currentVid) {
-        const res = await api.post('/vendors/training/watch', { videoId: currentVid._id, fullyWatched: true });
-        setVideos(prev => prev.map((v, i) => i === currentVideoIndex ? { ...v, isWatched: true } : v));
-        toast.success('Video completed!');
-
-        if (res.data?.data?.hasCheckpoint && !res.data.data.checkpointDone) {
-          setCheckpointVideoId(currentVid._id);
-          return; // Wait for the checkpoint quiz before moving on
-        }
-      }
-      advanceAfterVideo();
-    } catch (error) {
-      if (error.response?.status === 403) {
-        toast.error(error.response?.data?.message || 'Complete the previous video first.');
-      } else {
-        console.error('Failed to mark video watched', error);
-        toast.error('Failed to update training status. Please try again.');
-      }
-    }
-  };
-
-  const handleCheckpointComplete = () => {
-    setVideos(prev => prev.map(v => v._id === checkpointVideoId ? { ...v, checkpointDone: true } : v));
-    setCheckpointVideoId(null);
-    advanceAfterVideo();
-  };
-
   const handleSubscriptionComplete = () => {
     if (vendor?.isSubscriptionActive) {
-      toast.success('Training complete! Welcome to Doormeets.');
+      toast.success('Welcome to Doormeets!');
       navigate('/vendor/dashboard', { replace: true });
     } else {
-      toast.success('Training & MCQ completed! Please select your subscription plan.');
+      toast.success('Documents approved! Please select your subscription plan.');
       navigate('/vendor/subscription', { replace: true, state: { vendorId: vendor?._id || vendor?.id } });
     }
   };
@@ -1034,7 +679,7 @@ const extractYouTubeId = (url) => {
                   <FiShield className="mx-auto text-4xl text-[#B33A35] animate-pulse" />
                   <h3 className="font-bold text-sm text-gray-800">Admin Processing Active</h3>
                   <p className="text-xs text-gray-550 max-w-sm mx-auto leading-relaxed">
-                    Your police verification is being processed by the Doormeets Admin team. You can proceed with the onboarding steps (training video and test) during the grace period.
+                    Your police verification is being processed by the Doormeets Admin team. You'll be notified once your account is approved.
                   </p>
                 </div>
               ) : (
@@ -1080,7 +725,7 @@ const extractYouTubeId = (url) => {
                     <span className="w-4 h-4 sm:w-5 sm:h-5 border-2 border-white/35 border-t-white rounded-full animate-spin" />
                   ) : (
                     <>
-                      <span>{pvMethod === 'admin' ? 'Proceed to Training Video' : 'Submit Certificate & Proceed'}</span>
+                      <span>{pvMethod === 'admin' ? 'Proceed' : 'Submit Certificate & Proceed'}</span>
                       <FiArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     </>
                   )}
@@ -1090,237 +735,8 @@ const extractYouTubeId = (url) => {
           </div>
         )}
 
-        {/* STEP 3: Training Video */}
-        {step === 3 && (
-          <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-gray-100 p-4 sm:p-8 animate-fade-in max-w-3xl mx-auto">
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mb-2">
-              <FiPlayCircle className="text-2xl sm:text-3xl text-[#B33A35] shrink-0" />
-              <h2 className="text-lg sm:text-2xl font-bold text-gray-800 text-center">
-                Mandatory Training Video {videos.length > 1 ? `(${currentVideoIndex + 1}/${videos.length})` : ''}
-              </h2>
-            </div>
-            <p className="text-center text-xs sm:text-sm text-gray-500 mb-4 sm:mb-6">
-              {videos[currentVideoIndex]?.title
-                ? `Video ${currentVideoIndex + 1}: ${videos[currentVideoIndex].title}`
-                : 'Please watch the training video before taking the MCQ test.'}
-            </p>
-
-            {checkpointVideoId ? (
-              <CheckpointQuiz videoId={checkpointVideoId} onComplete={handleCheckpointComplete} />
-            ) : (
-              <>
-                {/* Video Selector Pills for Multiple Videos */}
-                {videos.length > 1 && (
-                  <div className="flex items-center justify-start sm:justify-center gap-2 mb-4 sm:mb-6 overflow-x-auto pb-2 px-1 scrollbar-none max-w-full">
-                    {videos.map((v, idx) => (
-                      <button
-                        key={v._id || idx}
-                        type="button"
-                        disabled={v.locked}
-                        onClick={() => {
-                          if (v.locked) return;
-                          setCurrentVideoIndex(idx);
-                          setVideo(videos[idx]);
-                          setCanSubmitVideo(v.isWatched || false);
-                          setSecondsLeft(v.durationSeconds || 30);
-                        }}
-                        className={`shrink-0 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                          v.locked
-                            ? 'bg-gray-50 text-gray-300 cursor-not-allowed'
-                            : idx === currentVideoIndex
-                            ? 'bg-[#B33A35] text-white shadow-md cursor-pointer'
-                            : v.isWatched
-                            ? 'bg-green-100 text-green-700 border border-green-200 cursor-pointer'
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200 cursor-pointer'
-                        }`}
-                      >
-                        <span>Video {idx + 1}</span>
-                        {v.isWatched && <FiCheckCircle className="text-green-600 inline" />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div
-                  ref={videoContainerRef}
-                  className="aspect-video bg-gray-900 rounded-xl overflow-hidden relative group flex items-center justify-center mb-6 sm:mb-8"
-                >
-                  {/* Fullscreen Button */}
-                  <button
-                    type="button"
-                    onClick={toggleFullScreen}
-                    className="absolute top-3 right-3 z-30 p-2 bg-black/60 hover:bg-black/80 text-white rounded-xl backdrop-blur-md transition-all cursor-pointer shadow-lg"
-                    title={isFullscreen ? "Exit Fullscreen" : "Full Screen"}
-                  >
-                    {isFullscreen ? <FiMinimize className="w-4 h-4" /> : <FiMaximize className="w-4 h-4" />}
-                  </button>
-
-                  {video?.videoUrl ? (
-                    extractYouTubeId(video.videoUrl) ? (
-                      <div id="yt-player" key={extractYouTubeId(video.videoUrl)} className="w-full h-full" />
-                    ) : (
-                      <video
-                        key={video.videoUrl}
-                        src={video.videoUrl}
-                        controls
-                        className="w-full h-full object-cover"
-                        onEnded={handleVideoWatched}
-                        onTimeUpdate={handleTimeUpdate}
-                        onRateChange={handleRateChange}
-                      />
-                    )
-                  ) : (
-                    <>
-                      <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-all flex items-center justify-center">
-                        <button
-                          onClick={(e) => {
-                            handleVideoWatched();
-                            toggleFullScreen(e);
-                          }}
-                          className="w-14 h-14 sm:w-16 sm:h-16 bg-white/20 hover:bg-white/40 rounded-full flex items-center justify-center backdrop-blur-sm transition-all transform hover:scale-110"
-                        >
-                          <FiPlayCircle className="text-white text-3xl sm:text-4xl" />
-                        </button>
-                      </div>
-                      <img
-                        src={video?.thumbnailUrl || "https://images.unsplash.com/photo-1600880292203-757bb62b4baf?ixlib=rb-1.2.1&auto=format&fit=crop&w=1000&q=80"}
-                        alt="Training Video Thumbnail"
-                        className="w-full h-full object-cover opacity-60"
-                      />
-                    </>
-                  )}
-                </div>
-
-                <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentVideoIndex > 0) {
-                        const prevIdx = currentVideoIndex - 1;
-                        setCurrentVideoIndex(prevIdx);
-                        setVideo(videos[prevIdx]);
-                      } else {
-                        setStep(2);
-                      }
-                    }}
-                    className="w-full sm:w-auto px-5 py-3 border border-gray-200 text-gray-600 rounded-xl font-bold hover:bg-gray-50 transition cursor-pointer flex items-center justify-center gap-1.5 text-xs"
-                  >
-                    <FiArrowLeft /> {currentVideoIndex > 0 ? `Previous Video` : 'Back'}
-                  </button>
-                  {(() => {
-                    const currentVid = videos[currentVideoIndex] || video;
-                    const isCurrentWatched = Boolean(currentVid?.isWatched || canSubmitVideo);
-                    const isTimerRunning = secondsLeft > 0 && !isCurrentWatched;
-
-                    return (
-                      <button
-                        type="button"
-                        disabled={isTimerRunning}
-                        onClick={handleVideoWatched}
-                        className="w-full sm:w-auto py-3 px-6 sm:px-8 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-colors shadow-lg cursor-pointer active:scale-95 text-xs flex items-center justify-center gap-1.5 text-center"
-                      >
-                        {currentVideoIndex < videos.length - 1
-                          ? (isTimerRunning ? `Watched Video (${secondsLeft}s)` : `Next Video (${currentVideoIndex + 2}/${videos.length}) →`)
-                          : (isTimerRunning ? `Watched Video (${secondsLeft}s)` : "Complete Training & Take MCQ Test")}
-                      </button>
-                    );
-                  })()}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* STEP 4: MCQ Test */}
-        {step === 4 && (
-          <div className="animate-slide-in-bottom">
-            <MCQTest
-              onComplete={(result) => {
-                if (result?.passed) {
-                  setLevelInfo({
-                    level: result.levelAssigned,
-                    score: result.score,
-                    passed: true
-                  });
-                } else {
-                  setLevelInfo({
-                    level: result?.levelAssigned || 'L3',
-                    score: result?.score || 0,
-                    passed: false
-                  });
-                  fetchStatus();
-                }
-              }}
-            />
-          </div>
-        )}
 
       </div>
-
-      {/* Level Assignment Modal */}
-      {levelInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-gray-900/60 backdrop-blur-sm">
-          <div className="bg-white border border-gray-100 rounded-2xl p-4 sm:p-5 w-full max-w-xs sm:max-w-sm text-center shadow-2xl animate-scale-up">
-            <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 bg-gradient-to-br from-yellow-400 to-orange-400 text-white text-2xl shadow-md">
-              {levelInfo.level === 'L1' || levelInfo.level === 1 ? '🥇' : levelInfo.level === 'L2' || levelInfo.level === 2 ? '🥈' : '📚'}
-            </div>
-
-            <h3 className="text-gray-900 font-extrabold text-lg sm:text-xl mb-1">
-              {levelInfo.passed ? '🎉 Congratulations!' : '📚 Keep Learning!'}
-            </h3>
-
-            <p className="text-gray-500 text-xs sm:text-sm mb-3">
-              You scored <span className="font-bold text-gray-800">{levelInfo.score}%</span> on the MCQ Test.
-            </p>
-
-            <div className={`p-3 rounded-xl border mb-4 text-left ${levelInfo.level === 'L1' || levelInfo.level === 1
-                ? 'bg-amber-50/50 border-amber-200'
-                : levelInfo.level === 'L2' || levelInfo.level === 2
-                  ? 'bg-blue-50/50 border-blue-200'
-                  : 'bg-red-50/50 border-red-200'
-              }`}>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full text-white inline-block ${levelInfo.level === 'L1' || levelInfo.level === 1
-                  ? 'bg-amber-500'
-                  : levelInfo.level === 'L2' || levelInfo.level === 2
-                    ? 'bg-blue-500'
-                    : 'bg-red-500'
-                }`}>
-                {levelInfo.level === 'L1' || levelInfo.level === 1
-                  ? adminLevelConfig?.L1?.badge || adminLevelConfig?.L1?.name || 'Level 1 — Premium'
-                  : levelInfo.level === 'L2' || levelInfo.level === 2
-                    ? adminLevelConfig?.L2?.badge || adminLevelConfig?.L2?.name || 'Level 2 — Standard'
-                    : adminLevelConfig?.L3?.badge || adminLevelConfig?.L3?.name || 'Level 3 — Basic'}
-              </span>
-              <p className="text-gray-700 text-xs mt-2 font-medium leading-relaxed">
-                {levelInfo.level === 'L1' || levelInfo.level === 1
-                  ? "You've been certified as a Premium vendor! You will receive priority job allocation."
-                  : levelInfo.level === 'L2' || levelInfo.level === 2
-                    ? "You've been certified as a Standard vendor with access to regular customer requests."
-                    : "Score 50% or above to pass and unlock vendor access. You can try again in 24 hours."}
-              </p>
-            </div>
-
-            {levelInfo.passed ? (
-              <button
-                onClick={() => {
-                  setLevelInfo(null);
-                  handleSubscriptionComplete();
-                }}
-                className="w-full py-2.5 bg-[#B33A35] hover:bg-[#9E2E2A] text-white font-bold rounded-xl transition-all shadow-md cursor-pointer text-xs sm:text-sm active:scale-95"
-              >
-                Proceed to Review
-              </button>
-            ) : (
-              <button
-                onClick={() => setLevelInfo(null)}
-                className="w-full py-2.5 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl transition-all shadow-md cursor-pointer text-xs sm:text-sm active:scale-95"
-              >
-                Okay
-              </button>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { FiX, FiTrash, FiCamera, FiCheckCircle, FiAlertCircle } from 'react-icon
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import flutterBridge from '../../../../utils/flutterBridge';
+import { compressImageToDataUrl } from '../../../../utils/imageCompression';
 
 const ReachedPhotoModal = ({ isOpen, onClose, onComplete, loading }) => {
   const [photos, setPhotos] = useState([]);
@@ -14,13 +15,10 @@ const ReachedPhotoModal = ({ isOpen, onClose, onComplete, loading }) => {
       setIsUploading(true);
       const file = await flutterBridge.openCamera();
       if (file) {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setPhotos(prev => [...prev, reader.result]);
-          setIsUploading(false);
-          flutterBridge.hapticFeedback('success');
-        };
-        reader.readAsDataURL(file);
+        const dataUrl = await compressImageToDataUrl(file);
+        setPhotos(prev => [...prev, dataUrl]);
+        setIsUploading(false);
+        flutterBridge.hapticFeedback('success');
       } else {
         setIsUploading(false);
       }
@@ -35,15 +33,7 @@ const ReachedPhotoModal = ({ isOpen, onClose, onComplete, loading }) => {
     if (files.length === 0) return;
 
     setIsUploading(true);
-    const uploadPromises = files.map(file => {
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.readAsDataURL(file);
-      });
-    });
-
-    Promise.all(uploadPromises).then(urls => {
+    Promise.all(files.map(file => compressImageToDataUrl(file))).then(urls => {
       setPhotos(prev => [...prev, ...urls]);
       setIsUploading(false);
     });

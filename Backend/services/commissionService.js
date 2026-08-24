@@ -645,6 +645,28 @@ async function processBookingCompletion(bookingId) {
         adminMarginGross = Math.max(0, adminCommission);
         ({ gst: adminMarginGst, net: adminMarginNet } = splitMarginGst(adminMarginGross, fallbackGstPct, fallbackGstIncluded));
       }
+
+      // Category-wise minimum-cart service charge (Booking.minCartServiceCharge) — only reached
+      // here when there's no VendorBill (completeSelfJob already folded it into
+      // vendorTotalEarning/companyRevenue when one exists, so adding it again here would
+      // double-count it). Split between admin/vendor per the shares snapshotted on the booking at
+      // creation, taxed the same way as everywhere else in this file.
+      if (booking.minCartServiceCharge > 0) {
+        const { calculateServiceChargeSplit } = require('../utils/minCartPricing');
+        const serviceChargeBreakdown = calculateServiceChargeSplit({
+          adminShareConfigured: booking.minCartServiceChargeAdminShare,
+          vendorShareConfigured: booking.minCartServiceChargeVendorShare,
+          vendorType: vendorDocForLevel?.vendorType,
+          settings
+        });
+        vendorShare = r2(vendorShare + serviceChargeBreakdown.vendorNet);
+        adminCommission = r2(adminCommission + serviceChargeBreakdown.adminNet + serviceChargeBreakdown.adminGst);
+        if (taxBreakdown) {
+          taxBreakdown.serviceCharge = serviceChargeBreakdown;
+        } else {
+          taxBreakdown = { serviceCharge: serviceChargeBreakdown };
+        }
+      }
     }
 
     booking.totalAmount = amount;

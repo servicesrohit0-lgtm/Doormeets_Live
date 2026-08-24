@@ -12,6 +12,7 @@ import {
 } from '../../../../services/adminTrainingService';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import { uploadToCloudinary } from '../../../../utils/cloudinaryUpload';
+import { zoneService } from '../../../../services/catalogService';
 
 // ────────────────────── CONSTANTS ──────────────────────
 const TABS = [
@@ -113,14 +114,15 @@ const StatsTab = ({ stats }) => {
 // ────────────────────── VIDEOS TAB ──────────────────────
 const VideosTab = () => {
   const [videos, setVideos] = useState([]);
+  const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingVideo, setEditingVideo] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: 0 });
+  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: 0, allZones: true, zoneIds: [] });
 
-  useEffect(() => { loadVideos(); }, []);
+  useEffect(() => { loadVideos(); loadZones(); }, []);
 
   const loadVideos = async () => {
     try {
@@ -131,15 +133,27 @@ const VideosTab = () => {
     finally { setLoading(false); }
   };
 
+  const loadZones = async () => {
+    try {
+      const res = await zoneService.getAll();
+      setZones(res.zones || res.data || []);
+    } catch { /* zones optional here — video still saves as global */ }
+  };
+
   const openCreate = () => {
     setEditingVideo(null);
-    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: videos.length });
+    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: videos.length, allZones: true, zoneIds: [] });
     setShowModal(true);
   };
 
   const openEdit = (video) => {
     setEditingVideo(video);
-    setForm({ title: video.title, description: video.description, videoUrl: video.videoUrl, videoSource: video.videoSource, durationSeconds: video.durationSeconds, isRequired: video.isRequired, order: video.order });
+    const existingZoneIds = (video.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
+    setForm({
+      title: video.title, description: video.description, videoUrl: video.videoUrl, videoSource: video.videoSource,
+      durationSeconds: video.durationSeconds, isRequired: video.isRequired, order: video.order,
+      allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds
+    });
     setShowModal(true);
   };
 
@@ -173,12 +187,14 @@ const VideosTab = () => {
 
   const handleSave = async () => {
     if (!form.title || !form.videoUrl) return toast.error('Title and Video URL are required');
+    const { allZones, ...rest } = form;
+    const payload = { ...rest, zoneIds: allZones ? [] : (form.zoneIds || []) };
     try {
       if (editingVideo) {
-        await updateVideo(editingVideo._id, form);
+        await updateVideo(editingVideo._id, payload);
         toast.success('Video updated');
       } else {
-        await createVideo(form);
+        await createVideo(payload);
         toast.success('Video created');
       }
       setShowModal(false);
@@ -228,6 +244,19 @@ const VideosTab = () => {
               <span className={`inline-block mt-2 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${video.checkpointQuestionCount > 0 ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>
                 {video.checkpointQuestionCount > 0 ? `${video.checkpointQuestionCount} checkpoint question${video.checkpointQuestionCount === 1 ? '' : 's'}` : 'No checkpoint quiz'}
               </span>
+              <div className="mt-2">
+                {(!video.zoneIds || video.zoneIds.length === 0) ? (
+                  <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-gray-50 text-gray-500 border-gray-200">All Zones</span>
+                ) : (
+                  <span className="inline-flex flex-wrap gap-1">
+                    {video.zoneIds.map((z, i) => (
+                      <span key={i} className="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200">
+                        {z.name || z}
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex gap-2 flex-shrink-0">
               <button onClick={() => openEdit(video)} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors">
@@ -346,6 +375,62 @@ const VideosTab = () => {
               >
                 {form.isRequired ? '✓ Required Video' : 'Optional Video'}
               </button>
+            </div>
+
+            {/* Zone Availability */}
+            <div className="border border-indigo-200 rounded-xl p-4 bg-indigo-50/50">
+              <label className="block text-sm font-bold text-gray-900 mb-3">📍 Zone Availability</label>
+              <div className="flex items-center gap-3 mb-3">
+                <input
+                  id="videoAllZonesToggle"
+                  type="checkbox"
+                  checked={form.allZones}
+                  onChange={(e) => {
+                    const isChecked = e.target.checked;
+                    setForm(f => ({ ...f, allZones: isChecked, zoneIds: isChecked ? [] : f.zoneIds }));
+                  }}
+                  className="h-4 w-4 accent-indigo-600"
+                />
+                <label htmlFor="videoAllZonesToggle" className="text-sm font-semibold text-gray-800">
+                  Global / All Zones (visible to every vendor)
+                </label>
+              </div>
+              {!form.allZones && (
+                <div className="space-y-2">
+                  <p className="text-xs text-gray-500 mb-2">Only vendors assigned to these zones will see this video:</p>
+                  {zones.length === 0 ? (
+                    <p className="text-xs text-gray-400 font-medium">No zones configured yet in Vendors Zone manager.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {zones.map(zone => {
+                        const zid = String(zone._id || zone.id);
+                        const isSelected = (form.zoneIds || []).some(id => String(id) === zid);
+                        return (
+                          <button
+                            key={zid}
+                            type="button"
+                            onClick={() => {
+                              setForm(f => {
+                                const newZoneIds = isSelected
+                                  ? (f.zoneIds || []).filter(id => String(id) !== zid)
+                                  : [...(f.zoneIds || []), zid];
+                                return { ...f, zoneIds: newZoneIds };
+                              });
+                            }}
+                            className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${
+                              isSelected
+                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
+                                : 'bg-white text-gray-600 border-gray-300 hover:border-indigo-400'
+                            }`}
+                          >
+                            {isSelected ? '✓ ' : ''}{zone.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <button

@@ -13,6 +13,7 @@ const TrainingPage = () => {
   const [videos, setVideos] = useState([]);
   const [status, setStatus] = useState(null);
   const [canTakeTest, setCanTakeTest] = useState(false);
+  const [zoneNotAssigned, setZoneNotAssigned] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeVideo, setActiveVideo] = useState(null);
   // Video whose checkpoint quiz is currently being shown (set right after that video is
@@ -38,6 +39,7 @@ const TrainingPage = () => {
       ]);
       setVideos(videosRes.data || []);
       setCanTakeTest(!!videosRes.canTakeTest);
+      setZoneNotAssigned(!!videosRes.zoneNotAssigned);
       setStatus(statusRes.data);
     } catch (err) {
       toast.error('Failed to load training content');
@@ -127,6 +129,24 @@ const TrainingPage = () => {
         <div className="text-center">
           <div className="w-16 h-16 border-4 border-purple-400 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
           <p className="text-white text-lg font-medium">Loading training content...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Admin assigns each vendor a zone from All Vendors — training videos are scoped per-zone, so
+  // there's nothing to show until that assignment happens.
+  if (zoneNotAssigned) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-6" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
+        <div className="text-center max-w-sm">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center mx-auto mb-4">
+            <FiAlertCircle className="text-amber-400" size={28} />
+          </div>
+          <h2 className="text-white text-lg font-bold mb-2">Zone Not Assigned Yet</h2>
+          <p className="text-purple-200 text-sm leading-relaxed">
+            Your training videos are chosen based on your service zone, and that hasn't been assigned to your account yet. Please wait for the Doormeets admin team to assign your zone, or contact support if this takes too long.
+          </p>
         </div>
       </div>
     );

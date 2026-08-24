@@ -95,6 +95,11 @@ const _buildVendorQuery = (filters = {}) => {
     // Vendor.updateWorkStatus) — 'BUSY' is never assigned here, so the old `$in:['AVAILABLE',
     // 'BUSY']` was dead code; this is equivalent, just clearer about what's really being matched.
     availability: 'AVAILABLE',
+    // A vendor must have BOTH an active subscription AND completed training before any new
+    // booking is dispatched to them — training itself stays watchable without a subscription
+    // (see server.js), this is the one place that actually gates receiving work.
+    isSubscriptionActive: true,
+    'training.status': 'completed',
     ...queryFilters
   };
 

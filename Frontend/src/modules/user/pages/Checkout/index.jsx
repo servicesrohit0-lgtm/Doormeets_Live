@@ -143,12 +143,6 @@ const Checkout = () => {
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
-  // Category-wise minimum cart config (Category.minCartAmount / minCartServiceCharge). Read off
-  // the checked-out category's own populated categoryId doc once cart items load — 0 means no
-  // minimum set for this category, matching the backend's "0 = disabled" convention.
-  const [minCartAmount, setMinCartAmount] = useState(0);
-  const [minCartServiceCharge, setMinCartServiceCharge] = useState(0);
-
   // Accepts an optional codeOverride so the "Coupons and Offers" list modal can apply a code
   // directly (tap-to-apply) without a round-trip through the promoCode input state first.
   const handleApplyPromo = async (codeOverride) => {
@@ -506,29 +500,6 @@ const Checkout = () => {
 
     fetchData();
   }, [category, plan]);
-
-  // The checked-out cart is always one category (filterItemsByCategory), so every line shares the
-  // same categoryId — reading the minimum-cart config off the first item's populated categoryId
-  // covers every load path (initial fetch, plan checkout, post-update refetch) without duplicating
-  // this in each of those call sites.
-  //
-  // Only overwrite state when the field is actually PRESENT on the response (`!== undefined`),
-  // never merely truthy-object-shaped. A quantity change reloads the cart through a different
-  // endpoint than the initial page load, and if that endpoint's categoryId populate ever forgets
-  // to select minCartAmount/minCartServiceCharge, catDoc is still a populated object — just one
-  // missing these two fields — and blindly zeroing them out here silently dropped the charge from
-  // the screen (until a full reload hit the endpoint that does select them). Only cartItems
-  // actually emptying (checkout redirects away in that case anyway) should zero this out.
-  useEffect(() => {
-    const catDoc = cartItems[0]?.categoryId;
-    if (catDoc && typeof catDoc === 'object') {
-      if (catDoc.minCartAmount !== undefined) setMinCartAmount(Number(catDoc.minCartAmount) || 0);
-      if (catDoc.minCartServiceCharge !== undefined) setMinCartServiceCharge(Number(catDoc.minCartServiceCharge) || 0);
-    } else if (cartItems.length === 0) {
-      setMinCartAmount(0);
-      setMinCartServiceCharge(0);
-    }
-  }, [cartItems]);
 
   useEffect(() => {
     // Only redirect if there's no fetch error and cart is genuinely empty
@@ -1911,13 +1882,47 @@ const Checkout = () => {
   // display-only preview, the server independently recomputes and enforces this from
   // Category.minCartAmount, never trusting this number from the client.
   //
-  // There is no separate "top-up" line shown to the customer: below the minimum, the cart is
-  // simply billed at the minimum itself (that's what the gap silently bridges) plus the flat
-  // service charge, folded into a single "Minimum Cart Charge" row further down.
-  const minCartApplied = !plan && minCartAmount > 0 && itemTotal < minCartAmount;
-  const minCartGap = minCartApplied ? parseFloat((minCartAmount - itemTotal).toFixed(2)) : 0;
-  const minCartCharge = minCartApplied ? minCartServiceCharge : 0;
-  const minCartTotalCharge = parseFloat((minCartGap + minCartCharge).toFixed(2));
+  // Run PER CATEGORY, not against the combined cart total — matches how the server actually
+  // charges it: bookingGroupController.js splits a multi-category cart into one createBooking
+  // call per category, so each category's own subtotal is checked against its own minimum
+  // independently. Combining every category's items into one total here (as this used to do)
+  // could wrongly hide a charge one category actually owes because a different category's items
+  // padded out the combined total, or apply the wrong category's threshold entirely. Each cart
+  // item's `categoryId` is already the populated category doc (same one minCartAmount/
+  // minCartServiceCharge are read from elsewhere on this page), so no extra fetch is needed.
+  //
+  // No top-up to the minimum: below it, the category's actual subtotal is charged as-is, plus
+  // the flat service charge on top — shown as a single "Minimum Cart Charge" row further down.
+  const minCartByCategory = (() => {
+    if (plan) return [];
+    const groups = {};
+    const order = [];
+    cartItems.forEach((item) => {
+      const catDoc = item.categoryId;
+      const catId = (catDoc && typeof catDoc === 'object' && catDoc._id) ? String(catDoc._id) : null;
+      const key = catId || item.categoryTitle || item.category || 'Other';
+      if (!groups[key]) {
+        groups[key] = {
+          categoryTitle: item.categoryTitle || item.category || 'This category',
+          total: 0,
+          minCartAmount: (catDoc && typeof catDoc === 'object') ? Number(catDoc.minCartAmount) || 0 : 0,
+          minCartServiceCharge: (catDoc && typeof catDoc === 'object') ? Number(catDoc.minCartServiceCharge) || 0 : 0
+        };
+        order.push(key);
+      }
+      groups[key].total += calculateItemPrice(item);
+    });
+    return order.map((key) => {
+      const g = groups[key];
+      const applies = g.minCartAmount > 0 && g.total < g.minCartAmount;
+      // No top-up to the minimum — the category's actual subtotal is charged as-is, plus the
+      // flat service charge on top.
+      const totalCharge = applies ? g.minCartServiceCharge : 0;
+      return { ...g, applies, totalCharge };
+    });
+  })();
+  const minCartApplied = minCartByCategory.some((c) => c.applies);
+  const minCartTotalCharge = parseFloat(minCartByCategory.reduce((sum, c) => sum + c.totalCharge, 0).toFixed(2));
   const netBeforeLoyalty = Math.max(0, itemTotal - promoDiscount + taxesAndFee + finalVisitedFee + instantSurcharge + minCartTotalCharge);
   const pointsNeeded = Math.ceil(netBeforeLoyalty / loyaltyRedemptionRate);
   const maxLoyaltyRedeemable = Math.min(loyaltyPoints, pointsNeeded);
@@ -2968,9 +2973,10 @@ const Checkout = () => {
               </div>
             )}
 
-            {/* Minimum Cart Charge — one combined line, no separate "top-up" row. Below the
-                category's minimum, this bills the cart at that minimum plus the flat service
-                fee. Hidden once the cart already meets the minimum. */}
+            {/* Minimum Cart Charge — one combined line summing every category that's below its
+                own minimum (see minCartByCategory above), no separate "top-up" row per category.
+                Below a category's minimum, that category's items are billed at that minimum plus
+                its own flat service fee. Hidden once every category already meets its minimum. */}
             {minCartApplied && (
               <div>
                 <div className="flex justify-between items-center" style={{ color: 'var(--text-primary)' }}>
@@ -2978,7 +2984,9 @@ const Checkout = () => {
                   <span className="text-sm font-bold">+₹{minCartTotalCharge.toLocaleString('en-IN')}</span>
                 </div>
                 <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                  This category needs a minimum cart of ₹{minCartAmount.toLocaleString('en-IN')}. Add more items to skip this charge.
+                  {minCartByCategory.filter((c) => c.applies).length > 1
+                    ? `${minCartByCategory.filter((c) => c.applies).map((c) => `${c.categoryTitle} needs ₹${c.minCartAmount.toLocaleString('en-IN')}`).join(', ')}. Add more items to skip these charges.`
+                    : `This category needs a minimum cart of ₹${(minCartByCategory.find((c) => c.applies)?.minCartAmount || 0).toLocaleString('en-IN')}. Add more items to skip this charge.`}
                 </p>
               </div>
             )}
@@ -3373,6 +3381,9 @@ const Checkout = () => {
             : ''
         }
         instantFee={instantFeePerCategory}
+        minCartCharge={
+          minCartByCategory.find((c) => c.categoryTitle === activeCategoryBreakdown?.categoryTitle)?.totalCharge || 0
+        }
         gstPercentage={gstPercentage}
         commissionPercentage={commissionPercentage}
       />

@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiDollarSign, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser } from 'react-icons/fi';
+import { FiDollarSign, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser, FiX, FiCheck } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import LogoLoader from '../../../../components/common/LogoLoader';
 import vendorWalletService from '../../../../services/vendorWalletService';
+import { getWorkerWithdrawals, approveWorkerWithdrawal, rejectWorkerWithdrawal } from '../../services/workerService';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 import { motion } from 'framer-motion';
@@ -23,8 +24,12 @@ const Wallet = () => {
   const [transactions, setTransactions] = useState([]);
   const [filter, setFilter] = useState('all');
   const [expandedTxn, setExpandedTxn] = useState(null);
-  
+
   const [barChartData, setBarChartData] = useState([]);
+
+  // Worker payout requests — a worker's withdrawal request routes here first, before admin.
+  const [workerWithdrawals, setWorkerWithdrawals] = useState([]);
+  const [processingWithdrawalId, setProcessingWithdrawalId] = useState(null);
 
   useLayoutEffect(() => {
     const bgStyle = themeColors.backgroundGradient;
@@ -48,11 +53,50 @@ const Wallet = () => {
       }
     } catch (e) {}
     loadWalletData();
+    loadWorkerWithdrawals();
   }, []);
 
   useEffect(() => {
     fetchTransactions();
   }, [filter]);
+
+  const loadWorkerWithdrawals = async () => {
+    try {
+      const res = await getWorkerWithdrawals({ status: 'pending' });
+      if (res.success) setWorkerWithdrawals(res.data || []);
+    } catch (error) {
+      console.error('Failed to load worker withdrawals', error);
+    }
+  };
+
+  const handleApproveWithdrawal = async (id) => {
+    if (!window.confirm('Approve this payout? The amount will be deducted from the worker\'s wallet.')) return;
+    try {
+      setProcessingWithdrawalId(id);
+      const res = await approveWorkerWithdrawal(id);
+      toast.success(res.message || 'Withdrawal approved');
+      loadWorkerWithdrawals();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to approve withdrawal');
+    } finally {
+      setProcessingWithdrawalId(null);
+    }
+  };
+
+  const handleRejectWithdrawal = async (id) => {
+    const reason = window.prompt('Reason for rejecting this payout (optional):');
+    if (reason === null) return;
+    try {
+      setProcessingWithdrawalId(id);
+      await rejectWorkerWithdrawal(id, reason);
+      toast.success('Withdrawal rejected');
+      loadWorkerWithdrawals();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to reject withdrawal');
+    } finally {
+      setProcessingWithdrawalId(null);
+    }
+  };
 
   const fetchTransactions = async () => {
     try {
@@ -406,6 +450,47 @@ const Wallet = () => {
             )}
           </div>
         </div>
+
+        {/* Worker Payout Requests */}
+        {workerWithdrawals.length > 0 && (
+          <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100">
+            <h2 className="text-gray-800 font-bold text-sm mb-3 flex items-center gap-1.5">
+              <FiUser className="text-indigo-500" /> Worker Payout Requests
+            </h2>
+            <div className="space-y-2.5">
+              {workerWithdrawals.map((w) => (
+                <div key={w._id} className="border border-gray-100 rounded-lg p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <div>
+                      <p className="font-bold text-gray-900 text-sm">{w.workerId?.name || 'Worker'}</p>
+                      <p className="text-[10px] text-gray-400">{formatDate(w.createdAt)}</p>
+                    </div>
+                    <p className="text-lg font-black text-gray-900">₹{w.amount?.toLocaleString('en-IN')}</p>
+                  </div>
+                  {w.bankDetails?.upiId && (
+                    <p className="text-[10px] text-gray-500 mb-2">UPI: <span className="font-semibold text-gray-700">{w.bankDetails.upiId}</span></p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleApproveWithdrawal(w._id)}
+                      disabled={processingWithdrawalId === w._id}
+                      className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 rounded-lg font-bold text-xs flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+                    >
+                      <FiCheck className="w-3.5 h-3.5" /> Approve
+                    </button>
+                    <button
+                      onClick={() => handleRejectWithdrawal(w._id)}
+                      disabled={processingWithdrawalId === w._id}
+                      className="flex-1 py-2 bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 rounded-lg font-bold text-xs flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+                    >
+                      <FiX className="w-3.5 h-3.5" /> Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Filter Buttons */}
         <div className="flex gap-2 mb-3 overflow-x-auto pb-2 scrollbar-none">

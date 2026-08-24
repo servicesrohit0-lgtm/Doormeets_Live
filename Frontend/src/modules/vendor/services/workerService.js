@@ -111,6 +111,47 @@ export const getMyZones = async () => {
 };
 
 /**
+ * Get pending/all withdrawal requests from this vendor's own workers
+ * @param {Object} params - { status }
+ * @returns {Promise<Object>}
+ */
+export const getWorkerWithdrawals = async (params = {}) => {
+  try {
+    const response = await api.get('/vendors/workers/withdrawals', { params });
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching worker withdrawals:', error);
+    throw error;
+  }
+};
+
+/**
+ * Approve a worker's withdrawal request
+ */
+export const approveWorkerWithdrawal = async (withdrawalId, data = {}) => {
+  try {
+    const response = await api.post(`/vendors/workers/withdrawals/${withdrawalId}/approve`, data);
+    return response.data;
+  } catch (error) {
+    console.error('Error approving worker withdrawal:', error);
+    throw error;
+  }
+};
+
+/**
+ * Reject a worker's withdrawal request
+ */
+export const rejectWorkerWithdrawal = async (withdrawalId, reason) => {
+  try {
+    const response = await api.post(`/vendors/workers/withdrawals/${withdrawalId}/reject`, { reason });
+    return response.data;
+  } catch (error) {
+    console.error('Error rejecting worker withdrawal:', error);
+    throw error;
+  }
+};
+
+/**
  * Get worker performance statistics
  * @param {string} workerId - Worker ID
  * @returns {Promise<Object>} Worker performance data

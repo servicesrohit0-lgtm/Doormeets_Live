@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { io } from 'socket.io-client';
-import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders, FiGift } from 'react-icons/fi';
+import { FiArrowLeft, FiShoppingCart, FiTrash2, FiMinus, FiPlus, FiPhone, FiHome, FiClock, FiEdit2, FiCheckCircle, FiInfo, FiSliders, FiGift, FiPackage } from 'react-icons/fi';
 import { MdStar, MdAccountBalanceWallet } from 'react-icons/md';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
@@ -2222,114 +2222,165 @@ const Checkout = () => {
 
         {/* Cart Items */}
         <div className="space-y-4 mb-4">
-          {cartItems.map((item) => {
-            const brandName = item.brand || item.sectionTitle;
-            const categoryName = item.categoryTitle || item.category;
+          {categorySummaries.map((group) => {
+            const category = group.categoryTitle;
+            const items = group.items;
+            const categoryCount = items.reduce((sum, item) => sum + (item.serviceCount || 1), 0);
+
+            const groupedByService = [];
+            const serviceMap = {};
+
+            items.forEach((item) => {
+              const title = item.card?.title || item.title || '';
+              const parts = title.split(' - ');
+              const parentTitle = parts[0] || 'Other';
+              const variantTitle = parts.slice(1).join(' - ') || null;
+
+              if (!serviceMap[parentTitle]) {
+                serviceMap[parentTitle] = {
+                  parentTitle,
+                  variants: []
+                };
+                groupedByService.push(serviceMap[parentTitle]);
+              }
+              serviceMap[parentTitle].variants.push({
+                ...item,
+                variantTitle
+              });
+            });
 
             return (
-              <div key={item._id} className="border rounded-md p-4 shadow-sm relative overflow-hidden" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-                {/* Brand Header */}
-                {(brandName || categoryName) && (
-                  <div className="flex items-center gap-2 mb-3 pb-3 border-b" style={{ borderColor: 'var(--border)' }}>
-                    {item.sectionIcon ? (
-                      <img src={toAssetUrl(item.sectionIcon)} className="w-5 h-5 rounded-md object-cover border" style={{ borderColor: 'var(--border)' }} alt="" />
-                    ) : (
-                      <div className="w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-normal" style={{ backgroundColor: 'var(--background)', color: 'var(--text-secondary)' }}>
-                        {(brandName || "B").charAt(0)}
-                      </div>
-                    )}
-                    <div className="flex flex-col leading-none">
-                      {brandName && <span className="text-xs font-normal" style={{ color: 'var(--text-primary)' }}>{brandName}</span>}
-                      {categoryName && <span className="text-[10px] font-medium uppercase tracking-wide mt-0.5" style={{ color: 'var(--text-secondary)' }}>{categoryName}</span>}
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex-1 pr-4">
-                    <h3 className="text-sm font-normal mb-1 leading-snug" style={{ color: 'var(--text-primary)' }}>{item.title}</h3>
-                    {item.description && (
-                      <p className="text-xs line-clamp-2" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
-                    )}
-                    {item.duration && (
-                      <div className="flex items-center gap-1 mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                        <FiClock className="w-3 h-3" />
-                        {item.duration}
-                      </div>
-                    )}
-                  </div>
-                  {!item.isPlan && (
-                    <div className="flex flex-col items-end gap-2">
-                      <div
-                        className="flex items-center rounded-md border overflow-hidden"
-                        style={{ borderColor: 'var(--primary)' }}
-                      >
-                        <button
-                          onClick={() => handleQuantityChange(item._id, -1)}
-                          className="w-8 h-8 flex items-center justify-center transition-all active:scale-90"
-                          style={{ color: 'var(--primary)' }}
-                        >
-                          <FiMinus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-8 text-center text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{item.serviceCount || 1}</span>
-                        <button
-                          onClick={() => handleQuantityChange(item._id, 1)}
-                          className="w-8 h-8 flex items-center justify-center transition-all active:scale-90"
-                          style={{ color: 'var(--primary)' }}
-                        >
-                          <FiPlus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  {!item.isPlan && (
-                    <button
-                      onClick={() => handleRemoveItem(item._id)}
-                      className="absolute top-3 right-3 p-1.5 rounded-full transition-colors"
-                      style={{ color: 'var(--primary)' }}
-                    >
-                      <FiTrash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-normal" style={{ color: 'var(--text-primary)' }}>
-                    {item.isPriceDisclosed === false ? (
-                      <span className="text-[11px] font-normal uppercase tracking-tighter px-2 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
-                    ) : calculateItemPrice(item) === 0 ? (
-                      <span className="text-green-600 font-semibold">Free</span>
-                    ) : (
-                      `₹${(item.price || 0).toLocaleString('en-IN')}`
-                    )}
+              <div
+                key={category}
+                className="rounded-md border overflow-hidden shadow-sm"
+                style={{
+                  backgroundColor: 'var(--card-bg)',
+                  borderColor: 'var(--border)',
+                }}
+              >
+                {/* Category header */}
+                <div
+                  className="px-3 py-2 sm:px-4 sm:py-3 flex items-center gap-2 border-b"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <FiPackage className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: 'var(--primary)' }} />
+                  <p
+                    className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {category}
+                  </p>
+                  <span
+                    className="ml-auto text-[9px] sm:text-[10px] font-semibold"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {categoryCount} {categoryCount === 1 ? 'item' : 'items'}
                   </span>
-                  {calculateItemPrice(item) === 0 && (
-                    <span className="text-[10px] font-normal bg-green-100 text-green-700 px-2 py-0.5 rounded-full border border-green-200">
-                      WITH PLAN
-                    </span>
-                  )}
-                  {calculateItemPrice(item) > 0 && (() => {
-                    const unitPrice = item.unitPrice || (item.price / (item.serviceCount || 1));
-                    const unitOriginalPrice = item.originalPrice || unitPrice;
-                    const currentTotal = item.price;
-                    const originalTotal = unitOriginalPrice * (item.serviceCount || 1);
-                    if (originalTotal > currentTotal) {
-                      return (
-                        <span className="text-sm text-gray-400 line-through">
-                          ₹{originalTotal.toLocaleString('en-IN')}
-                        </span>
-                      );
-                    }
-                    return null;
-                  })()}
+                </div>
+
+                <div className="divide-y" style={{ borderColor: 'var(--divider)' }}>
+                  {groupedByService.map((serviceGroup, sIdx) => (
+                    <div key={sIdx} className="px-3 py-2 sm:px-4 sm:py-3.5 space-y-2">
+                      <p
+                        className="text-xs sm:text-sm font-medium leading-none"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {serviceGroup.parentTitle}
+                      </p>
+
+                      <div className="space-y-1.5 pl-2 sm:pl-3 border-l border-dashed" style={{ borderColor: 'var(--border)' }}>
+                        {serviceGroup.variants.map((item) => (
+                          <div key={item._id || item.id} className="py-1">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                {item.variantTitle ? (
+                                  <p
+                                    className="text-xs font-semibold leading-snug"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    • {item.variantTitle}
+                                  </p>
+                                ) : (
+                                  <p
+                                    className="text-xs font-semibold leading-snug"
+                                    style={{ color: 'var(--text-secondary)' }}
+                                  >
+                                    • Standard Option
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                                {/* Quantity control */}
+                                {!item.isPlan && (
+                                  <div
+                                    className="flex items-center rounded-md border overflow-hidden"
+                                    style={{
+                                      borderColor: 'var(--primary)',
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuantityChange(item._id, -1)}
+                                      className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
+                                      style={{ color: 'var(--primary)' }}
+                                    >
+                                      <FiMinus className="w-2.5 h-2.5" />
+                                    </button>
+                                    <span
+                                      className="w-5 text-center text-xs font-bold"
+                                      style={{ color: 'var(--text-primary)' }}
+                                    >
+                                      {item.serviceCount || 1}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuantityChange(item._id, 1)}
+                                      className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
+                                      style={{ color: 'var(--primary)' }}
+                                    >
+                                      <FiPlus className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                )}
+
+                                <span
+                                  className="text-xs font-bold w-12 text-right"
+                                  style={{ color: 'var(--text-primary)' }}
+                                >
+                                  {item.isPriceDisclosed === false ? (
+                                    <span className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
+                                  ) : calculateItemPrice(item) === 0 ? (
+                                    <span className="text-green-600 font-semibold">Free</span>
+                                  ) : (
+                                    `₹${((item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)).toLocaleString('en-IN')}`
+                                  )}
+                                </span>
+                                {!item.isPlan && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveItem(item._id)}
+                                    className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                                  >
+                                    <FiTrash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            )
+            );
           })}
         </div>
 
         {/* Dynamic Fields Section */}
         {dynamicFieldsConfig.length > 0 && (
-          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <h3 className="text-sm font-normal mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
               <span className="p-1 bg-indigo-50 text-indigo-600 rounded">
                 <FiSliders className="w-4 h-4" />
@@ -2496,7 +2547,7 @@ const Checkout = () => {
           </div>
         )}
 
-        <div className="border rounded-md p-4 mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <FiPhone className="w-5 h-5 text-gray-500" />
@@ -2509,7 +2560,7 @@ const Checkout = () => {
         </div>
 
         {/* Optional GST Number Input with Checkbox Toggle */}
-        <div className="border rounded-md p-4 mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <label className="flex items-center gap-3 cursor-pointer" htmlFor="gst-checkbox-toggle">
             <input
               id="gst-checkbox-toggle"
@@ -2603,7 +2654,7 @@ const Checkout = () => {
 
         {/* Wallet Balance Panel — hidden entirely when the user has no wallet balance to use */}
         {walletBalance > 0 && (
-          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <div className="flex flex-col gap-3">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2.5">
@@ -2690,7 +2741,7 @@ const Checkout = () => {
 
         {/* Loyalty Points Panel — hidden entirely when the user has no points to use */}
         {loyaltyPoints > 0 && (
-          <div className="border rounded-md p-4 mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-3 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <span className="p-2 bg-amber-50 text-amber-500 rounded-md shrink-0">
@@ -2814,7 +2865,7 @@ const Checkout = () => {
           </div>
 
         {/* Payment Summary */}
-        <div className="border-2 rounded-md p-4 mb-4 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border-2 rounded-md p-3 sm:p-4 mb-2.5 sm:mb-4 shadow-sm overflow-hidden relative" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           {/* Decorative Background for Header */}
           <div className="absolute top-0 left-0 right-0 h-1" style={{ background: themeColors.gradient }}></div>
 
@@ -2969,7 +3020,7 @@ const Checkout = () => {
         </div>
 
         {/* Important Note regarding Base Price */}
-        <div className="bg-blue-50/10 border border-blue-100/30 rounded-md p-4 mb-4 flex items-start gap-4 shadow-sm">
+        <div className="bg-blue-50/10 border border-blue-100/30 rounded-md p-3 sm:p-4 mb-2.5 sm:mb-4 flex items-start gap-3 sm:gap-4 shadow-sm">
           <div className="bg-blue-100/20 p-2 rounded-full shrink-0 mt-0.5">
             <FiInfo className="w-5 h-5 text-blue-600" />
           </div>
@@ -3000,7 +3051,7 @@ const Checkout = () => {
         )}
 
         {/* Cancellation Policy */}
-        <div className="border rounded-md p-3 mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+        <div className="border rounded-md p-2.5 sm:p-3 mb-2.5 sm:mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
           <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
             Free cancellations if done more than 12 hrs before the service or if a professional isn't assigned. A fee will be charged otherwise.

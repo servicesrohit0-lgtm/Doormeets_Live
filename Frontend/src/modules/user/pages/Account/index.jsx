@@ -231,26 +231,26 @@ const Account = () => {
     <motion.button
       whileTap={{ scale: 0.98 }}
       onClick={onClick}
-      className={`w-full flex items-center justify-between px-3 py-2.5 md:px-4 md:py-3.5 bg-card-bg hover:bg-gray-50/50 dark:hover:bg-zinc-800/40 transition-colors group cursor-pointer text-left ${!isLast ? 'border-b border-border-color' : ''}`}
+      className={`w-full flex items-center justify-between px-3 py-2 bg-card-bg hover:bg-gray-50/50 dark:hover:bg-zinc-800/40 transition-colors group cursor-pointer text-left ${!isLast ? 'border-b border-border-color' : ''}`}
     >
-      <div className="flex items-center gap-2.5 md:gap-3.5">
-        <div className={`w-7.5 h-7.5 md:w-9 md:h-9 rounded-md flex items-center justify-center transition-colors shrink-0`}
+      <div className="flex items-center gap-2.5">
+        <div className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0`}
           style={{
             backgroundColor: color === 'text-red-500' ? '#FEF2F2' : 'var(--divider)',
             color: color === 'text-red-500' ? '#EF4444' : 'var(--primary)'
           }}
         >
-          <Icon className={`w-4 h-4 md:w-5 md:h-5 ${color === 'text-red-500' ? 'text-red-500' : ''}`} />
+          <Icon className={`w-3.5 h-3.5 ${color === 'text-red-500' ? 'text-red-500' : ''}`} />
         </div>
-        <span className={`font-semibold text-xs sm:text-sm md:text-base ${color}`}>{label}</span>
+        <span className={`font-semibold text-xs sm:text-sm ${color}`}>{label}</span>
       </div>
       <div className="flex items-center gap-2">
         {badge && (
-          <span className="px-2 py-0.5 md:px-2.5 md:py-1 bg-red-100 text-red-600 text-[10px] md:text-xs font-bold rounded-full">
+          <span className="px-2 py-0.5 bg-red-100 text-red-600 text-[10px] font-bold rounded-full">
             {badge}
           </span>
         )}
-        <FiChevronRight className="w-4 h-4 md:w-5 md:h-5 text-gray-400 group-hover:text-teal-500 transition-colors" />
+        <FiChevronRight className="w-3.5 h-3.5 text-gray-400 group-hover:text-teal-500 transition-colors" />
       </div>
     </motion.button>
   );
@@ -312,59 +312,71 @@ const Account = () => {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="px-4 md:px-8 lg:px-12 pt-[88px] max-w-[1360px] mx-auto w-full pb-12"
+          className="px-4 md:px-8 lg:px-12 pt-[72px] max-w-[1360px] mx-auto w-full pb-12"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 lg:gap-10 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-8 lg:gap-10 items-start">
             {/* Left Column: Profile Card, Active Plan, Quick Actions */}
-            <div className="md:col-span-5 lg:col-span-5 space-y-4 md:sticky md:top-[96px]">
+            <div className="md:col-span-5 lg:col-span-5 space-y-2.5 md:sticky md:top-[96px]">
               {/* Elevated Profile Card */}
               <motion.div
                 variants={itemVariants}
-                className="bg-card-bg rounded-md p-2.5 md:p-4 shadow-sm relative overflow-hidden border border-border-color"
+                className="bg-card-bg rounded-lg p-3 md:p-4 shadow-sm relative overflow-hidden border border-border-color"
               >
-                {/* Vivid Brand Accents */}
-                <div className="absolute top-0 right-0 w-32 h-32 rounded-full -mr-12 -mt-12 blur-3xl opacity-[0.2]"
+                {/* Subtle blob decorations */}
+                <div className="absolute top-0 right-0 w-32 h-32 rounded-full -mr-12 -mt-12 blur-3xl opacity-[0.15]"
                   style={{ backgroundColor: themeColors.brand.yellow }}
                 ></div>
-                <div className="absolute bottom-0 left-0 w-32 h-32 rounded-full -ml-14 -mb-14 blur-3xl opacity-[0.2]"
+                <div className="absolute bottom-0 left-0 w-32 h-32 rounded-full -ml-14 -mb-14 blur-3xl opacity-[0.15]"
                   style={{ backgroundColor: themeColors.brand.teal }}
                 ></div>
 
-                <div className="flex items-center gap-3 md:gap-4 relative z-10">
-                  <div className="relative">
-                    <div className="w-11 h-11 md:w-14 md:h-14 rounded-md p-0.5 md:p-1 bg-card-bg border border-border-color shadow-sm">
+                <div className="flex items-center gap-3 relative z-10">
+                  {/* Circular Avatar */}
+                  <div className="relative shrink-0">
+                    <div className="w-13 h-13 md:w-16 md:h-16 rounded-full overflow-hidden ring-2 ring-border-color shadow-sm">
                       {userProfile.profilePhoto ? (
                         <img
                           src={userProfile.profilePhoto}
                           alt={userProfile.name}
-                          className="w-full h-full rounded-md object-cover"
+                          className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full rounded-md flex items-center justify-center text-white font-bold text-xs md:text-base"
-                          style={{ background: themeColors.gradient }}>
-                          {getInitials()}
+                        <div
+                          className="w-full h-full flex items-center justify-center text-white font-black text-xl md:text-2xl"
+                          style={{ background: `linear-gradient(135deg, #B33A35, #8B1E1A)` }}
+                        >
+                          {(userProfile.name || 'U').slice(0, 2).toUpperCase()}
                         </div>
                       )}
                     </div>
+                    {/* Edit pencil badge */}
                     <button
                       onClick={() => navigate('/user/update-profile')}
-                      className="absolute -bottom-1 -right-1 p-0.5 md:p-1 bg-gray-900 text-white rounded-md border border-card-bg shadow-sm active:scale-95 transition-transform"
+                      className="absolute -bottom-0.5 -right-0.5 w-6 h-6 bg-gray-800 text-white rounded-full flex items-center justify-center border-2 border-card-bg shadow-sm active:scale-95 transition-transform"
                     >
-                      <FiEdit3 className="w-2.5 h-2.5 md:w-3 md:h-3" />
+                      <FiEdit3 className="w-3 h-3" />
                     </button>
                   </div>
 
+                  {/* Info */}
                   <div className="flex-1 min-w-0">
-                    <h2 className="text-sm md:text-lg font-bold text-dark-text tracking-tight truncate leading-tight mb-0.5">
+                    <h2 className="text-sm font-bold text-dark-text truncate leading-tight">
                       {userProfile.name}
                     </h2>
-                    <p className="text-[10.5px] md:text-xs text-secondary-text font-semibold uppercase tracking-wider mb-1">
-                      {userProfile.phone ? formatPhoneNumber(userProfile.phone) : 'No phone linked'}
+                    <p className="text-[10px] text-secondary-text font-medium mt-0.5">
+                      {userProfile.phone || 'No phone linked'}
                     </p>
+                    {(userProfile.isPhoneVerified || userProfile.isEmailVerified) && (
+                      <div className="flex items-center gap-1 mt-1">
+                        <FiCheckCircle className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+                        <span className="text-[9px] font-semibold text-emerald-600">Verified</span>
+                      </div>
+                    )}
                     <button
                       onClick={() => navigate('/user/update-profile')}
-                      className="px-2 py-0.5 md:px-3 md:py-1 bg-light-bg hover:bg-border-color text-secondary-text border border-border-color text-[8.5px] md:text-xs font-bold uppercase tracking-wider rounded-md transition-colors"
+                      className="mt-1.5 flex items-center gap-1 px-2.5 py-0.5 rounded-md border border-border-color text-[9px] md:text-[10px] font-semibold text-secondary-text hover:bg-light-bg transition-colors"
                     >
+                      <FiEdit3 className="w-2.5 h-2.5" />
                       Edit Profile
                     </button>
                   </div>
@@ -376,7 +388,7 @@ const Account = () => {
                 <motion.div
                   variants={itemVariants}
                   onClick={() => navigate('/user/my-plan')}
-                  className="relative overflow-hidden rounded-md p-5 text-white cursor-pointer group transition-all"
+                  className="relative overflow-hidden rounded-lg p-5 text-white cursor-pointer group transition-all"
                   style={{
                     background: `linear-gradient(135deg, ${themeColors.brand.teal} -10%, ${themeColors.brand.orange} 120%)`,
                     boxShadow: `0 20px 40px -12px ${themeColors.brand.teal}40`
@@ -412,35 +424,51 @@ const Account = () => {
               )}
 
               {/* Quick Actions Grid */}
-              <motion.div variants={itemVariants} className="grid grid-cols-2 gap-2.5 md:gap-3.5">
+              <motion.div variants={itemVariants} className="grid grid-cols-2 gap-2.5">
+                {/* Wallet Balance Card */}
                 <button
                   onClick={() => navigate('/user/wallet')}
-                  className="bg-card-bg py-2 px-2.5 md:p-3.5 rounded-md border border-border-color shadow-sm hover:shadow-md transition-all text-left group"
+                  className="bg-card-bg p-3 rounded-lg border border-border-color shadow-sm hover:shadow-md transition-all text-left group flex flex-col justify-between"
                 >
-                  <div className="w-6 h-6 md:w-8 md:h-8 rounded-md flex items-center justify-center mb-1 md:mb-2 group-hover:scale-110 transition-transform"
-                    style={{ backgroundColor: `${themeColors.brand.teal}15`, color: themeColors.brand.teal }}
-                  >
-                    <MdAccountBalanceWallet className="w-3.5 h-3.5 md:w-4.5 md:h-4.5" />
-                  </div>
-                  <span className="text-[9px] md:text-xs text-secondary-text font-bold uppercase tracking-wider block">Balance</span>
-                  <p className={`text-xs sm:text-sm md:text-base font-bold leading-tight mt-0.5 ${userProfile.walletBalance < 0 ? 'text-red-500' : 'text-dark-text'}`}>
-                    ₹{Math.abs(userProfile.walletBalance || 0).toLocaleString('en-IN')}
-                    {userProfile.walletBalance < 0 && <span className="text-[9px] font-normal ml-1">(Penalty)</span>}
-                  </p>
-                </button>
-                <button
-                  onClick={() => navigate('/user/rewards')}
-                  className="bg-gray-900 py-2 px-2.5 md:p-3.5 rounded-md shadow-md hover:shadow-lg transition-all text-left relative overflow-hidden group"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-gray-800 to-black opacity-50"></div>
-                  <div className="relative z-10 h-full flex flex-col justify-between">
-                    <div className="w-6 h-6 md:w-8 md:h-8 bg-white/10 text-yellow-400 rounded-md flex items-center justify-center mb-1 md:mb-2 backdrop-blur-sm group-hover:scale-110 transition-transform">
-                      <FiGift className="w-3.5 h-3.5 md:w-4.5 md:h-4.5" />
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: '#B33A3515', color: '#B33A35' }}
+                    >
+                      <MdAccountBalanceWallet className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="text-[9px] md:text-xs text-white/60 font-bold uppercase tracking-wider block">Rewards</span>
-                      <p className="text-xs sm:text-sm md:text-base font-bold text-white leading-tight mt-0.5">Refer & Earn</p>
+                      <span className="text-[9px] text-secondary-text font-semibold uppercase tracking-wider block leading-tight">Wallet Balance</span>
+                      <p className={`text-sm font-bold leading-tight ${userProfile.walletBalance < 0 ? 'text-red-500' : 'text-dark-text'}`}>
+                        ₹{Math.abs(userProfile.walletBalance || 0).toLocaleString('en-IN')}
+                        {userProfile.walletBalance < 0 && <span className="text-[8px] font-normal ml-1">(Penalty)</span>}
+                      </p>
                     </div>
+                  </div>
+                  <div className="flex items-center justify-between mt-2" style={{ color: '#B33A35' }}>
+                    <span className="text-[10px] font-bold">View Wallet</span>
+                    <FiChevronRight className="w-3 h-3" />
+                  </div>
+                </button>
+
+                {/* Rewards Card */}
+                <button
+                  onClick={() => navigate('/user/rewards')}
+                  className="bg-card-bg p-3 rounded-lg border border-border-color shadow-sm hover:shadow-md transition-all text-left group flex flex-col justify-between"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: '#B33A3515', color: '#B33A35' }}
+                    >
+                      <FiGift className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <span className="text-[9px] text-secondary-text font-semibold uppercase tracking-wider block leading-tight">Rewards</span>
+                      <p className="text-sm font-bold text-dark-text leading-tight">Refer & Earn</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between mt-2" style={{ color: '#B33A35' }}>
+                    <span className="text-[10px] font-bold">Invite</span>
+                    <FiChevronRight className="w-3 h-3" />
                   </div>
                 </button>
               </motion.div>
@@ -459,11 +487,11 @@ const Account = () => {
             </div>
 
             {/* Right Column: Menu Groups (Activity, Preferences, Support & More) */}
-            <div className="md:col-span-7 lg:col-span-7 space-y-5">
+            <div className="md:col-span-7 lg:col-span-7 space-y-2.5">
               {/* Activity */}
               <motion.div variants={itemVariants}>
-                <h3 className="text-xs md:text-sm font-bold text-gray-400 uppercase tracking-widest mb-2.5 pl-1">Activity</h3>
-                <div className="bg-card-bg rounded-md border border-border-color shadow-sm overflow-hidden">
+                <h3 className="text-xs md:text-sm font-bold text-gray-400 uppercase tracking-widest mb-1.5 pl-1">Activity</h3>
+                <div className="bg-card-bg rounded-lg border border-border-color shadow-sm overflow-hidden">
                   <MenuItem
                     icon={FiClipboard}
                     label="My Bookings"
@@ -486,7 +514,7 @@ const Account = () => {
               {/* Preferences */}
               <motion.div variants={itemVariants}>
                 <h3 className="text-xs md:text-sm font-bold text-gray-400 uppercase tracking-widest mb-2.5 pl-1">Preferences</h3>
-                <div className="bg-card-bg rounded-md border border-border-color shadow-sm overflow-hidden">
+                <div className="bg-card-bg rounded-lg border border-border-color shadow-sm overflow-hidden">
                   <MenuItem
                     icon={isDark ? FiMoon : FiSun}
                     label="Appearance"
@@ -510,7 +538,7 @@ const Account = () => {
               {/* Support & Legal */}
               <motion.div variants={itemVariants}>
                 <h3 className="text-xs md:text-sm font-bold text-gray-400 uppercase tracking-widest mb-2.5 pl-1">Support & More</h3>
-                <div className="bg-card-bg rounded-md border border-border-color shadow-sm overflow-hidden">
+                <div className="bg-card-bg rounded-lg border border-border-color shadow-sm overflow-hidden">
                   <MenuItem
                     icon={FiHeadphones}
                     label="Help Center"

@@ -1,6 +1,7 @@
 import React, { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiClock, FiBriefcase, FiUsers, FiCheckCircle, FiLock, FiCreditCard, FiBookOpen } from 'react-icons/fi';
+import { FiClock, FiBriefcase, FiUsers, FiCheckCircle, FiLock, FiCreditCard, FiBookOpen, FiBell, FiBox } from 'react-icons/fi';
+import { FaWallet } from 'react-icons/fa';
 
 import { vendorTheme as themeColors } from '../../../../../theme';
 
@@ -11,121 +12,79 @@ const StatsCards = memo(({ stats }) => {
     {
       title: "Today's Earnings",
       value: `₹${stats.todayEarnings.toLocaleString()}`,
-      icon: "https://cdn-icons-gif.flaticon.com/15575/15575639.gif",
-      gradient: 'linear-gradient(135deg, #f3f0ff 0%, #e5dbff 100%)',
-      accent: '#9634f7',
+      icon: FaWallet,
+      subtext: stats.todayEarnings === 0 ? "No earnings yet" : "Earned today",
       onClick: () => navigate('/vendor/earnings')
     },
     {
-      title: 'Pending Alerts',
+      title: 'Pending Actions',
       value: stats.pendingAlerts,
-      icon: "https://cdn-icons-gif.flaticon.com/17702/17702121.gif",
-      gradient: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
-      accent: '#0284c7',
+      icon: FiBell,
+      subtext: stats.pendingAlerts === 0 ? "All caught up" : `${stats.pendingAlerts} alerts pending`,
       onClick: () => navigate('/vendor/booking-alerts')
     },
     {
       title: 'Active Jobs',
       value: stats.activeJobs,
-      icon: "https://cdn-icons-gif.flaticon.com/19018/19018451.gif",
-      gradient: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
-      accent: '#16a34a',
+      icon: FiBriefcase,
+      subtext: stats.activeJobs === 0 ? "No active jobs" : `${stats.activeJobs} jobs running`,
       onClick: () => navigate('/vendor/jobs')
     },
     {
       title: 'My Services',
-      value: stats.totalCategories || 0,
-      icon: "https://cdn-icons-gif.flaticon.com/15370/15370728.gif",
-      gradient: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
-      accent: '#ea580c',
+      value: stats.totalCategories || stats.service?.length || 0,
+      icon: FiBox,
+      subtext: "Manage offerings",
       onClick: () => navigate('/vendor/my-services')
     },
     {
-      // Bookings never reach a vendor without BOTH an active subscription and completed
-      // training (see Backend/services/locationService.js's _buildVendorQuery) — this tile is
-      // always reachable to purchase/renew, but reads "Locked" until it's actually active.
       title: 'Subscription',
       value: stats.isSubscriptionActive ? 'Active' : 'Locked',
-      icon: stats.isSubscriptionActive ? FiCreditCard : FiLock,
-      gradient: stats.isSubscriptionActive
-        ? 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)'
-        : 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)',
-      accent: stats.isSubscriptionActive ? '#16a34a' : '#dc2626',
+      icon: FiCreditCard,
+      subtext: stats.isSubscriptionActive ? 'Plan is active' : 'Renew membership',
       onClick: () => navigate('/vendor/subscription')
     },
     {
-      // Training itself is always watchable regardless of subscription status — only the
-      // ability to receive bookings depends on both together.
       title: 'Training',
-      value: stats.trainingStatus === 'completed' ? 'Completed' : stats.trainingStatus === 'in_progress' ? 'In Progress' : 'Start Now',
-      icon: stats.trainingStatus === 'completed' ? FiCheckCircle : FiBookOpen,
-      gradient: stats.trainingStatus === 'completed'
-        ? 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)'
-        : 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-      accent: stats.trainingStatus === 'completed' ? '#16a34a' : '#d97706',
+      value: stats.trainingStatus === 'completed' ? 'Completed' : 'Start Now',
+      icon: FiBookOpen,
+      subtext: stats.trainingStatus === 'completed' ? 'Training finished' : 'Learn features',
       onClick: () => navigate('/vendor/training')
     }
   ];
 
   return (
-    <div className="px-3.5 pt-2">
-      <div className="grid grid-cols-2 gap-2 mb-2">
+    <div className="px-4 pt-4">
+      <div className="grid grid-cols-2 gap-3 mb-2">
         {cards.map((card, index) => {
-          const isAnimated = typeof card.icon === 'string' && card.icon.endsWith('.gif');
-          const IconComponent = !isAnimated ? card.icon : null;
+          const IconComponent = card.icon;
 
           return (
             <div
               key={index}
               onClick={card.onClick}
-              className="rounded-md p-2.5 relative overflow-hidden cursor-pointer active:scale-95 transition-all duration-300 min-h-[72px] flex flex-col justify-between"
-              style={{
-                background: card.gradient,
-                border: `1.5px solid ${card.accent}15`,
-                boxShadow: `0 4px 12px ${card.accent}10`,
-              }}
+              className="rounded-lg p-3 bg-white border border-gray-100 shadow-sm cursor-pointer active:scale-98 transition-all duration-200 min-h-[64px] flex flex-col justify-center relative"
             >
-              {/* Decorative Pattern */}
-              <div
-                className="absolute top-0 right-0 w-12 h-12 rounded-full opacity-10"
-                style={{
-                  background: `radial-gradient(circle, ${card.accent} 0%, transparent 70%)`,
-                  transform: 'translate(10px, -10px)',
-                }}
-              />
-
-              {/* Icon - Positioned Absolutely at Top-Right */}
-              <div
-                className="absolute right-2 top-2 p-1 rounded-md flex items-center justify-center"
-                style={{
-                  background: 'rgba(255, 255, 255, 0.7)',
-                  backdropFilter: 'blur(8px)',
-                  border: `1px solid ${card.accent}25`,
-                  width: '32px',
-                  height: '32px'
-                }}
-              >
-                {isAnimated ? (
-                  <img 
-                    src={card.icon} 
-                    alt={card.title} 
-                    className="w-6 h-6 object-contain"
-                    style={{ mixBlendMode: 'multiply' }}
-                  />
-                ) : (
-                  <IconComponent className="w-4 h-4" style={{ color: card.accent }} />
-                )}
+              {/* Top Row: Title and Icon */}
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[10px] font-semibold text-gray-500 tracking-tight leading-tight whitespace-nowrap">
+                  {card.title}
+                </span>
+                <div
+                  className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 border"
+                  style={{
+                    backgroundColor: `${themeColors.button}14`,
+                    borderColor: `${themeColors.button}30`,
+                    color: themeColors.button
+                  }}
+                >
+                  <IconComponent className="w-4 h-4" />
+                </div>
               </div>
 
-              {/* Text Info */}
-              <div className="relative z-10 pr-6 mt-1">
-                <p className="text-[8px] text-gray-500 font-bold mb-0.5 uppercase tracking-normal truncate">
-                  {card.title}
-                </p>
-                <p className={`font-bold text-gray-900 leading-tight truncate ${
-                  String(card.value).length > 8 ? 'text-base' :
-                  String(card.value).length > 5 ? 'text-lg' : 'text-xl'
-                }`}>
+              {/* Value and Subtext */}
+              <div className="mt-0.5">
+                <p className="text-lg font-bold tracking-tight" style={{ color: '#01245d' }}>
                   {card.value}
                 </p>
               </div>

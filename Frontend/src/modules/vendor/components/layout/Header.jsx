@@ -142,116 +142,120 @@ const Header = memo(({
   return (
     <>
       <header
-        className="w-full bg-[#fefefe] fixed top-0 left-0 right-0 z-50"
+        className="w-full bg-white fixed top-0 left-0 right-0 z-50 border-b"
         style={{
-          borderBottom: '1.5px solid rgba(150, 52, 247, 0.15)',
+          borderColor: 'var(--border)',
         }}
       >
-        <div className="px-3.5 py-1.5 md:py-2.5 flex items-center justify-between gap-2">
-          {/* Left: Back button or Logo */}
+        <div className="px-4 py-2 flex items-center justify-between gap-2">
+          {/* Left: Back button or Custom Logo & Greetings */}
           <div className="flex items-center gap-1.5">
             {showBack ? (
               <motion.button
                 onClick={handleBack}
-                className="-ml-1.5 p-1.5 rounded-full hover:bg-white/30 transition-colors"
+                className="-ml-1.5 p-1.5 rounded-full hover:bg-gray-100 transition-colors"
                 whileTap={{ scale: 0.95 }}
               >
-                <FiArrowLeft className="w-4.5 h-4.5 md:w-5 md:h-5" style={{ color: themeColors.button }} />
+                <FiArrowLeft className="w-5 h-5" style={{ color: '#01245d' }} />
               </motion.button>
             ) : (
-              <motion.div
-                className="cursor-pointer"
-                onClick={handleLogoClick}
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                transition={{ duration: 0.2 }}
-              >
-                <Logo className="h-8 md:h-10 w-auto" />
-              </motion.div>
+              <div className="flex items-center gap-3">
+                {/* Logo block */}
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shadow-sm shrink-0"
+                  style={{ backgroundColor: '#01245d' }}
+                  onClick={handleLogoClick}
+                >
+                  <span className="text-white font-black text-xl">D</span>
+                </div>
+                {/* Greetings text */}
+                <div className="flex flex-col justify-center">
+                  <span className="text-[10px] text-gray-500 font-medium leading-none mb-0.5">
+                    {(() => {
+                      const hr = new Date().getHours();
+                      if (hr < 12) return 'Good morning';
+                      if (hr < 17) return 'Good afternoon';
+                      return 'Good evening';
+                    })()}
+                  </span>
+                  <span className="text-xs font-semibold leading-none capitalize" style={{ color: '#01245d' }}>
+                    {profileName || 'Partner'}
+                  </span>
+                </div>
+              </div>
             )}
-            {showBack && <h1 className="text-base md:text-lg font-bold text-gray-800 whitespace-nowrap">{title || 'Vendor'}</h1>}
+            {showBack && <h1 className="text-base font-bold whitespace-nowrap" style={{ color: '#01245d' }}>{title || 'Vendor'}</h1>}
           </div>
 
-          {/* Right: Search and Notifications */}
-          <div className="flex items-center gap-2">
+          {/* Right: Toggle status, notifications, and profile */}
+          <div className="flex items-center gap-4">
             {showSearch && (
               <button
-                className="p-1.5 rounded-full hover:bg-white/30 transition-colors active:scale-95"
+                className="p-1.5 rounded-full hover:bg-gray-100 transition-colors active:scale-95"
                 onClick={() => navigate('/vendor/jobs')}
               >
-                <FiSearch className="w-4.5 h-4.5 md:w-5 md:h-5" style={{ color: themeColors.button }} />
+                <FiSearch className="w-5 h-5" style={{ color: '#01245d' }} />
               </button>
             )}
             
             {showOnlineToggle && (
-              <div className="flex items-center gap-1.5 mr-0.5">
+              <div className="flex flex-col items-center justify-center shrink-0">
                 <button
                   onClick={handleToggleOnline}
                   disabled={isToggling}
-                  className={`relative w-9 h-5 rounded-full transition-all duration-300 flex items-center px-0.5 shadow-inner ${isOnline ? 'bg-green-500' : 'bg-gray-300'}`}
+                  className={`relative w-9 h-5 rounded-full transition-all duration-300 flex items-center px-0.5 ${isOnline ? 'bg-[#22c55e]' : 'bg-gray-300'}`}
                 >
                   <motion.div
                     animate={{ x: isOnline ? 16 : 0 }}
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    className="w-4 h-4 bg-white rounded-full shadow-sm flex items-center justify-center"
+                    className="w-4 h-4 bg-white rounded-full shadow-md flex items-center justify-center"
                   >
                     {isToggling ? (
-                      <div className="w-2 h-2 border-2 border-[#9634f7] border-t-transparent rounded-full animate-spin" />
+                      <div className="w-2 h-2 border-2 border-green-600 border-t-transparent rounded-full animate-spin" />
                     ) : (
-                      <div className={`w-1 h-1 rounded-full ${isOnline ? 'bg-green-500' : 'bg-gray-400'}`} />
+                      <div className={`w-1 h-1 rounded-full ${isOnline ? 'bg-[#22c55e]' : 'bg-gray-400'}`} />
                     )}
                   </motion.div>
                 </button>
-                <span className="hidden min-[400px]:inline-block text-[9px] font-bold text-gray-500 uppercase tracking-tighter w-12 font-bold text-emerald-600">
+                <span className={`text-[8px] font-bold mt-0.5 tracking-tight ${isOnline ? 'text-[#22c55e]' : 'text-gray-450'}`}>
                   {isOnline ? 'Online' : 'Offline'}
                 </span>
               </div>
             )}
 
             {showNotifications && (
-              <NotificationBell
-                notificationCount={count}
-                userType="vendor"
-                onClick={handleNotifications}
-              />
+              <div className="relative cursor-pointer shrink-0">
+                <NotificationBell
+                  notificationCount={count}
+                  userType="vendor"
+                  onClick={handleNotifications}
+                />
+              </div>
             )}
 
             {/* Profile Avatar */}
             <div
-              className="relative rounded-full cursor-pointer group active:scale-95 transition-transform duration-300 z-50 shrink-0 w-8 h-8 md:w-10 md:h-10 lg:w-11 lg:h-11 flex items-center justify-center"
-              style={{ margin: '2px' }}
+              className="relative rounded-full cursor-pointer active:scale-95 transition-transform duration-300 shrink-0 w-8 h-8 flex items-center justify-center border border-gray-200 overflow-hidden"
               onClick={() => {
                 const isWorker = localStorage.getItem('role') === 'worker';
                 navigate(isWorker ? '/worker/profile' : '/vendor/profile');
               }}
               title="Profile"
             >
-              {/* Subtle Circular Border */}
-              <div
-                className="absolute inset-0 rounded-full z-0 border transition-colors duration-200 bg-white dark:bg-zinc-900"
-                style={{ borderColor: 'var(--border)' }}
-              />
-              {/* Inner Button */}
-              <button
-                className="relative z-10 w-full h-full rounded-full flex items-center justify-center overflow-hidden transition-colors duration-200 bg-white dark:bg-zinc-900"
-              >
-                {profilePhoto ? (
-                  <img
-                    src={profilePhoto.startsWith('http') ? profilePhoto : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${profilePhoto.startsWith('/') ? '' : '/'}${profilePhoto}`}
-                    alt="Profile"
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                ) : (
-                  <FiUser className="w-3.5 h-3.5 md:w-4.5 md:h-4.5 lg:w-5 lg:h-5 text-dark-text" />
-                )}
-              </button>
+              {profilePhoto ? (
+                <img
+                  src={profilePhoto.startsWith('http') ? profilePhoto : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${profilePhoto.startsWith('/') ? '' : '/'}${profilePhoto}`}
+                  alt="Profile"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <FiUser className="w-4 h-4 text-gray-500" />
+              )}
             </div>
           </div>
         </div>
       </header>
-      <div className="h-[44px] md:h-[50px] shrink-0" />
+      <div className="h-[46px] shrink-0" />
     </>
   );
 });

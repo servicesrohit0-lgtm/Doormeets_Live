@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, memo, useRef, lazy, Suspense } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiBriefcase, FiUsers, FiBell, FiArrowRight, FiUser, FiClock, FiMapPin, FiCheckCircle, FiTrendingUp, FiChevronRight, FiBox, FiPlayCircle, FiX, FiAlertTriangle } from 'react-icons/fi';
+import { FiBriefcase, FiUsers, FiBell, FiArrowRight, FiUser, FiClock, FiMapPin, FiCheckCircle, FiTrendingUp, FiChevronRight, FiBox, FiPlayCircle, FiX, FiAlertTriangle, FiTarget } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
@@ -853,7 +853,7 @@ const Dashboard = memo(() => {
 
         {/* Banners Media Carousel */}
         {banners.length > 0 && (
-          <div className="px-3.5 pt-2">
+          <div className="px-4 pt-4">
             <div
               ref={bannerContainerRef}
               className="flex gap-3 overflow-x-auto scrollbar-none snap-x snap-mandatory py-1"
@@ -862,7 +862,7 @@ const Dashboard = memo(() => {
                 <div
                   key={b._id}
                   onClick={b.mediaType === 'video' ? undefined : () => handleBannerClick(b)}
-                  className="w-full flex-shrink-0 h-36 md:h-64 rounded-md overflow-hidden shadow-md snap-start cursor-pointer border border-white/10 hover:shadow-lg transition-shadow relative"
+                  className="w-full flex-shrink-0 h-36 md:h-64 rounded-2xl overflow-hidden shadow-sm snap-start cursor-pointer border border-gray-100 hover:shadow-md transition-shadow relative"
                   style={{ backgroundColor: b.bgColor || '#1e293b' }}
                 >
                   {b.mediaType === 'video' ? (
@@ -926,68 +926,86 @@ const Dashboard = memo(() => {
 
           {/* Performance Metrics */}
           <div>
-            <h2 className="text-base font-black text-gray-800 mb-2 px-1">Performance</h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              {/* Completed Jobs Card */}
-              <div
-                className="rounded-md p-2.5 relative overflow-hidden transition-all duration-300 hover:shadow-md group flex flex-col justify-between min-h-[72px]"
-                style={{
-                  background: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
-                  border: '1px solid rgba(16, 185, 129, 0.1)',
-                }}
+            <div className="flex items-center justify-between mb-2.5 px-1">
+              <h2 className="text-base font-black" style={{ color: '#01245d' }}>Your Performance</h2>
+              <button
+                onClick={() => navigate('/vendor/profile')}
+                className="text-xs font-bold flex items-center gap-0.5 hover:underline"
+                style={{ color: themeColors.button }}
               >
-                <div className="relative z-10 flex flex-col h-full justify-between space-y-1">
-                  <div className="flex items-center justify-between">
-                    <div className="p-1 rounded-md bg-white shadow-sm border border-green-100 group-hover:scale-105 transition-transform duration-300">
-                      <FiCheckCircle className="w-3.5 h-3.5 text-green-600" />
-                    </div>
-                    <span className="text-[7.5px] font-black text-green-700 bg-green-100 px-1.5 py-0.2 rounded-full uppercase tracking-normal">
-                      Target Met
-                    </span>
-                  </div>
-                  <div>
-                    <p className="text-base font-bold text-green-900 leading-tight">
-                      {stats.completedJobs}
-                    </p>
-                    <p className="text-[8px] font-bold text-green-700 uppercase tracking-tight opacity-70 truncate">
-                      Completed Jobs (30 Days)
-                    </p>
-                  </div>
+                View details <FiChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            
+            {/* Redesigned Performance Card (Single Card, 2 Sections) */}
+            <div className="bg-white border border-gray-100 rounded-lg p-4 shadow-sm flex items-stretch divide-x divide-gray-100 mb-4">
+              {/* Left Column: Completed Jobs */}
+              <div className="flex-1 flex items-center gap-3 pr-2">
+                <div className="w-11 h-11 rounded-full bg-[#01245d] flex items-center justify-center text-white shrink-0 shadow-sm">
+                  <FiCheckCircle className="w-5.5 h-5.5" />
                 </div>
-                {/* Decorative blob */}
-                <div className="absolute -bottom-6 -right-6 w-12 h-12 bg-green-500/5 rounded-full blur-2xl" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-gray-500 font-semibold leading-tight">Completed Jobs</p>
+                  <p className="text-lg font-bold mt-1 leading-none" style={{ color: '#01245d' }}>
+                    {stats.completedJobs}
+                  </p>
+                  <p className="text-[9px] text-gray-400 mt-1 leading-none">Last 30 days</p>
+                </div>
               </div>
 
-              {/* Rating Card */}
-              <div
-                className="rounded-md p-2.5 relative overflow-hidden transition-all duration-300 hover:shadow-md group flex flex-col justify-between min-h-[72px]"
-                style={{
-                  background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-                  border: '1px solid rgba(245, 158, 11, 0.1)',
-                }}
-              >
-                <div className="relative z-10 flex flex-col h-full justify-between space-y-1">
-                  <div className="flex items-center justify-between">
-                    <div className="p-1 rounded-md bg-white shadow-sm border border-amber-100 group-hover:scale-105 transition-transform duration-300">
-                      <FiTrendingUp className="w-3.5 h-3.5 text-amber-600" />
-                    </div>
-                    <div className="flex items-center gap-0.5 text-amber-600">
-                      {[...Array(5)].map((_, i) => (
-                        <span key={i} className={`text-[6px] ${i < Math.round(stats.rating || 0) ? 'opacity-100' : 'opacity-30'}`}>★</span>
-                      ))}
-                    </div>
+              {/* Right Column: Average Rating */}
+              <div className="flex-1 flex items-center gap-3 pl-4">
+                <div className="w-11 h-11 rounded-full bg-[#01245d] flex items-center justify-center text-white shrink-0 shadow-sm">
+                  <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                  </svg>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-gray-500 font-semibold leading-tight">Average Rating</p>
+                  <p className="text-lg font-bold mt-1 leading-none" style={{ color: '#01245d' }}>
+                    {stats.rating > 0 ? stats.rating.toFixed(1) : 'N/A'}
+                  </p>
+                  {/* Star Rating Underneath */}
+                  <div className="flex items-center gap-0.5 mt-1">
+                    {[...Array(5)].map((_, i) => (
+                      <span
+                        key={i}
+                        className={`text-[10px] leading-none ${i < Math.round(stats.rating || 0) ? 'text-[#B33A35]' : 'text-gray-200'}`}
+                      >
+                        ★
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Monthly Target Progress */}
+            <div className="bg-white border border-gray-100 rounded-lg p-4 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-blue-50/50 flex items-center justify-center text-[#01245d] shrink-0 border border-blue-100/50">
+                    <FiTarget className="w-4.5 h-4.5" />
                   </div>
                   <div>
-                    <p className="text-base font-bold text-amber-900 leading-tight">
-                      {stats.rating > 0 ? stats.rating.toFixed(1) : 'N/A'}
-                    </p>
-                    <p className="text-[8px] font-bold text-amber-700 uppercase tracking-tight opacity-70 truncate">
-                      Average Rating
+                    <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-tight">Monthly Target</h3>
+                    <p className="text-xs font-bold mt-0.5" style={{ color: '#01245d' }}>
+                      {stats.completedJobs} of 20 jobs
                     </p>
                   </div>
                 </div>
-                {/* Decorative blob */}
-                <div className="absolute -bottom-6 -right-6 w-12 h-12 bg-amber-500/5 rounded-full blur-2xl" />
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-[#01245d] border border-blue-100">
+                  {Math.min(100, Math.round((stats.completedJobs / 20) * 100))}%
+                </span>
+              </div>
+              <div className="w-full bg-gray-100 h-2 rounded-full overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${Math.min(100, (stats.completedJobs / 20) * 100)}%`,
+                    backgroundColor: '#01245d'
+                  }}
+                />
               </div>
             </div>
           </div>

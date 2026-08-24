@@ -150,8 +150,8 @@ const BottomNav = memo(() => {
                 <div
                   className="absolute -top-1 w-10 h-[3px] rounded-b-full z-20"
                   style={{
-                    background: themeColors.gradient,
-                    boxShadow: `0 2px 6px ${themeColors.brand.teal}66`,
+                    backgroundColor: themeColors.button,
+                    boxShadow: `0 2px 6px ${themeColors.button}66`,
                   }}
                 />
               )}
@@ -160,7 +160,7 @@ const BottomNav = memo(() => {
               {isActive && (
                 <div
                   className="absolute inset-0 rounded-md"
-                  style={{ backgroundColor: `${themeColors.brand.teal}0D` }}
+                  style={{ backgroundColor: `${themeColors.button}14` }}
                 />
               )}
 

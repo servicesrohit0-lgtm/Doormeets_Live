@@ -209,7 +209,7 @@ const Wallet = () => {
       case 'tds_deduction':
         return <FiAlertCircle className="w-5 h-5 text-amber-500" />;
       case 'credit_purchase':
-        return <FiPlusCircle className="w-5 h-5 text-blue-500" />;
+        return <FiPlusCircle className="w-5 h-5" style={{ color: themeColors.button }} />;
       case 'credit_deduct':
         return <FiClock className="w-5 h-5 text-orange-500" />;
       default:
@@ -299,106 +299,107 @@ const Wallet = () => {
         ) : (<>
 
         {/* Earnings Chart Section */}
-
-        <div className="bg-white rounded-md p-4 md:p-5 shadow-2xs border border-gray-100">
-          <div className="flex justify-between items-center mb-5">
+        <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100">
+          <div className="flex justify-between items-start mb-4">
             <div>
-              <h2 className="text-gray-800 font-bold text-base md:text-lg">This Week's Earnings</h2>
-              <p className="text-gray-500 text-xs">Last 7 Days</p>
+              <h2 className="text-gray-800 font-bold text-sm">This Week</h2>
+              <p className="text-gray-400 text-[11px] mt-0.5">Earnings overview</p>
             </div>
-            <div className="text-right">
-              <h2 className="text-xl md:text-2xl font-black text-gray-900">{(() => {
-                const total = Number(rawCredits || 0) + Number(wallet.totalCashCollected || 0) / 10;
-                return Number.isInteger(total) ? total : total.toFixed(2);
-              })()} <span className="text-xs font-bold text-gray-500">Credits</span></h2>
+            <div className="w-8 h-8 rounded-xl bg-gray-50 flex items-center justify-center text-gray-500 border border-gray-100">
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
             </div>
           </div>
 
-          {/* Simple CSS Bar Chart */}
-          <div className="flex items-end justify-between h-28 md:h-32 mt-3 px-2">
+          {/* Weekly Bar Chart matching mockup */}
+          <div className="flex items-end justify-between h-28 mt-4 px-2">
             {barChartData.map((data, idx) => (
-              <div key={idx} className="flex flex-col items-center gap-1.5 h-full">
-                <div className="w-6 md:w-8 bg-blue-100 rounded-t-md relative group flex flex-col justify-end h-full">
+              <div key={idx} className="flex flex-col items-center gap-1.5 h-full flex-1">
+                <div className="w-2.5 bg-gray-100 rounded-full relative group flex flex-col justify-end h-full">
                   <div 
-                    className="w-full bg-blue-600 rounded-t-md transition-all duration-500" 
-                    style={{ height: data.height }}
+                    className="w-full rounded-full transition-all duration-500" 
+                    style={{ height: data.height || '20%', backgroundColor: '#B33A35' }}
                   ></div>
                   {/* Tooltip */}
-                  <div className="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-[10px] py-1 px-2 rounded font-bold transition-opacity whitespace-nowrap">
+                  <div className="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-[10px] py-1 px-2 rounded font-bold transition-opacity whitespace-nowrap z-30">
                     {data.amount} Credits
                   </div>
                 </div>
-                <span className="text-[10px] md:text-xs font-semibold text-gray-400">{data.day}</span>
+                <span className="text-[10px] font-semibold text-gray-400 mt-1">{data.day}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-md p-5 md:p-6 shadow-md text-white relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-10 -mt-10"></div>
-          
+        {/* Available Credits Card */}
+        <div className="bg-[#01245d] rounded-lg p-5 shadow-sm text-white relative overflow-hidden">
+          {/* Faint Background Wave Decoration */}
+          <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none">
+            <svg className="w-32 h-32 text-white" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="1">
+              <path d="M0,50 Q25,70 50,50 T100,50" />
+              <path d="M0,60 Q25,80 50,60 T100,60" />
+            </svg>
+          </div>
+
           <div className="flex justify-between items-start relative z-10">
             <div>
-              <p className="text-blue-100 font-semibold mb-1 text-xs uppercase tracking-wider">Credits Balance</p>
-              <div className="flex items-baseline gap-1">
-                <h2 className="text-3xl md:text-4xl font-black">{displayCredits}</h2>
-                <span className="text-blue-200 font-medium text-xs md:text-sm">Credits</span>
+              <p className="text-gray-300 font-medium text-xs">Available Credits</p>
+              <div className="flex items-baseline gap-1.5 mt-1.5">
+                <h2 className="text-3xl font-black">{displayCredits}</h2>
+                <span className="text-gray-300 font-medium text-xs">Credits</span>
               </div>
-            </div>
-            
-            <div 
-              onClick={() => navigate('/vendor/wallet/credit-history')}
-              className="bg-white/20 p-2.5 rounded-full backdrop-blur-sm cursor-pointer hover:bg-white/30 transition"
-              title="View Credit History"
-            >
-              <FiArrowRight className="w-5 h-5 text-white" />
             </div>
           </div>
           
-          {rawCredits > 0 ? (
+          <div className="mt-5 flex gap-3 relative z-10">
+            <button
+              onClick={() => navigate('/vendor/wallet/credit-history')}
+              className="flex-1 text-white py-2.5 rounded-lg font-bold text-xs transition-transform active:scale-95 shadow-sm"
+              style={{ backgroundColor: '#B33A35' }}
+            >
+              History
+            </button>
             <button
               onClick={() => navigate('/vendor/wallet/withdraw')}
-              className="mt-5 w-full bg-white/20 hover:bg-white/30 border border-white/30 text-white py-2.5 rounded-md font-bold text-xs md:text-sm transition-colors shadow-2xs backdrop-blur-sm"
+              className="flex-1 text-white py-2.5 rounded-lg font-bold text-xs transition-transform active:scale-95 shadow-sm"
+              style={{ backgroundColor: '#B33A35' }}
             >
-              Withdraw Funds
+              Withdrawal
             </button>
-          ) : (
-            <div className="mt-5 text-blue-100 text-[11px] font-semibold text-center border-t border-white/20 pt-2">
-              Complete online jobs to earn withdrawable credits!
-            </div>
-          )}
+          </div>
         </div>
 
-        {/* Amount Due to Admin (COD) */}
-        <div className="bg-white rounded-md p-4 md:p-5 shadow-2xs border border-red-100">
-          <div className="flex justify-between items-center mb-3">
-            <h2 className="text-gray-800 font-bold text-base md:text-lg">Pending to Admin</h2>
-          </div>
+        {/* Pending to Admin Card */}
+        <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100">
+          <h2 className="text-gray-800 font-bold text-sm mb-3">Pending to Admin</h2>
           
-          <div className="bg-red-50 rounded-md p-3.5 border border-red-100">
-            <div className="flex justify-between items-center mb-3">
-              <div>
-                <p className="text-[10px] text-red-600 font-semibold uppercase">Total Dues (COD)</p>
-                <div className="flex items-baseline gap-1">
-                  <h3 className="text-xl md:text-2xl font-black text-red-700">{wallet.dues / 10}</h3>
-                  <span className="text-xs font-bold text-red-600">Credits</span>
-                </div>
-              </div>
-              <div className="w-8 h-8 md:w-9 md:h-9 rounded-full bg-red-100 flex items-center justify-center">
-                <FiArrowDown className="w-4 h-4 text-red-600" />
+          <div className="bg-white rounded-lg p-3.5 border border-gray-100 flex items-center justify-between">
+            <div>
+              <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">COD Dues</p>
+              <div className="flex items-baseline gap-1 mt-1">
+                <h3 className="text-xl font-bold text-gray-800">{wallet.dues / 10}</h3>
+                <span className="text-[10px] font-semibold text-gray-500">Credits</span>
               </div>
             </div>
             
             {wallet.dues > 0 ? (
               <button
                 onClick={() => navigate('/vendor/wallet/settle')}
-                className="w-full bg-red-600 text-white py-2.5 rounded-md font-bold text-xs md:text-sm hover:bg-red-700 transition-colors shadow-2xs"
+                className="px-4 py-2 text-white rounded-lg font-bold text-xs transition-transform active:scale-95"
+                style={{ backgroundColor: '#B33A35' }}
               >
                 Pay Dues Now
               </button>
             ) : (
-              <div className="flex items-center gap-2 text-green-600 bg-green-50 px-3 py-2 rounded-md text-xs md:text-sm font-bold">
-                <FiCheckCircle />
+              <div className="flex items-center gap-1.5 text-emerald-600 bg-emerald-50/50 border border-emerald-100/50 px-3 py-1.5 rounded-lg text-xs font-semibold">
+                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
                 No pending dues
               </div>
             )}
@@ -406,30 +407,29 @@ const Wallet = () => {
         </div>
 
         {/* Filter Buttons */}
-        <div className="flex gap-2 mb-3 overflow-x-auto pb-2 scrollbar-hide">
+        <div className="flex gap-2 mb-3 overflow-x-auto pb-2 scrollbar-none">
           {[
             { id: 'all', label: 'All' },
             { id: 'cash_collected', label: 'Cash Collected' },
             { id: 'settlement', label: 'Settlements' },
             { id: 'withdrawal', label: 'Withdrawals' },
             { id: 'credits_history', label: 'Credits' },
-            { id: 'incentive', label: 'Incentives' },
           ].map((filterOption) => (
             <button
               key={filterOption.id}
               onClick={() => setFilter(filterOption.id)}
-              className={`px-3.5 py-1.5 rounded-md font-bold text-xs whitespace-nowrap transition-all ${filter === filterOption.id
+              className={`px-4 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap transition-all ${filter === filterOption.id
                 ? 'text-white'
-                : 'bg-white text-gray-700'
+                : 'bg-white text-gray-700 border border-gray-100'
                 }`}
               style={
                 filter === filterOption.id
                   ? {
-                    background: themeColors.button,
-                    boxShadow: `0 2px 6px ${themeColors.button}33`,
+                    backgroundColor: '#01245d',
+                    boxShadow: '0 2px 6px rgba(1, 36, 93, 0.3)',
                   }
                   : {
-                    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+                    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.02)',
                   }
               }
             >
@@ -468,15 +468,18 @@ const Wallet = () => {
                   >
                     <div className="flex items-center gap-3">
                       <div
-                        className="w-10 h-10 md:w-11 md:h-11 rounded-md flex items-center justify-center"
+                        className="w-10 h-10 md:w-11 md:h-11 rounded-lg flex items-center justify-center shrink-0 border"
                         style={{
-                          background:
+                          backgroundColor:
                             ['cash_collected', 'cash_collection'].includes(txn.type) ? '#FEE2E2' :
                               isIncentive ? '#D1FAE5' :
                                 txn.type === 'settlement' ? '#D1FAE5' :
                                   txn.type === 'withdrawal' ? '#EDE9FE' :
                                     txn.type === 'tds_deduction' ? '#FEF3C7' :
-                                      txn.type === 'platform_fee' ? '#FFF1F2' : '#FFEDD5'
+                                      txn.type === 'platform_fee' ? '#FFF1F2' :
+                                        txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
+                          borderColor:
+                            txn.type === 'credit_purchase' ? `${themeColors.button}30` : 'transparent'
                         }}
                       >
                         {getTransactionIcon(txn)}

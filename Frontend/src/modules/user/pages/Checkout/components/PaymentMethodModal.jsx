@@ -135,7 +135,7 @@ const PaymentMethodModal = ({
                 handleClose();
                 onConfirm();
               }}
-              className="w-full py-2.5 rounded-md text-sm font-bold text-white transition-colors"
+              className="w-full py-2 sm:py-3 rounded-md text-xs sm:text-sm font-semibold text-white transition-colors"
               style={{ backgroundColor: themeColors.button }}
             >
               Find Partner

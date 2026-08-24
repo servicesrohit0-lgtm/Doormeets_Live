@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
   FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle, FiPieChart, FiTool
+  FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX
 } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
@@ -224,6 +224,7 @@ const BookingDetails = () => {
   const [cancelling, setCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [lightboxImg, setLightboxImg] = useState(null);
 
   // Assign Vendor States
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -733,6 +734,49 @@ const BookingDetails = () => {
               </div>
             )}
           </div>
+
+          {/* Job Photos — what the vendor/worker actually uploaded on arrival and on completion */}
+          {((booking.reachedPhotos?.length || 0) > 0 || (booking.workPhotos?.length || 0) > 0) && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+              <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3 flex items-center gap-2">
+                <FiCamera className="text-purple-500" /> Job Photos
+              </h3>
+
+              {booking.reachedPhotos?.length > 0 && (
+                <div>
+                  <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Reached / Arrival Photos ({booking.reachedPhotos.length})</p>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {booking.reachedPhotos.map((url, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setLightboxImg(url)}
+                        className="aspect-square rounded-lg overflow-hidden border border-gray-100 bg-gray-50 hover:opacity-80 transition-opacity"
+                      >
+                        <img src={url} alt={`Reached ${idx + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {booking.workPhotos?.length > 0 && (
+                <div>
+                  <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Work Done Photos ({booking.workPhotos.length})</p>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {booking.workPhotos.map((url, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setLightboxImg(url)}
+                        className="aspect-square rounded-lg overflow-hidden border border-gray-100 bg-gray-50 hover:opacity-80 transition-opacity"
+                      >
+                        <img src={url} alt={`Work done ${idx + 1}`} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right 1 Column: Roles & Billing */}
@@ -1155,6 +1199,27 @@ const BookingDetails = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Job Photo Lightbox */}
+      {lightboxImg && (
+        <div
+          className="fixed inset-0 bg-black/85 z-[9999] flex items-center justify-center p-4"
+          onClick={() => setLightboxImg(null)}
+        >
+          <button
+            onClick={() => setLightboxImg(null)}
+            className="absolute top-4 right-4 p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
+          >
+            <FiX className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxImg}
+            alt="Job photo"
+            className="max-w-full max-h-full rounded-lg object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </motion.div>

@@ -2861,6 +2861,7 @@ const collectSelfCash = async (req, res) => {
         await Worker.findByIdAndUpdate(vendorId, { status: 'ONLINE' });
       } else {
         const { updateVendorStats } = require('../../utils/vendorStatsHelper');
+        const Vendor = require('../../models/Vendor');
         updateVendorStats(vendorId);
         await Vendor.updateWorkStatus(vendorId);
       }

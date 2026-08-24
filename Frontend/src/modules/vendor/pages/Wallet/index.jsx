@@ -345,7 +345,7 @@ const Wallet = () => {
             </svg>
           </div>
 
-          <div className="flex justify-between items-start relative z-10">
+          <div className="flex justify-between items-center relative z-10 gap-3">
             <div>
               <p className="text-gray-300 font-medium text-xs">Available Credits</p>
               <div className="flex items-baseline gap-1.5 mt-1.5">
@@ -353,6 +353,7 @@ const Wallet = () => {
                 <span className="text-gray-300 font-medium text-xs">Credits</span>
               </div>
             </div>
+            <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>
           
           <div className="mt-5 flex gap-3 relative z-10">

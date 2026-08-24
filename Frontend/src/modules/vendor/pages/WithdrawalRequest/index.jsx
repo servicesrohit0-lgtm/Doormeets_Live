@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiDollarSign, FiArrowRight, FiCreditCard, FiAlertCircle, FiCheckCircle, FiEdit2, FiClock, FiPlusCircle, FiActivity } from 'react-icons/fi';
+import { FaUniversity } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -208,199 +209,179 @@ const WithdrawalRequest = () => {
     <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
       <Header title="Request Withdrawal" />
 
-      <main className="px-4 py-6 max-w-lg mx-auto">
-        {/* Modern Balance Header */}
-        {/* Modern Balance Header - Matched with Wallet Earnings Card */}
-        <div className="rounded-2xl p-4 shadow-xl relative overflow-hidden mb-5 bg-gradient-to-br from-green-600 to-green-800">
-          <div className="relative z-10 text-white flex flex-col items-center">
-            <span className="text-white/80 text-[10px] font-bold uppercase tracking-[0.15em] mb-0.5">Total Redeemable</span>
-            <div className="flex items-baseline gap-1">
-              <span className="text-3xl font-black text-white tracking-tight">
-                {wallet.available.toLocaleString()}
-              </span>
-              <span className="text-base font-black text-white/90 ml-1">Credits</span>
-            </div>
-            <div className="mt-2 flex gap-2">
-              <div className="px-2.5 py-0.5 bg-white/20 text-white rounded-full text-[9px] font-bold border border-white/30 flex items-center gap-1 backdrop-blur-sm">
-                <FiCheckCircle className="w-2.5 h-2.5" /> Verified Balance
+      <main className="px-4 py-3 max-w-lg mx-auto">
+        {/* Available to withdraw Card */}
+        <div className="bg-[#01245d] rounded-lg p-5 shadow-sm text-white relative overflow-hidden mb-3">
+          <div className="flex justify-between items-center relative z-10 gap-3">
+            <div>
+              <p className="text-gray-300 font-medium text-xs">Available to withdraw</p>
+              <div className="flex items-baseline gap-1.5 mt-1.5">
+                <h2 className="text-3xl font-black">{wallet.available.toLocaleString()}</h2>
+                <span className="text-gray-300 font-medium text-xs">Credits</span>
               </div>
+              
+              <div className="mt-3 flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
+                <FiCheckCircle className="w-3.5 h-3.5" /> Verified balance
+              </div>
+              <p className="text-[10px] text-gray-400 mt-2">Only withdrawable credits are shown</p>
             </div>
-          </div>
-          <div className="absolute -bottom-6 -right-6 text-white/10 transform rotate-12">
-            <FiDollarSign className="w-28 h-28" />
+            <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>
         </div>
 
-        {/* Input Card */}
-        <div className="bg-white rounded-2xl p-4 shadow-xl border border-gray-50 mb-5 group transition-all hover:shadow-2xl">
+        {/* Withdrawal Amount Card */}
+        <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 mb-3">
           <div className="flex justify-between items-center mb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-                <FiDollarSign className="w-4 h-4" />
-              </div>
-              <h3 className="text-xs font-bold text-gray-800">Withdraw Amount</h3>
-            </div>
+            <h3 className="text-xs font-bold text-gray-800">Withdrawal Amount</h3>
             <button
               onClick={handleMaxAmount}
-              className="text-[9px] font-black text-white px-2.5 py-1 rounded-lg transition-all active:scale-95"
-              style={{ background: themeColors.button }}
+              className="text-[10px] font-bold px-3 py-1 rounded-md border transition-all active:scale-95"
+              style={{
+                borderColor: themeColors.button,
+                color: themeColors.button,
+                backgroundColor: 'transparent'
+              }}
             >
-              USE MAX
+              Use Max
             </button>
           </div>
 
-          <div className="relative mb-3">
+          <div className="flex items-baseline justify-center gap-2 my-5">
             <input
               type="text"
               value={amount}
               onChange={(e) => handleAmountChange(e.target.value)}
-              placeholder="0 Credits"
-              className={`w-full px-4 py-3 bg-white rounded-xl border-2 border-dashed ${error ? 'border-red-300 bg-red-50 text-red-500' : 'border-emerald-300 focus:border-emerald-500'
-                } text-2xl font-black text-center focus:outline-none transition-all shadow-sm text-gray-900 caret-emerald-500 placeholder:text-gray-200`}
+              placeholder="0"
+              className={`w-32 bg-transparent text-center text-4xl font-bold focus:outline-none border-b border-transparent focus:border-gray-200 py-1 ${
+                error ? 'text-red-500' : 'text-gray-900'
+              }`}
             />
+            <span className="text-lg font-semibold text-gray-500">Credits</span>
           </div>
 
-          {error && <p className="text-red-500 text-[10px] font-bold text-center mb-3 flex justify-center items-center gap-1"><FiAlertCircle className="w-3 h-3" /> {error}</p>}
-
-          {amount && !error && (
-            <div className="bg-emerald-50/50 rounded-xl p-3 space-y-2 border border-emerald-50">
-              <div className="flex justify-between text-[11px] font-semibold text-gray-500">
-                <span>Gross Total</span>
-                <span>₹{grossAmount.toLocaleString()}</span>
-              </div>
-
-              <div className="flex justify-between text-[11px] font-semibold text-red-500/70">
-                <span>TDS Deduction ({tdsRate}%)</span>
-                <span>- ₹{tdsAmount.toLocaleString()}</span>
-              </div>
-
-              <div className="pt-2 border-t border-emerald-100 flex justify-between items-end">
-                <div className="flex flex-col">
-                  <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest leading-none mb-0.5">Estimated</span>
-                  <span className="text-[10px] font-black text-gray-800 uppercase tracking-widest leading-none">Net Payout</span>
-                </div>
-                <span className="text-lg font-black text-emerald-600 leading-none">₹{netAmount.toLocaleString()}</span>
-              </div>
-            </div>
+          {error && (
+            <p className="text-red-500 text-[10px] font-bold text-center mb-3 flex justify-center items-center gap-1">
+              <FiAlertCircle className="w-3 h-3" /> {error}
+            </p>
           )}
+
+          <div className="grid grid-cols-4 gap-2 mb-3">
+            {[25, 50, 75, 100].map((pct) => (
+              <button
+                key={pct}
+                onClick={() => {
+                  const val = Math.round(wallet.available * (pct / 100));
+                  handleAmountChange(val.toString());
+                }}
+                className="py-1.5 rounded-lg border text-xs font-semibold transition-all active:scale-95"
+                style={{
+                  borderColor: `${themeColors.button}40`,
+                  color: themeColors.button,
+                  backgroundColor: 'transparent'
+                }}
+              >
+                {pct === 100 ? 'Max' : `${pct}%`}
+              </button>
+            ))}
+          </div>
+
+          <p className="text-[10px] text-gray-400 text-center mt-2 font-medium">
+            Minimum withdrawal: 10 Credits (₹100)
+          </p>
         </div>
 
-        {/* Bank Detail Card - Pro Style */}
-        <div className="bg-white rounded-[2rem] p-6 shadow-xl border border-gray-50 mb-6 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-[0.03]">
-            <FiCreditCard className="w-32 h-32" />
-          </div>
-
-          <div className="flex items-center justify-between mb-6 relative z-10">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 shadow-sm border border-blue-100">
-                <FiCreditCard className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-gray-900">Payout Destination</h3>
-                <p className="text-[10px] text-gray-500 font-medium">Where should we send money?</p>
-              </div>
-            </div>
+        {/* Payout Account */}
+        <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 mb-3">
+          <div className="flex justify-between items-center mb-3">
+            <h3 className="text-xs font-bold text-gray-800">Payout Account</h3>
             {isBankSaved && !showBankForm && (
               <button
                 onClick={() => setShowBankForm(true)}
-                className="w-9 h-9 rounded-xl bg-gray-50 flex items-center justify-center text-gray-500 hover:text-blue-600 hover:bg-blue-50 transition-all border border-gray-200 active:scale-95"
+                className="text-xs font-bold"
+                style={{ color: themeColors.button }}
               >
-                <FiEdit2 className="w-4 h-4" />
+                Change
               </button>
             )}
           </div>
 
           {!isBankSaved || showBankForm ? (
-            <div className="space-y-4 relative z-10">
+            <div className="space-y-4">
               {/* Account Holder Name */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Account Holder</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-0.5">Account Holder</label>
                 <input
                   type="text"
                   name="accountHolderName"
                   value={bankAccount.accountHolderName}
                   onChange={handleBankInputChange}
-                  className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 outline-none text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all"
+                  className="w-full px-3 py-2 bg-gray-50 rounded-lg border border-gray-200 outline-none text-xs font-medium text-gray-800"
                   placeholder="e.g. John Doe"
                 />
               </div>
 
               {/* Bank Name */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Bank Name</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-0.5">Bank Name</label>
                 <input
                   type="text"
                   name="bankName"
                   value={bankAccount.bankName}
                   onChange={handleBankInputChange}
-                  className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 outline-none text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all"
+                  className="w-full px-3 py-2 bg-gray-50 rounded-lg border border-gray-200 outline-none text-xs font-medium text-gray-800"
                   placeholder="e.g. HDFC Bank"
                 />
               </div>
 
               {/* Account Number */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Account Number</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-0.5">Account Number</label>
                 <input
                   type="tel"
                   name="accountNumber"
                   value={bankAccount.accountNumber}
                   onChange={handleBankInputChange}
-                  className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 outline-none text-sm font-medium text-gray-800 tracking-widest placeholder:text-gray-400 transition-all"
+                  className="w-full px-3 py-2 bg-gray-50 rounded-lg border border-gray-200 outline-none text-xs font-medium text-gray-800 tracking-wider"
                   placeholder="0000000000"
                   inputMode="numeric"
                 />
-                <p className="text-[10px] text-gray-400 pl-1">Only numbers allowed</p>
               </div>
 
               {/* Confirm Account Number */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Confirm Account Number</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-0.5">Confirm Account Number</label>
                 <input
                   type="tel"
                   name="confirmAccountNumber"
                   value={bankAccount.confirmAccountNumber || ''}
                   onChange={handleBankInputChange}
-                  className={`w-full px-4 py-3 bg-gray-50 rounded-xl border focus:bg-white focus:ring-4 outline-none text-sm font-medium text-gray-800 tracking-widest placeholder:text-gray-400 transition-all ${bankAccount.confirmAccountNumber && bankAccount.accountNumber !== bankAccount.confirmAccountNumber
-                    ? 'border-red-200 focus:border-red-500 focus:ring-red-500/10'
-                    : 'border-gray-200 focus:border-blue-500 focus:ring-blue-500/10'
-                    }`}
+                  className={`w-full px-3 py-2 bg-gray-50 rounded-lg border outline-none text-xs font-medium text-gray-800 tracking-wider ${
+                    bankAccount.confirmAccountNumber && bankAccount.accountNumber !== bankAccount.confirmAccountNumber
+                      ? 'border-red-200'
+                      : 'border-gray-200'
+                  }`}
                   placeholder="0000000000"
                   inputMode="numeric"
                   onPaste={(e) => e.preventDefault()}
                 />
                 {bankAccount.confirmAccountNumber && bankAccount.accountNumber !== bankAccount.confirmAccountNumber && (
-                  <p className="text-[10px] text-red-500 font-bold pl-1 flex items-center gap-1">
-                    <FiAlertCircle className="w-3 h-3" /> Account numbers do not match
+                  <p className="text-[9px] text-red-500 font-bold pl-0.5 flex items-center gap-1">
+                    <FiAlertCircle className="w-2.5 h-2.5" /> Account numbers do not match
                   </p>
                 )}
               </div>
 
               {/* IFSC Code */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">IFSC Code</label>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-0.5">IFSC Code</label>
                 <input
                   type="text"
                   name="ifscCode"
                   value={bankAccount.ifscCode}
                   onChange={handleBankInputChange}
-                  className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 outline-none text-sm font-medium text-gray-800 placeholder:text-gray-400 transition-all tracking-widest"
+                  className="w-full px-3 py-2 bg-gray-50 rounded-lg border border-gray-200 outline-none text-xs font-medium text-gray-800 tracking-widest"
                   placeholder="HDFC0000123"
                   maxLength={11}
-                />
-              </div>
-
-              {/* UPI ID */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">UPI ID (Optional)</label>
-                <input
-                  type="text"
-                  name="upiId"
-                  value={bankAccount.upiId}
-                  onChange={handleBankInputChange}
-                  className="w-full px-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 outline-none text-sm font-bold text-gray-800 placeholder:font-medium transition-all"
-                  placeholder="username@okaxis"
                 />
               </div>
 
@@ -408,115 +389,83 @@ const WithdrawalRequest = () => {
                 <button
                   onClick={saveBankDetails}
                   disabled={!bankAccount.accountNumber || bankAccount.accountNumber !== bankAccount.confirmAccountNumber}
-                  className="w-full py-4 bg-gray-900 text-white rounded-[1.2rem] font-bold text-xs uppercase tracking-[0.1em] shadow-xl hover:shadow-2xl active:scale-[0.98] transition-all disabled:opacity-50 disabled:scale-100"
+                  className="w-full py-2.5 bg-gray-900 text-white rounded-lg font-bold text-xs transition-all disabled:opacity-50"
                 >
                   Save & Confirm Account
                 </button>
               </div>
             </div>
           ) : (
-            <div className="bg-blue-50/50 rounded-2xl p-5 border border-blue-100 shadow-sm relative group cursor-pointer hover:border-blue-200 transition-all" onClick={() => setShowBankForm(true)}>
-              <div className="space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Account Holder</p>
-                    <p className="font-bold text-gray-900 text-sm">{bankAccount.accountHolderName}</p>
-                  </div>
-                  <div className="bg-blue-50 p-2 rounded-lg text-blue-600">
-                    <FiCreditCard className="w-5 h-5" />
-                  </div>
+            <div className="border border-gray-100 rounded-lg p-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-slate-50 border border-gray-100 flex items-center justify-center text-gray-700 shrink-0">
+                  <FaUniversity className="w-5 h-5 text-[#01245d]" />
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Bank Name</p>
-                    <p className="font-bold text-gray-800 text-sm">{bankAccount.bankName}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">IFSC Code</p>
-                    <p className="font-bold text-gray-800 text-sm uppercase">{bankAccount.ifscCode}</p>
-                  </div>
-                </div>
-
                 <div>
-                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-0.5">Account Number</p>
-                  <p className="font-mono font-bold text-gray-900 text-lg tracking-wider">
-                    {bankAccount.accountNumber?.replace(/(.{4})/g, '$1 ').trim()}
+                  <p className="font-bold text-xs text-gray-800">{bankAccount.bankName}</p>
+                  <p className="text-[10px] text-gray-500 font-medium">
+                    •••• •••• {bankAccount.accountNumber?.slice(-4)}
                   </p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">{bankAccount.accountHolderName}</p>
                 </div>
               </div>
-
-              <div className="absolute top-4 right-12">
-                <span className="text-[10px] font-bold text-green-600 bg-green-50 px-2 py-1 rounded-full flex items-center gap-1">
-                  <FiCheckCircle className="w-3 h-3" /> Verified
+              
+              <div className="flex items-center gap-2">
+                <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">
+                  Verified
+                </span>
+                <span 
+                  className="w-5 h-5 rounded-full flex items-center justify-center text-white text-[10px] font-bold" 
+                  style={{ backgroundColor: themeColors.button }}
+                >
+                  ✓
                 </span>
               </div>
-              <FiEdit2 className="w-4 h-4 text-gray-300 absolute top-5 right-5" />
             </div>
           )}
         </div>
 
-        {/* Ledger Summary */}
-        {history.length > 0 && (
-          <div className="mb-8">
-            <div className="flex items-center gap-2 mb-4 px-2">
-              <FiActivity className="text-gray-400 w-4 h-4" />
-              <h3 className="font-black text-gray-400 text-[10px] uppercase tracking-[0.2em]">Recent Activity</h3>
+        {/* Withdrawal Summary Card */}
+        <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100 mb-3">
+          <h3 className="text-xs font-bold text-gray-800 mb-3">Withdrawal Summary</h3>
+          <div className="space-y-2.5 text-xs text-gray-600">
+            <div className="flex justify-between">
+              <span>Requested amount</span>
+              <span>{creditAmount || 0} Credits</span>
             </div>
-            <div className="space-y-3">
-              {history.slice(0, 3).map((item) => (
-                <div
-                  key={item._id}
-                  className={`rounded-[1.2rem] p-4 flex justify-between items-center shadow-sm border transition-all ${item.status === 'approved' ? 'bg-emerald-50/50 border-emerald-100 hover:border-emerald-200' :
-                    item.status === 'rejected' ? 'bg-red-50/50 border-red-100 hover:border-red-200' :
-                      'bg-amber-50/50 border-amber-100 hover:border-amber-200'
-                    }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center ${item.status === 'approved' ? 'bg-emerald-100 text-emerald-600' :
-                      item.status === 'rejected' ? 'bg-red-100 text-red-600' :
-                        'bg-amber-100 text-amber-600'
-                      }`}>
-                      <FiClock className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="font-black text-sm text-gray-800">{(item.amount / 10).toLocaleString()} Credits</p>
-                      <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">
-                        {new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                      </p>
-                    </div>
-                  </div>
-                  <div className={`text-[9px] font-black uppercase tracking-widest px-3 py-1 rounded-full ${item.status === 'approved' ? 'bg-white/60 text-emerald-700 border border-emerald-100' :
-                    item.status === 'rejected' ? 'bg-white/60 text-red-700 border border-red-100' :
-                      'bg-white/60 text-amber-700 border border-amber-100'
-                    }`}>
-                    {item.status}
-                  </div>
-                </div>
-              ))}
+            <div className="flex justify-between">
+              <span>Processing fee</span>
+              <span>0 Credits</span>
+            </div>
+            <div className="pt-2 border-t border-gray-100 flex justify-between font-bold text-gray-900 text-sm">
+              <span>You'll receive</span>
+              <span>{creditAmount || 0} Credits</span>
+            </div>
+            
+            <div className="bg-gray-50 rounded-lg p-2.5 flex items-center gap-2 text-[10px] text-gray-500 mt-3">
+              <FiClock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+              <span>Usually processed within 1-2 business days</span>
             </div>
           </div>
-        )}
+        </div>
 
         {/* Submit Action */}
         <button
           onClick={handleSubmit}
           disabled={!amount || !!error || !isBankSaved || loading}
-          className="w-full py-5 rounded-[1.5rem] font-black text-white text-[13px] uppercase tracking-[0.2em] flex items-center justify-center gap-3 transition-all active:scale-[0.98] disabled:opacity-40 disabled:grayscale shadow-2xl group"
-          style={{
-            background: `linear-gradient(135deg, ${themeColors.button}, #0f172a)`,
-          }}
+          className="w-full py-3 rounded-lg font-bold text-white text-xs transition-all active:scale-95 disabled:opacity-40 disabled:scale-100 flex items-center justify-center gap-2 shadow-sm"
+          style={{ backgroundColor: themeColors.button }}
         >
-          {loading ? (
-            <LogoLoader fullScreen={false} size="w-6 h-6" />
-          ) : (
-            <>
-              Confirm Payout
-              <FiArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-            </>
-          )}
+          {loading ? 'Processing...' : 'Request Withdrawal'}
         </button>
-
+        
+        <p className="text-center text-[10px] text-gray-400 mt-2.5 font-medium flex items-center justify-center gap-1">
+          <svg className="w-3.5 h-3.5 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          Secure payout to your verified account
+        </p>
         <p className="text-center text-[10px] text-gray-400 mt-8 font-black uppercase tracking-wider leading-relaxed opacity-50 px-6">
           Payouts hit your bank in 24-48 business hours.<br />
           TDS is mandated by govt. regulations.

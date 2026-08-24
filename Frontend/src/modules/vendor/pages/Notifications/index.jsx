@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { FiBell, FiCheck, FiX, FiFilter, FiTrash2, FiChevronRight } from 'react-icons/fi';
+import { FiBell, FiCheck, FiX, FiFilter, FiTrash2, FiChevronRight, FiBriefcase } from 'react-icons/fi';
+import { FaWallet } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
@@ -389,6 +390,24 @@ const Notifications = () => {
     return type === filter;
   });
 
+  const groupedNotifications = useMemo(() => {
+    const today = [];
+    const earlier = [];
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    filteredNotifications.forEach(notif => {
+      const date = notif.createdAt ? new Date(notif.createdAt).getTime() : 0;
+      if (date >= todayStart) {
+        today.push(notif);
+      } else {
+        earlier.push(notif);
+      }
+    });
+
+    return { today, earlier };
+  }, [filteredNotifications]);
+
   const getNotificationIcon = (originalType) => {
     const type = (originalType || '').toLowerCase();
 
@@ -405,12 +424,105 @@ const Notifications = () => {
     const type = (originalType || '').toLowerCase();
 
     if (['payment', 'refund', 'wallet', 'payout', 'settle', 'credit'].some(t => type.includes(t))) return '#10B981'; // Green
-    if (['booking', 'job', 'work', 'visit', 'journey', 'vendor', 'painting'].some(t => type.includes(t))) return '#3B82F6'; // Blue
+    if (['booking', 'job', 'work', 'visit', 'journey', 'vendor', 'painting'].some(t => type.includes(t))) return '#B33A35'; // Red
     if (['training', 'mcq', 'test'].some(t => type.includes(t))) return '#8B5CF6'; // Purple
     if (['subscription', 'plan'].some(t => type.includes(t))) return '#F59E0B'; // Amber
-    if (['alert', 'general'].some(t => type.includes(t))) return themeColors.button;
+    if (['alert', 'general'].some(t => type.includes(t))) return '#B33A35'; // Red
 
     return '#6B7280'; // Gray
+  };
+
+  const renderNotificationCard = (notif) => {
+    const cardImage = notif.imageUrl || notif.image || notif.data?.imageUrl || notif.data?.image;
+    const isUnread = !notif.read;
+    const color = getNotificationColor(notif.type);
+    const isBooking = ['booking', 'job', 'work', 'visit', 'journey', 'vendor', 'painting'].some(t => (notif.type || '').toLowerCase().includes(t));
+    const isPayment = ['payment', 'refund', 'wallet', 'payout', 'settle', 'credit'].some(t => (notif.type || '').toLowerCase().includes(t));
+    
+    const formattedTime = (() => {
+      if (!notif.createdAt) return notif.time || '';
+      const date = new Date(notif.createdAt);
+      return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+    })();
+
+    return (
+      <div
+        key={notif.id || notif._id}
+        onClick={() => handleNotificationClick(notif)}
+        className={`bg-white rounded-lg p-3.5 shadow-2xs border border-gray-100 hover:shadow-xs active:scale-[0.99] transition-all relative cursor-pointer ${
+          isUnread ? 'border-l-[4px]' : ''
+        }`}
+        style={{
+          borderLeftColor: isUnread ? color : 'transparent',
+        }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 flex-1 min-w-0">
+            {/* Left Icon Wrapper */}
+            <div
+              className="w-8.5 h-8.5 rounded-lg flex items-center justify-center text-sm flex-shrink-0 border mt-0.5"
+              style={{ 
+                backgroundColor: `${color}14`,
+                borderColor: `${color}30`,
+                color: color
+              }}
+            >
+              {isPayment ? (
+                <FaWallet className="w-4 h-4" />
+              ) : isBooking ? (
+                <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                  <polyline points="10 9 9 9 8 9" />
+                </svg>
+              ) : (
+                <FiBell className="w-4.5 h-4.5" />
+              )}
+            </div>
+
+            {/* Middle Content */}
+            <div className="flex-1 min-w-0">
+              <div className="flex items-start">
+                <p className={`text-xs text-gray-900 leading-tight ${isUnread ? 'font-bold' : 'font-semibold'}`}>
+                  {notif.title}
+                  {isUnread && (
+                    <span className="inline-block w-2 h-2 rounded-full bg-[#B33A35] ml-1.5 align-middle" />
+                  )}
+                </p>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-0.5 leading-snug font-medium line-clamp-2">
+                {notif.message}
+              </p>
+              <p className="text-[9px] text-gray-400 mt-1.5 font-bold">
+                {formattedTime}
+              </p>
+            </div>
+          </div>
+
+          {/* Right actions */}
+          {isNewBookingRequest(notif) && (
+            <div className="flex flex-col items-end justify-center self-stretch shrink-0">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleNotificationClick(notif);
+                }}
+                className="px-2.5 py-1 rounded-md text-[10px] font-bold border transition-transform active:scale-95 whitespace-nowrap"
+                style={{
+                  borderColor: themeColors.button,
+                  color: themeColors.button,
+                  backgroundColor: 'transparent'
+                }}
+              >
+                View Job
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -419,7 +531,7 @@ const Notifications = () => {
 
       <main className="px-3.5 md:px-6 py-4 max-w-lg md:max-w-4xl mx-auto">
         {/* Filter Buttons */}
-        <div className="flex gap-2 mb-4 overflow-x-auto pb-1 scrollbar-hide">
+        <div className="flex gap-2 mb-4 overflow-x-auto pb-1 scrollbar-none">
           {[
             { id: 'all', label: 'All' },
             { id: 'jobs', label: 'Jobs' },
@@ -428,15 +540,15 @@ const Notifications = () => {
             <button
               key={filterOption.id}
               onClick={() => setFilter(filterOption.id)}
-              className={`px-3.5 py-1.5 rounded-md font-bold text-xs whitespace-nowrap transition-all cursor-pointer ${filter === filterOption.id
-                ? 'text-white shadow-xs'
+              className={`px-4 py-1.5 rounded-lg font-bold text-xs whitespace-nowrap transition-all cursor-pointer ${filter === filterOption.id
+                ? 'text-white shadow-sm'
                 : 'bg-white text-gray-700 border border-gray-100 shadow-2xs'
                 }`}
               style={
                 filter === filterOption.id
                   ? {
-                    background: themeColors.button,
-                    boxShadow: `0 2px 6px ${themeColors.button}30`,
+                    backgroundColor: '#01245d',
+                    boxShadow: '0 2px 6px rgba(1, 36, 93, 0.3)',
                   }
                   : {}
               }
@@ -448,24 +560,28 @@ const Notifications = () => {
 
         {/* Action Buttons */}
         {notifications.length > 0 && (
-          <div className="flex justify-end gap-3 mb-3 px-0.5">
+          <div className="flex justify-end items-center gap-3 mb-3 px-0.5">
             <button
               onClick={handleMarkAllRead}
               className="text-[11px] font-bold text-gray-500 hover:text-gray-800 transition-colors cursor-pointer"
             >
-              Mark All as Read
+              Mark all as read
             </button>
             <button
               onClick={handleClearAll}
-              className="text-[11px] font-bold text-red-500 hover:text-red-700 transition-colors flex items-center gap-1 cursor-pointer"
+              className="p-1 rounded-full hover:bg-gray-100 transition-colors text-gray-500 hover:text-gray-800 cursor-pointer"
+              title="Clear All Notifications"
             >
-              <FiTrash2 className="w-3 h-3" />
-              Clear All
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="5" r="1.5" />
+                <circle cx="12" cy="12" r="1.5" />
+                <circle cx="12" cy="19" r="1.5" />
+              </svg>
             </button>
           </div>
         )}
 
-        {/* Skeleton Loading State (Only when truly empty and fetching) */}
+        {/* Skeleton Loading State */}
         {loading && notifications.length === 0 ? (
           <div className="space-y-2.5">
             {[1, 2, 3, 4].map((i) => (
@@ -488,47 +604,24 @@ const Notifications = () => {
             <p className="text-xs text-gray-500 font-medium">You're all caught up!</p>
           </div>
         ) : (
-          <div className="space-y-2.5">
-            {filteredNotifications.map((notif) => {
-              const cardImage = notif.imageUrl || notif.image || notif.data?.imageUrl || notif.data?.image;
-              return (
-                <div
-                  key={notif.id}
-                  onClick={() => handleNotificationClick(notif)}
-                  className={`bg-white rounded-md p-3 shadow-2xs border border-gray-100 hover:shadow-xs active:scale-[0.99] transition-all relative cursor-pointer ${!notif.read ? 'border-l-[3.5px]' : ''
-                    }`}
-                  style={{
-                    borderLeftColor: !notif.read ? getNotificationColor(notif.type) : 'transparent',
-                  }}
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="w-8 h-8 rounded-md flex items-center justify-center text-sm flex-shrink-0 shadow-2xs mt-0.5"
-                      style={{ backgroundColor: `${getNotificationColor(notif.type)}15` }}
-                    >
-                      {getNotificationIcon(notif.type)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className={`text-xs text-gray-900 ${!notif.read ? 'font-bold' : 'font-semibold'}`}>{notif.title}</p>
-                        {!notif.read && (
-                          <span className="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0 mt-1" />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-gray-500 mt-0.5 leading-snug font-medium line-clamp-2">{notif.message}</p>
-                      <p className="text-[9px] text-gray-400 mt-1.5 font-bold">{notif.time || (notif.createdAt && new Date(notif.createdAt).toLocaleString())}</p>
-                    </div>
-
-                    {/* Thumbnail if image attached */}
-                    {cardImage && (
-                      <div className="w-11 h-11 rounded-md overflow-hidden flex-shrink-0 border border-gray-100 shadow-2xs bg-gray-50">
-                        <img src={cardImage} alt="Attachment" className="w-full h-full object-cover" />
-                      </div>
-                    )}
-                  </div>
+          <div className="space-y-4">
+            {groupedNotifications.today.length > 0 && (
+              <div>
+                <h3 className="text-xs font-bold text-gray-900 mb-2 px-0.5 uppercase tracking-wider text-[10px] text-gray-400">Today</h3>
+                <div className="space-y-2.5">
+                  {groupedNotifications.today.map((notif) => renderNotificationCard(notif))}
                 </div>
-              );
-            })}
+              </div>
+            )}
+
+            {groupedNotifications.earlier.length > 0 && (
+              <div>
+                <h3 className="text-xs font-bold text-gray-900 mb-2 px-0.5 uppercase tracking-wider text-[10px] text-gray-400">Earlier</h3>
+                <div className="space-y-2.5">
+                  {groupedNotifications.earlier.map((notif) => renderNotificationCard(notif))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

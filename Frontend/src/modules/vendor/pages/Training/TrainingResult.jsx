@@ -6,41 +6,49 @@ import {
 } from 'react-icons/fi';
 import { configService } from '../../../../services/configService';
 
+const BRAND = '#B33A35';
+const BRAND_LIGHT = '#B33A3512';
+const BRAND_BORDER = '#B33A3530';
+const NAVY_BLUE = '#01245d';
+
 const levelConfig = {
   L1: {
     label: 'Level 1 — Premium',
     color: '#f59e0b',
-    glow: '#f59e0b40',
-    bg: 'from-yellow-500/30 to-orange-500/20',
-    border: 'border-yellow-400/50',
-    emoji: '🥇',
+    glow: '#f59e0b20',
+    bg: 'from-amber-50 to-orange-50/50',
+    border: 'border-amber-200',
+    text: 'text-amber-800',
+    emoji: '🏆',
     message: 'Outstanding! You\'re a Level 1 certified vendor. You\'ll receive priority job allocation.',
-    badge: 'bg-gradient-to-r from-yellow-400 to-orange-400'
+    badge: 'bg-gradient-to-r from-yellow-500 to-amber-600'
   },
   L2: {
     label: 'Level 2 — Standard',
-    color: '#3b82f6',
-    glow: '#3b82f640',
-    bg: 'from-blue-500/30 to-indigo-500/20',
-    border: 'border-blue-400/50',
+    color: '#01245d',
+    glow: '#01245d15',
+    bg: 'from-blue-50 to-indigo-50/50',
+    border: 'border-blue-200',
+    text: 'text-[#01245d]',
     emoji: '🥈',
     message: 'Well done! You\'re a Level 2 certified vendor with standard job access.',
-    badge: 'bg-gradient-to-r from-blue-400 to-indigo-400'
+    badge: 'bg-gradient-to-r from-blue-700 to-indigo-800'
   },
   L3: {
     label: 'Level 3 — Basic',
-    color: '#ef4444',
-    glow: '#ef444440',
-    bg: 'from-red-500/20 to-pink-500/10',
-    border: 'border-red-400/40',
+    color: BRAND,
+    glow: '#B33A3515',
+    bg: 'from-red-50 to-orange-50/30',
+    border: 'border-red-200',
+    text: 'text-[#B33A35]',
     emoji: '📚',
     message: 'Keep learning! Score 50% or above to unlock full vendor access.',
-    badge: 'bg-gradient-to-r from-red-400 to-pink-400'
+    badge: 'bg-gradient-to-r from-red-600 to-red-800'
   }
 };
 
 const ScoreRing = ({ score, color }) => {
-  const r = 60;
+  const r = 50;
   const circumference = 2 * Math.PI * r;
   const dashOffset = circumference - (score / 100) * circumference;
   const ringRef = useRef(null);
@@ -58,24 +66,23 @@ const ScoreRing = ({ score, color }) => {
   }, [score]);
 
   return (
-    <div className="relative w-40 h-40 mx-auto">
-      <svg className="w-full h-full -rotate-90" viewBox="0 0 140 140">
-        <circle cx="70" cy="70" r={r} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="12" />
+    <div className="relative w-32 h-32 mx-auto">
+      <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r={r} fill="none" stroke="rgba(0,0,0,0.05)" strokeWidth="10" />
         <circle
           ref={ringRef}
-          cx="70" cy="70" r={r}
+          cx="60" cy="60" r={r}
           fill="none"
           stroke={color}
-          strokeWidth="12"
+          strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={circumference}
-          style={{ filter: `drop-shadow(0 0 8px ${color})` }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-4xl font-black text-white">{score}%</span>
-        <span className="text-purple-300 text-xs font-medium">Score</span>
+        <span className="text-3xl font-black text-gray-800">{score}%</span>
+        <span className="text-gray-400 text-[10px] font-semibold">Score</span>
       </div>
     </div>
   );
@@ -86,8 +93,6 @@ const TrainingResult = () => {
   const navigate = useNavigate();
   const result = location.state?.result;
 
-  // All hooks run unconditionally and in a fixed order. Anything below an early
-  // return would change the hook count between renders and make React throw.
   const [adminLevelConfig, setAdminLevelConfig] = useState(null);
   const [showReview, setShowReview] = useState(false);
 
@@ -99,7 +104,6 @@ const TrainingResult = () => {
     }).catch(() => {});
   }, []);
 
-  // Redirecting is a side effect, so it belongs in an effect rather than the render body.
   useEffect(() => {
     if (!result) {
       navigate('/vendor/training', { replace: true });
@@ -123,51 +127,57 @@ const TrainingResult = () => {
   };
 
   return (
-    <div className="min-h-screen pb-12" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
-      <div className="max-w-2xl mx-auto px-4 pt-12">
+    <div className="min-h-screen pb-8 bg-gray-50">
+      <div className="max-w-2xl mx-auto px-4 pt-4">
 
         {/* Main Result Card */}
-        <div className={`bg-gradient-to-br ${level.bg} border ${level.border} rounded-3xl p-8 text-center mb-6 relative overflow-hidden`}>
+        <div className={`bg-gradient-to-br ${level.bg} border ${level.border} rounded-lg p-4 text-center mb-3 relative overflow-hidden shadow-sm`}>
           {/* Background glow */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="w-64 h-64 rounded-full blur-3xl opacity-20" style={{ backgroundColor: level.color }} />
+            <div className="w-64 h-64 rounded-full blur-3xl opacity-10" style={{ backgroundColor: level.color }} />
           </div>
 
           <div className="relative z-10">
-            <div className="text-5xl mb-4">{level.emoji}</div>
+            <div className="text-4xl mb-3">{level.emoji}</div>
 
             {/* Score Ring */}
             <ScoreRing score={score} color={level.color} />
 
             {/* Level Badge */}
-            <div className={`inline-flex items-center gap-2 mt-4 px-5 py-2 rounded-full text-white font-bold text-sm shadow-lg ${level.badge}`}>
+            <div className={`inline-flex items-center gap-2 mt-3 px-3 py-1 rounded-full text-white font-bold text-[10px] shadow-sm ${level.badge}`}>
               {level.badgeImage ? (
-                <img src={level.badgeImage} alt={level.label} className="w-4 h-4 object-contain rounded-full" />
+                <img src={level.badgeImage} alt={level.label} className="w-3.5 h-3.5 object-contain rounded-full" />
               ) : (
-                <FiAward size={16} />
+                <FiAward size={12} />
               )}
               {level.label}
             </div>
 
-            <p className="text-white/80 text-sm mt-4 max-w-xs mx-auto leading-relaxed">
+            <p className="text-gray-600 text-[11px] font-medium mt-2 max-w-xs mx-auto leading-relaxed">
               {level.message}
             </p>
 
-            {/* Stats Row */}
-            <div className="flex justify-center gap-6 mt-6">
+             {/* Stats Row */}
+            <div className="flex justify-center gap-6 mt-4 pt-3 border-t border-black/5 max-w-xs mx-auto">
               <div className="text-center">
-                <p className="text-2xl font-bold text-white">{correctAnswers}</p>
-                <p className="text-xs text-white/60">Correct</p>
+                <p className="text-lg font-bold text-gray-800">{correctAnswers != null && !isNaN(correctAnswers) ? correctAnswers : 0}</p>
+                <p className="text-[9px] text-gray-400 font-semibold uppercase tracking-wider">Correct</p>
               </div>
-              <div className="w-px bg-white/20" />
+              <div className="w-px bg-black/5" />
               <div className="text-center">
-                <p className="text-2xl font-bold text-white">{totalQuestions - correctAnswers}</p>
-                <p className="text-xs text-white/60">Incorrect</p>
+                <p className="text-lg font-bold text-gray-800">
+                  {totalQuestions != null && correctAnswers != null && !isNaN(totalQuestions) && !isNaN(correctAnswers)
+                    ? totalQuestions - correctAnswers
+                    : 0}
+                </p>
+                <p className="text-[9px] text-gray-400 font-semibold uppercase tracking-wider">Incorrect</p>
               </div>
-              <div className="w-px bg-white/20" />
+              <div className="w-px bg-black/5" />
               <div className="text-center">
-                <p className="text-2xl font-bold text-white">#{attemptNumber}</p>
-                <p className="text-xs text-white/60">Attempt</p>
+                <p className="text-lg font-bold text-gray-800">
+                  {attemptNumber != null && !isNaN(attemptNumber) ? `#${attemptNumber}` : '1'}
+                </p>
+                <p className="text-[9px] text-gray-400 font-semibold uppercase tracking-wider">Attempt</p>
               </div>
             </div>
           </div>
@@ -175,24 +185,24 @@ const TrainingResult = () => {
 
         {/* Passing / Failing info */}
         {passed ? (
-          <div className="bg-green-500/20 border border-green-400/30 rounded-2xl p-4 mb-4 flex items-center gap-3">
-            <FiCheckCircle className="text-green-400 flex-shrink-0" size={24} />
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-2.5 flex items-start gap-2.5 shadow-sm">
+            <FiCheckCircle className="text-[#01245d] flex-shrink-0 mt-0.5" size={18} />
             <div>
-              <p className="text-green-200 font-semibold">Training Passed! 🎉</p>
-              <p className="text-green-300 text-sm">Your account is now pending admin review. You'll be notified once approved.</p>
+              <p className="text-[#01245d] font-bold text-xs">Training Passed! 🎉</p>
+              <p className="text-[#01245d] text-[10px] mt-0.5 leading-tight">Your account is now pending admin review. You'll be notified once approved.</p>
             </div>
           </div>
         ) : (
-          <div className="bg-red-500/20 border border-red-400/30 rounded-2xl p-4 mb-4">
-            <div className="flex items-center gap-3 mb-2">
-              <FiXCircle className="text-red-400 flex-shrink-0" size={24} />
-              <p className="text-red-200 font-semibold">Score Below Passing (50%)</p>
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-2.5 shadow-sm">
+            <div className="flex items-center gap-2 mb-1">
+              <FiXCircle className="text-red-500 flex-shrink-0" size={18} />
+              <p className="text-red-700 font-bold text-xs">Score Below Passing (50%)</p>
             </div>
-            <p className="text-red-300 text-sm">
+            <p className="text-red-600 text-[10px] leading-tight">
               You need at least 50% to pass. Review the training videos and retake the test.
             </p>
             {nextAttemptAt && (
-              <p className="text-red-300 text-xs mt-2">
+              <p className="text-red-500 text-[9px] font-semibold mt-1">
                 ⏰ Next attempt allowed: {new Date(nextAttemptAt).toLocaleString()}
               </p>
             )}
@@ -200,24 +210,24 @@ const TrainingResult = () => {
         )}
 
         {/* Score Breakdown Bar */}
-        <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-4 mb-4">
-          <div className="flex justify-between mb-2">
-            <span className="text-purple-200 text-sm font-medium">Score Breakdown</span>
-            <span className="text-white font-bold text-sm">{score}% / 100%</span>
+        <div className="bg-white border border-gray-200 rounded-lg p-3 mb-2.5 shadow-sm">
+          <div className="flex justify-between mb-1.5">
+            <span className="text-gray-600 text-[10px] font-bold">Score Breakdown</span>
+            <span className="text-gray-800 font-black text-[10px]">{score}% / 100%</span>
           </div>
-          <div className="w-full bg-white/10 rounded-full h-4 overflow-hidden">
+          <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
             <div
-              className="h-4 rounded-full transition-all duration-1000"
+              className="h-2 rounded-full transition-all duration-1000"
               style={{
                 width: `${score}%`,
-                background: passed ? 'linear-gradient(90deg, #10b981, #3b82f6)' : 'linear-gradient(90deg, #ef4444, #f59e0b)'
+                backgroundColor: passed ? NAVY_BLUE : BRAND
               }}
             />
           </div>
-          <div className="flex justify-between text-xs text-purple-300 mt-1">
+          <div className="flex justify-between text-[8px] text-gray-400 mt-0.5 font-semibold">
             <span>0%</span>
-            <span className="text-red-400">50% (L3 min)</span>
-            <span className="text-blue-400">80% (L1)</span>
+            <span className="text-red-500">50% (Min)</span>
+            <span className="text-[#01245d]">80% (L1)</span>
             <span>100%</span>
           </div>
         </div>
@@ -226,35 +236,35 @@ const TrainingResult = () => {
         {answerReview && answerReview.length > 0 && (
           <button
             onClick={() => setShowReview(!showReview)}
-            className="w-full py-3 bg-white/10 border border-white/20 rounded-2xl text-white font-semibold flex items-center justify-center gap-2 mb-4 hover:bg-white/20 transition-colors"
+            className="w-full py-2.5 bg-white border border-gray-200 rounded-lg text-gray-700 font-semibold flex items-center justify-center gap-2 mb-3.5 hover:bg-gray-50 transition-colors shadow-sm text-xs"
           >
-            <FiBookOpen size={16} />
+            <FiBookOpen size={14} />
             {showReview ? 'Hide' : 'Review'} Answers & Explanations
           </button>
         )}
 
         {showReview && answerReview && (
-          <div className="space-y-3 mb-6">
+          <div className="space-y-2 mb-4">
             {answerReview.map((item, idx) => (
               <div
                 key={item.questionId}
-                className={`rounded-2xl p-4 border ${
+                className={`rounded-lg p-3 border shadow-sm ${
                   item.isCorrect
-                    ? 'bg-green-500/10 border-green-400/30'
-                    : 'bg-red-500/10 border-red-400/30'
+                    ? 'bg-blue-50/50 border-blue-200'
+                    : 'bg-red-50/50 border-red-200'
                 }`}
               >
-                <div className="flex items-start gap-2 mb-2">
+                <div className="flex items-start gap-2 mb-1">
                   {item.isCorrect
-                    ? <FiCheckCircle className="text-green-400 flex-shrink-0 mt-0.5" size={16} />
-                    : <FiXCircle className="text-red-400 flex-shrink-0 mt-0.5" size={16} />
+                    ? <FiCheckCircle className="text-[#01245d] flex-shrink-0 mt-0.5" size={14} />
+                    : <FiXCircle className="text-red-500 flex-shrink-0 mt-0.5" size={14} />
                   }
-                  <p className="text-white text-sm font-medium">
+                  <p className="text-gray-850 text-xs font-semibold">
                     Q{idx + 1}. {item.question}
                   </p>
                 </div>
                 {!item.isCorrect && item.explanation && (
-                  <p className="text-purple-200 text-xs ml-6 italic">
+                  <p className="text-gray-500 text-[10px] ml-5 italic">
                     💡 {item.explanation}
                   </p>
                 )}
@@ -264,31 +274,31 @@ const TrainingResult = () => {
         )}
 
         {/* Action Buttons */}
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {passed ? (
             <button
               onClick={() => navigate('/vendor/verification')}
-              className="w-full py-4 rounded-2xl font-bold text-white text-base flex items-center justify-center gap-2 hover:opacity-90 transition-all hover:-translate-y-1 shadow-2xl"
-              style={{ background: 'linear-gradient(135deg, #10b981, #059669)' }}
+              className="w-full py-2.5 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 hover:opacity-90 active:scale-98 shadow-md"
+              style={{ backgroundColor: BRAND }}
             >
-              <FiArrowRight size={20} /> Proceed to Next Step
+              Proceed to Next Step <FiArrowRight size={16} />
             </button>
           ) : (
             <button
               onClick={() => navigate('/vendor/training')}
               disabled={nextAttemptAt && new Date() < new Date(nextAttemptAt)}
-              className="w-full py-4 rounded-2xl font-bold text-white text-base flex items-center justify-center gap-2 hover:opacity-90 transition-all hover:-translate-y-1 shadow-2xl disabled:opacity-50 disabled:cursor-not-allowed"
-              style={{ background: 'linear-gradient(135deg, #a855f7, #3b82f6)' }}
+              className="w-full py-2.5 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 hover:opacity-90 active:scale-98 shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ backgroundColor: BRAND }}
             >
-              <FiRefreshCw size={20} /> Review Training & Retake
+              <FiRefreshCw size={16} /> Review Training & Retake
             </button>
           )}
 
           <button
             onClick={() => navigate('/vendor/training')}
-            className="w-full py-3 bg-white/10 border border-white/20 rounded-2xl text-white font-medium hover:bg-white/20 transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2.5 bg-white border border-gray-200 rounded-lg text-gray-700 font-semibold hover:bg-gray-50 transition-colors flex items-center justify-center gap-2 shadow-sm text-xs"
           >
-            <FiArrowRight size={16} /> Back to Training
+            Back to Training
           </button>
         </div>
       </div>

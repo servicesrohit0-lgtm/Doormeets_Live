@@ -277,13 +277,11 @@ const VerificationPage = () => {
   };
 
   const handleSubscriptionComplete = () => {
-    if (vendor?.isSubscriptionActive) {
-      toast.success('Welcome to Doormeets!');
-      navigate('/vendor/dashboard', { replace: true });
-    } else {
-      toast.success('Documents approved! Please select your subscription plan.');
-      navigate('/vendor/subscription', { replace: true, state: { vendorId: vendor?._id || vendor?.id } });
-    }
+    // Subscription/Training are no longer a hard gate here — the dashboard itself shows them as
+    // locked tiles (StatsCards.jsx) when inactive, so every approved vendor lands on the
+    // dashboard regardless of subscription status, same as reopening the app later.
+    toast.success('Welcome to Doormeets!');
+    navigate('/vendor/dashboard', { replace: true });
   };
 
   const getGraceTimeRemaining = () => {

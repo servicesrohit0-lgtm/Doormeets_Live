@@ -24,6 +24,7 @@ const getDashboardStats = async (req, res) => {
     let workersOnline = 0;
     let globalSettings = {};
     let vendorProfile = {};
+    let hasNewTrainingVideo = false;
 
     if (isWorkerRole) {
       const Worker = require('../../models/Worker');
@@ -193,11 +194,16 @@ const getDashboardStats = async (req, res) => {
       
       const [globalSettingsResult, vendorProfileResult] = await Promise.all([
         Settings.findOne({ type: 'global' }).lean(),
-        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription').lean()
+        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription zoneIds zoneId').lean()
       ]);
-      
+
       globalSettings = globalSettingsResult;
       vendorProfile = vendorProfileResult;
+
+      if (vendorProfile) {
+        const { hasNewRequiredVideo } = require('./trainingController');
+        hasNewTrainingVideo = await hasNewRequiredVideo(vendorProfile);
+      }
 
       if (!isWorkerRole) {
         const { ensureVendorOnlineIfAllowed, getVendorOfflineSummary } = require('../../services/vendorOfflineService');
@@ -242,6 +248,7 @@ const getDashboardStats = async (req, res) => {
           isSubscriptionActive: vendorProfile?.isSubscriptionActive ?? req.user.isSubscriptionActive,
           subscriptionEndDate: vendorProfile?.subscription?.endDate || null,
           trainingStatus: vendorProfile?.training?.status || 'not_started',
+          hasNewTrainingVideo,
           performanceScore: vendorProfile?.performanceScore ?? 100,
           level: vendorProfile?.level ?? 3,
           currentLevel: vendorProfile?.currentLevel || 'L3',

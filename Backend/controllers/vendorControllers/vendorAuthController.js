@@ -828,10 +828,31 @@ const refreshToken = async (req, res) => {
 const getRegistrationStatus = async (req, res) => {
   try {
     const { vendorId } = req.params;
-    const vendor = await Vendor.findById(vendorId).select('approvalStatus policeVerification rejectedReason isSubscriptionActive');
-    
+    const vendor = await Vendor.findById(vendorId)
+      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription')
+      .populate('subscription.planId', 'name');
+
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    // isSubscriptionActive only ever flips false→true→false reactively, inside
+    // checkSubscription middleware, whenever the vendor hits a gated /api/vendors/* route. This
+    // endpoint is unauthenticated (used by SubscriptionSelection's polling before login even
+    // completes) and was never gated, so it was reading the raw stored flag as-is — a vendor
+    // whose subscription expired without visiting any gated route in the meantime would still
+    // read isSubscriptionActive: true here, bouncing SubscriptionSelection straight back to the
+    // dashboard (its checkActive() redirects whenever this says active) before they could ever
+    // pick a plan. Compute the real current state here too, same rule as the middleware, and
+    // self-heal the stored flag so the rest of the app (dashboard tile, etc.) stays in sync.
+    let isSubscriptionActive = vendor.isSubscriptionActive;
+    const expiryDate = vendor.subscription?.endDate;
+    if (isSubscriptionActive && expiryDate && new Date(expiryDate) < new Date()) {
+      isSubscriptionActive = false;
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        isSubscriptionActive: false,
+        'subscription.status': 'expired'
+      });
     }
 
     res.status(200).json({
@@ -841,7 +862,11 @@ const getRegistrationStatus = async (req, res) => {
         approvalStatus: vendor.approvalStatus,
         policeVerification: vendor.policeVerification,
         rejectedReason: vendor.rejectedReason,
-        isSubscriptionActive: vendor.isSubscriptionActive
+        isSubscriptionActive,
+        subscription: isSubscriptionActive ? {
+          planName: vendor.subscription?.planId?.name || null,
+          endDate: vendor.subscription?.endDate || null
+        } : null
       }
     });
   } catch (error) {

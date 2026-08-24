@@ -72,7 +72,7 @@ const listVideos = async (req, res) => {
  */
 const createVideo = async (req, res) => {
   try {
-    const { title, description, videoUrl, videoSource, thumbnailUrl, durationSeconds, isRequired, order, categoryId, zoneIds } = req.body;
+    const { title, description, videoUrl, videoSource, thumbnailUrl, durationSeconds, minWatchSeconds, isRequired, order, categoryId, zoneIds } = req.body;
 
     if (!title || !videoUrl) {
       return res.status(400).json({ success: false, message: 'Title and videoUrl are required' });
@@ -85,6 +85,7 @@ const createVideo = async (req, res) => {
       videoSource: videoSource || 'youtube',
       thumbnailUrl: thumbnailUrl || null,
       durationSeconds: durationSeconds || 300,
+      minWatchSeconds: (minWatchSeconds === '' || minWatchSeconds == null) ? null : Number(minWatchSeconds),
       isRequired: isRequired !== false,
       order: order || 0,
       categoryId: categoryId || null,
@@ -382,6 +383,74 @@ const assignRetraining = async (req, res) => {
 };
 
 /**
+ * POST /api/admin/training/retrain-zone/:zoneId
+ * Bulk version of assignRetraining — resets every vendor assigned to this zone back to
+ * not_started (same fields as the single-vendor version) and notifies each one. Used when a new
+ * required training video is added to a zone after vendors there already completed training —
+ * admin can push everyone in that zone back through training in one action instead of one at a
+ * time from the Attempts tab.
+ */
+const assignRetrainingToZone = async (req, res) => {
+  try {
+    const { zoneId } = req.params;
+    const { reason } = req.body;
+
+    if (!zoneId) {
+      return res.status(400).json({ success: false, message: 'zoneId is required' });
+    }
+
+    const vendors = await Vendor.find({
+      $or: [{ zoneIds: zoneId }, { zoneId: zoneId }]
+    }).select('_id name');
+
+    if (vendors.length === 0) {
+      return res.status(200).json({ success: true, message: 'No vendors are assigned to this zone', count: 0 });
+    }
+
+    const vendorIds = vendors.map((v) => v._id);
+
+    await Vendor.updateMany(
+      { _id: { $in: vendorIds } },
+      {
+        $set: {
+          'training.status': 'not_started',
+          'training.assignedAt': new Date(),
+          'training.completedAt': null,
+          'training.nextAttemptAllowedAt': null,
+          currentLevel: null,
+          trainingScore: null
+        }
+      }
+    );
+
+    // Remove in-progress attempt placeholders for every affected vendor
+    await TrainingAttempt.deleteMany({ vendorId: { $in: vendorIds }, completedAt: null });
+
+    // Notify each vendor individually — best-effort, one failure shouldn't block the rest
+    await Promise.all(vendors.map((vendor) =>
+      createNotification({
+        vendorId: vendor._id,
+        type: 'retraining_assigned',
+        title: '📚 Retraining Assigned',
+        message: reason
+          ? `Your zone has been assigned retraining by admin. Reason: ${reason}. Please complete training again.`
+          : 'A new training requirement has been added for your zone. Please watch the training videos and complete the test again.',
+        relatedType: 'training'
+      }).catch((e) => console.error(`[AdminTraining] Notification error for vendor ${vendor._id}:`, e))
+    ));
+
+    res.status(200).json({
+      success: true,
+      message: `Retraining assigned to ${vendors.length} vendor${vendors.length === 1 ? '' : 's'} in this zone`,
+      count: vendors.length
+    });
+  } catch (error) {
+    console.error('[AdminTraining] assignRetrainingToZone error:', error);
+    res.status(500).json({ success: false, message: 'Failed to assign zone retraining' });
+  }
+};
+
+/**
  * POST /api/admin/training/freeze/:vendorId
  * Freeze a vendor account (blocks dashboard access + job delivery)
  */
@@ -518,6 +587,7 @@ module.exports = {
   listAttempts,
   getVendorAttempts,
   assignRetraining,
+  assignRetrainingToZone,
   freezeVendor,
   unfreezeVendor,
   getTrainingStats

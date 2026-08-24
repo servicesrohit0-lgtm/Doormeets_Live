@@ -2,11 +2,42 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
-  FiPlay, FiCheckCircle, FiClock, FiLock, FiArrowRight,
+  FiPlay, FiPause, FiCheckCircle, FiClock, FiLock, FiArrowRight,
   FiYoutube, FiBookOpen, FiAward, FiAlertCircle
 } from 'react-icons/fi';
 import { getTrainingVideos, markVideoWatched, getTrainingStatus } from '../../../../services/trainingService';
 import CheckpointQuiz from '../../components/training/CheckpointQuiz';
+
+// Loaded once and shared across every video on the page — the YouTube IFrame API attaches a
+// single global `window.YT` object regardless of how many players use it.
+let youTubeApiPromise = null;
+const loadYouTubeApi = () => {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (youTubeApiPromise) return youTubeApiPromise;
+  youTubeApiPromise = new Promise((resolve) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === 'function') prevReady();
+      resolve(window.YT);
+    };
+    if (!document.getElementById('youtube-iframe-api')) {
+      const tag = document.createElement('script');
+      tag.id = 'youtube-iframe-api';
+      tag.src = 'https://www.youtube.com/iframe_api';
+      document.body.appendChild(tag);
+    }
+  });
+  return youTubeApiPromise;
+};
+
+const extractYouTubeId = (videoUrl) => {
+  if (!videoUrl) return '';
+  return videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be')
+    ? videoUrl.split(/[?&=/]/).filter((s) => s.length === 11)[0]
+    : videoUrl;
+};
+
+const isYouTubeVideo = (video) => video.videoUrl?.includes('youtube.com') || video.videoUrl?.includes('youtu.be');
 
 const TrainingPage = () => {
   const navigate = useNavigate();
@@ -14,19 +45,29 @@ const TrainingPage = () => {
   const [status, setStatus] = useState(null);
   const [canTakeTest, setCanTakeTest] = useState(false);
   const [zoneNotAssigned, setZoneNotAssigned] = useState(false);
+  const [hasNewVideo, setHasNewVideo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [activeVideo, setActiveVideo] = useState(null);
+  const [isYtPlaying, setIsYtPlaying] = useState(false);
   // Video whose checkpoint quiz is currently being shown (set right after that video is
   // fully watched, if it has one) — sequential: the next video stays locked until this closes.
   const [checkpointVideoId, setCheckpointVideoId] = useState(null);
   const [watchTimers, setWatchTimers] = useState({});
-  const timerRef = useRef({});
+
+  // Furthest position each video has legitimately reached via real playback — the only thing
+  // that ever counts as "watched" progress. Seeking/fast-forwarding past this gets snapped back,
+  // so this can only advance at real-time pace while the video is actually playing.
+  const maxWatchedRef = useRef({});
+  const markedRef = useRef({}); // guards against re-firing handleMarkWatched for the same video
+  const ytPlayersRef = useRef({});
+  const pollIntervalRef = useRef(null);
+  const nativeVideoRef = useRef(null);
 
   useEffect(() => {
     loadData();
     return () => {
-      // Clear all timers on unmount
-      Object.values(timerRef.current).forEach(clearInterval);
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      Object.values(ytPlayersRef.current).forEach((p) => { try { p.destroy(); } catch (e) { /* already gone */ } });
     };
   }, []);
 
@@ -40,6 +81,7 @@ const TrainingPage = () => {
       setVideos(videosRes.data || []);
       setCanTakeTest(!!videosRes.canTakeTest);
       setZoneNotAssigned(!!videosRes.zoneNotAssigned);
+      setHasNewVideo(!!videosRes.hasNewVideo);
       setStatus(statusRes.data);
     } catch (err) {
       toast.error('Failed to load training content');
@@ -48,22 +90,17 @@ const TrainingPage = () => {
     }
   };
 
-  const handleVideoPlay = (video) => {
-    setActiveVideo(video._id);
-    // Start watch timer
-    if (!timerRef.current[video._id]) {
-      let seconds = 0;
-      timerRef.current[video._id] = setInterval(() => {
-        seconds++;
-        setWatchTimers(prev => ({ ...prev, [video._id]: seconds }));
-        // Auto-mark as watched at 80% of duration
-        const threshold = Math.floor(video.durationSeconds * 0.8);
-        if (seconds >= threshold) {
-          clearInterval(timerRef.current[video._id]);
-          delete timerRef.current[video._id];
-          handleMarkWatched(video._id, seconds, true);
-        }
-      }, 1000);
+  const getRequiredSeconds = (video) => (video.minWatchSeconds != null ? video.minWatchSeconds : video.durationSeconds) || 0;
+
+  const stopTracking = (videoId) => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+    const player = ytPlayersRef.current[videoId];
+    if (player) {
+      try { player.destroy(); } catch (e) { /* already gone */ }
+      delete ytPlayersRef.current[videoId];
     }
   };
 
@@ -72,11 +109,12 @@ const TrainingPage = () => {
       const res = await markVideoWatched(videoId, watchedSeconds, fullyWatched);
       if (res.success) {
         setVideos(prev => prev.map(v =>
-          v._id === videoId ? { ...v, isWatched: fullyWatched } : v
+          v._id === videoId ? { ...v, isWatched: !!res.data.fullyWatched } : v
         ));
         setCanTakeTest(!!res.data.canTakeTest);
-        if (fullyWatched) {
+        if (res.data.fullyWatched) {
           toast.success('✅ Video completed!');
+          stopTracking(videoId);
           if (res.data.hasCheckpoint && !res.data.checkpointDone) {
             setCheckpointVideoId(videoId);
           } else {
@@ -94,6 +132,109 @@ const TrainingPage = () => {
     }
   };
 
+  // Polls the real YouTube playhead once a second. Any forward jump bigger than normal playback
+  // drift (buffering etc.) is treated as a seek attempt and snapped straight back — this is what
+  // actually makes fast-forwarding impossible, not just hiding the seek bar.
+  const pollYouTubeProgress = (video) => {
+    const player = ytPlayersRef.current[video._id];
+    if (!player || typeof player.getCurrentTime !== 'function') return;
+    let current;
+    try { current = player.getCurrentTime(); } catch (e) { return; }
+    const prevMax = maxWatchedRef.current[video._id] || 0;
+
+    if (current > prevMax + 2.5) {
+      player.seekTo(prevMax, true);
+    } else if (current > prevMax) {
+      maxWatchedRef.current[video._id] = current;
+    }
+
+    const watched = Math.floor(maxWatchedRef.current[video._id] || 0);
+    setWatchTimers(prev => (prev[video._id] === watched ? prev : { ...prev, [video._id]: watched }));
+
+    const required = getRequiredSeconds(video);
+    if (watched >= required && !markedRef.current[video._id]) {
+      markedRef.current[video._id] = true;
+      handleMarkWatched(video._id, watched, true);
+    }
+  };
+
+  const startYouTubePlayer = async (video) => {
+    await loadYouTubeApi();
+    if (!maxWatchedRef.current[video._id]) maxWatchedRef.current[video._id] = 0;
+    const containerId = `yt-player-${video._id}`;
+    if (!document.getElementById(containerId)) return; // switched away before API resolved
+
+    const player = new window.YT.Player(containerId, {
+      videoId: extractYouTubeId(video.videoUrl),
+      playerVars: {
+        autoplay: 1,
+        controls: 0,
+        disablekb: 1,
+        rel: 0,
+        modestbranding: 1,
+        fs: 0,
+        iv_load_policy: 3,
+        playsinline: 1
+      },
+      events: {
+        onReady: (e) => { try { e.target.playVideo(); } catch (err) { /* ignore */ } },
+        onStateChange: (e) => {
+          setIsYtPlaying(e.data === window.YT.PlayerState.PLAYING);
+        }
+      }
+    });
+    ytPlayersRef.current[video._id] = player;
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    pollIntervalRef.current = setInterval(() => pollYouTubeProgress(video), 1000);
+  };
+
+  const handleVideoToggle = (video) => {
+    if (activeVideo === video._id) {
+      stopTracking(video._id);
+      setActiveVideo(null);
+      return;
+    }
+    if (activeVideo) stopTracking(activeVideo);
+    setActiveVideo(video._id);
+    setIsYtPlaying(false);
+    if (isYouTubeVideo(video)) {
+      // Container div renders on this tick; player attaches on the next.
+      setTimeout(() => startYouTubePlayer(video), 0);
+    }
+  };
+
+  const toggleYtPlayback = (videoId) => {
+    const player = ytPlayersRef.current[videoId];
+    if (!player) return;
+    if (isYtPlaying) player.pauseVideo();
+    else player.playVideo();
+  };
+
+  // Native <video> tag path (non-YouTube uploads). Controls are hidden so there's no scrubber to
+  // drag; onSeeking snaps any programmatic/keyboard seek attempt straight back to the furthest
+  // point actually reached.
+  const handleNativeTimeUpdate = (video, el) => {
+    const prevMax = maxWatchedRef.current[video._id] || 0;
+    if (el.currentTime > prevMax) {
+      maxWatchedRef.current[video._id] = el.currentTime;
+    }
+    const watched = Math.floor(maxWatchedRef.current[video._id] || 0);
+    setWatchTimers(prev => (prev[video._id] === watched ? prev : { ...prev, [video._id]: watched }));
+
+    const required = getRequiredSeconds(video);
+    if (watched >= required && !markedRef.current[video._id]) {
+      markedRef.current[video._id] = true;
+      handleMarkWatched(video._id, watched, true);
+    }
+  };
+
+  const handleNativeSeeking = (video, el) => {
+    const prevMax = maxWatchedRef.current[video._id] || 0;
+    if (el.currentTime > prevMax + 1) {
+      el.currentTime = prevMax;
+    }
+  };
+
   const handleCheckpointComplete = () => {
     setCheckpointVideoId(null);
     setActiveVideo(null);
@@ -103,14 +244,6 @@ const TrainingPage = () => {
   const watchedRequired = videos.filter(v => v.isRequired && v.isWatched).length;
   const totalRequired = videos.filter(v => v.isRequired).length;
   const progress = totalRequired > 0 ? Math.round((watchedRequired / totalRequired) * 100) : 0;
-
-  const getYouTubeEmbedUrl = (videoUrl) => {
-    // Handle both full URLs and video IDs
-    const youtubeId = videoUrl.includes('youtube.com') || videoUrl.includes('youtu.be')
-      ? videoUrl.split(/[?&=/]/).filter(s => s.length === 11)[0]
-      : videoUrl;
-    return `https://www.youtube.com/embed/${youtubeId}?autoplay=1&rel=0`;
-  };
 
   const formatDuration = (seconds) => {
     const m = Math.floor(seconds / 60);
@@ -171,6 +304,15 @@ const TrainingPage = () => {
             </div>
           </div>
 
+          {hasNewVideo && (
+            <div className="mt-4 flex items-center gap-3 bg-amber-500/15 border border-amber-400/30 rounded-xl px-4 py-3">
+              <FiAlertCircle className="text-amber-400 flex-shrink-0" size={20} />
+              <p className="text-amber-100 text-sm">
+                A new training video has been added since you last completed training. Please watch it to stay eligible for bookings.
+              </p>
+            </div>
+          )}
+
           {/* Progress bar */}
           <div className="mt-6 bg-white/10 rounded-2xl p-4 backdrop-blur-sm border border-white/20">
             <div className="flex justify-between items-center mb-2">
@@ -210,7 +352,11 @@ const TrainingPage = () => {
         {/* Videos — vendors go through these in strict sequence; a video stays locked until the
             one before it is fully watched and its checkpoint quiz (if any) submitted. */}
         <div className="space-y-4">
-          {videos.map((video, idx) => (
+          {videos.map((video, idx) => {
+            const required = getRequiredSeconds(video);
+            const watchedSoFar = watchTimers[video._id] || 0;
+            const remaining = Math.max(0, required - watchedSoFar);
+            return (
             <React.Fragment key={video._id}>
               <div
                 className={`bg-white/10 backdrop-blur-sm border rounded-2xl overflow-hidden transition-all duration-300 ${video.locked ? 'border-white/10 opacity-60' : 'border-white/20'}`}
@@ -260,9 +406,9 @@ const TrainingPage = () => {
                           <FiYoutube size={10} />
                           YouTube
                         </span>
-                        {watchTimers[video._id] && !video.isWatched && (
+                        {!video.isWatched && watchTimers[video._id] != null && (
                           <span className="text-yellow-300 text-xs">
-                            Watched: {formatWatchTime(video._id)}
+                            Watched: {formatWatchTime(video._id)} / {formatDuration(required)}
                           </span>
                         )}
                       </div>
@@ -276,7 +422,7 @@ const TrainingPage = () => {
                     </div>
                   ) : (
                     <button
-                      onClick={() => setActiveVideo(activeVideo === video._id ? null : video._id)}
+                      onClick={() => handleVideoToggle(video)}
                       className={`mt-3 w-full py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold transition-all duration-300 ${video.isWatched
                           ? 'bg-green-500/20 border border-green-400/30 text-green-300 hover:bg-green-500/30'
                           : 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:opacity-90 shadow-lg shadow-purple-900/50'
@@ -289,40 +435,59 @@ const TrainingPage = () => {
                       )}
                     </button>
                   )}
+
+                  {/* Video watched but its checkpoint quiz was never submitted (e.g. closed the
+                      popup instead of answering it) — the test stays locked until it's done, and
+                      this is otherwise the only way back to it since the quiz only auto-opens
+                      once, right after the video first finishes. */}
+                  {!video.locked && video.isWatched && video.hasCheckpoint && !video.checkpointDone && (
+                    <button
+                      onClick={() => setCheckpointVideoId(video._id)}
+                      className="mt-2 w-full py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold bg-purple-500/20 border border-purple-400/30 text-purple-200 hover:bg-purple-500/30 transition-colors"
+                    >
+                      Complete Checkpoint Quiz
+                    </button>
+                  )}
                 </div>
 
-                {/* Embedded Video Player */}
+                {/* Embedded Video Player — no seek bar, no skip. Watching is tracked from the
+                    real playhead only; seeking forward gets snapped straight back. */}
                 {!video.locked && activeVideo === video._id && (
                   <div className="border-t border-white/20">
                     <div className="relative" style={{ paddingBottom: '56.25%' }}>
-                      {video.videoUrl?.includes('youtube.com') || video.videoUrl?.includes('youtu.be') ? (
-                        <iframe
-                          src={getYouTubeEmbedUrl(video.videoUrl)}
-                          className="absolute inset-0 w-full h-full"
-                          frameBorder="0"
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          allowFullScreen
-                          title={video.title}
-                          onLoad={() => handleVideoPlay(video)}
-                        />
+                      {isYouTubeVideo(video) ? (
+                        <>
+                          <div id={`yt-player-${video._id}`} className="absolute inset-0 w-full h-full" />
+                          {!video.isWatched && (
+                            <button
+                              onClick={() => toggleYtPlayback(video._id)}
+                              className="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 border border-white/30 flex items-center justify-center text-white transition-colors"
+                              aria-label={isYtPlaying ? 'Pause' : 'Play'}
+                            >
+                              {isYtPlaying ? <FiPause size={18} /> : <FiPlay size={18} />}
+                            </button>
+                          )}
+                        </>
                       ) : (
                         <video
+                          ref={nativeVideoRef}
                           src={video.videoUrl}
-                          controls
+                          autoPlay
+                          playsInline
+                          controlsList="nodownload noplaybackrate"
                           className="absolute inset-0 w-full h-full object-cover"
-                          onPlay={() => handleVideoPlay(video)}
-                          onEnded={() => handleMarkWatched(video._id, video.durationSeconds || 300, true)}
+                          onTimeUpdate={(e) => handleNativeTimeUpdate(video, e.currentTarget)}
+                          onSeeking={(e) => handleNativeSeeking(video, e.currentTarget)}
                         />
                       )}
                     </div>
                     {!video.isWatched && (
-                      <div className="p-3 flex gap-2">
-                        <button
-                          onClick={() => handleMarkWatched(video._id, watchTimers[video._id] || video.durationSeconds || 300, true)}
-                          className="flex-1 py-2 bg-green-500/20 border border-green-400/30 text-green-300 rounded-xl text-sm font-semibold hover:bg-green-500/30 transition-colors"
-                        >
-                          ✅ Mark as Watched
-                        </button>
+                      <div className="px-4 py-3 text-center">
+                        <p className="text-purple-200 text-xs font-medium">
+                          {remaining > 0
+                            ? `Keep watching — ${formatDuration(remaining)} more required`
+                            : 'Finishing up…'}
+                        </p>
                       </div>
                     )}
                   </div>
@@ -334,7 +499,8 @@ const TrainingPage = () => {
                 <CheckpointQuiz videoId={video._id} onComplete={handleCheckpointComplete} />
               )}
             </React.Fragment>
-          ))}
+            );
+          })}
         </div>
 
         {/* Take Test CTA */}

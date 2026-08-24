@@ -8,7 +8,7 @@ import {
 import {
   getTrainingStats, listVideos, createVideo, updateVideo, deleteVideo,
   listQuestions, createQuestion, updateQuestion, deleteQuestion,
-  listAttempts, assignRetraining, freezeVendor, unfreezeVendor
+  listAttempts, assignRetraining, assignRetrainingToZone, freezeVendor, unfreezeVendor
 } from '../../../../services/adminTrainingService';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import { uploadToCloudinary } from '../../../../utils/cloudinaryUpload';
@@ -120,7 +120,7 @@ const VideosTab = () => {
   const [editingVideo, setEditingVideo] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: 0, allZones: true, zoneIds: [] });
+  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: 0, allZones: true, zoneIds: [] });
 
   useEffect(() => { loadVideos(); loadZones(); }, []);
 
@@ -142,7 +142,7 @@ const VideosTab = () => {
 
   const openCreate = () => {
     setEditingVideo(null);
-    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, isRequired: true, order: videos.length, allZones: true, zoneIds: [] });
+    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: videos.length, allZones: true, zoneIds: [] });
     setShowModal(true);
   };
 
@@ -151,7 +151,9 @@ const VideosTab = () => {
     const existingZoneIds = (video.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
     setForm({
       title: video.title, description: video.description, videoUrl: video.videoUrl, videoSource: video.videoSource,
-      durationSeconds: video.durationSeconds, isRequired: video.isRequired, order: video.order,
+      durationSeconds: video.durationSeconds,
+      minWatchMinutes: video.minWatchSeconds != null ? Math.round(video.minWatchSeconds / 60 * 10) / 10 : '',
+      isRequired: video.isRequired, order: video.order,
       allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds
     });
     setShowModal(true);
@@ -187,8 +189,12 @@ const VideosTab = () => {
 
   const handleSave = async () => {
     if (!form.title || !form.videoUrl) return toast.error('Title and Video URL are required');
-    const { allZones, ...rest } = form;
-    const payload = { ...rest, zoneIds: allZones ? [] : (form.zoneIds || []) };
+    const { allZones, minWatchMinutes, ...rest } = form;
+    const minWatchSeconds = minWatchMinutes === '' || minWatchMinutes == null ? null : Math.round(Number(minWatchMinutes) * 60);
+    if (minWatchSeconds != null && minWatchSeconds > (form.durationSeconds || 0)) {
+      return toast.error('Minimum watch time can\'t exceed the video duration');
+    }
+    const payload = { ...rest, minWatchSeconds, zoneIds: allZones ? [] : (form.zoneIds || []) };
     try {
       if (editingVideo) {
         await updateVideo(editingVideo._id, payload);
@@ -239,7 +245,7 @@ const VideosTab = () => {
                   {!video.isActive && <span className="text-xs bg-red-100 text-red-700 font-semibold border border-red-200 rounded-full px-2.5 py-0.5">Inactive</span>}
                 </div>
               </div>
-              <p className="text-gray-500 text-sm mt-1 font-medium">Duration: {Math.floor(video.durationSeconds / 60)}m · Views: {video.totalViews} · Sequence position: {video.order}</p>
+              <p className="text-gray-500 text-sm mt-1 font-medium">Duration: {Math.floor(video.durationSeconds / 60)}m · Min. watch: {video.minWatchSeconds != null ? `${Math.round(video.minWatchSeconds / 60 * 10) / 10}m` : 'Full video'} · Views: {video.totalViews} · Sequence position: {video.order}</p>
               <p className="text-gray-400 text-xs mt-1 truncate max-w-md">{video.videoUrl}</p>
               <span className={`inline-block mt-2 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${video.checkpointQuestionCount > 0 ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>
                 {video.checkpointQuestionCount > 0 ? `${video.checkpointQuestionCount} checkpoint question${video.checkpointQuestionCount === 1 ? '' : 's'}` : 'No checkpoint quiz'}
@@ -365,6 +371,20 @@ const VideosTab = () => {
                   className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-gray-700 text-sm font-bold mb-1.5">Minimum Watch Time (minutes)</label>
+              <p className="text-gray-400 text-xs mb-2">Vendor must actually watch at least this long — seeking/fast-forwarding is blocked, so they can't skip ahead to fake it. Leave blank to require the full video.</p>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={form.minWatchMinutes}
+                onChange={e => setForm(f => ({ ...f, minWatchMinutes: e.target.value }))}
+                placeholder={`Full video (${Math.round((form.durationSeconds || 0) / 60 * 10) / 10} min)`}
+                className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
+              />
             </div>
 
             <div className="flex items-center gap-3 mt-2">
@@ -682,8 +702,15 @@ const AttemptsTab = () => {
   const [loading, setLoading] = useState(true);
   const [freezeModal, setFreezeModal] = useState(null);
   const [freezeReason, setFreezeReason] = useState('');
+  const [zones, setZones] = useState([]);
+  const [zoneRetrainId, setZoneRetrainId] = useState('');
+  const [zoneRetrainReason, setZoneRetrainReason] = useState('');
+  const [zoneRetraining, setZoneRetraining] = useState(false);
 
-  useEffect(() => { loadAttempts(); }, []);
+  useEffect(() => {
+    loadAttempts();
+    zoneService.getAll().then(res => setZones(res.zones || res.data || [])).catch(() => {});
+  }, []);
 
   const loadAttempts = async () => {
     try {
@@ -723,10 +750,60 @@ const AttemptsTab = () => {
     } catch { toast.error('Failed'); }
   };
 
+  const handleZoneRetraining = async () => {
+    if (!zoneRetrainId) return toast.error('Select a zone first');
+    const zoneName = zones.find(z => z._id === zoneRetrainId)?.name || 'this zone';
+    if (!window.confirm(`Reset training for every vendor in ${zoneName}? They'll need to re-watch videos and re-take the test before receiving new bookings.`)) return;
+    try {
+      setZoneRetraining(true);
+      const res = await assignRetrainingToZone(zoneRetrainId, zoneRetrainReason);
+      toast.success(res.message || 'Retraining assigned to zone');
+      setZoneRetrainReason('');
+      loadAttempts();
+    } catch { toast.error('Failed to assign zone retraining'); }
+    finally { setZoneRetraining(false); }
+  };
+
   if (loading) return <div className="text-gray-500 text-center py-12">Loading...</div>;
 
   return (
     <div>
+      <div className="bg-white border border-gray-100 shadow-sm rounded-2xl p-5 mb-6">
+        <h4 className="text-gray-900 font-bold text-base mb-1 flex items-center gap-2">
+          <FiRefreshCw size={16} /> Zone Retraining
+        </h4>
+        <p className="text-gray-500 text-sm mb-4">
+          Push retraining to every vendor in a zone at once — use this after adding a new required training video so everyone who already passed sees it.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <select
+            value={zoneRetrainId}
+            onChange={e => setZoneRetrainId(e.target.value)}
+            className="flex-1 bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
+          >
+            <option value="">Select zone…</option>
+            {zones.map(z => (
+              <option key={z._id} value={z._id}>{z.name}</option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={zoneRetrainReason}
+            onChange={e => setZoneRetrainReason(e.target.value)}
+            placeholder="Reason (optional)"
+            className="flex-1 bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
+          />
+          <button
+            onClick={handleZoneRetraining}
+            disabled={zoneRetraining || !zoneRetrainId}
+            className="px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-transform hover:-translate-y-0.5 shadow-md disabled:opacity-50 disabled:hover:translate-y-0 whitespace-nowrap"
+            style={{ backgroundColor: '#347989' }}
+          >
+            {zoneRetraining ? 'Assigning…' : 'Retrain Zone'}
+          </button>
+        </div>
+      </div>
+
       <div className="space-y-4">
         {attempts.map(attempt => {
           const vendor = attempt.vendorId;

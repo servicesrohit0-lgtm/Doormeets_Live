@@ -20,6 +20,7 @@ const {
   listAttempts,
   getVendorAttempts,
   assignRetraining,
+  assignRetrainingToZone,
   freezeVendor,
   unfreezeVendor,
   getTrainingStats
@@ -49,6 +50,7 @@ router.get('/attempts/:vendorId', getVendorAttempts);
 
 // ── Vendor Training Actions ──
 router.post('/assign/:vendorId', assignRetraining);       // Force retraining
+router.post('/retrain-zone/:zoneId', assignRetrainingToZone); // Force retraining for entire zone
 router.post('/freeze/:vendorId', freezeVendor);           // Freeze vendor
 router.post('/unfreeze/:vendorId', unfreezeVendor);       // Unfreeze vendor
 

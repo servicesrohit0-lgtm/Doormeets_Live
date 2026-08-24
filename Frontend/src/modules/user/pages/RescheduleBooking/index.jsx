@@ -233,7 +233,7 @@ const RescheduleBooking = () => {
                 <p className="text-xs text-secondary-text/75 mt-1">Please select another date above</p>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {getTimeSlots().map((slot, idx) => {
                   const isSelected = selectedTime === slot.value;
                   return (

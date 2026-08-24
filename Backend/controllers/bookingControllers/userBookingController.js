@@ -722,13 +722,13 @@ const createBooking = async (req, res) => {
       (finalAmount + promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount).toFixed(2)
     );
 
-    // Generate unique booking number
-    const bookingNumber = `BK${Date.now()}${Math.random().toString(36).substr(2, 5).toUpperCase()}`;
+    // bookingNumber itself is left unset here — Booking's pre-save hook generates a short,
+    // readable one (e.g. DM-8F42K) automatically.
 
-    // Short, human-readable reference for the same booking (BUG-047) — bookingNumber above stays
-    // the real unique ID, this is just easier to read aloud/type on a support call. Collision odds
-    // on 5 chars from a 32-symbol alphabet (~33M combinations) are already tiny; the retry loop
-    // makes a collision a non-issue rather than a rare failure.
+    // Short, human-readable reference for the same booking (BUG-047), kept alongside the
+    // now-equally-short bookingNumber for older bookings/any code still reading this field.
+    // Collision odds on 5 chars from a 32-symbol alphabet (~33M combinations) are already tiny;
+    // the retry loop makes a collision a non-issue rather than a rare failure.
     const generateShortReference = async () => {
       const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I — easy to read/type aloud
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -904,7 +904,6 @@ const createBooking = async (req, res) => {
     }
 
     const booking = await Booking.create({
-      bookingNumber,
       shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
       userId,
@@ -1002,7 +1001,7 @@ const createBooking = async (req, res) => {
           type: 'debit',
           paymentMethod: 'wallet',
           status: 'completed',
-          description: `Applied ₹${walletAmountUsed} wallet balance (max limit discount) to booking #${bookingNumber}`,
+          description: `Applied ₹${walletAmountUsed} wallet balance (max limit discount) to booking #${booking.bookingNumber}`,
           balanceAfter: user.wallet.balance
         });
       } catch (txnErr) {

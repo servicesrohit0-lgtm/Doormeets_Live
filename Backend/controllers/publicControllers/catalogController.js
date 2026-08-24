@@ -980,8 +980,45 @@ const getPublicServices = async (req, res) => {
     }
 
     if (req.query.search) {
-      const escapedSearch = req.query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      query.title = { $regex: escapedSearch, $options: 'i' };
+      const cleanSearch = req.query.search.trim();
+      const escapedSearch = cleanSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const searchRegex = new RegExp(escapedSearch, 'i');
+
+      // Also check subcategories matching search to include their services
+      let matchedSubCatIds = [];
+      try {
+        const SubCategory = require('../../models/SubCategory');
+        const matchedSubCats = await SubCategory.find({
+          title: searchRegex,
+          status: 'active'
+        }).select('_id').lean();
+        matchedSubCatIds = matchedSubCats.map(s => s._id);
+      } catch (subErr) {
+        console.error('SubCategory search error:', subErr);
+      }
+
+      const searchConditions = [
+        { title: searchRegex },
+        { description: searchRegex },
+        { tags: searchRegex },
+        { searchKeywords: searchRegex },
+        { 'packages.title': searchRegex },
+        { 'packages.description': searchRegex },
+        { 'packages.includedItems.selectedItemTitle': searchRegex },
+        { 'packages.includedItems.serviceGroupTitle': searchRegex },
+        { 'variants.title': searchRegex },
+        { 'variants.category': searchRegex },
+        { 'variants.description': searchRegex },
+        { 'serviceGroups.title': searchRegex },
+        { 'serviceGroups.items.title': searchRegex },
+        { 'serviceGroups.items.description': searchRegex }
+      ];
+
+      if (matchedSubCatIds.length > 0) {
+        searchConditions.push({ subCategoryId: { $in: matchedSubCatIds } });
+      }
+
+      query.$or = searchConditions;
     }
 
     let activeServices = await Service.find(query)

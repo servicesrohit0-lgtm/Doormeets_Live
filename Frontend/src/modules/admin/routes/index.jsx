@@ -34,6 +34,7 @@ const Payments = lazy(() => import('../pages/Payments'));
 const Reports = lazy(() => import('../pages/Reports'));
 const Notifications = lazy(() => import('../pages/Notifications'));
 const AdminSupport = lazy(() => import('../pages/Support/index'));
+const HelpCategories = lazy(() => import('../pages/HelpCategories'));
 const SOSAlerts = lazy(() => import('../pages/SOSAlerts'));
 const OfferBanners = lazy(() => import('../pages/OfferBanners'));
 const Plans = lazy(() => import('../pages/Plans/Plans'));
@@ -111,6 +112,7 @@ const AdminRoutes = () => {
           <Route path="settlements/*" element={<Settlements />} />
           <Route path="settings/*" element={<Settings />} />
           <Route path="support/*" element={<AdminSupport />} />
+          <Route path="help-categories" element={<HelpCategories />} />
           <Route path="sos-alerts" element={<SOSAlerts />} />
           <Route path="offer-banners" element={<OfferBanners />} />
           <Route path="training" element={<Training />} />

@@ -71,13 +71,17 @@ export default function OfflineSchedule() {
     for (const idx of indices) {
       if (rangeStart === null) rangeStart = idx;
       else if (idx !== prev + 1) {
-        ranges.push({ start: bookingSlots[rangeStart].display, end: bookingSlots[prev].displayRange.split(' - ')[1] || bookingSlots[prev].end });
+        const startDisp = bookingSlots[rangeStart]?.startDisplay || bookingSlots[rangeStart]?.display?.split(' - ')[0] || bookingSlots[rangeStart]?.display;
+        const endDisp = bookingSlots[prev]?.endDisplay || bookingSlots[prev]?.displayRange?.split(' - ')[1] || bookingSlots[prev]?.end;
+        ranges.push({ start: startDisp, end: endDisp });
         rangeStart = idx;
       }
       prev = idx;
     }
     if (rangeStart !== null) {
-      ranges.push({ start: bookingSlots[rangeStart].display, end: bookingSlots[prev].displayRange.split(' - ')[1] || bookingSlots[prev].end });
+      const startDisp = bookingSlots[rangeStart]?.startDisplay || bookingSlots[rangeStart]?.display?.split(' - ')[0] || bookingSlots[rangeStart]?.display;
+      const endDisp = bookingSlots[prev]?.endDisplay || bookingSlots[prev]?.displayRange?.split(' - ')[1] || bookingSlots[prev]?.end;
+      ranges.push({ start: startDisp, end: endDisp });
     }
     return ranges;
   }, [selectedSlots, bookingSlots]);
@@ -188,7 +192,7 @@ export default function OfflineSchedule() {
     <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
       <Header title="Schedule Offline" onBack={() => navigate(-1)} showOnlineToggle={false} />
 
-      <div className="px-4 pt-20 space-y-5 max-w-lg mx-auto">
+      <div className="px-4 pt-14 space-y-4 max-w-lg mx-auto">
         {/* Today cannot go offline — contact support */}
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
           <div className="flex items-start gap-3">
@@ -309,7 +313,7 @@ export default function OfflineSchedule() {
                     <p className="text-[10px] text-gray-400 mt-0.5 mb-2">
                       Tap any slots you will NOT be available for — pick as many as you need, they don't have to be next to each other.
                     </p>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {bookingSlots.map((slot) => {
                         const isSelected = selectedSlots.includes(slot.start);
                         return (
@@ -317,7 +321,7 @@ export default function OfflineSchedule() {
                             key={slot.start}
                             type="button"
                             onClick={() => toggleSlot(slot.start)}
-                            className={`py-2.5 rounded-xl text-xs font-bold border transition ${
+                            className={`py-2.5 px-2 rounded-xl text-xs font-semibold border transition text-center flex items-center justify-center ${
                               isSelected
                                 ? 'bg-purple-600 border-purple-600 text-white shadow-sm'
                                 : 'bg-white border-gray-200 text-gray-700 hover:border-purple-300'

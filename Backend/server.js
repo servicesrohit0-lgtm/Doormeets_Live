@@ -343,6 +343,7 @@ app.use('/api/admin/promos', require('./routes/admin-routes/promo.routes'));
 app.use('/api/admin/vouchers', require('./routes/admin-routes/voucher.routes'));
 app.use('/api/admin', require('./routes/admin-routes/deletedAccounts.routes'));
 app.use('/api/admin/notifications', require('./routes/admin-routes/adminNotification.routes'));
+app.use('/api/admin/help-categories', require('./routes/admin-routes/helpCategory.routes'));
 
 // Shop Owner routes
 app.use('/api/shop', require('./routes/shop-routes/shop.routes'));
@@ -382,6 +383,7 @@ app.use('/api/stock', require('./routes/stock.routes'));
 // Public routes (no authentication required)
 app.use('/api/public', require('./routes/public-routes/catalog.routes'));
 app.use('/api/public/promos', require('./routes/public-routes/promo.routes'));
+app.use('/api/public/help-categories', require('./routes/public-routes/helpCategory.routes'));
 app.use('/api/public/vouchers', require('./routes/public-routes/voucher.routes'));
 app.use('/api/public', require('./routes/public-routes/plan.routes'));
 app.use('/api/public', require('./routes/public-routes/config.routes'));

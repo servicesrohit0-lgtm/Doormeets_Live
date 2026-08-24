@@ -32,14 +32,19 @@ const Bookings = () => {
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  // Shown inline in the modal instead of a toast — red toast popups were removed app-wide, so a
+  // failed cancel (e.g. a stale row already cancelled by someone else) needs some other way to
+  // tell the admin it didn't go through instead of the modal just silently sitting there.
+  const [cancelError, setCancelError] = useState('');
 
   const handleCancelBooking = async () => {
     if (!cancelReason.trim()) {
-      toast.error('Please enter a cancellation reason');
+      setCancelError('Please enter a cancellation reason');
       return;
     }
     try {
       setCancelling(true);
+      setCancelError('');
       const res = await adminBookingService.cancelBooking(cancelTarget._id, cancelReason.trim());
       if (res.success) {
         toast.success('Booking cancelled');
@@ -47,10 +52,10 @@ const Bookings = () => {
         setCancelReason('');
         fetchData();
       } else {
-        toast.error(res.message || 'Failed to cancel booking');
+        setCancelError(res.message || 'Failed to cancel booking');
       }
     } catch (err) {
-      toast.error(err.message || 'Failed to cancel booking');
+      setCancelError(err.message || 'Failed to cancel booking');
     } finally {
       setCancelling(false);
     }
@@ -364,6 +369,7 @@ const Bookings = () => {
                                 onClick={() => {
                                   setCancelTarget(booking);
                                   setCancelReason('');
+                                  setCancelError('');
                                   setOpenMenuId(null);
                                 }}
                                 className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors border-t border-gray-100"
@@ -427,9 +433,14 @@ const Bookings = () => {
                 className="w-full border border-gray-200 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-red-500/20 focus:border-red-500 outline-none min-h-[90px]"
               />
             </div>
+            {cancelError && (
+              <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                {cancelError}
+              </p>
+            )}
             <div className="flex justify-end gap-2 text-xs font-semibold pt-1">
               <button
-                onClick={() => { setCancelTarget(null); setCancelReason(''); }}
+                onClick={() => { setCancelTarget(null); setCancelReason(''); setCancelError(''); }}
                 className="px-4 py-2 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors"
                 disabled={cancelling}
               >

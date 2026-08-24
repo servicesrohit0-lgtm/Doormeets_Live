@@ -354,6 +354,18 @@
     "children": []
   },
   {
+    "title": "Help Categories",
+    "route": "/admin/help-categories",
+    "section": "SUPPORT & REVIEWS",
+    "allowedRoles": [
+      "super_admin",
+      "SUPER_ADMIN",
+      "admin",
+      "CITY_ADMIN"
+    ],
+    "children": []
+  },
+  {
     "title": "SOS Alerts",
     "route": "/admin/sos-alerts",
     "section": "SUPPORT & REVIEWS",

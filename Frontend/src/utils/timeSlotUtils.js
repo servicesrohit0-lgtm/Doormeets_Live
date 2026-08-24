@@ -77,20 +77,31 @@ export const generateDynamicSlots = (startTimeStr = '09:00 AM', endTimeStr = '09
   
   for (let current = startMinutes; current <= endMinutes; current += gap) {
     const next = current + gap;
+    const startFormatted = formatMinutesTo12Hour(current);
+    const endFormatted = formatMinutesTo12Hour(next);
+    const rangeFormatted = `${startFormatted} - ${endFormatted}`;
 
     slots.push({
       value: formatMinutesTo24Hour(current),
       end: formatMinutesTo24Hour(next),
-      display: formatMinutesTo12Hour(current),
-      // Optionally provide a full range display
-      displayRange: `${formatMinutesTo12Hour(current)} - ${formatMinutesTo12Hour(next)}`
+      display: rangeFormatted,
+      startDisplay: startFormatted,
+      endDisplay: endFormatted,
+      displayRange: rangeFormatted
     });
   }
 
   // Fallback to defaults if something goes wrong
   if (slots.length === 0) {
     return [
-      { value: '09:00', end: '10:00', display: '9:00 AM', displayRange: '9:00 AM - 10:00 AM' }
+      {
+        value: '09:00',
+        end: '10:00',
+        display: '9:00 AM - 10:00 AM',
+        startDisplay: '9:00 AM',
+        endDisplay: '10:00 AM',
+        displayRange: '9:00 AM - 10:00 AM'
+      }
     ];
   }
 

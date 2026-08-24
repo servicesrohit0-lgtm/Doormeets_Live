@@ -330,7 +330,11 @@ export default function GlobalBookingAlert() {
     }
   };
 
-  if (activeAlertBookings.length === 0 && activeConsultationAlerts.length === 0) return null;
+  // Was missing activeWorkerAlerts/activeRescheduleAlerts — a worker who only had a job-assignment
+  // alert (no vendor booking/consultation alert queued) hit this early return every time, so the
+  // component rendered nothing at all even though the alert sound (SocketContext, independent of
+  // this component) was already playing and activeWorkerAlerts was correctly populated below.
+  if (activeAlertBookings.length === 0 && activeConsultationAlerts.length === 0 && activeWorkerAlerts.length === 0 && activeRescheduleAlerts.length === 0) return null;
 
   return (
     <>

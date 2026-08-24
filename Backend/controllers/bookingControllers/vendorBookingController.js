@@ -2285,7 +2285,11 @@ const completeSelfJob = async (req, res) => {
 
       const visitingCharges = Number(booking.visitingCharges) || 0;
       const instantMarkup = booking.bookingType === 'instant' ? (parseFloat(booking.instantMarkupCharged) || 0) : 0;
-      grandTotal = parseFloat((totalServiceBase + totalPartsBase + totalGST + visitingCharges + instantMarkup).toFixed(2));
+      // Category-wise minimum-cart charge (see STEP 5 below, where the vendor's/admin's share of
+      // it is split into vendorServiceEarning) was being computed into the payout split but never
+      // actually added to what the customer is billed — grandTotal silently dropped it entirely.
+      const minCartCharge = Number(booking.minCartServiceCharge) || 0;
+      grandTotal = parseFloat((totalServiceBase + totalPartsBase + totalGST + visitingCharges + instantMarkup + minCartCharge).toFixed(2));
 
       // ═══════════════════════════════════════════
       // STEP 5: REVENUE SPLIT (internal only)
@@ -2781,39 +2785,28 @@ const collectSelfCash = async (req, res) => {
     const grandTotal = Number(bill.grandTotal) || 0;
     const actualVendorId = isWorkerRole ? booking.vendorId : vendorId;
 
-    // ── Generate Invoices (Dual-Invoice Flow with Safeguards) ──
-    let vendorEarning = 0;
-    let platformFeeAmount = 0;
-    let vendorBaseAmount = 0;
+    // The bill's vendorTotalEarning/companyRevenue were already computed correctly back in
+    // completeSelfJob — the full cascade through vendorPayoutBase, SGST/CGST, level commission,
+    // instant share, and any min-cart service charge. This used to recompute a completely
+    // different, cruder "totalBase * 20%" split here and overwrite the bill with it (then run
+    // THAT through invoiceService's own GST extraction on top), discarding the real numbers and
+    // producing values that didn't even reconcile back to grandTotal (companyRevenue went
+    // negative in practice). Trust the bill as the single source of truth instead.
+    const vendorEarning = parseFloat((Number(bill.vendorTotalEarning) || 0).toFixed(2));
+    const platformFeeAmount = parseFloat((grandTotal - vendorEarning).toFixed(2));
     let transactionGroupId = `TXN-GRP-${booking.bookingNumber || booking._id}`;
 
+    // Invoices are still generated for paperwork, using the bill's real figures — never fed back
+    // into the bill itself.
     try {
       if (!booking.invoiceGenerated && actualVendorId) {
         const { generateVendorInvoice, generatePlatformInvoice } = require('../../services/invoiceService');
-
-        const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-        platformFeeAmount = parseFloat((totalBase * 0.20).toFixed(2));
-        vendorBaseAmount = parseFloat((totalBase - platformFeeAmount).toFixed(2));
-
-        const vendorInv = await generateVendorInvoice(booking._id, actualVendorId, booking.userId, vendorBaseAmount, transactionGroupId);
-        const platformInv = await generatePlatformInvoice(booking._id, actualVendorId, booking.userId, platformFeeAmount, transactionGroupId);
-
-        vendorEarning = vendorInv ? vendorInv.baseAmount : vendorBaseAmount;
-
-        // Mark booking as invoice generated
+        await generateVendorInvoice(booking._id, actualVendorId, booking.userId, vendorEarning, transactionGroupId);
+        await generatePlatformInvoice(booking._id, actualVendorId, booking.userId, platformFeeAmount, transactionGroupId);
         booking.invoiceGenerated = true;
-      } else {
-        const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-        platformFeeAmount = parseFloat((totalBase * 0.20).toFixed(2));
-        vendorBaseAmount = parseFloat((totalBase - platformFeeAmount).toFixed(2));
-        vendorEarning = vendorBaseAmount;
       }
     } catch (invoiceErr) {
       console.error('[INVOICE FLOW ERROR] Invoice generation failed during cash collection but booking completed:', invoiceErr);
-      const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-      platformFeeAmount = parseFloat((totalBase * 0.20).toFixed(2));
-      vendorBaseAmount = parseFloat((totalBase - platformFeeAmount).toFixed(2));
-      vendorEarning = vendorBaseAmount;
     }
 
     // ── Update Booking status ──
@@ -2832,9 +2825,8 @@ const collectSelfCash = async (req, res) => {
     const { processBookingCompletion } = require('../../services/commissionService');
     processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
 
-    // ── Update VendorBill status ──
-    bill.vendorTotalEarning = vendorEarning;
-    bill.companyRevenue = platformFeeAmount;
+    // ── Mark VendorBill paid — vendorTotalEarning/companyRevenue are already correct from
+    // completeSelfJob and are deliberately left untouched here ──
     bill.status = 'paid';
     bill.paidAt = new Date();
     await bill.save();

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { FiX, FiCheckCircle } from 'react-icons/fi';
+import { FiX, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { verifySelfVisit } from '../../services/bookingService';
 import flutterBridge from '../../../../utils/flutterBridge';
 import LocationAccessModal from '../../../../components/common/LocationAccessModal';
@@ -181,20 +181,20 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess, verifyF
             className="absolute inset-0 bg-black/60 backdrop-blur-sm"
           />
 
-          {/* Modal Content */}
+          {/* Modal Content — same structure/language as CashCollectionModal's OTP step, so
+              arrival verification and work-done payment verification feel like one consistent
+              flow instead of two differently-designed screens. */}
           <motion.div
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
             transition={{ type: 'spring', damping: 25 }}
-            className="bg-white w-full max-w-xs sm:max-w-sm rounded-[20px] p-5 shadow-2xl relative z-10"
+            className="bg-white w-full max-w-xs sm:max-w-sm rounded-[20px] overflow-hidden shadow-2xl relative z-10"
           >
             {/* Header */}
-            <div className="flex justify-between items-center mb-3">
+            <div className="px-5 py-3.5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
               <div>
-                <h3 className="text-lg font-bold text-gray-900 leading-tight">
-                  Verify Arrival
-                </h3>
+                <h3 className="text-lg font-bold text-gray-900 leading-tight">Verify OTP</h3>
                 <p className="text-[10px] text-teal-600 font-bold uppercase tracking-wider mt-0.5">
                   Check-in Verification
                 </p>
@@ -208,59 +208,71 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess, verifyF
               </button>
             </div>
 
-            {/* Description */}
-            <div className="mb-4">
-              <p className="text-xs text-gray-500 font-medium leading-snug">
-                {hideOtpInputs
-                  ? 'Admin booking — confirming arrival without customer OTP.'
-                  : <>Please enter the <span className="text-gray-900 font-bold">4-digit code</span> provided by the customer to confirm your arrival.</>}
-              </p>
-            </div>
-
-            {/* OTP Inputs */}
-            <div className="flex justify-between gap-2 mb-5">
+            <div className="p-4 space-y-3">
               {hideOtpInputs ? (
-                <div className="w-full py-6 flex items-center justify-center">
-                  <div className="w-7 h-7 border-2 border-teal-500/30 border-t-teal-600 rounded-full animate-spin" />
+                <div className="py-6 flex flex-col items-center justify-center">
+                  <div className="w-7 h-7 border-2 border-teal-500/30 border-t-teal-600 rounded-full animate-spin mb-3" />
+                  <p className="text-xs text-gray-500 font-medium text-center">Admin booking — confirming arrival without customer OTP.</p>
                 </div>
               ) : (
-                otpInput.map((digit, idx) => (
-                  <input
-                    key={idx}
-                    id={`visit-otp-${idx}`}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={digit}
-                    autoFocus={idx === 0}
-                    disabled={loading}
-                    className={`w-11 h-12 text-center text-xl font-bold rounded-xl transition-all outline-none border-2 disabled:opacity-50
-                      ${digit
-                        ? 'border-teal-500 bg-teal-50 text-teal-900'
-                        : 'border-gray-200 bg-gray-50 text-gray-800 focus:border-teal-400 focus:bg-white focus:shadow-lg focus:shadow-teal-100'
-                      }`}
-                    onChange={(e) => handleOtpChange(idx, e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(idx, e)}
-                  />
-                ))
+                <div className="py-2 text-center">
+                  <div className="w-12 h-12 bg-teal-50 rounded-full flex items-center justify-center mx-auto mb-2 text-teal-600">
+                    <FiClock className="w-6 h-6 animate-pulse" />
+                  </div>
+                  <h4 className="font-bold text-sm text-gray-900 mb-1">Enter Confirmation Code</h4>
+                  <p className="text-[11px] text-gray-500 mb-4 px-2">
+                    Ask customer for the <span className="font-bold text-gray-900">4-digit code</span> sent to their phone to confirm your arrival.
+                  </p>
+
+                  <div className="flex gap-2 justify-center mb-1">
+                    {otpInput.map((digit, idx) => (
+                      <input
+                        key={idx}
+                        id={`visit-otp-${idx}`}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={digit}
+                        autoFocus={idx === 0}
+                        disabled={loading}
+                        className={`w-10 h-12 text-center text-xl font-bold rounded-xl transition-all outline-none border-2 disabled:opacity-50
+                          ${digit
+                            ? 'border-teal-500 bg-teal-50 text-teal-900'
+                            : 'border-gray-300 bg-white text-gray-800 focus:border-teal-500 shadow-xs'
+                          }`}
+                        onChange={(e) => handleOtpChange(idx, e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(idx, e)}
+                      />
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
 
-            {/* Verify Button */}
-            <button
-              onClick={handleVerify}
-              disabled={loading || hideOtpInputs}
-              className="w-full py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold text-sm shadow-md shadow-teal-600/20 transition-all active:scale-[0.98] disabled:opacity-70 disabled:shadow-none flex items-center justify-center gap-1.5"
-            >
-              {loading ? (
-                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  <FiCheckCircle className="w-4 h-4" />
-                  <span>Verify & Start Work</span>
-                </>
-              )}
-            </button>
+            {/* Footer Actions */}
+            <div className="p-4 bg-gray-50/50 border-t border-gray-100">
+              <button
+                onClick={handleVerify}
+                disabled={loading || hideOtpInputs}
+                className="w-full py-2.5 rounded-xl font-bold text-xs text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 hover:brightness-105"
+                style={{
+                  background: 'linear-gradient(135deg, #0d9488, #0f766e)',
+                  boxShadow: '0 4px 12px rgba(13, 148, 136, 0.3)',
+                }}
+              >
+                {loading ? (
+                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <FiCheckCircle className="w-4 h-4" />
+                    <span>Verify & Start Work</span>
+                  </>
+                )}
+              </button>
+              <p className="text-[9px] text-gray-400 text-center italic mt-2">
+                Enter the code provided by the customer to confirm your arrival.
+              </p>
+            </div>
           </motion.div>
 
           <LocationAccessModal

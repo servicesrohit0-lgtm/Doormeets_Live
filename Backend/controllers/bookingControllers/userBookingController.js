@@ -486,24 +486,27 @@ const createBooking = async (req, res) => {
 
     // 3. Standard Pricing (Fallback) if NOT using Plan Benefits
     if (!usePlanBenefits) {
-      if (amount && amount > 0) {
-        // Use amount from frontend logic
-        if (reqBasePrice !== undefined && reqTax !== undefined) {
-          // Use breakdown provided by frontend
-          basePrice = reqBasePrice;
-          discount = reqDiscount || 0;
-          tax = reqTax;
-          visitingCharges = (reqVisitingCharges !== undefined) ? reqVisitingCharges : (visitingCharges || 0);
-          finalAmount = (basePrice - discount + tax + visitingCharges) + pendingPenalty;
-        } else {
-          // Accurate calculation without aggressive rounding to prevent 1-rupee gap
-          if (!visitingCharges) visitingCharges = 0;
-          const totalAfterCharges = amount - visitingCharges;
-          basePrice = parseFloat((totalAfterCharges / 1.18).toFixed(2));
-          tax = parseFloat((totalAfterCharges - basePrice).toFixed(2));
-          discount = reqDiscount || 0;
-          finalAmount = amount - discount + pendingPenalty;
-        }
+      // `amount` here is a COD-specific "advance to pay right now" figure (see amountToPay in
+      // Checkout/index.jsx) — for pay_at_home with no advance configured for the category it is
+      // legitimately 0, which used to fall through this whole branch and silently ignore the
+      // frontend's real basePrice/tax breakdown, landing on the hardcoded-500 service-pricing
+      // fallback below instead of the customer's actual cart total. Whether a real breakdown was
+      // sent must be checked independently of `amount`'s magnitude.
+      if (reqBasePrice !== undefined && reqTax !== undefined) {
+        // Use breakdown provided by frontend
+        basePrice = reqBasePrice;
+        discount = reqDiscount || 0;
+        tax = reqTax;
+        visitingCharges = (reqVisitingCharges !== undefined) ? reqVisitingCharges : (visitingCharges || 0);
+        finalAmount = (basePrice - discount + tax + visitingCharges) + pendingPenalty;
+      } else if (amount && amount > 0) {
+        // Accurate calculation without aggressive rounding to prevent 1-rupee gap
+        if (!visitingCharges) visitingCharges = 0;
+        const totalAfterCharges = amount - visitingCharges;
+        basePrice = parseFloat((totalAfterCharges / 1.18).toFixed(2));
+        tax = parseFloat((totalAfterCharges - basePrice).toFixed(2));
+        discount = reqDiscount || 0;
+        finalAmount = amount - discount + pendingPenalty;
       } else {
         // Fallback to service pricing (if no amount sent)
         if (!visitingCharges) visitingCharges = 0;

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiBriefcase, FiXCircle, FiTrendingUp, FiPlus, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import adminWorkerService from '../../../../services/adminWorkerService';
-import api from '../../../../services/api';
+import { categoryService } from '../../../../services/catalogService';
 
 const AllWorkers = () => {
   const [workers, setWorkers] = useState([]);
@@ -64,11 +64,14 @@ const AllWorkers = () => {
   }, [page, debouncedSearch, statusFilter, typeFilter]);
 
   useEffect(() => {
+    // The admin categories list (used everywhere else in the panel) — NOT the public/user-facing
+    // one, which requires resolving a zone from lat/lng and returns an empty list without it
+    // (this form has no location context at all, so that endpoint always came back empty here).
     const fetchCategories = async () => {
       try {
-        const response = await api.get('/public/categories');
-        if (response.data?.success) {
-          setCategories(response.data.categories || response.data.data || []);
+        const response = await categoryService.getAll({ status: 'active' });
+        if (response.success) {
+          setCategories(response.categories || []);
         }
       } catch (err) {
         console.error('Error fetching categories:', err);
@@ -519,12 +522,13 @@ const AllWorkers = () => {
                   <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Skills / Categories</label>
                   <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto border border-gray-100 rounded-xl p-2 bg-gray-50">
                     {categories.map((cat) => {
-                      const isSelected = newWorker.serviceCategories.includes(cat._id);
+                      const catId = cat._id || cat.id;
+                      const isSelected = newWorker.serviceCategories.includes(catId);
                       return (
                         <button
-                          key={cat._id}
+                          key={catId}
                           type="button"
-                          onClick={() => handleCategoryToggle(cat._id)}
+                          onClick={() => handleCategoryToggle(catId)}
                           className={`p-2 rounded-lg text-left text-xs font-semibold border transition flex items-center justify-between cursor-pointer ${
                             isSelected
                               ? 'bg-green-50 text-green-600 border-green-200'

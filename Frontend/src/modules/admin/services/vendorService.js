@@ -129,6 +129,26 @@ export const getVendorEarnings = async (id, params = {}) => {
   }
 };
 
+/**
+ * Get vendor leaderboard — top vendors by rating or completed jobs, overall or zone-scoped
+ * @param {Object} params - { zoneId, sortBy: 'rating'|'completedJobs', limit }
+ * @returns {Promise<Object>} Leaderboard data
+ */
+export const getVendorLeaderboard = async (params = {}) => {
+  try {
+    const queryParams = new URLSearchParams();
+    if (params.zoneId) queryParams.append('zoneId', params.zoneId);
+    if (params.sortBy) queryParams.append('sortBy', params.sortBy);
+    if (params.limit) queryParams.append('limit', params.limit);
+
+    const response = await api.get(`/admin/vendors/leaderboard?${queryParams.toString()}`);
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching vendor leaderboard:', error);
+    throw error;
+  }
+};
+
 export default {
   getAllVendors,
   getVendorDetails,
@@ -136,6 +156,7 @@ export default {
   rejectVendor,
   suspendVendor,
   getVendorBookings,
-  getVendorEarnings
+  getVendorEarnings,
+  getVendorLeaderboard
 };
 

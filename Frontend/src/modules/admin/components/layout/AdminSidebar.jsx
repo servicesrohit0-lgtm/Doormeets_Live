@@ -51,6 +51,7 @@ const iconMap = {
   "Zone Management": FiLayers,
   "Coverage Heatmap": FiMap,
   Vendors: FiBriefcase,
+  "Vendor Leaderboard": FiStar,
   Labours: FiUser,
   Workers: FiUser,
   Bookings: FiShoppingBag,

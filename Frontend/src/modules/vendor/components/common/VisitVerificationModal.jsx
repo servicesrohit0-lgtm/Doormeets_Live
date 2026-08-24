@@ -112,7 +112,7 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess, verifyF
         toast.success('Visit Verified Successfully!');
         setOtpInput(['', '', '', '']);
         onClose();
-        onSuccess?.();
+        onSuccess?.(response.data);
       } else {
         toast.error(response.message || 'Verification failed');
       }
@@ -150,7 +150,7 @@ const VisitVerificationModal = ({ isOpen, onClose, bookingId, onSuccess, verifyF
         toast.success('Visit Verified Successfully!');
         setOtpInput(['', '', '', '']);
         onClose();
-        onSuccess?.();
+        onSuccess?.(response.data);
       } else {
         toast.error(response.message || 'Verification failed');
       }

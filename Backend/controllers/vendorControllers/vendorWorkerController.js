@@ -53,6 +53,29 @@ const getVendorWorkers = async (req, res) => {
 };
 
 /**
+ * GET /api/vendors/workers/zones
+ * The vendor's own admin-assigned zone(s), for the Add Worker form's zone picker — a
+ * single-zone vendor just gets shown their one zone, a multi-zone vendor picks from these.
+ */
+const getMyZones = async (req, res) => {
+  try {
+    const vendorId = req.user.id;
+    const vendor = await Vendor.findById(vendorId).select('zoneId zoneIds').populate('zoneIds', 'name').populate('zoneId', 'name').lean();
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+    const zones = (Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0)
+      ? vendor.zoneIds.filter(Boolean).map(z => ({ id: z._id, name: z.name }))
+      : (vendor.zoneId ? [{ id: vendor.zoneId._id, name: vendor.zoneId.name }] : []);
+
+    res.status(200).json({ success: true, zones });
+  } catch (error) {
+    console.error('Get vendor zones error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch zones' });
+  }
+};
+
+/**
  * Add worker
  */
 const addWorker = async (req, res) => {
@@ -73,14 +96,58 @@ const addWorker = async (req, res) => {
       phone,
       aadhar,
       serviceCategories,
-      address
+      address,
+      zoneId: requestedZoneId
     } = req.body;
+
+    // Resolve which of the vendor's OWN assigned zones this worker goes into. A multi-zone
+    // vendor can pick one explicitly from the Add Worker form; a single-zone vendor has nothing
+    // to pick (the form just shows their one zone), and requestedZoneId is absent — falls back
+    // to auto-inheriting the vendor's own zone(s) exactly as before. A requested zone that isn't
+    // actually one of the vendor's own assigned zones is ignored rather than trusted blindly.
+    const resolveWorkerZoneId = (owningVendor) => {
+      const assignedZones = (Array.isArray(owningVendor?.zoneIds) && owningVendor.zoneIds.length > 0)
+        ? owningVendor.zoneIds
+        : (owningVendor?.zoneId ? [owningVendor.zoneId] : []);
+      if (requestedZoneId && assignedZones.some(z => String(z) === String(requestedZoneId))) {
+        return requestedZoneId;
+      }
+      return assignedZones[0] || null;
+    };
 
     // Upload Aadhar document to Cloudinary if it's a base64 string
     let aadharUrl = aadhar && aadhar.document ? aadhar.document : null;
     if (aadharUrl && aadharUrl.startsWith('data:')) {
       const uploadRes = await cloudinaryService.uploadFile(aadharUrl, { folder: 'workers/documents' });
       if (uploadRes.success) aadharUrl = uploadRes.url;
+    }
+
+    // Resolve category titles (the form sends titles, not ids) or raw ids to actual ObjectIds —
+    // shared by both the relink and create paths below, since serviceCategories is never already
+    // in the shape the schema expects (an array of ObjectId).
+    const resolveServiceCategoryIds = async (categories) => {
+      if (!categories || categories.length === 0) return [];
+      const Category = require('../../models/Category');
+      const validObjectIds = categories.filter(id => /^[0-9a-fA-F]{24}$/.test(id));
+      const foundCategories = await Category.find({
+        $or: [
+          { title: { $in: categories } },
+          { _id: { $in: validObjectIds } }
+        ]
+      });
+      return foundCategories.map(c => c._id);
+    };
+
+    // Phone numbers must be unique across Vendor and Worker together — login (verifyLogin/
+    // sendOTP) resolves a phone to exactly one account, and a Vendor match there always takes
+    // priority unless it's a permanently-abandoned pending signup. Catching the collision here,
+    // at creation time, is what actually prevents a worker from ending up unable to log in.
+    const existingVendorWithPhone = await Vendor.findOne({ phone, isDeleted: { $ne: true } }).select('_id');
+    if (existingVendorWithPhone) {
+      return res.status(400).json({
+        success: false,
+        message: 'This phone number is already registered as a vendor account. Use a different number for this worker.'
+      });
     }
 
     // Check if worker already exists
@@ -91,7 +158,7 @@ const addWorker = async (req, res) => {
       if (!worker.vendorId) {
         const owningVendorForRelink = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
         worker.vendorId = vendorId;
-        worker.zoneId = owningVendorForRelink?.zoneId || (owningVendorForRelink?.zoneIds && owningVendorForRelink.zoneIds[0]) || null;
+        worker.zoneId = resolveWorkerZoneId(owningVendorForRelink);
         worker.name = name;
         worker.email = email;
         if (aadhar) {
@@ -100,7 +167,9 @@ const addWorker = async (req, res) => {
             document: aadharUrl
           };
         }
-        if (serviceCategories) worker.serviceCategories = serviceCategories;
+        // Was assigning the raw title/id strings straight onto an ObjectId-array field —
+        // Mongoose's cast on save threw a 500 for every relink that included categories.
+        if (serviceCategories) worker.serviceCategories = await resolveServiceCategoryIds(serviceCategories);
         if (address) worker.address = address;
         worker.status = WORKER_STATUS.ACTIVE;
 
@@ -119,23 +188,12 @@ const addWorker = async (req, res) => {
       });
     }
 
-    // Resolve category titles to ObjectIds
-    let serviceCategoryIds = [];
-    if (serviceCategories && serviceCategories.length > 0) {
-      const Category = require('../../models/Category');
-      const validObjectIds = serviceCategories.filter(id => /^[0-9a-fA-F]{24}$/.test(id));
-      const foundCategories = await Category.find({
-        $or: [
-          { title: { $in: serviceCategories } },
-          { _id: { $in: validObjectIds } }
-        ]
-      });
-      serviceCategoryIds = foundCategories.map(c => c._id);
-    }
+    const serviceCategoryIds = await resolveServiceCategoryIds(serviceCategories);
 
-    // Inherit the owning vendor's zone so this worker is correctly zone-scoped for admins.
+    // Inherit the owning vendor's zone (or the one explicitly picked, for a multi-zone vendor)
+    // so this worker is correctly zone-scoped for admins.
     const owningVendor = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
-    const workerZoneId = owningVendor?.zoneId || (owningVendor?.zoneIds && owningVendor.zoneIds[0]) || null;
+    const workerZoneId = resolveWorkerZoneId(owningVendor);
 
     // Create worker
     worker = await Worker.create({
@@ -486,6 +544,7 @@ module.exports = {
   linkWorker,
   updateWorker,
   removeWorker,
-  getWorkerPerformance
+  getWorkerPerformance,
+  getMyZones
 };
 

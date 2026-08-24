@@ -19,7 +19,8 @@ import IncentivesPage from './IncentivesPage';
 import VendorsZone from '../VendorsZone';
 import ManualAssignment from './ManualAssignment';
 import PoliceVerification from './PoliceVerification';
-import { FiShield } from 'react-icons/fi';
+import Leaderboard from './Leaderboard';
+import { FiShield, FiAward } from 'react-icons/fi';
 
 const Vendors = () => {
   const location = useLocation();
@@ -30,6 +31,7 @@ const Vendors = () => {
     { name: 'Vendor Bookings', path: '/admin/vendors/bookings', icon: FiBriefcase },
     { name: 'Vendor Analytics', path: '/admin/vendors/analytics', icon: FiActivity },
     { name: 'Police Verification', path: '/admin/vendors/police-verification', icon: FiShield },
+    { name: 'Leaderboard', path: '/admin/vendors/leaderboard', icon: FiAward },
   ];
 
   const getPageTitle = () => {
@@ -76,6 +78,7 @@ const Vendors = () => {
           <Route path="analytics" element={<VendorAnalytics />} />
           <Route path="incentives" element={<IncentivesPage />} />
           <Route path="police-verification" element={<PoliceVerification />} />
+          <Route path="leaderboard" element={<Leaderboard />} />
         </Routes>
       </motion.div>
     </div>

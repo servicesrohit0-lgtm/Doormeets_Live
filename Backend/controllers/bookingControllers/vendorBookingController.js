@@ -2056,12 +2056,15 @@ const verifySelfVisit = async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`user_${booking.userId}`).emit('booking_updated', {
+      const visitedPayload = {
         bookingId: booking._id,
         status: BOOKING_STATUS.VISITED,
         message: 'Visit verified successful'
-      });
-      // Socket notification removed - createNotification already handles this
+      };
+      io.to(`user_${booking.userId}`).emit('booking_updated', visitedPayload);
+      // Also to the vendor's own room — covers a second open tab/device; the primary page
+      // itself is updated optimistically from this endpoint's HTTP response, not this event.
+      io.to(`vendor_${vendorId}`).emit('booking_updated', visitedPayload);
     }
 
     res.status(200).json({ success: true, message: 'Visit verified', data: booking });
@@ -2145,14 +2148,20 @@ const completeSelfJob = async (req, res) => {
 
           const io = req.app.get('io');
           if (io) {
-            io.to(`user_${booking.userId}`).emit('booking_updated', {
+            const updatePayload = {
               bookingId: booking._id,
               status: result.booking.status,
               visitNumber: currentVisit.visitNumber,
               amountDue: result.amountDue,
               visitSummary: result.visitSummary,
               ...(otpIssued ? { customerConfirmationOTP: otpIssued, paymentOtp: otpIssued } : {})
-            });
+            };
+            io.to(`user_${booking.userId}`).emit('booking_updated', updatePayload);
+            // Also to the completing vendor's own room — this is what ActiveJobs' cache-
+            // invalidation listener (SocketContext → 'vendorJobsUpdated') is waiting on to drop
+            // the job out of the list instead of leaving the stale cached entry visible until
+            // the next unrelated refresh happens to occur.
+            io.to(`vendor_${vendorId}`).emit('booking_updated', updatePayload);
           }
 
           return res.status(200).json({
@@ -2694,7 +2703,7 @@ const completeSelfJob = async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      io.to(`user_${booking.userId}`).emit('booking_updated', {
+      const finalUpdatePayload = {
         bookingId: booking._id,
         status: booking.status,
         finalAmount: grandTotal,
@@ -2702,7 +2711,11 @@ const completeSelfJob = async (req, res) => {
         // poll happened to land — these let the socket merge in SocketContext.jsx show it the
         // instant Work Done actually generates the code.
         ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
-      });
+      };
+      io.to(`user_${booking.userId}`).emit('booking_updated', finalUpdatePayload);
+      // Also to the completing vendor's own room so ActiveJobs' cache-invalidation listener
+      // drops this job out of the list immediately instead of waiting for an unrelated refresh.
+      io.to(`vendor_${vendorId}`).emit('booking_updated', finalUpdatePayload);
     }
 
     // Response: bill totals only, NO vendor earnings exposed

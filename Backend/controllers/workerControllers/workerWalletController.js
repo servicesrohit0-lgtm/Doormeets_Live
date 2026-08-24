@@ -48,7 +48,8 @@ const getTransactions = async (req, res) => {
     const transactions = await Transaction.find(query)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(parseInt(limit))
+      .populate('bookingId', 'bookingNumber serviceName paymentMethod');
 
     const total = await Transaction.countDocuments(query);
 

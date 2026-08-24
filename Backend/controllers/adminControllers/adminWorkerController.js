@@ -117,6 +117,15 @@ const createWorker = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This phone number is already registered' });
     }
 
+    // Same phone can't also belong to a Vendor — login always resolves a phone to one account
+    // (Vendor takes priority unless it's an abandoned pending signup), so a worker sharing a
+    // phone with any vendor record would be unable to log in as a worker.
+    const Vendor = require('../../models/Vendor');
+    const existingVendor = await Vendor.findOne({ phone, isDeleted: { $ne: true } }).select('_id');
+    if (existingVendor) {
+      return res.status(400).json({ success: false, message: 'This phone number is already registered as a vendor account.' });
+    }
+
     // Prepare worker data
     const workerData = {
       name,

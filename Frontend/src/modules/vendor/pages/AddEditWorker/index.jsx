@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FiSave, FiX, FiLink, FiUserPlus, FiSearch, FiChevronDown, FiCamera, FiUpload, FiMapPin } from 'react-icons/fi';
-import AddressSelectionModal from '../../../user/pages/Checkout/components/AddressSelectionModal';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
-import { createWorker, updateWorker, getWorkerById, linkWorker } from '../../services/workerService';
+import { createWorker, updateWorker, getWorkerById, linkWorker, getMyZones } from '../../services/workerService';
 import { vendorCategoryService } from '../../services/vendorCategoryService';
 import { toast } from 'react-hot-toast';
 import { z } from "zod";
@@ -38,6 +37,7 @@ const AddEditWorker = () => {
   const [categories, setCategories] = useState([]);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [isServicesOpen, setIsServicesOpen] = useState(false);
+  const [zones, setZones] = useState([]);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -48,6 +48,7 @@ const AddEditWorker = () => {
       document: '' // Base64 string ideally
     },
     serviceCategories: [],
+    zoneId: '',
     address: {
       addressLine1: '',
       city: '',
@@ -63,7 +64,6 @@ const AddEditWorker = () => {
   const [aadharFrontFile, setAadharFrontFile] = useState(null);
   const [aadharBackFile, setAadharBackFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
   const [linkPhone, setLinkPhone] = useState('');
 
@@ -93,6 +93,18 @@ const AddEditWorker = () => {
         if (catRes.success) {
           console.log('Loaded Categories:', catRes.categories || []);
           setCategories(catRes.categories || []);
+        }
+
+        if (!isEdit) {
+          const zoneRes = await getMyZones();
+          if (zoneRes.success) {
+            const fetchedZones = zoneRes.zones || [];
+            setZones(fetchedZones);
+            // Only one zone assigned — nothing to pick, just default it in silently.
+            if (fetchedZones.length === 1) {
+              setFormData(prev => ({ ...prev, zoneId: fetchedZones[0].id }));
+            }
+          }
         }
 
         if (isEdit) {
@@ -158,8 +170,13 @@ const AddEditWorker = () => {
       }
     }
     baseUrl = baseUrl.replace(/\/api$/, '');
+    // /api/image/upload requires auth now (used to be open) — this was a raw fetch() with no
+    // Authorization header at all, so every upload here 401'd regardless of what else was filled
+    // in on the form.
+    const token = sessionStorage.getItem('vendorAccessToken') || localStorage.getItem('vendorAccessToken');
     const response = await fetch(`${baseUrl}/api/image/upload`, {
       method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: formData,
     });
 
@@ -248,36 +265,6 @@ const AddEditWorker = () => {
         serviceCategories
       };
     });
-  };
-
-  const handleAddressSave = (houseNumber, location) => {
-    let city = '';
-    let state = '';
-    let pincode = '';
-    let addressLine2 = '';
-
-    if (location.components) {
-      location.components.forEach(comp => {
-        if (comp.types.includes('locality')) city = comp.long_name;
-        if (comp.types.includes('administrative_area_level_1')) state = comp.long_name;
-        if (comp.types.includes('postal_code')) pincode = comp.long_name;
-        if (comp.types.includes('sublocality')) addressLine2 = comp.long_name;
-      });
-    }
-
-    setFormData(prev => ({
-      ...prev,
-      address: {
-        ...prev.address,
-        addressLine1: houseNumber,
-        addressLine2: addressLine2,
-        city: city,
-        state: state,
-        pincode: pincode,
-        fullAddress: location.address
-      }
-    }));
-    setIsAddressModalOpen(false);
   };
 
   // toggleSkill removed
@@ -519,27 +506,6 @@ const AddEditWorker = () => {
               </div>
             </div>
 
-            {/* Address Info */}
-            <div className="bg-white rounded-md p-3.5 shadow-2xs border border-gray-100 space-y-3">
-              <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wide">Address</h4>
-
-              <div className="p-2.5 bg-gray-50 rounded-md border border-gray-100">
-                <p className="text-xs font-medium text-gray-700">
-                  {formData.address?.fullAddress ||
-                    (formData.address?.addressLine1 ? `${formData.address.addressLine1}, ${formData.address.city}` : 'No address set')
-                  }
-                </p>
-              </div>
-
-              <button
-                onClick={() => setIsAddressModalOpen(true)}
-                className="w-full py-2 bg-blue-50 text-blue-600 rounded-md font-bold text-xs border border-blue-100 hover:bg-blue-100 transition-colors flex items-center justify-center gap-1.5"
-              >
-                <FiMapPin className="w-3.5 h-3.5" />
-                Select Address on Map
-              </button>
-            </div>
-
             {/* Work Profile */}
             <div className="bg-white rounded-md p-3.5 shadow-2xs border border-gray-100 space-y-2">
               <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Work Profile</h4>
@@ -615,6 +581,32 @@ const AddEditWorker = () => {
                 )}
                 {errors.serviceCategories && <p className="text-red-500 text-[10px] mt-1">Required</p>}
               </div>
+
+              {/* Zone — only shown when creating. Vendors assigned to just one zone by admin
+                  never see a picker, only a read-only line naming it; a multi-zone vendor picks
+                  which one this worker actually belongs to. */}
+              {!isEdit && zones.length > 0 && (
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 mb-1 block uppercase tracking-wide">Zone</label>
+                  {zones.length === 1 ? (
+                    <div className="w-full px-3.5 py-2 bg-gray-50 rounded-md border border-gray-100 flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                      <FiMapPin className="w-3.5 h-3.5 text-gray-400" />
+                      {zones[0].name}
+                    </div>
+                  ) : (
+                    <select
+                      value={formData.zoneId}
+                      onChange={(e) => handleInputChange('zoneId', e.target.value)}
+                      className="w-full px-3.5 py-2 bg-gray-50 rounded-md border border-gray-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-700"
+                    >
+                      <option value="">Select zone…</option>
+                      {zones.map(z => (
+                        <option key={z.id} value={z.id}>{z.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
 
             </div>
 
@@ -741,15 +733,6 @@ const AddEditWorker = () => {
             </button>
           </div>
       </main >
-
-      <AddressSelectionModal
-        isOpen={isAddressModalOpen}
-        onClose={() => setIsAddressModalOpen(false)}
-        address={formData.address?.fullAddress || ''}
-        houseNumber={formData.address?.addressLine1 || ''}
-        onHouseNumberChange={(val) => handleInputChange('address.addressLine1', val)}
-        onSave={handleAddressSave}
-      />
 
       <BottomNav />
     </div >

@@ -39,6 +39,11 @@ const sendOTP = async (req, res) => {
     if (!actor && workerActor) {
       resolvedActor = workerActor;
       isWorker = true;
+    } else if (actor && actor.approvalStatus === VENDOR_STATUS.PENDING && workerActor && workerActor.vendorId) {
+      // Same tie-break as verifyLogin below — an abandoned pending vendor signup shouldn't
+      // permanently block a real, actively-linked worker account on the same phone.
+      resolvedActor = workerActor;
+      isWorker = true;
     }
 
     // User requested: If not registered, do not send OTP, tell them to register first.
@@ -135,7 +140,15 @@ const verifyLogin = async (req, res) => {
     ]);
     console.timeEnd('verifyLogin-db');
 
-    if (vendor) {
+    // A phone can end up matching BOTH collections — e.g. someone started a vendor signup and
+    // abandoned it (approvalStatus stays 'pending' forever), then that same number was later
+    // added as a worker under a different vendor. Vendor otherwise always wins below; that's
+    // correct once a vendor is actually approved/rejected/suspended (a real, resolved identity),
+    // but a permanently-pending, never-touched vendor application shouldn't block the worker
+    // account that's actually in active use on this number.
+    const treatAsWorker = vendor && vendor.approvalStatus === VENDOR_STATUS.PENDING && workerDoc && workerDoc.vendorId;
+
+    if (vendor && !treatAsWorker) {
       // EXISTING VENDOR
 
       // Lazily expire the subscription right here so a vendor who logs in fresh after their

@@ -71,6 +71,11 @@ export const assignRetraining = async (vendorId, reason = '') => {
   return data;
 };
 
+export const assignRetrainingToZone = async (zoneId, reason = '') => {
+  const { data } = await api.post(`${BASE}/retrain-zone/${zoneId}`, { reason });
+  return data;
+};
+
 export const freezeVendor = async (vendorId, reason) => {
   const { data } = await api.post(`${BASE}/freeze/${vendorId}`, { reason });
   return data;

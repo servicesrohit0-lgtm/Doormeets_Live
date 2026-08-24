@@ -881,6 +881,22 @@ const Checkout = () => {
           setShowVendorModal(false);
           toast.success('Request sent to Admin for manual assignment!', { icon: '🛡️' });
           navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
+        } else if (
+          (data.status === 'accepted' || data.status === 'assigned' || data.status === 'confirmed') &&
+          currentStep === 'waiting'
+        ) {
+          // Redundant with the dedicated 'booking_accepted' event, but that event isn't emitted
+          // on every acceptance path (e.g. a vendor with no workers self-assigning) — this is the
+          // same real-time signal riding on the 'booking_updated' event that IS emitted there, so
+          // the searching modal clears the instant the booking is actually assigned instead of
+          // depending only on the 2s poll fallback below.
+          setCurrentStep('accepted');
+          setSearchingVendors(false);
+          toast.success('A professional accepted your booking!');
+          setTimeout(() => {
+            setShowVendorModal(false);
+            navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
+          }, 1500);
         }
       } else if (isBackgroundBooking(data.bookingId)) {
         updateGroupBookingStatus(data.bookingId, data.status);
@@ -907,8 +923,13 @@ const Checkout = () => {
               clearInterval(pollInterval);
               toast.success('Request sent to Admin for manual assignment!', { icon: '🛡️' });
               navigate(`/user/booking/${bookingRequest._id}`, { replace: true });
-            } else if (status === 'accepted' || status === 'assigned') {
-              // Also handle success via polling as fallback
+            } else if (status === 'accepted' || status === 'assigned' || status === 'confirmed') {
+              // Also handle success via polling as fallback. 'confirmed' is what an INSTANT
+              // booking's status actually becomes (not 'accepted') once a vendor takes it — this
+              // check used to miss that case entirely, so if the socket event for it ever failed
+              // to arrive (a real race: this page opens its own separate socket connection, and
+              // the accept can complete server-side before that handshake finishes), the poll
+              // fallback could never catch up either and "Waiting for Expert" stuck forever.
               console.log('[Checkout] Polling detected success status:', status);
               const vendor = response.data.vendorId;
               if (vendor) {

@@ -18,15 +18,18 @@ const workerSchema = new mongoose.Schema({
     unique: true,
     trim: true
   },
+  // Not required — a vendor adding their own worker collects this upfront, but admin's quick-add
+  // form (name + phone + categories only) doesn't, and can be filled in later. Nothing else in
+  // the app gates on this being present.
   aadhar: {
     number: {
       type: String,
-      required: true,
-      trim: true
+      trim: true,
+      default: null
     },
     document: {
       type: String, // URL to stored doc
-      required: true
+      default: null
     }
   },
   vendorId: {

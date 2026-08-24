@@ -194,12 +194,20 @@ const getTrainingVideos = async (req, res) => {
       return state && state.isWatched && (!state.hasCheckpoint || state.checkpointDone);
     });
 
+    // Vendor already passed the final test before, but a new required video was added to their
+    // zone since then (e.g. admin adds a second Indore video) — canTakeTest naturally goes false
+    // again since the new video is unwatched, but training.status is still 'completed' from the
+    // earlier pass. Surface that distinction explicitly so the UI can show "please watch the new
+    // training video" instead of silently re-locking the test with no explanation.
+    const hasNewVideo = req.user?.training?.status === 'completed' && !canTakeTest;
+
     res.status(200).json({
       success: true,
       data: videosWithProgress,
       totalRequired: requiredVideos.length,
       totalWatched: requiredVideos.filter(v => byId.get(v._id.toString())?.isWatched).length,
-      canTakeTest
+      canTakeTest,
+      hasNewVideo
     });
   } catch (error) {
     console.error('[Training] getTrainingVideos error:', error);
@@ -214,7 +222,7 @@ const getTrainingVideos = async (req, res) => {
  */
 const markVideoWatched = async (req, res) => {
   try {
-    const { videoId, watchedSeconds = 0, fullyWatched = false } = req.body;
+    const { videoId, watchedSeconds: rawWatchedSeconds = 0 } = req.body;
 
     if (!videoId) {
       return res.status(400).json({ success: false, message: 'videoId is required' });
@@ -255,11 +263,17 @@ const markVideoWatched = async (req, res) => {
       completedAt: null // not yet submitted
     });
 
+    // Never trust the client's own "fullyWatched" claim — the frontend already blocks
+    // seeking/fast-forwarding and only reports real playback-driven watchedSeconds, but this is
+    // what actually enforces the requirement server-side. Cap watchedSeconds at the video's own
+    // duration so a spoofed request can't claim more than the video actually contains.
+    const watchedSeconds = Math.max(0, Math.min(Number(rawWatchedSeconds) || 0, video.durationSeconds || Number(rawWatchedSeconds) || 0));
+    const requiredSeconds = video.minWatchSeconds != null ? video.minWatchSeconds : video.durationSeconds;
     const watchEntry = {
       videoId,
       watchedAt: new Date(),
       watchedSeconds,
-      fullyWatched: fullyWatched || watchedSeconds >= video.durationSeconds * 0.8 // 80% watched = fully watched
+      fullyWatched: watchedSeconds >= requiredSeconds
     };
 
     if (progressAttempt) {
@@ -758,6 +772,21 @@ const submitTest = async (req, res) => {
   }
 };
 
+/**
+ * Lightweight version of getTrainingVideos's hasNewVideo check, for reuse outside this
+ * controller (dashboard stats tile) without pulling in the full sequence/lock computation.
+ * Vendor already completed training, but at least one currently-required, zone-visible video
+ * still isn't marked watched in their state — i.e. it was added after they finished.
+ */
+const hasNewRequiredVideo = async (vendor) => {
+  if (vendor?.training?.status !== 'completed') return false;
+  const zoneMatch = buildVendorZoneMatch(vendor);
+  const requiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...zoneMatch }).select('_id');
+  if (requiredVideos.length === 0) return false;
+  const { byId } = await computeVideoSequenceState(vendor._id || vendor.id, zoneMatch);
+  return requiredVideos.some(v => !byId.get(v._id.toString())?.isWatched);
+};
+
 module.exports = {
   getTrainingStatus,
   getTrainingVideos,
@@ -765,5 +794,6 @@ module.exports = {
   getCheckpointQuestions,
   submitCheckpoint,
   getTestQuestions,
-  submitTest
+  submitTest,
+  hasNewRequiredVideo
 };

@@ -81,7 +81,8 @@ const Dashboard = memo(() => {
     commissionRate: 15,
     isSubscriptionActive: false,
     subscriptionEndDate: null,
-    trainingStatus: 'not_started'
+    trainingStatus: 'not_started',
+    hasNewTrainingVideo: false
   });
   const [isOnline, setIsOnline] = useState(false);
   const [isToggling, setIsToggling] = useState(false);
@@ -284,7 +285,8 @@ const Dashboard = memo(() => {
       commissionRate: apiStats.commissionRate || 15,
       isSubscriptionActive: !!apiStats.isSubscriptionActive,
       subscriptionEndDate: apiStats.subscriptionEndDate || null,
-      trainingStatus: apiStats.trainingStatus || 'not_started'
+      trainingStatus: apiStats.trainingStatus || 'not_started',
+      hasNewTrainingVideo: !!apiStats.hasNewTrainingVideo
     });
 
     // Set online status from API

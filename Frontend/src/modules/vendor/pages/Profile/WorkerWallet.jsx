@@ -1,12 +1,30 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiDollarSign, FiArrowUp, FiArrowDown, FiArrowRight, FiClock, FiCheckCircle, FiAlertCircle, FiSend, FiAward, FiX } from 'react-icons/fi';
+import {
+  FiDollarSign, FiArrowUp, FiArrowDown, FiClock, FiCheckCircle, FiXCircle,
+  FiSend, FiX, FiChevronDown, FiChevronUp, FiBriefcase, FiTrendingUp, FiInbox
+} from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
-import LogoLoader from '../../../../components/common/LogoLoader';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
+
+const TXN_META = {
+  earnings_credit: { icon: FiArrowUp, color: '#16A34A', bg: '#DCFCE7', label: 'Job Earning', sign: '+' },
+  worker_payment: { icon: FiArrowUp, color: '#16A34A', bg: '#DCFCE7', label: 'Payment Credited', sign: '+' },
+  withdrawal: { icon: FiArrowDown, color: '#7C3AED', bg: '#EDE9FE', label: 'Withdrawal Payout', sign: '-' },
+  default: { icon: FiDollarSign, color: '#64748B', bg: '#F1F5F9', label: 'Transaction', sign: '' }
+};
+
+const getTxnMeta = (txn) => TXN_META[txn.type] || TXN_META.default;
+
+const STATUS_META = {
+  approved: { color: '#16A34A', bg: '#F0FDF4', border: '#BBF7D0', icon: FiCheckCircle },
+  completed: { color: '#16A34A', bg: '#F0FDF4', border: '#BBF7D0', icon: FiCheckCircle },
+  rejected: { color: '#DC2626', bg: '#FEF2F2', border: '#FECACA', icon: FiXCircle },
+  pending: { color: '#D97706', bg: '#FFFBEB', border: '#FDE68A', icon: FiClock }
+};
 
 const WorkerWallet = () => {
   const navigate = useNavigate();
@@ -18,6 +36,7 @@ const WorkerWallet = () => {
   });
   const [transactions, setTransactions] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
+  const [expandedTxn, setExpandedTxn] = useState(null);
   const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [upiId, setUpiId] = useState('');
@@ -123,8 +142,26 @@ const WorkerWallet = () => {
     });
   };
 
+  // Lifetime earned = whatever's currently sitting in the wallet plus whatever's already been
+  // paid out — a simple, always-consistent derivation instead of tracking a third counter.
+  const totalEarned = (Number(wallet.balance) || 0) + (Number(wallet.totalWithdrawn) || 0);
+  const pendingWithdrawals = withdrawals.filter(w => w.status === 'pending');
+
   if (loading) {
-    return <LogoLoader />;
+    return (
+      <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
+        <Header title="My Wallet" />
+        <main className="px-4 py-6 space-y-5 animate-pulse">
+          <div className="rounded-[1.75rem] h-44 bg-white/40" />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="h-16 bg-white/60 rounded-2xl" />
+            <div className="h-16 bg-white/60 rounded-2xl" />
+          </div>
+          <div className="h-4 w-32 bg-white/60 rounded" />
+          {[1, 2, 3].map(i => <div key={i} className="h-16 bg-white/60 rounded-2xl" />)}
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -132,95 +169,178 @@ const WorkerWallet = () => {
       <Header title="My Wallet" />
 
       <main className="px-4 py-6">
-        {/* Balance Card (Sleek Indigo/Purple style) */}
-        <div 
-          className="rounded-[2rem] p-6 shadow-xl relative overflow-hidden mb-6 text-white border border-white/10"
+        {/* Balance Hero Card */}
+        <div
+          className="rounded-[1.75rem] p-6 shadow-xl relative overflow-hidden mb-5 text-white border border-white/10"
           style={{
-            background: 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)',
-            boxShadow: '0 15px 30px rgba(79, 70, 229, 0.25)',
+            background: 'linear-gradient(135deg, #4338CA 0%, #7C3AED 55%, #A855F7 100%)',
+            boxShadow: '0 18px 36px rgba(79, 70, 229, 0.28)',
           }}
         >
-          <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -top-8 -right-8 w-40 h-40 bg-white/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 left-0 w-28 h-28 bg-white/5 rounded-full blur-2xl pointer-events-none" />
+
           <div className="relative z-10">
-            <div className="flex justify-between items-start">
+            <div className="flex justify-between items-start mb-5">
               <div>
-                <p className="text-indigo-200 text-xs font-bold uppercase tracking-wider mb-1">Available Payout Balance</p>
-                <p className="text-4xl font-black mb-4">₹{wallet.balance?.toLocaleString() || 0}</p>
+                <p className="text-indigo-200 text-[11px] font-bold uppercase tracking-wider mb-1.5">Available Balance</p>
+                <p className="text-4xl font-black tracking-tight">₹{(wallet.balance || 0).toLocaleString('en-IN')}</p>
               </div>
-              <div className="bg-white/10 p-2.5 rounded-2xl border border-white/10">
-                <FiDollarSign className="w-6 h-6 text-white" />
+              <div className="bg-white/15 p-2.5 rounded-2xl border border-white/15 backdrop-blur-sm">
+                <FiDollarSign className="w-5 h-5 text-white" />
+              </div>
+            </div>
+
+            {/* Quick stats strip */}
+            <div className="grid grid-cols-2 gap-2.5 mb-5">
+              <div className="bg-white/10 rounded-2xl px-3.5 py-2.5 border border-white/10 backdrop-blur-sm">
+                <div className="flex items-center gap-1.5 text-indigo-200 mb-0.5">
+                  <FiTrendingUp className="w-3 h-3" />
+                  <span className="text-[9px] font-bold uppercase tracking-wide">Total Earned</span>
+                </div>
+                <p className="text-sm font-bold text-white">₹{totalEarned.toLocaleString('en-IN')}</p>
+              </div>
+              <div className="bg-white/10 rounded-2xl px-3.5 py-2.5 border border-white/10 backdrop-blur-sm">
+                <div className="flex items-center gap-1.5 text-indigo-200 mb-0.5">
+                  <FiSend className="w-3 h-3" />
+                  <span className="text-[9px] font-bold uppercase tracking-wide">Withdrawn</span>
+                </div>
+                <p className="text-sm font-bold text-white">₹{(wallet.totalWithdrawn || 0).toLocaleString('en-IN')}</p>
               </div>
             </div>
 
             {wallet.balance > 0 ? (
               <button
                 onClick={() => setIsWithdrawModalOpen(true)}
-                className="w-full bg-white text-indigo-700 py-3.5 rounded-xl font-bold text-sm active:scale-95 transition-all shadow-md"
+                className="w-full bg-white text-indigo-700 py-3.5 rounded-xl font-bold text-sm active:scale-95 transition-all shadow-md flex items-center justify-center gap-2"
               >
+                <FiSend className="w-4 h-4" />
                 Request Withdrawal Payout
               </button>
             ) : (
-              <div className="w-full bg-white/10 text-white/80 py-3.5 rounded-xl font-bold text-sm text-center border border-white/5">
-                No Balance Available
+              <div className="w-full bg-white/10 text-white/80 py-3.5 rounded-xl font-bold text-sm text-center border border-white/10">
+                No Balance Available Yet
               </div>
+            )}
+
+            {pendingWithdrawals.length > 0 && (
+              <p className="text-[10px] text-indigo-200 text-center mt-2.5 font-medium">
+                {pendingWithdrawals.length} withdrawal request{pendingWithdrawals.length > 1 ? 's' : ''} pending review
+              </p>
             )}
           </div>
         </div>
 
-        {/* Payout History Details */}
+        {/* Cash-vs-online note — quietly explains why some jobs never show up here */}
+        <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-100 rounded-2xl px-3.5 py-3 mb-6">
+          <FiBriefcase className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
+          <p className="text-[11px] text-blue-700 leading-snug font-medium">
+            Cash you collect from a customer is credited here automatically. Online-paid jobs go straight to your vendor — ask them for those earnings.
+          </p>
+        </div>
+
+        {/* Withdrawal Requests */}
         <div className="mb-6">
-          <h3 className="font-bold text-gray-800 mb-4 px-1">Withdrawal Requests</h3>
+          <h3 className="font-bold text-gray-800 mb-3 px-1 text-sm">Withdrawal Requests</h3>
           {withdrawals.length === 0 ? (
             <div className="bg-white rounded-2xl p-6 text-center shadow-sm border border-gray-100/50">
               <p className="text-xs text-gray-500 font-semibold">No payout requests submitted yet.</p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {withdrawals.map((req) => (
-                <div key={req._id} className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-gray-800 text-sm">₹{req.amount?.toLocaleString()}</p>
-                    <p className="text-[10px] text-gray-500 font-medium mt-0.5">Requested on {formatDate(req.createdAt)}</p>
+            <div className="space-y-2.5">
+              {withdrawals.map((req) => {
+                const meta = STATUS_META[req.status] || STATUS_META.pending;
+                const StatusIcon = meta.icon;
+                return (
+                  <div key={req._id} className="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center gap-3">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                      style={{ background: meta.bg, color: meta.color }}
+                    >
+                      <StatusIcon className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-gray-900 text-sm">₹{req.amount?.toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] text-gray-500 font-medium mt-0.5">Requested on {formatDate(req.createdAt)}</p>
+                    </div>
+                    <span
+                      className="text-[10px] font-bold px-2.5 py-1 rounded-full border flex-shrink-0"
+                      style={{ color: meta.color, background: meta.bg, borderColor: meta.border }}
+                    >
+                      {req.status?.toUpperCase()}
+                    </span>
                   </div>
-                  <span className={`text-xs font-bold px-3 py-1 rounded-full ${
-                    req.status === 'approved' ? 'bg-green-50 text-green-600 border border-green-200' :
-                    req.status === 'rejected' ? 'bg-red-50 text-red-600 border border-red-200' :
-                    'bg-amber-50 text-amber-600 border border-amber-200'
-                  }`}>
-                    {req.status?.toUpperCase()}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
-        {/* Work Payments Transactions */}
+        {/* Transaction History */}
         <div>
-          <h3 className="font-bold text-gray-800 mb-4 px-1">Recent Transactions</h3>
+          <h3 className="font-bold text-gray-800 mb-3 px-1 text-sm">Transaction History</h3>
           {transactions.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 text-center shadow-sm border border-gray-100/50">
-              <FiDollarSign className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-              <p className="text-gray-600 font-bold text-sm mb-1">No transaction logs yet</p>
-              <p className="text-xs text-gray-500">Your job payouts history will appear here.</p>
+              <FiInbox className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+              <p className="text-gray-600 font-bold text-sm mb-1">No transactions yet</p>
+              <p className="text-xs text-gray-500">Cash earnings from completed jobs will show up here.</p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {transactions.map((txn) => (
-                <div key={txn._id} className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center text-green-500 shrink-0">
-                    <FiArrowUp className="w-5 h-5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <p className="font-bold text-gray-900 text-sm">Job Payment Credited</p>
-                      <p className="font-bold text-green-600 text-sm">+₹{txn.amount}</p>
+            <div className="space-y-2.5">
+              {transactions.map((txn) => {
+                const meta = getTxnMeta(txn);
+                const Icon = meta.icon;
+                const isExpanded = expandedTxn === txn._id;
+                const booking = txn.bookingId;
+                return (
+                  <div
+                    key={txn._id}
+                    onClick={() => setExpandedTxn(isExpanded ? null : txn._id)}
+                    className="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 cursor-pointer active:scale-[0.99] transition-transform"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
+                        style={{ background: meta.bg, color: meta.color }}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-gray-900 text-sm truncate">{meta.label}</p>
+                          <p className="font-bold text-sm flex-shrink-0" style={{ color: meta.color }}>
+                            {meta.sign}₹{Math.abs(txn.amount).toLocaleString('en-IN')}
+                          </p>
+                        </div>
+                        <p className="text-[11px] text-gray-500 truncate mt-0.5">{txn.description}</p>
+                        <p className="text-[10px] text-gray-400 font-medium mt-1">{formatDate(txn.createdAt)}</p>
+                      </div>
+                      <div className="text-gray-300 flex-shrink-0">
+                        {isExpanded ? <FiChevronUp className="w-4 h-4" /> : <FiChevronDown className="w-4 h-4" />}
+                      </div>
                     </div>
-                    <p className="text-xs text-gray-600 truncate mt-0.5">{txn.description}</p>
-                    <p className="text-[10px] text-gray-500 font-medium mt-1">{formatDate(txn.createdAt)}</p>
+
+                    {isExpanded && (
+                      <div className="mt-3 pt-3 border-t border-gray-100 bg-gray-50 -mx-3.5 -mb-3.5 px-3.5 py-3 rounded-b-2xl space-y-1.5">
+                        {booking ? (
+                          <>
+                            <p className="text-xs"><span className="text-gray-500">Booking:</span> <span className="font-semibold text-gray-900">{booking.bookingNumber}</span></p>
+                            {booking.serviceName && (
+                              <p className="text-xs"><span className="text-gray-500">Service:</span> <span className="font-semibold text-gray-900">{booking.serviceName}</span></p>
+                            )}
+                            {booking.paymentMethod && (
+                              <p className="text-xs"><span className="text-gray-500">Payment:</span> <span className="font-semibold text-gray-900 capitalize">{booking.paymentMethod}</span></p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-xs text-gray-500">No linked booking for this entry.</p>
+                        )}
+                        <p className="text-xs"><span className="text-gray-500">Status:</span> <span className="font-semibold text-green-600 capitalize">{txn.status}</span></p>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -237,7 +357,7 @@ const WorkerWallet = () => {
                 <FiX className="w-5 h-5" />
               </button>
             </div>
-            
+
             <form onSubmit={handleWithdrawSubmit} className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-gray-500 uppercase block mb-1">Available Balance: ₹{wallet.balance}</label>

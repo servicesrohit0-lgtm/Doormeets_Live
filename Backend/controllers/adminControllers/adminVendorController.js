@@ -1322,6 +1322,67 @@ const toggleVendorWalletFreeze = async (req, res) => {
   }
 };
 
+/**
+ * GET /api/admin/vendors/leaderboard
+ * Top vendors ranked by rating and by completed jobs — overall, or scoped to one zone.
+ * Uses the same denormalized Vendor.rating/completedJobs counters the All Vendors table and
+ * incentive-stats endpoint already trust, so no separate Booking aggregation is needed.
+ */
+const getVendorLeaderboard = async (req, res) => {
+  try {
+    const { zoneId, sortBy = 'rating', limit = 20 } = req.query;
+    const cappedLimit = Math.min(parseInt(limit) || 20, 100);
+
+    const query = {
+      isDeleted: { $ne: true },
+      approvalStatus: 'approved'
+    };
+
+    // CITY ADMIN FILTER — a scoped admin only ever ranks their own vendors
+    const adminFilter = await getVendorQueryFilter(req.user);
+    Object.assign(query, adminFilter);
+
+    if (zoneId && zoneId !== 'all') {
+      query.$or = [{ zoneIds: zoneId }, { zoneId }];
+    }
+
+    const sortField = sortBy === 'completedJobs' ? 'completedJobs' : 'rating';
+    // Tiebreaker is always the other metric — a 5.0-rated vendor with 2 jobs shouldn't outrank a
+    // 4.9-rated vendor with 200 jobs on a wafer-thin rating difference alone.
+    const secondaryField = sortField === 'rating' ? 'completedJobs' : 'rating';
+
+    const vendors = await Vendor.find(query)
+      .select('name businessName photo rating totalReviews completedJobs zoneId zoneIds')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name')
+      .sort({ [sortField]: -1, [secondaryField]: -1 })
+      .limit(cappedLimit)
+      .lean();
+
+    const data = vendors.map((v, idx) => ({
+      rank: idx + 1,
+      vendorId: v._id,
+      name: v.name,
+      businessName: v.businessName,
+      photo: v.photo || null,
+      rating: v.rating || 0,
+      totalReviews: v.totalReviews || 0,
+      completedJobs: v.completedJobs || 0,
+      zones: (v.zoneIds?.length > 0 ? v.zoneIds : (v.zoneId ? [v.zoneId] : [])).map(z => ({ id: z._id, name: z.name }))
+    }));
+
+    res.status(200).json({
+      success: true,
+      sortBy: sortField,
+      zoneId: zoneId || 'all',
+      data
+    });
+  } catch (error) {
+    console.error('Get vendor leaderboard error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load vendor leaderboard' });
+  }
+};
+
 module.exports = {
   getAllVendors,
   getVendorDetails,
@@ -1339,7 +1400,8 @@ module.exports = {
   giveVendorIncentive,
   getIncentiveHistory,
   getVendorWallets,
-  toggleVendorWalletFreeze
+  toggleVendorWalletFreeze,
+  getVendorLeaderboard
 };
 
 

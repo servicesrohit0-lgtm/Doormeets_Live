@@ -1740,9 +1740,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
             await collectAddonCash(id);
 
             // 2. Complete job
-            await completeSelfJob(id, { workPhotos: photos || [] });
+            const res = await completeSelfJob(id, { workPhotos: photos || [] });
+            const updated = res?.data?.booking || res?.booking;
+            if (updated?.status) {
+              setBooking(prev => prev ? { ...prev, status: updated.status } : prev);
+            }
             toast.success('Cash collected and work marked done successfully!');
-            window.location.reload();
+            loadBooking(false);
           } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to complete job');
           } finally {
@@ -1761,7 +1765,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         const msg = payload?.message || payload?.data?.message || 'Visit completed';
         toast.success(msg);
         setIsWorkDoneModalOpen(false);
-        loadBooking();
+        loadBooking(false);
         return;
       }
 
@@ -1773,6 +1777,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       // the same one-time code. Reload first (not a raw-field merge) so `booking` picks up the
       // same fully mapped shape CashCollectionModal/OtpVerificationModal already expect.
       const updatedBooking = payload?.booking || payload?.data?.booking;
+      // Patch status in immediately from the response — the Work Done button's own `disabled`
+      // state already hides it while the request is in flight, but the *next* stage/button was
+      // still waiting on a full loadBooking() re-fetch (and the no-pendingOtp branch called it
+      // WITH the spinner, flashing the page back to its loading skeleton) before it could appear.
+      if (updatedBooking?.status) {
+        setBooking(prev => prev ? { ...prev, status: updatedBooking.status } : prev);
+      }
       const pendingOtp = updatedBooking?.customerConfirmationOTP || updatedBooking?.paymentOtp;
       if (pendingOtp) {
         await loadBooking(false);
@@ -1781,7 +1792,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         setIsOtpModalOpen(true);
       } else {
         toast.success('Work marked done');
-        loadBooking();
+        loadBooking(false);
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to complete job');
@@ -3454,7 +3465,16 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         verifyFn={verifySelfVisit}
         autoOtp={booking?.adminNoOtp ? '1234' : undefined}
         hideOtpInputs={!!booking?.adminNoOtp}
-        onSuccess={() => loadBooking(false)}
+        onSuccess={(updatedBooking) => {
+          // Every stage button on this page is gated on booking.status alone — patch it in from
+          // the verify response immediately instead of waiting on loadBooking()'s full re-fetch
+          // (booking + bill in parallel) before the next screen can appear. loadBooking still
+          // runs right after to reconcile everything else (bill, timestamps, etc.) in the background.
+          if (updatedBooking?.status) {
+            setBooking(prev => prev ? { ...prev, status: updatedBooking.status, visitedAt: updatedBooking.visitedAt, startedAt: updatedBooking.startedAt } : prev);
+          }
+          loadBooking(false);
+        }}
       />
 
       {/* Arrival Photo Modal */}

@@ -39,6 +39,11 @@ const sendOTP = async (req, res) => {
     if (!actor && workerActor) {
       resolvedActor = workerActor;
       isWorker = true;
+    } else if (actor && actor.approvalStatus === VENDOR_STATUS.PENDING && workerActor && workerActor.vendorId) {
+      // Same tie-break as verifyLogin below — an abandoned pending vendor signup shouldn't
+      // permanently block a real, actively-linked worker account on the same phone.
+      resolvedActor = workerActor;
+      isWorker = true;
     }
 
     // User requested: If not registered, do not send OTP, tell them to register first.
@@ -135,7 +140,15 @@ const verifyLogin = async (req, res) => {
     ]);
     console.timeEnd('verifyLogin-db');
 
-    if (vendor) {
+    // A phone can end up matching BOTH collections — e.g. someone started a vendor signup and
+    // abandoned it (approvalStatus stays 'pending' forever), then that same number was later
+    // added as a worker under a different vendor. Vendor otherwise always wins below; that's
+    // correct once a vendor is actually approved/rejected/suspended (a real, resolved identity),
+    // but a permanently-pending, never-touched vendor application shouldn't block the worker
+    // account that's actually in active use on this number.
+    const treatAsWorker = vendor && vendor.approvalStatus === VENDOR_STATUS.PENDING && workerDoc && workerDoc.vendorId;
+
+    if (vendor && !treatAsWorker) {
       // EXISTING VENDOR
 
       // Lazily expire the subscription right here so a vendor who logs in fresh after their
@@ -828,10 +841,31 @@ const refreshToken = async (req, res) => {
 const getRegistrationStatus = async (req, res) => {
   try {
     const { vendorId } = req.params;
-    const vendor = await Vendor.findById(vendorId).select('approvalStatus policeVerification rejectedReason isSubscriptionActive');
-    
+    const vendor = await Vendor.findById(vendorId)
+      .select('approvalStatus policeVerification rejectedReason isSubscriptionActive subscription')
+      .populate('subscription.planId', 'name');
+
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    // isSubscriptionActive only ever flips false→true→false reactively, inside
+    // checkSubscription middleware, whenever the vendor hits a gated /api/vendors/* route. This
+    // endpoint is unauthenticated (used by SubscriptionSelection's polling before login even
+    // completes) and was never gated, so it was reading the raw stored flag as-is — a vendor
+    // whose subscription expired without visiting any gated route in the meantime would still
+    // read isSubscriptionActive: true here, bouncing SubscriptionSelection straight back to the
+    // dashboard (its checkActive() redirects whenever this says active) before they could ever
+    // pick a plan. Compute the real current state here too, same rule as the middleware, and
+    // self-heal the stored flag so the rest of the app (dashboard tile, etc.) stays in sync.
+    let isSubscriptionActive = vendor.isSubscriptionActive;
+    const expiryDate = vendor.subscription?.endDate;
+    if (isSubscriptionActive && expiryDate && new Date(expiryDate) < new Date()) {
+      isSubscriptionActive = false;
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        isSubscriptionActive: false,
+        'subscription.status': 'expired'
+      });
     }
 
     res.status(200).json({
@@ -841,7 +875,11 @@ const getRegistrationStatus = async (req, res) => {
         approvalStatus: vendor.approvalStatus,
         policeVerification: vendor.policeVerification,
         rejectedReason: vendor.rejectedReason,
-        isSubscriptionActive: vendor.isSubscriptionActive
+        isSubscriptionActive,
+        subscription: isSubscriptionActive ? {
+          planName: vendor.subscription?.planId?.name || null,
+          endDate: vendor.subscription?.endDate || null
+        } : null
       }
     });
   } catch (error) {

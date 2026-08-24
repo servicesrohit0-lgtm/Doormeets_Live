@@ -10,7 +10,8 @@ const {
   linkWorker,
   updateWorker,
   removeWorker,
-  getWorkerPerformance
+  getWorkerPerformance,
+  getMyZones
 } = require('../../controllers/vendorControllers/vendorWorkerController');
 
 // Validation rules
@@ -37,6 +38,7 @@ const updateWorkerValidation = [
 
 // Routes
 router.get('/', authenticate, isVendor, getVendorWorkers);
+router.get('/zones', authenticate, isVendor, getMyZones);
 router.post('/link', authenticate, isVendor, linkWorker);
 router.post('/', authenticate, isVendor, addWorkerValidation, addWorker);
 router.get('/:id', authenticate, isVendor, getVendorWorkerById);

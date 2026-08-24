@@ -296,11 +296,16 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
   }
   const vendorShareAmount = computeVisitReleaseAmount(vendorShare, totalVisits, visit.visitNumber);
 
+  // Same rule as commissionService.processBookingCompletion: a worker who physically collected
+  // this visit's cash keeps it in their own wallet instead of it landing as vendor credits.
+  const workerId = booking.workerId || null;
+  const isWorkerCashJob = isCash && !!workerId;
+
   if (booking.vendorId) {
     const { applyVendorWalletSettlement, enforceVendorCashLimit } = require('./commissionService');
     const vendor = await Vendor.findById(booking.vendorId);
     if (vendor) {
-      applyVendorWalletSettlement(vendor, { isCash, grossAmount, vendorShareAmount });
+      applyVendorWalletSettlement(vendor, { isCash, grossAmount, vendorShareAmount, skipVendorCredit: isWorkerCashJob });
       await enforceVendorCashLimit(vendor);
       await vendor.save();
 
@@ -320,16 +325,31 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
       if (vendorShareAmount > 0) {
         await Transaction.create({
           vendorId: booking.vendorId,
+          workerId: workerId || undefined,
           bookingId: booking._id,
           zoneId: booking.zoneId || null,
           amount: vendorShareAmount,
           type: 'earnings_credit',
           status: 'completed',
           paymentMethod: 'system',
-          description: `Earnings ₹${vendorShareAmount} credited for ${visitLabel}`,
-          metadata: { visitId: visit._id, visitNumber: visit.visitNumber, totalVisits, multiVisit: true }
+          description: isWorkerCashJob
+            ? `Cash earnings ₹${vendorShareAmount} credited to worker's wallet for ${visitLabel}`
+            : `Earnings ₹${vendorShareAmount} credited for ${visitLabel}`,
+          metadata: { visitId: visit._id, visitNumber: visit.visitNumber, totalVisits, multiVisit: true, creditedTo: isWorkerCashJob ? 'worker' : 'vendor' }
         });
       }
+    }
+  }
+
+  // Cash collected by a worker on this intermediate visit — credit their own wallet with the
+  // share that was skipped above for the vendor.
+  if (isWorkerCashJob && vendorShareAmount > 0) {
+    const Worker = require('../models/Worker');
+    const worker = await Worker.findById(workerId);
+    if (worker) {
+      if (!worker.wallet) worker.wallet = { balance: 0, totalWithdrawn: 0 };
+      worker.wallet.balance = parseFloat(((worker.wallet.balance || 0) + vendorShareAmount).toFixed(2));
+      await worker.save();
     }
   }
 

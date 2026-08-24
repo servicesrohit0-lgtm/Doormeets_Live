@@ -178,18 +178,21 @@ const buildTaxBreakdown = ({
  * Online: the platform already has the customer's money, so only `credits` rises by the
  * vendor's share — nothing is owed back the other way.
  */
-const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareAmount }) => {
+const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareAmount, skipVendorCredit = false }) => {
   if (!vendor.wallet) {
     vendor.wallet = { dues: 0, earnings: 0, totalCashCollected: 0, totalWithdrawn: 0, totalSettled: 0, cashLimit: 10000, credits: 0 };
   }
 
   if (isCash) {
     vendor.wallet.dues = parseFloat(((vendor.wallet.dues || 0) + grossAmount).toFixed(2));
-    if (vendorShareAmount > 0) {
+    // skipVendorCredit: a worker collected this cash and kept it — the earning goes straight to
+    // the worker's own wallet (see the caller), not the vendor's. `dues` still rises above
+    // regardless, since the vendor remains the account the platform settles commission against.
+    if (!skipVendorCredit && vendorShareAmount > 0) {
       vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
     }
     vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + grossAmount).toFixed(2));
-  } else if (vendorShareAmount > 0) {
+  } else if (!skipVendorCredit && vendorShareAmount > 0) {
     vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
   }
   // Sync earnings value as well (credits * 10)
@@ -737,7 +740,15 @@ async function processBookingCompletion(bookingId) {
       }
     });
 
+    // A worker (not the vendor) physically collected this cash — the earning goes straight into
+    // the worker's OWN wallet instead of the vendor's. Online payment always still credits the
+    // vendor regardless of who performed the job (the platform holds that money either way, so
+    // there's no cash in a worker's hand to redirect) — only cash actually changes hands.
+    const workerId = booking.workerId || null;
+    const isWorkerCashJob = isCash && !!workerId;
+
     // 6. Update Vendor's wallet balance (Sole source of wallet updates now!)
+    let walletVendorShare = vendorShare;
     if (vendorId) {
       const vendor = await Vendor.findById(vendorId);
       if (vendor) {
@@ -749,14 +760,14 @@ async function processBookingCompletion(bookingId) {
         const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
         const alreadyCollectedGross = Number(booking.multiVisitCollectedAmount) || 0;
         const isMultiVisit = Number(booking.totalVisits) > 1;
-        const walletVendorShare = isMultiVisit
+        walletVendorShare = isMultiVisit
           ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
           : vendorShare;
         const walletGrossAmount = isMultiVisit
           ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
           : amount;
 
-        applyVendorWalletSettlement(vendor, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare });
+        applyVendorWalletSettlement(vendor, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare, skipVendorCredit: isWorkerCashJob });
         await enforceVendorCashLimit(vendor);
 
         await vendor.save();
@@ -764,26 +775,45 @@ async function processBookingCompletion(bookingId) {
       }
     }
 
-    // 7. Create earnings credit transaction for ledger visibility
+    // 6b. Cash collected by a worker — credit their own wallet with the same share that would
+    // otherwise have gone to the vendor's credits above (skipped there via skipVendorCredit).
+    if (isWorkerCashJob && walletVendorShare > 0) {
+      const Worker = require('../models/Worker');
+      const worker = await Worker.findById(workerId);
+      if (worker) {
+        if (!worker.wallet) worker.wallet = { balance: 0, totalWithdrawn: 0 };
+        worker.wallet.balance = parseFloat(((worker.wallet.balance || 0) + walletVendorShare).toFixed(2));
+        await worker.save();
+        console.log(`[CommissionService] Credited worker ${workerId} wallet with ₹${walletVendorShare} (cash job, booking #${booking.bookingNumber})`);
+      }
+    }
+
+    // 7. Create earnings credit transaction for ledger visibility — tagged with workerId too
+    // whenever a worker performed the job, whether or not the money went to their wallet, so the
+    // vendor can always see which worker earned what on which booking.
     const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
     const isMultiVisit = Number(booking.totalVisits) > 1;
     const finalWalletCredit = isMultiVisit
       ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
       : vendorShare;
 
-    if (vendorId && finalWalletCredit > 0) {
+    if ((vendorId || workerId) && finalWalletCredit > 0) {
       await Transaction.create({
         vendorId: vendorId,
+        workerId: workerId || undefined,
         bookingId: booking._id,
         zoneId: booking.zoneId || null,
         amount: finalWalletCredit,
         type: 'earnings_credit',
         status: 'completed',
         paymentMethod: 'system',
-        description: `Earnings ₹${vendorShare} credited for booking #${booking.bookingNumber}`,
+        description: isWorkerCashJob
+          ? `Cash earnings ₹${finalWalletCredit} credited to worker's wallet for booking #${booking.bookingNumber}`
+          : `Earnings ₹${vendorShare} credited for booking #${booking.bookingNumber}`,
         metadata: {
           type: 'earnings_increase',
-          vendorShare
+          vendorShare,
+          creditedTo: isWorkerCashJob ? 'worker' : 'vendor'
         }
       });
     }

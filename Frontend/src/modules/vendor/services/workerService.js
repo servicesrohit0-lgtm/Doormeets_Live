@@ -97,6 +97,20 @@ export const deleteWorker = async (workerId) => {
 };
 
 /**
+ * Get the vendor's own admin-assigned zone(s), for the Add Worker zone picker
+ * @returns {Promise<Object>} { success, zones: [{ id, name }] }
+ */
+export const getMyZones = async () => {
+  try {
+    const response = await api.get('/vendors/workers/zones');
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching vendor zones:', error);
+    throw error;
+  }
+};
+
+/**
  * Get worker performance statistics
  * @param {string} workerId - Worker ID
  * @returns {Promise<Object>} Worker performance data

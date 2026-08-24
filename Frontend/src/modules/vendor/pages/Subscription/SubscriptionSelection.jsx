@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiCheck, FiStar, FiShield, FiZap, FiArrowRight, FiArrowLeft } from 'react-icons/fi';
+import { FiCheck, FiStar, FiShield, FiZap, FiArrowRight, FiArrowLeft, FiCheckCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import Logo from '../../../../components/common/Logo';
 import authService from '../../services/authService';
@@ -15,6 +15,10 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingPayment, setProcessingPayment] = useState(false);
+  // Set instead of silently redirecting away when the vendor already has an active subscription —
+  // they'd otherwise see the page flash and bounce straight back to the dashboard with no
+  // explanation, which looked like the page was just broken.
+  const [activeSubscription, setActiveSubscription] = useState(null);
 
   useEffect(() => {
     const fetchPlans = async () => {
@@ -25,31 +29,38 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
         }
       } catch (error) {
         toast.error('Failed to load subscription plans');
-      } finally {
-        setLoading(false);
       }
     };
 
-    fetchPlans();
-
-    // Redirect if already active
+    // Show the active-subscription state instead of silently redirecting away
     const checkActive = async () => {
-      if (!vendorId) return;
-      
+      if (!vendorId) return false;
+
       try {
         const statusRes = await authService.getRegistrationStatus(vendorId);
         if (statusRes.success && statusRes.vendor?.isSubscriptionActive) {
           // Update local storage to keep it in sync
           const currentData = JSON.parse(localStorage.getItem('vendorData') || '{}');
           localStorage.setItem('vendorData', JSON.stringify({ ...currentData, ...statusRes.vendor }));
-          
-          navigate('/vendor/dashboard', { replace: true });
+
+          if (isVerificationFlow && onComplete) {
+            // Registration wizard — already active, just continue through as before.
+            onComplete();
+            return true;
+          }
+          setActiveSubscription(statusRes.vendor.subscription || {});
+          return true;
         }
       } catch (err) {
         console.error('Error checking active status:', err);
       }
+      return false;
     };
-    checkActive();
+
+    // Run both before revealing anything — otherwise the plans list renders the instant
+    // fetchPlans resolves while checkActive is still in flight, and an already-subscribed
+    // vendor sees a flash of "Choose Your Growth Plan" before it swaps to the active-plan card.
+    Promise.all([fetchPlans(), checkActive()]).finally(() => setLoading(false));
 
     // 1. Push a dummy state to history to intercept the NEXT back button press
     window.history.pushState(null, "", window.location.href);
@@ -169,6 +180,32 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#9634f7]"></div>
+      </div>
+    );
+  }
+
+  if (activeSubscription) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center px-4">
+        <div className="max-w-sm w-full bg-white rounded-2xl shadow-lg border border-slate-100 p-6 text-center">
+          <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+            <FiCheckCircle className="w-8 h-8 text-green-600" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900 mb-1">
+            {activeSubscription.planName ? `${activeSubscription.planName} Plan is Active` : 'Your Subscription is Active'}
+          </h2>
+          <p className="text-slate-500 text-sm mb-6">
+            {activeSubscription.endDate
+              ? <>Valid until <span className="font-semibold text-slate-700">{new Date(activeSubscription.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span></>
+              : 'You already have an active plan.'}
+          </p>
+          <button
+            onClick={() => navigate('/vendor/dashboard', { replace: true })}
+            className="w-full py-2.5 px-4 rounded-xl font-bold text-white text-sm transition-all shadow-md bg-[#B33A35] hover:bg-[#9E2E2A] active:scale-95"
+          >
+            Back to Dashboard
+          </button>
+        </div>
       </div>
     );
   }

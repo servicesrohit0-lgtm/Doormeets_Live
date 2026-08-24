@@ -171,8 +171,12 @@ const UpdateProfile = () => {
       }
     }
     baseUrl = baseUrl.replace(/\/api$/, '');
+    // /api/image/upload requires auth now (used to be open) — attach the user's token or every
+    // upload here 401s regardless of what else is filled in on the form.
+    const token = sessionStorage.getItem('accessToken') || localStorage.getItem('accessToken');
     const response = await fetch(`${baseUrl}/api/image/upload`, {
       method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: formData,
     });
 

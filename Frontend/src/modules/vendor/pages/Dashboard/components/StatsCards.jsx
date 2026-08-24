@@ -46,6 +46,16 @@ const StatsCards = memo(({ stats }) => {
     },
     {
       title: 'Training',
+      value: stats.hasNewTrainingVideo
+        ? 'New Video'
+        : stats.trainingStatus === 'completed' ? 'Completed' : stats.trainingStatus === 'in_progress' ? 'In Progress' : 'Start Now',
+      icon: stats.hasNewTrainingVideo ? FiBookOpen : (stats.trainingStatus === 'completed' ? FiCheckCircle : FiBookOpen),
+      gradient: stats.hasNewTrainingVideo
+        ? 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)'
+        : stats.trainingStatus === 'completed'
+          ? 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)'
+          : 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+      accent: stats.hasNewTrainingVideo ? '#d97706' : (stats.trainingStatus === 'completed' ? '#16a34a' : '#d97706'),
       value: stats.trainingStatus === 'completed' ? 'Completed' : 'Start Now',
       icon: FiBookOpen,
       subtext: stats.trainingStatus === 'completed' ? 'Training finished' : 'Learn features',

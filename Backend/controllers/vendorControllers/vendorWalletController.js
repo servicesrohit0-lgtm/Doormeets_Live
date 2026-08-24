@@ -81,7 +81,10 @@ const getTransactions = async (req, res) => {
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
-      .populate('bookingId', 'bookingNumber serviceName scheduledDate');
+      .populate('bookingId', 'bookingNumber serviceName scheduledDate')
+      // Lets the vendor see WHICH of their workers a credit is attributed to — earnings_credit
+      // rows now carry workerId whenever a worker (not the vendor) performed the booking.
+      .populate('workerId', 'name profilePhoto');
 
     const total = await Transaction.countDocuments(query);
 

@@ -20,7 +20,8 @@ const {
   getIncentiveHistory,
   getVendorWallets,
   toggleVendorWalletFreeze,
-  updateVendor
+  updateVendor,
+  getVendorLeaderboard
 } = require('../../controllers/adminControllers/adminVendorController');
 
 // Validation rules
@@ -40,6 +41,7 @@ router.patch('/vendors/:id/wallet/freeze', authenticate, isAdmin, toggleVendorWa
 router.get('/vendors', authenticate, isAdmin, getAllVendors);
 router.get('/vendors/bookings', authenticate, isAdmin, getAllVendorBookings);
 router.get('/vendors/payments', authenticate, isAdmin, getVendorPaymentsSummary);
+router.get('/vendors/leaderboard', authenticate, isAdmin, getVendorLeaderboard);
 router.get('/vendors/:id', authenticate, isAdmin, getVendorDetails);
 router.post('/vendors/:id/approve', authenticate, isAdmin, canApproveVendors, approveVendor);
 router.post('/vendors/:id/reject', authenticate, isAdmin, canApproveVendors, rejectVendorValidation, rejectVendor);

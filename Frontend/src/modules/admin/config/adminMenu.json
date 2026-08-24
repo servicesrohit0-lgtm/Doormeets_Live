@@ -67,6 +67,17 @@
     ]
   },
   {
+    "title": "Vendor Leaderboard",
+    "route": "/admin/vendors/leaderboard",
+    "section": "VENDOR MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin",
+      "city_admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Vendor Dashboard",
     "route": "/admin/vendor-dashboard",
     "section": "VENDOR MANAGEMENT",

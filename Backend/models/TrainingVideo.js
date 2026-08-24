@@ -36,6 +36,14 @@ const trainingVideoSchema = new mongoose.Schema({
     type: Number,
     default: 300 // 5 minutes default
   },
+  // Minimum seconds the vendor must actually watch before this video counts as complete.
+  // null/unset = require the full durationSeconds (no shortcut). Admin can set this lower than
+  // durationSeconds for a long video where only part of it is mandatory. Enforced server-side in
+  // markVideoWatched — the client's watchedSeconds is checked against this, not trusted as-is.
+  minWatchSeconds: {
+    type: Number,
+    default: null
+  },
   // If true, vendor must watch this video before taking the test
   isRequired: {
     type: Boolean,

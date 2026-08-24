@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiDollarSign, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import { FiDollarSign, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -500,6 +500,12 @@ const Wallet = () => {
 
                         <p className="text-[11px] text-gray-600 truncate mb-1">{txn.description}</p>
 
+                        {txn.workerId && (
+                          <p className="text-[10px] text-indigo-600 font-semibold mb-1 flex items-center gap-1">
+                            <FiUser className="w-3 h-3" /> {txn.workerId.name || 'Worker'}
+                          </p>
+                        )}
+
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] text-gray-400">{formatDate(txn.createdAt)}</span>
                           <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${txn.status === 'completed' ? 'bg-green-100 text-green-700' :
@@ -525,6 +531,9 @@ const Wallet = () => {
                               <p className="text-xs"><span className="text-gray-500">Service:</span> <span className="font-semibold text-gray-900">{txn.bookingId.serviceName}</span></p>
                               {txn.bookingId.scheduledDate && (
                                 <p className="text-xs"><span className="text-gray-500">Scheduled Date:</span> <span className="font-semibold text-gray-900">{formatDate(txn.bookingId.scheduledDate)}</span></p>
+                              )}
+                              {txn.workerId && (
+                                <p className="text-xs"><span className="text-gray-500">Done by Worker:</span> <span className="font-semibold text-indigo-700">{txn.workerId.name || 'Worker'}</span></p>
                               )}
                             </div>
                           </>

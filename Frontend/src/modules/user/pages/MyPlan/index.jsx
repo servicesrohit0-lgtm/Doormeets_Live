@@ -1,97 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiCheck, FiStar, FiCheckCircle, FiShield, FiZap, FiGift } from 'react-icons/fi';
+import { FiX, FiCheck } from 'react-icons/fi';
 import { getPlans } from '../../services/planService';
 import { userAuthService } from '../../../../services/authService';
-import { apiCache } from '../../../../utils/apiCache';
+import { configService } from '../../../../services/configService';
 import { toast } from 'react-hot-toast';
 
 const MyPlan = () => {
   const navigate = useNavigate();
 
-  // Initialize from cache instantly — no spinner on revisit
-  const [plans, setPlans] = useState(() => {
-    const cached = apiCache.getStale('public:plans');
-    return cached?.data || [];
+  const [plans, setPlans] = useState([]);
+  const [user, setUser] = useState(null);
+  const [selectedPlanId, setSelectedPlanId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [imageLoaded, setImageLoaded] = useState(false);
+
+  const [config, setConfig] = useState({
+    bgImageUrl: '/assets/subscription-hero.jpg',
+    brandName: 'Doormeets',
+    title: 'Premium Membership Plans',
+    subtitle: 'Unlock exclusive savings and free doorstep services.',
+    bulletPoints: [
+      'Access to all premium categories and services',
+      'Priority booking with top-rated professionals',
+      'Zero visiting charges or platform fees',
+      'Exclusive promotions and discounts'
+    ],
+    buttonText: 'Subscribe Now',
+    termsText: 'By continuing, you agree to our Terms of Service and Privacy Policy.',
+    restoreText: 'Restore'
   });
-  const [user, setUser] = useState(() => {
-    const cached = apiCache.getStale('user:profile');
-    if (cached) return cached;
-    try {
-      const stored = localStorage.getItem('userData');
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return null;
-  });
-  // Show loader only if no plans cached at all
-  const [loading, setLoading] = useState(() => {
-    const cached = apiCache.getStale('public:plans');
-    return !cached?.data?.length;
-  });
-
-  // Helper to determine card styling based on plan name
-  const getCardStyle = (name) => {
-    const lower = name.toLowerCase();
-
-    if (lower.includes('platinum')) {
-      return {
-        container: 'bg-slate-900 border-slate-700 text-white',
-        badge: 'bg-emerald-500 text-white',
-        includes: 'text-slate-400',
-        check: 'text-emerald-400',
-        price: 'text-white',
-        button: 'bg-white text-slate-900 hover:bg-slate-100'
-      };
-    }
-    if (lower.includes('diamond')) {
-      return {
-        container: 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-200 dark:border-indigo-800 text-indigo-900 dark:text-indigo-200',
-        badge: 'bg-emerald-500 text-white',
-        includes: 'text-indigo-600 dark:text-indigo-300',
-        check: 'text-indigo-500 dark:text-indigo-400',
-        price: 'text-indigo-900 dark:text-indigo-100',
-        button: 'bg-indigo-600 dark:bg-indigo-500 text-white hover:bg-indigo-700'
-      };
-    }
-    if (lower.includes('gold')) {
-      return {
-        container: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200',
-        badge: 'bg-[#22C55E] text-white',
-        includes: 'text-amber-700 dark:text-amber-300 opacity-80',
-        check: 'text-amber-600 dark:text-amber-400',
-        price: 'text-amber-950 dark:text-amber-100',
-        button: 'bg-amber-700 dark:bg-amber-600 text-white hover:bg-amber-800'
-      };
-    }
-    if (lower.includes('silver')) {
-      return {
-        container: 'bg-slate-100 dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-800 dark:text-slate-200',
-        badge: 'bg-[#22C55E] text-white',
-        includes: 'text-slate-500 dark:text-slate-400',
-        check: 'text-slate-400 dark:text-slate-500',
-        price: 'text-slate-900 dark:text-slate-100',
-        button: 'bg-slate-800 dark:bg-zinc-800 text-white hover:bg-slate-900 dark:hover:bg-zinc-700 border border-slate-700 dark:border-zinc-700'
-      };
-    }
-
-    // Default
-    return {
-      container: 'bg-card-bg border-border-color text-dark-text',
-      badge: 'bg-emerald-500 text-white',
-      includes: 'text-secondary-text',
-      check: 'text-primary-500',
-      price: 'text-dark-text',
-      button: 'bg-primary-600 text-white hover:bg-primary-700'
-    };
-  };
-
-  const getPreviousPlanNote = (name) => {
-    const lower = name.toLowerCase();
-    if (lower.includes('platinum')) return 'Everything in Diamond & More';
-    if (lower.includes('diamond')) return 'Everything in Gold & More';
-    if (lower.includes('gold')) return 'Everything in Silver & More';
-    return null;
-  };
 
   useEffect(() => {
     fetchData();
@@ -99,238 +37,176 @@ const MyPlan = () => {
 
   const fetchData = async () => {
     try {
-      const [plansRes, userRes] = await Promise.all([
+      const [plansRes, userRes, settingsRes] = await Promise.all([
         getPlans(),
-        userAuthService.getProfile()
+        userAuthService.getProfile(),
+        configService.getSettings()
       ]);
 
-      if (plansRes.success) setPlans(plansRes.data);
+      if (plansRes.success) {
+        setPlans(plansRes.data);
+        if (plansRes.data.length > 0) {
+          // Pre-select active or first plan
+          const activePlan = plansRes.data.find(p => userRes.user?.plans?.isActive && p.name === userRes.user.plans.name);
+          setSelectedPlanId(activePlan ? activePlan._id : plansRes.data[0]._id);
+        }
+      }
       if (userRes.success) setUser(userRes.user);
+      if (settingsRes.success && settingsRes.settings?.userPlanPageConfig) {
+        setConfig(settingsRes.settings.userPlanPageConfig);
+      }
 
     } catch (error) {
       console.error(error);
-      toast.error('Could not load data');
+      toast.error('Could not load plan data');
     } finally {
       setLoading(false);
     }
   };
 
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-white" style={{ fontFamily: "'Inter', sans-serif" }}>
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#B33A35]"></div>
+      </div>
+    );
+  }
+
+  const selectedPlan = plans.find(p => p._id === selectedPlanId);
+  const currentPlan = user?.plans;
+  const isCurrentActive = currentPlan?.isActive && currentPlan?.name === selectedPlan?.name;
+
   return (
-    <div className="min-h-screen pb-12" style={{ backgroundColor: 'var(--background)' }}>
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b backdrop-blur-xl" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-        <div className="px-4 py-4 flex items-center gap-3 max-w-7xl mx-auto">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="w-10 h-10 rounded-xl flex items-center justify-center shadow-sm border cursor-pointer transition-colors"
-            style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-          >
-            <FiArrowLeft className="w-5 h-5" />
-          </button>
-          <h1 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>Subscription Plans</h1>
-        </div>
-      </header>
+    <div className="min-h-screen bg-slate-50 flex justify-center items-center md:py-10" style={{ fontFamily: "'Inter', sans-serif" }}>
+      <div className="w-full max-w-md md:max-w-4xl bg-white min-h-screen md:min-h-0 md:rounded-2xl relative flex flex-col md:flex-row justify-start gap-2 md:gap-0 shadow-lg md:shadow-xl overflow-hidden pb-6 md:pb-0">
+        
+        {/* Left Column (Banner Image & Benefits) */}
+        <div className="w-full md:w-1/2 flex flex-col border-r border-gray-100">
+          {/* Top Banner Image */}
+          <div className="relative w-full h-[320px] md:h-[380px] overflow-hidden bg-gray-100 dark:bg-zinc-800">
+            {/* Loading Skeleton */}
+            {!imageLoaded && (
+              <div className="absolute inset-0 bg-gradient-to-r from-gray-200 via-gray-300 to-gray-200 dark:from-zinc-700 dark:via-zinc-800 dark:to-zinc-700 animate-pulse flex items-center justify-center">
+                <div className="w-6 h-6 border-2 border-red-500/20 border-t-red-500 rounded-full animate-spin"></div>
+              </div>
+            )}
+            
+            <img 
+              src={config.bgImageUrl || '/assets/subscription-hero.jpg'} 
+              alt="Premium membership banner" 
+              onLoad={() => setImageLoaded(true)}
+              onError={(e) => {
+                e.target.src = '/assets/subscription-hero.jpg';
+                setImageLoaded(true);
+              }}
+              className={`w-full h-full object-cover transition-opacity duration-300 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
+            />
+            {/* Soft gradient fading to white bottom */}
+            <div className="absolute inset-0 bg-gradient-to-t from-white via-white/35 to-transparent"></div>
+            
+            {/* Close Button */}
+            <button 
+              onClick={() => navigate(-1)}
+              className="absolute top-6 left-4 w-9 h-9 rounded-full bg-black/15 text-white flex items-center justify-center backdrop-blur-sm cursor-pointer hover:bg-black/30 transition-all border border-white/20"
+            >
+              <FiX className="w-5 h-5" />
+            </button>
 
-      <main className="px-4 py-8 max-w-7xl mx-auto">
-        <div className="mb-8 p-6 sm:p-8 rounded-2xl border shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <h2 className="text-xl sm:text-2xl font-bold mb-2 tracking-tight" style={{ color: 'var(--text-primary)' }}>Pick Your Membership</h2>
-          <p className="font-medium text-xs sm:text-sm max-w-2xl leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Choose a plan that fits your home. Higher plans automatically include benefits from the tiers below them.
-          </p>
-        </div>
-
-        {loading ? (
-          <div className="flex justify-center p-20">
-            <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600"></div>
+            {/* Logo and Titles overlay */}
+            <div className="absolute bottom-3 left-6 right-6 text-center">
+              <div className="flex items-center justify-center gap-1.5 mb-1.5">
+                <span className="text-xl font-black tracking-wider text-[#B33A35] uppercase" style={{ fontFamily: "'Outfit', sans-serif" }}>{config.brandName || 'Doormeets'}</span>
+              </div>
+              <h2 className="text-lg font-black text-gray-950 leading-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{config.title || 'Premium Membership Plans'}</h2>
+              <p className="text-[11px] font-semibold text-gray-600 mt-1 max-w-xs mx-auto leading-normal">{config.subtitle || 'Unlock exclusive savings and free doorstep services.'}</p>
+            </div>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-6 sm:gap-8">
-            {plans.map((plan) => {
-              const style = getCardStyle(plan.name || '');
-              const currentPlan = user?.plans;
-              const isCurrent = currentPlan?.isActive && currentPlan?.name === plan.name;
 
-              const userPlanPrice = currentPlan?.price || 0;
-              const isUpgrade = currentPlan?.isActive && plan.price > userPlanPrice;
-              const isDowngradeOrSame = currentPlan?.isActive && plan.price <= userPlanPrice && !isCurrent;
-              const isDisabled = isCurrent || isDowngradeOrSame;
-
-              let buttonText = `Select ${plan.name}`;
-              if (isCurrent) buttonText = 'Current Plan';
-              else if (isUpgrade) buttonText = 'Upgrade';
-
-              return (
-                <div
-                  key={plan._id}
-                  onClick={() => navigate(`/user/my-plan/${plan._id}`)}
-                  className={`relative cursor-pointer rounded-md border shadow-sm transition-all flex flex-col overflow-hidden ${style.container}`}
-                >
-                  <div className="p-6 sm:p-8 pb-6 flex-1 relative">
-                    {/* Top Row: Name and Status */}
-                    <div className="flex justify-between items-start mb-6">
-                      <div className="flex flex-col">
-                        <h3 className="text-xl sm:text-2xl font-semibold tracking-tight">{plan.name}</h3>
-                        {plan.tagline && (
-                          <div className={`mt-2 flex items-center`}>
-                             <span className={`inline-block px-2.5 py-1 rounded-md text-[9px] font-medium uppercase tracking-[0.15em] shadow-sm border ${
-                               plan.name.toLowerCase().includes('platinum') 
-                               ? 'bg-white/10 border-white/20 text-white' 
-                               : 'bg-primary-50 border-primary-100 text-primary-600'
-                             }`}>
-                               {plan.tagline}
-                             </span>
-                          </div>
-                        )}
-                      </div>
-                      {isCurrent && (
-                        <span className={`px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-widest ${style.badge}`}>
-                          Active
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Price and Duration */}
-                    <div className="flex items-baseline mb-6 sm:mb-8">
-                      <span className={`text-2xl sm:text-3xl font-semibold ${style.price}`}>₹{plan.price}</span>
-                      <span className="text-xs font-normal opacity-40 ml-2">/ {plan.duration || '1'} Months</span>
-                    </div>
-
-                    {/* Benefits Section */}
-                    <div className="space-y-4 sm:space-y-6">
-                      <ul className="space-y-3">
-                        {(plan.freeCategories || []).map((cat, idx) => (
-                          <li key={`cat-${idx}`} className="flex items-start gap-3">
-                            <FiZap className="w-4 h-4 mt-0.5 shrink-0 text-amber-500 fill-amber-500" />
-                            <span className="text-[12px] sm:text-[13px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">Free {cat.title || cat.name}</span>
-                          </li>
-                        ))}
-                        {((() => {
-                          const groups = new Map();
-                          (plan.freeServices || []).forEach(svc => {
-                            const cid = String(svc.categoryId?._id || svc.categoryId || 'unknown');
-                            const tkey = (svc.title || '').trim().toLowerCase();
-                            const key = `${cid}_${tkey}`;
-                            if (!groups.has(key)) groups.set(key, svc);
-                          });
-                          
-                          return Array.from(groups.values()).map((svc, idx) => {
-                            const catTitle = svc.categoryId?.title || 'Service';
-                            return (
-                              <li key={`svc-${idx}`} className="flex items-start gap-3">
-                                <FiZap className="w-4 h-4 mt-0.5 shrink-0 text-amber-500 fill-amber-500" />
-                                <div className="flex flex-col gap-0.5">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-[10px] font-semibold uppercase text-rose-500 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-100">{catTitle}</span>
-                                    <span className="text-[12px] sm:text-[13px] font-semibold text-rose-600">Free {svc.title || svc.name}</span>
-                                  </div>
-                                </div>
-                              </li>
-                            );
-                          });
-                        })())}
-                        
-                        {(() => {
-                          const planOrder = ['Silver', 'Gold', 'Platinum', 'Diamond'];
-                          const currentName = plan.name || '';
-                          const baseName = planOrder.find(p => currentName.toLowerCase().includes(p.toLowerCase()));
-                          const currentIndex = baseName ? planOrder.indexOf(baseName) : -1;
-                          const prevName = currentIndex > 0 ? planOrder[currentIndex - 1] : null;
-
-                          if (!prevName) return null;
-
-                          return (
-                            <div className="mt-4 mb-2 p-2.5 bg-white/40 rounded-md border border-dashed border-current opacity-80 flex items-center gap-2">
-                              <FiGift className="w-4 h-4" />
-                              <p className="text-[10px] font-semibold uppercase tracking-wider">
-                                Benefits from <span className="underline decoration-2">{prevName}</span> Tier Included
-                              </p>
-                            </div>
-                          );
-                        })()}
-
-                        {/* Grouped Previous Tier Display */}
-                        {(() => {
-                          const groups = new Map();
-                          (plan.bonusServices || []).forEach(bs => {
-                            const svc = bs.serviceId;
-                            if (!svc) return;
-                            const cid = String(bs.categoryId?._id || bs.categoryId || svc.categoryId?._id || svc.categoryId || 'unknown');
-                            const tkey = (svc.title || '').trim().toLowerCase();
-                            const key = `${cid}_${tkey}`;
-                            if (!groups.has(key)) {
-                              groups.set(key, bs);
-                            }
-                          });
-                          
-                          return Array.from(groups.values()).map((bs, idx) => {
-                            const svc = bs.serviceId;
-                            if (!svc) return null;
-                            const catTitle = bs.categoryId?.title || svc.categoryId?.title || 'Service';
-                            
-                            return (
-                              <li key={idx} className="flex items-start gap-2.5 p-2.5 bg-amber-50/70 rounded-md border border-amber-100 shadow-sm">
-                                <div className="mt-0.5 w-4.5 h-4.5 bg-amber-100 text-amber-600 rounded-md flex items-center justify-center shrink-0">
-                                  <FiStar className="w-3 h-3 fill-amber-600" />
-                                </div>
-                                <div className="flex flex-col gap-0.5">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-[10px] font-semibold uppercase text-amber-500 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100">{catTitle}</span>
-                                    <span className="text-[11px] sm:text-[12px] font-semibold text-amber-800">Free {svc.title}</span>
-                                  </div>
-                                  <span className="text-[9px] font-semibold uppercase tracking-[0.1em] text-[#854D0E] opacity-50 ml-1">Inherited from previous plan</span>
-                                </div>
-                              </li>
-                            );
-                          });
-                        })()}
-                      </ul>
-                    </div>
-                  </div>
-
-                  {/* Action Button */}
-                  <div className="px-6 sm:px-8 pb-6 sm:pb-8 mt-auto">
-                    {plan.description && (
-                      <div className={`mb-6 p-3.5 sm:p-4 rounded-md border-l-[4px] shadow-sm flex items-start gap-3 transition-all duration-300 transform group-hover:scale-[1.01] ${
-                        plan.name.toLowerCase().includes('platinum') 
-                          ? 'bg-white/5 border-emerald-400' 
-                          : 'bg-card-bg/60 border-primary-500 backdrop-blur-md'
-                      }`}>
-                         <p className={`text-[11px] sm:text-[12px] font-normal leading-relaxed ${
-                            plan.name.toLowerCase().includes('platinum') 
-                              ? 'text-slate-300' 
-                              : 'text-secondary-text'
-                         }`}>
-                           {plan.description}
-                         </p>
-                      </div>
-                    )}
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/user/my-plan/${plan._id}`);
-                      }}
-                      className={`w-full py-3 sm:py-3.5 px-5 rounded-md font-semibold text-xs uppercase tracking-widest shadow-md transition-all active:scale-95 transform hover:translate-y-[-1px] ${style.button} ${isDisabled && !isCurrent ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
-                    >
-                      {buttonText}
-                    </button>
-                    {isCurrent && (
-                       <p className="text-center text-[10px] font-semibold uppercase tracking-widest opacity-30 mt-2.5">Membership In Good Standing</p>
-                    )}
-                  </div>
+          {/* Benefits Checkmarks List */}
+          <div className="px-6 py-4 space-y-2 md:p-8 md:space-y-3.5">
+            {(config.bulletPoints || []).map((point, idx) => (
+              <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-700">
+                <div className="w-4 h-4 bg-[#B33A35]/10 text-[#B33A35] rounded-full flex items-center justify-center shrink-0 mt-0.5">
+                  <FiCheck className="w-3 h-3 stroke-[3]" />
                 </div>
-              );
-            })}
+                <span className="font-bold">{point}</span>
+              </div>
+            ))}
           </div>
-        )}
+        </div>
 
-        {plans.length === 0 && !loading && (
-          <div className="text-center py-16 sm:py-24 bg-card-bg rounded-md border border-dashed border-border-color shadow-inner">
-            <FiStar className="h-10 w-10 sm:h-12 sm:w-12 text-secondary-text mx-auto mb-3" />
-            <p className="text-secondary-text font-normal text-xs sm:text-sm">No subscription plans found at this time.</p>
+        {/* Right Column (Plans & Subscribe action button) */}
+        <div className="w-full md:w-1/2 flex flex-col justify-between p-0 md:p-8">
+          <div>
+            <h3 className="hidden md:block text-base font-black text-gray-800 mb-6 uppercase tracking-wider" style={{ fontFamily: "'Outfit', sans-serif" }}>Choose Your Plan</h3>
+            
+            {/* Plan Options Horizontally Scrollable on Mobile, Grid on Desktop */}
+            <div className="px-6 mt-2 flex gap-4 overflow-x-auto pb-4 scrollbar-hide scroll-smooth snap-x snap-mandatory md:px-0 md:pb-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-x-visible">
+              {plans.map((plan) => {
+                const isSelected = selectedPlanId === plan._id;
+                const isCurrent = currentPlan?.isActive && currentPlan?.name === plan.name;
+                
+                // Automatically tag higher plans
+                const isPremiumTier = plan.name.toLowerCase().includes('gold') || plan.name.toLowerCase().includes('platinum') || plan.name.toLowerCase().includes('diamond');
+
+                return (
+                  <div 
+                    key={plan._id}
+                    onClick={() => setSelectedPlanId(plan._id)}
+                    className={`relative cursor-pointer p-4 rounded-xl border-2 transition-all flex flex-col justify-between h-[120px] min-w-[155px] max-w-[155px] md:min-w-0 md:max-w-none shrink-0 snap-center ${
+                      isSelected 
+                        ? 'border-[#B33A35] bg-[#B33A35]/5 shadow-md ring-1 ring-[#B33A35]/20' 
+                        : 'border-gray-200 bg-white hover:border-gray-300'
+                    }`}
+                  >
+                    {isPremiumTier && (
+                      <span className="absolute -top-2.5 right-4 bg-[#B33A35] text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                        Best Value
+                      </span>
+                    )}
+                    {isCurrent && (
+                      <span className="absolute -top-2.5 left-4 bg-emerald-500 text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                        Active
+                      </span>
+                    )}
+                    <div>
+                      <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest" style={{ fontFamily: "'Outfit', sans-serif" }}>{plan.name}</p>
+                      <p className="text-2xl font-black text-gray-900 mt-1" style={{ fontFamily: "'Outfit', sans-serif" }}>₹{plan.price}</p>
+                      <p className="text-[9px] font-semibold text-gray-500 uppercase tracking-wider">per {plan.duration || '1'} Months</p>
+                    </div>
+                    {plan.tagline && (
+                      <p className="text-[9px] font-black text-[#B33A35] uppercase tracking-wider truncate mt-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{plan.tagline}</p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        )}
-      </main>
+
+          {/* Dynamic Action Button */}
+          <div className="px-6 mt-6 pb-6 md:px-0 md:pb-0 md:mt-8">
+            <button 
+              onClick={() => {
+                if (!selectedPlan) return;
+                if (isCurrentActive) {
+                  toast.success("You are currently enjoying this plan");
+                  return;
+                }
+                navigate(`/user/my-plan/${selectedPlan._id}`);
+              }}
+              className={`w-full py-3.5 text-white font-extrabold text-xs uppercase tracking-widest rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 ${
+                isCurrentActive
+                  ? 'bg-emerald-500 shadow-emerald-100 cursor-not-allowed'
+                  : 'bg-[#B33A35] hover:bg-[#9E2E2A] shadow-[#B33A35]/20'
+              }`}
+              style={{ fontFamily: "'Outfit', sans-serif" }}
+            >
+              {isCurrentActive ? 'Active Plan' : (config.buttonText || 'Subscribe Now')}
+            </button>
+          </div>
+        </div>
+
+      </div>
     </div>
   );
 };

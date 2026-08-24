@@ -2082,12 +2082,12 @@ const Checkout = () => {
             <div className="flex items-center gap-3">
               <button
                 onClick={handleBack}
-                className="p-1 rounded-full transition-colors"
-                style={{ color: 'var(--text-primary)' }}
+                className="w-9 h-9 rounded-md flex items-center justify-center shadow-sm border border-border-color cursor-pointer transition-colors shrink-0"
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
-                <FiArrowLeft className="w-6 h-6" />
+                <FiArrowLeft className="w-5 h-5 text-dark-text" />
               </button>
-              <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
+              <h1 className="text-lg sm:text-xl font-bold" style={{ color: 'var(--text-primary)' }}>Your cart</h1>
             </div>
           </div>
           <div className="border-b" style={{ borderColor: 'var(--border)' }}></div>
@@ -2186,12 +2186,12 @@ const Checkout = () => {
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center gap-3">
           <button
             onClick={handleBack}
-            className="p-1 rounded-full transition-colors"
-            style={{ color: 'var(--text-primary)' }}
+            className="w-9 h-9 rounded-md flex items-center justify-center shadow-sm border border-border-color cursor-pointer transition-colors shrink-0"
+            style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
           >
-            <FiArrowLeft className="w-6 h-6" />
+            <FiArrowLeft className="w-5 h-5 text-dark-text" />
           </button>
-          <h1 className="text-lg font-normal" style={{ color: 'var(--text-primary)' }}>
+          <h1 className="text-lg sm:text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
             {category ? `${category} Checkout` : 'Your cart'}
           </h1>
         </div>

@@ -77,7 +77,7 @@ const PlanDetails = () => {
   return (
     <div className="min-h-screen bg-white pb-20">
       {/* Dynamic Header Background */}
-      <div className={`h-64 w-full bg-gradient-to-br ${theme.gradient} relative overflow-hidden`}>
+      <div className={`h-48 w-full bg-gradient-to-br ${theme.gradient} relative overflow-hidden`}>
         <div className="absolute top-0 left-0 w-full h-full opacity-10">
           <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
             <path d="M0 0 L100 0 L100 100 Z" fill="white" />
@@ -88,22 +88,22 @@ const PlanDetails = () => {
         <div className="absolute top-6 left-4 z-20">
           <button
             onClick={() => navigate(-1)}
-            className="p-2.5 bg-white/20 backdrop-blur-md rounded-full text-white hover:bg-white/30 transition-all"
+            className="p-2 bg-white/20 backdrop-blur-md rounded-full text-white hover:bg-white/30 transition-all"
           >
-            <FiArrowLeft className="w-6 h-6" />
+            <FiArrowLeft className="w-5 h-5" />
           </button>
         </div>
 
         {/* Plan Title in Header */}
-        <div className="absolute bottom-10 left-6 text-white animate-slide-in-bottom">
-          <div className="flex items-center gap-2 mb-2">
-            <FiStar className="w-5 h-5 fill-yellow-400 text-yellow-400" />
-            <span className="text-xs font-bold uppercase tracking-[0.2em] opacity-80">Subscription Plan</span>
+        <div className="absolute bottom-8 left-6 text-white animate-slide-in-bottom">
+          <div className="flex items-center gap-1.5 mb-1">
+            <FiStar className="w-4 h-4 fill-yellow-400 text-yellow-400" />
+            <span className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-80">Subscription Plan</span>
           </div>
-          <h1 className="text-4xl font-black">{plan.name}</h1>
+          <h1 className="text-3xl font-black">{plan.name}</h1>
           {plan.tagline && (
-             <div className="mt-2 flex items-center">
-               <span className="bg-white/10 border border-white/20 text-white px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-[0.2em] shadow-sm">
+             <div className="mt-1 flex items-center">
+               <span className="bg-white/10 border border-white/20 text-white px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-[0.2em] shadow-sm">
                  {plan.tagline}
                </span>
              </div>
@@ -111,34 +111,34 @@ const PlanDetails = () => {
         </div>
       </div>
 
-      <div className="px-6 -mt-8 relative z-10">
+      <div className="px-6 -mt-10 relative z-10">
         {/* Main Info Card */}
-        <div className="bg-white rounded-3xl shadow-xl border border-gray-100 p-8 mb-6">
+        <div className="bg-white rounded-xl shadow-xl border border-gray-100 p-5 mb-5">
           {plan.description && (
-             <div className="mb-8 p-5 bg-slate-50 border-l-4 border-slate-900 rounded-2xl shadow-inner">
-                <p className="text-sm font-bold text-slate-600 leading-relaxed italic">
+             <div className="mb-5 p-4 bg-slate-50 border-l-4 border-slate-900 rounded-xl shadow-inner">
+                <p className="text-xs font-bold text-slate-600 leading-relaxed italic">
                   "{plan.description}"
                 </p>
              </div>
           )}
-          <div className="flex justify-between items-start mb-8">
+          <div className="flex justify-between items-start mb-5">
             <div>
-              <p className="text-gray-500 text-sm font-medium mb-1">Total Pricing</p>
+              <p className="text-gray-500 text-xs font-medium mb-0.5">Total Pricing</p>
               <div className="flex items-baseline">
-                <span className={`text-4xl font-black ${theme.color}`}>₹{plan.price}</span>
-                <span className="text-gray-400 text-sm ml-1">/ {plan.duration || '1'} Months</span>
+                <span className={`text-3xl font-black ${theme.color}`}>₹{plan.price}</span>
+                <span className="text-gray-400 text-xs ml-1">/ {plan.duration || '1'} Months</span>
               </div>
             </div>
             {isCurrent && (
-              <span className="bg-emerald-50 text-emerald-600 px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 border border-emerald-100 shadow-sm animate-pulse-subtle">
+              <span className="bg-emerald-50 text-emerald-600 px-3 py-1.5 rounded-full text-[10px] font-bold flex items-center gap-1 border border-emerald-100 shadow-sm animate-pulse-subtle">
                 <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></div>
                 ACTIVE NOW
               </span>
             )}
           </div>
 
-          <div className="space-y-6">
-            <h3 className="font-bold text-gray-900 border-b border-gray-50 pb-3">Plan Benefits</h3>
+          <div className="space-y-4">
+            <h3 className="font-bold text-gray-900 border-b border-gray-50 pb-2">Plan Benefits</h3>
           </div>
         </div>
 
@@ -405,19 +405,19 @@ const PlanDetails = () => {
                   }
                 });
               }}
-              className={`w-full py-3.5 sm:py-4 rounded-md font-black text-white text-xs sm:text-sm uppercase tracking-widest shadow-xl transition-all active:scale-95 flex items-center justify-center gap-2 group transform hover:-translate-y-0.5 ${theme.bg}`}
+              className={`w-full py-3.5 sm:py-4 rounded-xl font-black text-white text-xs sm:text-sm uppercase tracking-widest shadow-xl transition-all active:scale-95 flex items-center justify-center gap-2 group transform hover:-translate-y-0.5 ${theme.bg}`}
               style={{ boxShadow: `0 10px 20px -5px ${theme.bg}4D` }}
             >
               <FiZap className="fill-white group-hover:scale-125 transition-transform" />
               {isUpgrade ? 'Upgrade My Membership' : 'Subscribe Now'}
             </button>
           ) : isCurrent ? (
-            <div className="bg-emerald-50 text-emerald-700 p-4 rounded-md border border-emerald-100 flex items-center justify-center gap-3 text-xs sm:text-sm font-bold shadow-inner">
+            <div className="bg-emerald-50 text-emerald-700 p-4 rounded-xl border border-emerald-100 flex items-center justify-center gap-3 text-xs sm:text-sm font-bold shadow-inner">
               <FiCheckCircle className="w-5 h-5" />
               You are currently enjoying this plan
             </div>
           ) : (
-            <div className="bg-gray-100 text-gray-500 p-4 rounded-md border border-gray-200 flex items-center justify-center gap-3 text-xs sm:text-sm font-bold italic">
+            <div className="bg-gray-100 text-gray-500 p-4 rounded-xl border border-gray-200 flex items-center justify-center gap-3 text-xs sm:text-sm font-bold italic">
               <FiInfo />
               Select a higher plan to upgrade
             </div>

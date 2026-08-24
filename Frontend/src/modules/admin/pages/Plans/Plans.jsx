@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { getPlans, createPlan, updatePlan, deletePlan } from '../../services/planService';
+import { getSettings, updateSettings } from '../../services/settingsService';
 import { categoryService, brandService, serviceService } from '../../../../services/catalogService';
-import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiList, FiPackage, FiTool, FiChevronRight, FiBriefcase } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiList, FiPackage, FiTool, FiChevronRight, FiBriefcase, FiLayers, FiSave } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
+import ImageUploader from '../../components/ImageUploader';
 
 const Plans = () => {
   const [plans, setPlans] = useState([]);
@@ -10,6 +12,24 @@ const Plans = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentPlan, setCurrentPlan] = useState(null);
   const [formData, setFormData] = useState({ name: 'Silver', price: '', tagline: '', description: '', validityMonths: 1, freeCategories: [], freeBrands: [], freeServices: [], bonusServices: [] });
+
+  const [activeTab, setActiveTab] = useState('plans');
+  const [configSettings, setConfigSettings] = useState({
+    bgImageUrl: '/assets/subscription-hero.jpg',
+    brandName: 'Doormeets',
+    title: 'Premium Membership Plans',
+    subtitle: 'Unlock exclusive savings and free doorstep services.',
+    bulletPoints: [
+      'Access to all premium categories and services',
+      'Priority booking with top-rated professionals',
+      'Zero visiting charges or platform fees',
+      'Exclusive promotions and discounts'
+    ],
+    buttonText: 'Subscribe Now',
+    termsText: 'By continuing, you agree to our Terms of Service and Privacy Policy.',
+    restoreText: 'Restore'
+  });
+  const [configLoading, setConfigLoading] = useState(false);
 
   const PLAN_TYPES = ['Silver', 'Gold', 'Diamond', 'Platinum'];
 
@@ -78,11 +98,12 @@ const Plans = () => {
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      const [plansRes, catsRes, brandsRes, servsRes] = await Promise.all([
+      const [plansRes, catsRes, brandsRes, servsRes, settingsRes] = await Promise.all([
         getPlans(),
         categoryService.getAll(),
         brandService.getAll(),
-        serviceService.getAll({ status: 'active' })
+        serviceService.getAll({ status: 'active' }),
+        getSettings()
       ]);
 
       console.log('DEBUG: catsRes', catsRes);
@@ -108,6 +129,10 @@ const Plans = () => {
       const finalServices = Array.isArray(servicesData) ? servicesData : [];
       console.log('DEBUG: finalServices', finalServices);
       setServicesList(finalServices);
+
+      if (settingsRes.success && settingsRes.settings?.userPlanPageConfig) {
+        setConfigSettings(settingsRes.settings.userPlanPageConfig);
+      }
 
     } catch (error) {
       console.error('DEBUG: fetchInitialData error', error);
@@ -251,6 +276,19 @@ const Plans = () => {
     }
   };
 
+  const handleConfigSave = async (e) => {
+    e.preventDefault();
+    setConfigLoading(true);
+    try {
+      await updateSettings({ userPlanPageConfig: configSettings });
+      toast.success('Plans page configuration saved successfully');
+    } catch (error) {
+      toast.error('Failed to save plans page configuration');
+    } finally {
+      setConfigLoading(false);
+    }
+  };
+
   const openCreateModal = () => {
     setCurrentPlan(null);
     setFormData({ 
@@ -272,146 +310,269 @@ const Plans = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end items-center">
-        <button
-          onClick={openCreateModal}
-          className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 flex items-center gap-2 transition-colors shadow-sm"
-        >
-          <FiPlus className="w-4 h-4" /> Add New Plan
-        </button>
+      {/* Tab Navigation */}
+      <div className="flex justify-between items-center border-b border-gray-200 pb-2">
+        <div className="flex gap-4">
+          <button
+            onClick={() => setActiveTab('plans')}
+            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${
+              activeTab === 'plans' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Manage Plans
+          </button>
+          <button
+            onClick={() => setActiveTab('config')}
+            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${
+              activeTab === 'config' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+            }`}
+          >
+            Plans Page Management
+          </button>
+        </div>
+        {activeTab === 'plans' && (
+          <button
+            onClick={openCreateModal}
+            className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 flex items-center gap-2 transition-colors shadow-sm"
+          >
+            <FiPlus className="w-4 h-4" /> Add New Plan
+          </button>
+        )}
       </div>
 
-      {loading ? (
-        <div className="flex justify-center p-8">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-600"></div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {plans.map(plan => {
-            const style = getCardStyle(plan.name);
-            return (
-              <div key={plan._id} className={`rounded-xl shadow-sm border overflow-hidden hover:shadow-md transition-all flex flex-col h-full ${style.container}`}>
-                <div className="p-4 flex-1">
-                  <div className="flex justify-between items-start mb-3">
-                    <h3 className={`text-lg font-bold ${style.text}`}>{plan.name}</h3>
-                    <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-medium ${(plan.status === 'active' || (!plan.status && plan.isActive)) ? 'bg-green-500 text-white' : 'bg-gray-500 text-white'}`}>
-                      {(plan.status === 'active' || (!plan.status && plan.isActive)) ? 'Active' : 'Hidden'}
-                    </span>
-                  </div>
-                  <div className={`flex items-baseline gap-2 mb-4 ${style.price}`}>
-                    <span className="text-2xl font-bold">₹{plan.price}</span>
-                    <span className={`text-[10px] font-medium opacity-60`}>/ {plan.duration || plan.validityMonths || '1'} Months</span>
-                  </div>
+      {activeTab === 'plans' && (
+        <>
+          {loading ? (
+            <div className="flex justify-center p-8">
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary-600"></div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {plans.map(plan => {
+                const style = getCardStyle(plan.name);
+                return (
+                  <div key={plan._id} className={`rounded-xl shadow-sm border overflow-hidden hover:shadow-md transition-all flex flex-col h-full ${style.container}`}>
+                    <div className="p-4 flex-1">
+                      <div className="flex justify-between items-start mb-3">
+                        <h3 className={`text-lg font-bold ${style.text}`}>{plan.name}</h3>
+                        <span className={`px-1.5 py-0.5 text-[10px] rounded-full font-medium ${(plan.status === 'active' || (!plan.status && plan.isActive)) ? 'bg-green-500 text-white' : 'bg-gray-500 text-white'}`}>
+                          {(plan.status === 'active' || (!plan.status && plan.isActive)) ? 'Active' : 'Hidden'}
+                        </span>
+                      </div>
+                      <div className={`flex items-baseline gap-2 mb-4 ${style.price}`}>
+                        <span className="text-2xl font-bold">₹{plan.price}</span>
+                        <span className={`text-[10px] font-medium opacity-60`}>/ {plan.duration || plan.validityMonths || '1'} Months</span>
+                      </div>
 
-                  <div className="space-y-2 mb-4">
-                    <h4 className={`text-[10px] font-bold uppercase tracking-wider ${style.subtext}`}>Includes</h4>
-                    <div className="space-y-1.5">
-                      {plan.freeCategories && plan.freeCategories.length > 0 && (
-                        <div className={`flex flex-col gap-1 text-xs ${style.text}`}>
-                          {plan.freeCategories.map((catRef, idx) => {
-                            const catId = String(catRef?._id || catRef);
-                            const cat = categories.find(c => String(c.id || c._id) === catId);
-                            const displayTitle = cat ? cat.title : (catRef?.title || 'Unlimited Coverage');
-                            return (
-                              <div key={`c-v-${idx}`} className="flex items-center gap-2">
-                                <FiCheck className={`w-3.5 h-3.5 ${style.check} rounded-full p-0.5`} />
-                                <span>{displayTitle === 'Unlimited Coverage' ? 'Unlimited Coverage' : `Unlimited ${displayTitle}`}</span>
-                              </div>
-                            );
-                          })}
+                      <div className="space-y-2 mb-4">
+                        <h4 className={`text-[10px] font-bold uppercase tracking-wider ${style.subtext}`}>Includes</h4>
+                        <div className="space-y-1.5">
+                          {plan.freeCategories && plan.freeCategories.length > 0 && (
+                            <div className={`flex flex-col gap-1 text-xs ${style.text}`}>
+                              {plan.freeCategories.map((catRef, idx) => {
+                                const catId = String(catRef?._id || catRef);
+                                const cat = categories.find(c => String(c.id || c._id) === catId);
+                                const displayTitle = cat ? cat.title : (catRef?.title || 'Unlimited Coverage');
+                                return (
+                                  <div key={`c-v-${idx}`} className="flex items-center gap-2">
+                                    <FiCheck className={`w-3.5 h-3.5 ${style.check} rounded-full p-0.5`} />
+                                    <span>{displayTitle === 'Unlimited Coverage' ? 'Unlimited Coverage' : `Unlimited ${displayTitle}`}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {plan.freeServices && plan.freeServices.length > 0 && (
+                            <div className={`flex flex-col gap-1 text-xs ${style.text}`}>
+                              {(() => {
+                                const groups = new Map();
+                                plan.freeServices.forEach(svcRef => {
+                                  const svcId = String(svcRef?._id || svcRef);
+                                  const svc = servicesList.find(s => String(s.id || s._id) === svcId) || svcRef;
+                                  if (!svc || !svc.title) return;
+                                  
+                                  const cid = String(svc.categoryId?._id || svc.categoryId || 'unknown');
+                                  const tkey = svc.title.trim().toLowerCase();
+                                  const key = `${cid}_${tkey}`;
+                                  if (!groups.has(key)) {
+                                    groups.set(key, { svc, catTitle: svc.categoryId?.title || '' });
+                                  }
+                                });
+
+                                return Array.from(groups.values()).map((group, idx) => (
+                                  <div key={`s-v-${idx}`} className="flex items-center gap-2">
+                                    <FiCheck className={`w-3.5 h-3.5 ${style.check} rounded-full p-0.5`} />
+                                    <span className="truncate">
+                                      Free {group.catTitle} {group.svc.title}
+                                    </span>
+                                  </div>
+                                ));
+                              })()}
+                            </div>
+                          )}
+
+                          {plan.bonusServices && plan.bonusServices.length > 0 && (
+                            <div className={`flex flex-col gap-1 text-xs ${style.text} mt-2`}>
+                              <h5 className="text-[9px] font-bold opacity-70 uppercase mb-0.5 whitespace-nowrap overflow-hidden text-ellipsis">Free Benefit from Prev. Plan</h5>
+                              {(() => {
+                                const groups = new Map();
+                                plan.bonusServices.forEach(bs => {
+                                  const svc = bs.serviceId;
+                                  if (!svc || !svc.title) return;
+                                  const cid = String(bs.categoryId?._id || bs.categoryId || svc.categoryId?._id || svc.categoryId || 'unknown');
+                                  const tkey = svc.title.trim().toLowerCase();
+                                  const key = `${cid}_${tkey}`;
+                                  if (!groups.has(key)) {
+                                    groups.set(key, { svc, catTitle: bs.categoryId?.title || svc.categoryId?.title || '' });
+                                  }
+                                });
+
+                                return Array.from(groups.values()).map((group, idx) => (
+                                  <div key={`bs-v-${idx}`} className="flex items-center justify-between gap-2 bg-black/5 rounded px-2 py-1">
+                                    <div className="flex items-center gap-2">
+                                      <FiPlus className={`w-3 h-3 opacity-50`} />
+                                      <span className="truncate max-w-[160px] font-medium">{group.svc.title}</span>
+                                    </div>
+                                    <span className="text-[10px] opacity-40 font-bold">₹</span>
+                                  </div>
+                                ));
+                              })()}
+                            </div>
+                          )}
+
+                          {(!plan.freeCategories?.length && !plan.freeServices?.length) && (
+                            <span className={`text-xs italic ${style.subtext}`}>No benefits configured</span>
+                          )}
                         </div>
-                      )}
+                      </div>
+                    </div>
 
-                      {plan.freeServices && plan.freeServices.length > 0 && (
-                        <div className={`flex flex-col gap-1 text-xs ${style.text}`}>
-                          {(() => {
-                            const groups = new Map();
-                            plan.freeServices.forEach(svcRef => {
-                              const svcId = String(svcRef?._id || svcRef);
-                              const svc = servicesList.find(s => String(s.id || s._id) === svcId) || svcRef;
-                              if (!svc || !svc.title) return;
-                              
-                              const cid = String(svc.categoryId?._id || svc.categoryId || 'unknown');
-                              const tkey = svc.title.trim().toLowerCase();
-                              const key = `${cid}_${tkey}`;
-                              if (!groups.has(key)) {
-                                groups.set(key, { svc, catTitle: svc.categoryId?.title || '' });
-                              }
-                            });
-
-                            return Array.from(groups.values()).map((group, idx) => (
-                              <div key={`s-v-${idx}`} className="flex items-center gap-2">
-                                <FiCheck className={`w-3.5 h-3.5 ${style.check} rounded-full p-0.5`} />
-                                <span className="truncate">
-                                  Free {group.catTitle} {group.svc.title}
-                                </span>
-                              </div>
-                            ));
-                          })()}
-                        </div>
-                      )}
-
-                      {plan.bonusServices && plan.bonusServices.length > 0 && (
-                        <div className={`flex flex-col gap-1 text-xs ${style.text} mt-2`}>
-                          <h5 className="text-[9px] font-bold opacity-70 uppercase mb-0.5 whitespace-nowrap overflow-hidden text-ellipsis">Free Benefit from Prev. Plan</h5>
-                          {(() => {
-                            const groups = new Map();
-                            plan.bonusServices.forEach(bs => {
-                              const svc = bs.serviceId;
-                              if (!svc || !svc.title) return;
-                              const cid = String(bs.categoryId?._id || bs.categoryId || svc.categoryId?._id || svc.categoryId || 'unknown');
-                              const tkey = svc.title.trim().toLowerCase();
-                              const key = `${cid}_${tkey}`;
-                              if (!groups.has(key)) {
-                                groups.set(key, { svc, catTitle: bs.categoryId?.title || svc.categoryId?.title || '' });
-                              }
-                            });
-
-                            return Array.from(groups.values()).map((group, idx) => (
-                              <div key={`bs-v-${idx}`} className="flex items-center justify-between gap-2 bg-black/5 rounded px-2 py-1">
-                                <div className="flex items-center gap-2">
-                                  <FiPlus className={`w-3 h-3 opacity-50`} />
-                                  <span className="truncate max-w-[160px] font-medium">{group.svc.title}</span>
-                                </div>
-                                <span className="text-[10px] opacity-40 font-bold">₹</span>
-                              </div>
-                            ));
-                          })()}
-                        </div>
-                      )}
-
-                      {(!plan.freeCategories?.length && !plan.freeServices?.length) && (
-                        <span className={`text-xs italic ${style.subtext}`}>No benefits configured</span>
-                      )}
+                    <div className={`px-4 py-3 flex justify-end gap-2 border-t ${style.footer}`}>
+                      <button
+                        onClick={() => handleEdit(plan)}
+                        className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-full transition-all duration-300"
+                        title="Edit"
+                      >
+                        <FiEdit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(plan._id)}
+                        className="p-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-full transition-all duration-300"
+                        title="Delete"
+                      >
+                        <FiTrash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                </div>
+                );
+              })}
 
-                <div className={`px-4 py-3 flex justify-end gap-2 border-t ${style.footer}`}>
-                  <button
-                    onClick={() => handleEdit(plan)}
-                    className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-full transition-all duration-300"
-                    title="Edit"
-                  >
-                    <FiEdit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(plan._id)}
-                    className="p-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-full transition-all duration-300"
-                    title="Delete"
-                  >
-                    <FiTrash2 className="w-3.5 h-3.5" />
-                  </button>
+              {plans.length === 0 && (
+                <div className="col-span-full py-12 text-center text-gray-500 bg-white rounded-xl border border-dashed border-gray-300">
+                  <p>No plans found. Create one to get started.</p>
                 </div>
-              </div>
-            )
-          })}
-
-          {plans.length === 0 && (
-            <div className="col-span-full py-12 text-center text-gray-500 bg-white rounded-xl border border-dashed border-gray-300">
-              <p>No plans found. Create one to get started.</p>
+              )}
             </div>
           )}
+        </>
+      )}
+
+      {activeTab === 'config' && (
+        <div className="bg-white rounded-xl p-8 shadow-sm border border-gray-100">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="p-2 bg-primary-50 rounded-lg">
+              <FiLayers className="w-5 h-5 text-primary-600" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-gray-800">User Plan Screen Config</h2>
+              <p className="text-xs text-gray-500">Customize visual theme and texts shown on user plan subscription screen</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleConfigSave} className="space-y-6">
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-2">Background Image</label>
+              <ImageUploader
+                value={configSettings.bgImageUrl}
+                onChange={(url) => setConfigSettings(prev => ({ ...prev, bgImageUrl: url }))}
+                accent="primary"
+                objectFit="cover"
+                previewHeight="h-44"
+                hint="Drag & drop or click to upload • Aspect Ratio 4:3 or 1:1 (e.g. 1000x800 px) • max 5MB"
+                maxSizeMb={5}
+              />
+              <p className="text-[10px] text-gray-400 mt-1.5 font-medium">Recommended size: 800x600 px or 1000x800 px. JPEG or WebP works best.</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Brand Logo Name</label>
+              <input type="text" value={configSettings.brandName}
+                onChange={(e) => setConfigSettings(prev => ({ ...prev, brandName: e.target.value }))}
+                required
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none transition-all text-sm font-semibold" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Headline Title</label>
+              <input type="text" value={configSettings.title}
+                onChange={(e) => setConfigSettings(prev => ({ ...prev, title: e.target.value }))}
+                required
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none transition-all text-sm font-bold text-gray-800" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Subtitle Description</label>
+              <input type="text" value={configSettings.subtitle}
+                onChange={(e) => setConfigSettings(prev => ({ ...prev, subtitle: e.target.value }))}
+                required
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none transition-all text-sm text-gray-700" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Primary Button Text</label>
+              <input type="text" value={configSettings.buttonText}
+                onChange={(e) => setConfigSettings(prev => ({ ...prev, buttonText: e.target.value }))}
+                required
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none transition-all text-sm font-bold" />
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-gray-100">
+              <div className="flex justify-between items-center">
+                <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wider">Features Bullet Points</h3>
+                <button type="button" onClick={() => setConfigSettings(prev => ({ ...prev, bulletPoints: [...prev.bulletPoints, ''] }))}
+                  className="px-2.5 py-1 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-lg text-xs font-bold transition-all flex items-center gap-1">
+                  <FiPlus /> Add Point
+                </button>
+              </div>
+              <div className="space-y-2">
+                {configSettings.bulletPoints.map((point, idx) => (
+                  <div key={idx} className="flex gap-2 items-center">
+                    <input type="text" value={point}
+                      onChange={(e) => {
+                        const updated = [...configSettings.bulletPoints];
+                        updated[idx] = e.target.value;
+                        setConfigSettings(prev => ({ ...prev, bulletPoints: updated }));
+                      }}
+                      required
+                      placeholder={`Point #${idx + 1}`}
+                      className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg outline-none text-xs text-gray-800" />
+                    <button type="button" onClick={() => setConfigSettings(prev => ({ ...prev, bulletPoints: prev.bulletPoints.filter((_, i) => i !== idx) }))}
+                      className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg text-xs font-bold transition-all">
+                      ✕
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-4 border-t border-gray-100">
+              <button type="submit" disabled={configLoading}
+                className="px-6 py-2.5 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-primary-500/20 text-xs font-bold uppercase tracking-wider">
+                {configLoading ? 'Saving...' : 'Save Configuration'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

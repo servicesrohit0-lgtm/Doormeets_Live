@@ -183,11 +183,14 @@ const Account = () => {
   };
 
   const [sosTriggering, setSosTriggering] = useState(false);
+  const [showSOSModal, setShowSOSModal] = useState(false);
 
   const handleSOSClick = () => {
-    const confirmSOS = window.confirm("EMERGENCY SOS: Are you in danger? Clicking OK will immediately alert our emergency response team and admins with your live coordinates.");
-    if (!confirmSOS) return;
+    setShowSOSModal(true);
+  };
 
+  const executeSOSAlert = () => {
+    setShowSOSModal(false);
     setSosTriggering(true);
     const loadingToast = toast.loading('Activating SOS Alert...');
 
@@ -291,7 +294,17 @@ const Account = () => {
               </motion.button>
               <h1 className="text-xl md:text-2xl font-bold text-dark-text tracking-tight">Account</h1>
             </div>
-            <NotificationBell />
+            <div className="flex items-center gap-3">
+              <motion.button
+                whileTap={{ scale: 0.9 }}
+                onClick={handleSOSClick}
+                className="w-9 h-9 md:w-10 md:h-10 bg-red-500/10 hover:bg-red-500/20 rounded-full flex items-center justify-center border border-red-500/30 cursor-pointer transition-colors"
+                title="SOS Emergency Alert"
+              >
+                <FiShield className="w-5 h-5 text-red-500" style={{ color: '#ef4444' }} />
+              </motion.button>
+              <NotificationBell />
+            </div>
           </div>
         </header>
 
@@ -500,7 +513,7 @@ const Account = () => {
                 <div className="bg-card-bg rounded-md border border-border-color shadow-sm overflow-hidden">
                   <MenuItem
                     icon={FiHeadphones}
-                    label="Help & Support"
+                    label="Help Center"
                     onClick={() => navigate('/user/help-support')}
                   />
                   <MenuItem
@@ -508,12 +521,7 @@ const Account = () => {
                     label="Support Tickets"
                     onClick={() => navigate('/user/support-tickets')}
                   />
-                  <MenuItem
-                    icon={FiShield}
-                    label="SOS Emergency Alert"
-                    color="text-red-500"
-                    onClick={handleSOSClick}
-                  />
+
                   <motion.button
                     whileTap={{ scale: 0.98 }}
                     onClick={() => navigate('/user/about-cleaning-expert')}
@@ -530,17 +538,7 @@ const Account = () => {
                 </div>
               </motion.div>
 
-              {/* Mobile Only Log Out Button */}
-              <div className="block md:hidden pt-2">
-                <motion.button
-                  whileTap={{ scale: 0.98 }}
-                  onClick={handleLogout}
-                  className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-md shadow-md transition-all mb-3"
-                >
-                  <FiLogOut className="w-3.5 h-3.5" />
-                  <span>Log out</span>
-                </motion.button>
-              </div>
+
 
               <motion.div variants={itemVariants} className="text-center md:text-left pt-2 pb-4">
                 <p className="text-xs md:text-sm font-medium text-gray-400">Version 7.6.27 R547</p>
@@ -648,6 +646,64 @@ const Account = () => {
               })}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Custom Transparent SOS Modal */}
+      {showSOSModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <motion.div
+            initial={{ scale: 0.95, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-full max-w-xs bg-card-bg/90 border border-red-500/20 backdrop-blur-md rounded-2xl p-5 shadow-2xl space-y-4 text-center"
+          >
+            <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center mx-auto border border-red-500/30">
+              <FiShield className="w-6 h-6 text-red-500 animate-pulse" style={{ color: '#ef4444' }} />
+            </div>
+            
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold text-red-500 tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                EMERGENCY SOS ALERT
+              </h3>
+              <p className="text-[11px] text-dark-text leading-relaxed font-semibold">
+                Are you in danger? Triggering SOS will immediately alert our emergency response team and dispatch assistance with coordinates.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-2">
+              {/* Drag-to-confirm Slider */}
+              <div className="relative w-full h-11 bg-red-500/10 border border-red-500/20 rounded-full flex items-center justify-start p-1 overflow-hidden select-none">
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-red-500 animate-pulse">
+                    Slide to Confirm
+                  </span>
+                </div>
+
+                <motion.div
+                  drag="x"
+                  dragConstraints={{ left: 0, right: 190 }}
+                  dragElastic={0.1}
+                  dragSnapToOrigin={true}
+                  onDragEnd={(event, info) => {
+                    if (info.offset.x >= 170) {
+                      executeSOSAlert();
+                    }
+                  }}
+                  className="w-9 h-9 bg-red-500 rounded-full flex items-center justify-center shadow-md cursor-grab active:cursor-grabbing z-10"
+                >
+                  <FiShield className="w-4.5 h-4.5 text-white" />
+                </motion.div>
+              </div>
+
+              {/* Cancel Button */}
+              <button
+                onClick={() => setShowSOSModal(false)}
+                className="w-full py-2 rounded-xl hover:bg-gray-50/50 dark:hover:bg-zinc-800/40 text-[10px] font-black uppercase tracking-wider text-secondary-text transition-colors cursor-pointer"
+              >
+                Go Back
+              </button>
+            </div>
+          </motion.div>
         </div>
       )}
     </div>

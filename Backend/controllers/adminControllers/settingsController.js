@@ -94,6 +94,7 @@ exports.updateSettings = async (req, res, next) => {
       shopReferralQrCodeUrl,
       levelConfig,
       cancellationPageConfig,
+      userPlanPageConfig,
       // Booking Slot Configuration
       slotsStartTime,
       slotsEndTime,
@@ -170,6 +171,7 @@ exports.updateSettings = async (req, res, next) => {
         shopReferralQrCodeUrl: shopReferralQrCodeUrl !== undefined ? shopReferralQrCodeUrl : '',
         levelConfig: levelConfig !== undefined ? levelConfig : undefined,
         cancellationPageConfig: cancellationPageConfig !== undefined ? cancellationPageConfig : undefined,
+        userPlanPageConfig: userPlanPageConfig !== undefined ? userPlanPageConfig : undefined,
         vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
         vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
         vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined
@@ -280,6 +282,7 @@ exports.updateSettings = async (req, res, next) => {
       if (shopReferralQrCodeUrl !== undefined) settings.shopReferralQrCodeUrl = shopReferralQrCodeUrl;
       if (levelConfig !== undefined) settings.levelConfig = levelConfig;
       if (cancellationPageConfig !== undefined) settings.cancellationPageConfig = cancellationPageConfig;
+      if (userPlanPageConfig !== undefined) settings.userPlanPageConfig = userPlanPageConfig;
 
       // Booking Slot Configuration
       if (slotsStartTime !== undefined) settings.slotsStartTime = slotsStartTime;
@@ -355,7 +358,7 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {

@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiMapPin, FiPackage, FiStar, FiMinus, FiPlus, FiShoppingBag, FiArrowLeft, FiCalendar } from 'react-icons/fi';
+import { FiMapPin, FiPackage, FiStar, FiMinus, FiPlus, FiShoppingBag, FiArrowLeft, FiCalendar, FiTrash2 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
@@ -133,14 +133,14 @@ const PremiumCartPage = () => {
           borderColor: 'var(--border)',
         }}
       >
-        <div className="max-w-[1360px] mx-auto px-3 py-2.5 sm:px-4 sm:py-4 md:px-8 lg:px-12 flex items-center gap-2.5 sm:gap-3">
+        <div className="max-w-[1360px] mx-auto px-3 py-2.5 sm:px-4 sm:py-4 md:px-8 lg:px-12 flex items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="p-1.5 sm:p-2 rounded-full transition-all active:scale-95 border cursor-pointer"
-            style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
+            className="w-9 h-9 rounded-md flex items-center justify-center shadow-sm border border-border-color cursor-pointer transition-colors shrink-0"
+            style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
           >
-            <FiArrowLeft className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: 'var(--text-primary)' }} />
+            <FiArrowLeft className="w-5 h-5 text-dark-text" />
           </button>
           <h1 className="text-lg sm:text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
             My cart
@@ -154,7 +154,7 @@ const PremiumCartPage = () => {
         {/* Empty cart */}
         {!cartItems.length ? (
           <div
-            className="rounded-2xl border border-dashed p-8 sm:p-12 text-center"
+            className="rounded-md border border-dashed p-8 sm:p-12 text-center"
             style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
           >
             <div
@@ -187,7 +187,7 @@ const PremiumCartPage = () => {
               {Object.entries(groupedItems).map(([category, items]) => (
                 <div
                   key={category}
-                  className="rounded-2xl border overflow-hidden shadow-sm"
+                  className="rounded-md border overflow-hidden shadow-sm"
                   style={{
                     backgroundColor: 'var(--card-bg)',
                     borderColor: 'var(--border)',
@@ -201,7 +201,7 @@ const PremiumCartPage = () => {
                     <FiPackage className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: 'var(--primary)' }} />
                     <p
                       className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest"
-                      style={{ color: 'var(--text-muted)' }}
+                      style={{ color: 'var(--text-primary)' }}
                     >
                       {category}
                     </p>
@@ -214,264 +214,258 @@ const PremiumCartPage = () => {
                     </span>
                   </div>
 
-                  {/* Items */}
                   <div className="divide-y" style={{ borderColor: 'var(--divider)' }}>
-                    {items.map((item, idx) => (
-                      <div key={item._id || item.id} className="px-3 py-2.5 sm:px-4 sm:py-4">
-                        <div className="flex items-start justify-between gap-2.5 sm:gap-3">
-                          {/* Left: info */}
-                          <div className="flex-1 min-w-0">
-                            <p
-                              className="text-xs sm:text-sm font-semibold leading-snug line-clamp-2"
-                              style={{ color: 'var(--text-primary)' }}
-                            >
-                              {item.card?.title || item.title}
-                            </p>
+                    {(() => {
+                      const groupedByService = [];
+                      const serviceMap = {};
 
-                            {/* card.title for a customized selection is just "... - Customized
-                                Items" — it never names which specific option (e.g. "Double
-                                Battery") was actually picked. selectedVariants does. */}
-                            {Array.isArray(item.selectedVariants) && item.selectedVariants.length > 0 && (
-                              <div className="mt-1 space-y-0.5">
-                                {item.selectedVariants.map((v, vi) => (
-                                  <div key={vi} className="flex items-center gap-1.5 text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
-                                    <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: 'var(--primary)' }} />
-                                    <span className="truncate">{v.title || 'Selected option'}</span>
-                                    {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                      items.forEach((item) => {
+                        const title = item.card?.title || item.title || '';
+                        const parts = title.split(' - ');
+                        const parentTitle = parts[0] || 'Other';
+                        const variantTitle = parts.slice(1).join(' - ') || null;
+
+                        if (!serviceMap[parentTitle]) {
+                          serviceMap[parentTitle] = {
+                            parentTitle,
+                            variants: []
+                          };
+                          groupedByService.push(serviceMap[parentTitle]);
+                        }
+                        serviceMap[parentTitle].variants.push({
+                          ...item,
+                          variantTitle
+                        });
+                      });
+
+                      return groupedByService.map((serviceGroup, sIdx) => (
+                        <div key={sIdx} className="px-3 py-2 sm:px-4 sm:py-3.5 space-y-2">
+                          <p
+                            className="text-xs sm:text-sm font-medium leading-none"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            {serviceGroup.parentTitle}
+                          </p>
+
+                          <div className="space-y-1.5 pl-2 sm:pl-3 border-l border-dashed" style={{ borderColor: 'var(--border)' }}>
+                            {serviceGroup.variants.map((item, idx) => (
+                              <div key={item._id || item.id} className="py-1">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex-1 min-w-0">
+                                    {item.variantTitle ? (
+                                      <p
+                                        className="text-xs font-semibold leading-snug"
+                                        style={{ color: 'var(--text-secondary)' }}
+                                      >
+                                        • {item.variantTitle}
+                                      </p>
+                                    ) : (
+                                      <p
+                                        className="text-xs font-semibold leading-snug"
+                                        style={{ color: 'var(--text-secondary)' }}
+                                      >
+                                        • Standard Option
+                                      </p>
+                                    )}
                                   </div>
-                                ))}
-                              </div>
-                            )}
 
-                            {/* Rating */}
-                            {/* Real admin-set rating/review count only — no fabricated placeholder */}
-                            {(item.rating || item.reviews) && (
-                              <div className="flex items-center gap-1 mt-0.5 sm:mt-1">
-                                {item.rating && (
-                                  <>
-                                    <FiStar
-                                      className="w-2.5 h-2.5 sm:w-3 sm:h-3"
-                                      style={{ color: '#F59E0B', fill: '#F59E0B' }}
-                                    />
+                                  <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                                    {/* Quantity control */}
+                                    <div
+                                      className="flex items-center rounded-md border overflow-hidden"
+                                      style={{
+                                        borderColor: 'var(--primary)',
+                                      }}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if ((item.serviceCount || 1) <= 1) {
+                                            removeItem(item._id || item.id);
+                                          } else {
+                                            updateItem(item._id || item.id, (item.serviceCount || 1) - 1);
+                                          }
+                                        }}
+                                        className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
+                                        style={{ color: 'var(--primary)' }}
+                                      >
+                                        <FiMinus className="w-2.5 h-2.5" />
+                                      </button>
+                                      <span
+                                        className="w-5 text-center text-xs font-bold"
+                                        style={{ color: 'var(--text-primary)' }}
+                                      >
+                                        {item.serviceCount || 1}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateItem(item._id || item.id, (item.serviceCount || 1) + 1)
+                                        }
+                                        className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
+                                        style={{ color: 'var(--primary)' }}
+                                      >
+                                        <FiPlus className="w-2.5 h-2.5" />
+                                      </button>
+                                    </div>
+
                                     <span
-                                      className="text-[11px] sm:text-xs font-semibold"
-                                      style={{ color: '#F59E0B' }}
+                                      className="text-xs font-bold w-12 text-right"
+                                      style={{ color: 'var(--text-primary)' }}
                                     >
-                                      {item.rating}
+                                      ₹{(item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)}
                                     </span>
-                                  </>
-                                )}
-                                {item.reviews && (
-                                  <span className="text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
-                                    ({item.reviews} reviews)
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Selected Add-Ons / Dynamic Fields */}
-                            {Array.isArray(item.dynamicFields) && item.dynamicFields.length > 0 && (() => {
-                              const rendered = new Set();
-                              const filteredFields = item.dynamicFields.filter(field => {
-                                if (!field.value || String(field.value).includes('Skipped') || String(field.value).includes("I don't need this")) return false;
-                                const key = `${field.label}:${field.value}`;
-                                if (rendered.has(key)) return false;
-                                rendered.add(key);
-                                return true;
-                              });
-                              if (filteredFields.length === 0) return null;
-                              return (
-                                <div 
-                                  className="mt-1.5 p-1.5 sm:mt-2 sm:p-2 rounded-md border space-y-0.5 sm:space-y-1"
-                                  style={{
-                                    backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F9FAFB',
-                                    borderColor: isDark ? '#232733' : '#F1F5F9'
-                                  }}
-                                >
-                                  {filteredFields.map((field, fIdx) => (
-                                    <p 
-                                      key={fIdx} 
-                                      className="text-[10px] sm:text-[11px] leading-tight"
-                                      style={{ color: isDark ? '#CBD5E1' : '#6B7280' }}
+                                    <button
+                                      type="button"
+                                      onClick={() => removeItem(item._id || item.id)}
+                                      className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
                                     >
-                                      <span className="font-semibold" style={{ color: isDark ? '#F8FAFC' : '#374151' }}>{field.label}:</span> {field.value}
-                                    </p>
-                                  ))}
+                                      <FiTrash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </div>
-                              );
-                            })()}
 
-                            {/* Price */}
-                            <div className="flex items-baseline gap-1.5 mt-1.5 sm:mt-2">
-                              <span
-                                className="text-xs sm:text-sm font-bold"
-                                style={{ color: 'var(--text-primary)' }}
-                              >
-                                ₹{(item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)}
-                              </span>
-                              {(item.originalPrice && Number(item.originalPrice) > Number(item.unitPrice || (item.price / (item.serviceCount || 1)))) && (
-                                <span
-                                  className="text-[11px] sm:text-xs line-through"
-                                  style={{ color: 'var(--text-muted)' }}
-                                >
-                                  ₹{item.originalPrice * (item.serviceCount || 1)}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Visit Schedule Timeline for multi_visit */}
-                            {item.serviceType === 'multi_visit' && item.workflow?.steps?.length > 0 && (() => {
-                              const visits = computeVisitDates(item.workflow);
-                              if (!visits.length) return null;
-                              return (
-                                <div
-                                  className="mt-2.5 p-2 sm:mt-3 sm:p-3 rounded-md border"
-                                  style={{
-                                    backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : '#F0F4FF',
-                                    borderColor: isDark ? 'rgba(99,102,241,0.15)' : '#DBEAFE'
-                                  }}
-                                >
-                                  <div className="flex items-center gap-1.5 mb-2 sm:mb-2.5">
-                                    <FiCalendar className="w-3 h-3 sm:w-3.5 sm:h-3.5" style={{ color: isDark ? '#818CF8' : '#6366F1' }} />
-                                    <span
-                                      className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider"
-                                      style={{ color: isDark ? '#818CF8' : '#6366F1' }}
-                                    >
-                                      Visit Schedule
-                                    </span>
+                                {Array.isArray(item.selectedVariants) && item.selectedVariants.length > 0 && (
+                                  <div className="mt-1 space-y-0.5 pl-3">
+                                    {item.selectedVariants
+                                      .filter(v => v.title?.toLowerCase().trim() !== item.variantTitle?.toLowerCase().trim())
+                                      .map((v, vi) => (
+                                        <div key={vi} className="flex items-center gap-1.5 text-[11px] sm:text-xs" style={{ color: 'var(--text-muted)' }}>
+                                          <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: 'var(--primary)' }} />
+                                          <span className="truncate">{v.title || 'Selected option'}</span>
+                                          {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                        </div>
+                                      ))}
                                   </div>
-                                  <div className="relative">
-                                    {visits.map((visit, vIdx) => (
-                                      <div key={vIdx} className="flex items-start gap-2 sm:gap-2.5 relative" style={{ paddingBottom: vIdx < visits.length - 1 ? '10px' : '0' }}>
-                                        {/* Timeline line */}
-                                        {vIdx < visits.length - 1 && (
-                                          <div
-                                            className="absolute"
-                                            style={{
-                                              left: '7px',
-                                              top: '14px',
-                                              bottom: '0',
-                                              width: '2px',
-                                              backgroundColor: isDark ? 'rgba(99,102,241,0.2)' : '#C7D2FE',
-                                              borderRadius: '1px'
-                                            }}
-                                          />
-                                        )}
-                                        {/* Timeline dot */}
-                                        <div
-                                          className="shrink-0 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full flex items-center justify-center mt-0.5"
-                                          style={{
-                                            backgroundColor: visit.isToday
-                                              ? (isDark ? '#34D399' : '#10B981')
-                                              : (isDark ? '#818CF8' : '#6366F1'),
-                                            boxShadow: visit.isToday
-                                              ? '0 0 0 3px rgba(16,185,129,0.15)'
-                                              : '0 0 0 3px rgba(99,102,241,0.1)'
-                                          }}
+                                )}
+
+                                {Array.isArray(item.dynamicFields) && item.dynamicFields.length > 0 && (() => {
+                                  const rendered = new Set();
+                                  const filteredFields = item.dynamicFields.filter(field => {
+                                    if (!field.value || String(field.value).includes('Skipped') || String(field.value).includes("I don't need this")) return false;
+                                    const key = `${field.label}:${field.value}`;
+                                    if (rendered.has(key)) return false;
+                                    rendered.add(key);
+                                    return true;
+                                  });
+                                  if (filteredFields.length === 0) return null;
+                                  return (
+                                    <div 
+                                      className="mt-1 p-1.5 rounded-md border space-y-0.5 pl-3"
+                                      style={{
+                                        backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F9FAFB',
+                                        borderColor: isDark ? '#232733' : '#F1F5F9'
+                                      }}
+                                    >
+                                      {filteredFields.map((field, fIdx) => (
+                                        <p 
+                                          key={fIdx} 
+                                          className="text-[10px] leading-tight"
+                                          style={{ color: isDark ? '#CBD5E1' : '#6B7280' }}
                                         >
-                                          <div className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-white" />
-                                        </div>
-                                        {/* Visit info */}
-                                        <div className="flex-1 min-w-0">
-                                          <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span
-                                              className="text-[10px] sm:text-[11px] font-bold"
-                                              style={{ color: isDark ? '#F1F5F9' : '#1E293B' }}
-                                            >
-                                              Visit {visit.sequence}
-                                            </span>
-                                            {visit.isToday && (
-                                              <span
-                                                className="text-[8px] sm:text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full"
-                                                style={{
-                                                  backgroundColor: isDark ? 'rgba(52,211,153,0.15)' : '#D1FAE5',
-                                                  color: isDark ? '#34D399' : '#059669'
-                                                }}
-                                              >
-                                                Today
-                                              </span>
-                                            )}
-                                            {!visit.isToday && (
-                                              <span
-                                                className="text-[8px] sm:text-[9px] font-semibold px-1.5 py-0.5 rounded-full"
-                                                style={{
-                                                  backgroundColor: isDark ? 'rgba(129,140,248,0.12)' : '#EEF2FF',
-                                                  color: isDark ? '#A5B4FC' : '#6366F1'
-                                                }}
-                                              >
-                                                +{visit.daysOffset} days
-                                              </span>
-                                            )}
-                                          </div>
-                                          <p
-                                            className="text-[9px] sm:text-[10px] mt-0.5 leading-tight"
-                                            style={{ color: isDark ? '#94A3B8' : '#64748B' }}
-                                          >
-                                            {visit.title} — <span className="font-semibold" style={{ color: isDark ? '#CBD5E1' : '#334155' }}>{formatDate(visit.date)}</span>
-                                          </p>
-                                        </div>
+                                          <span className="font-semibold" style={{ color: isDark ? '#F8FAFC' : '#374151' }}>{field.label}:</span> {field.value}
+                                        </p>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
+
+                                {item.serviceType === 'multi_visit' && item.workflow?.steps?.length > 0 && (() => {
+                                  const visits = computeVisitDates(item.workflow);
+                                  if (!visits.length) return null;
+                                  return (
+                                    <div
+                                      className="mt-1.5 p-2 rounded-md border pl-3"
+                                      style={{
+                                        backgroundColor: isDark ? 'rgba(99,102,241,0.06)' : '#F0F4FF',
+                                        borderColor: isDark ? 'rgba(99,102,241,0.15)' : '#DBEAFE'
+                                      }}
+                                    >
+                                      <div className="flex items-center gap-1.5 mb-1.5">
+                                        <FiCalendar className="w-3 h-3" style={{ color: isDark ? '#818CF8' : '#6366F1' }} />
+                                        <span
+                                          className="text-[10px] font-bold uppercase tracking-wider"
+                                          style={{ color: isDark ? '#818CF8' : '#6366F1' }}
+                                        >
+                                          Visit Schedule
+                                        </span>
                                       </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-
-                          {/* Right: qty + remove */}
-                          <div className="flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
-                            {/* Quantity control */}
-                            <div
-                              className="flex items-center rounded-md border overflow-hidden"
-                              style={{
-                                borderColor: 'var(--primary)',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if ((item.serviceCount || 1) <= 1) {
-                                    removeItem(item._id || item.id);
-                                  } else {
-                                    updateItem(item._id || item.id, (item.serviceCount || 1) - 1);
-                                  }
-                                }}
-                                className="w-6 h-6 sm:w-8 sm:h-8 flex items-center justify-center transition-all active:scale-90"
-                                style={{ color: 'var(--primary)' }}
-                              >
-                                <FiMinus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                              </button>
-                              <span
-                                className="w-6 sm:w-8 text-center text-xs sm:text-sm font-bold"
-                                style={{ color: 'var(--text-primary)' }}
-                              >
-                                {item.serviceCount || 1}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateItem(item._id || item.id, (item.serviceCount || 1) + 1)
-                                }
-                                className="w-6 h-6 sm:w-8 sm:h-8 flex items-center justify-center transition-all active:scale-90"
-                                style={{ color: 'var(--primary)' }}
-                              >
-                                <FiPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                              </button>
-                            </div>
-
-                            {/* Remove */}
-                            <button
-                              type="button"
-                              onClick={() => removeItem(item._id || item.id)}
-                              className="text-[11px] sm:text-xs font-semibold transition-all"
-                              style={{ color: 'var(--primary)' }}
-                            >
-                              Remove
-                            </button>
+                                      <div className="relative">
+                                        {visits.map((visit, vIdx) => (
+                                          <div key={vIdx} className="flex items-start gap-2 relative" style={{ paddingBottom: vIdx < visits.length - 1 ? '8px' : '0' }}>
+                                            {vIdx < visits.length - 1 && (
+                                              <div
+                                                className="absolute"
+                                                style={{
+                                                  left: '4px',
+                                                  top: '12px',
+                                                  bottom: 0,
+                                                  width: '1px',
+                                                  backgroundColor: isDark ? '#312E81' : '#E0E7FF'
+                                                }}
+                                              />
+                                            )}
+                                            <div
+                                              className="w-2.5 h-2.5 rounded-full mt-1 shrink-0 flex items-center justify-center"
+                                              style={{
+                                                backgroundColor: visit.isToday
+                                                  ? (isDark ? '#34D399' : '#10B981')
+                                                  : (isDark ? '#818CF8' : '#6366F1'),
+                                                boxShadow: visit.isToday
+                                                  ? (isDark ? '0 0 8px rgba(52,211,153,0.4)' : '0 0 6px rgba(16,185,129,0.3)')
+                                                  : 'none'
+                                              }}
+                                            />
+                                            <div>
+                                              <div className="flex items-center gap-1.5">
+                                                <span
+                                                  className="text-[10px] font-bold"
+                                                  style={{ color: isDark ? '#CBD5E1' : '#334155' }}
+                                                >
+                                                  Visit {visit.sequence}
+                                                </span>
+                                                {visit.isToday && (
+                                                  <span
+                                                    className="text-[8px] font-bold uppercase px-1.5 py-0.5 rounded-full"
+                                                    style={{
+                                                      backgroundColor: isDark ? 'rgba(52,211,153,0.15)' : '#D1FAE5',
+                                                      color: isDark ? '#34D399' : '#059669'
+                                                    }}
+                                                  >
+                                                    Today
+                                                  </span>
+                                                )}
+                                                {!visit.isToday && (
+                                                  <span
+                                                    className="text-[8px] font-semibold px-1.5 py-0.5 rounded-full"
+                                                    style={{
+                                                      backgroundColor: isDark ? 'rgba(129,140,248,0.12)' : '#EEF2FF',
+                                                      color: isDark ? '#A5B4FC' : '#6366F1'
+                                                    }}
+                                                  >
+                                                    +{visit.daysOffset} days
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <p
+                                                className="text-[9px] mt-0.5 leading-tight"
+                                                style={{ color: isDark ? '#94A3B8' : '#64748B' }}
+                                              >
+                                                {visit.title} — <span className="font-semibold" style={{ color: isDark ? '#CBD5E1' : '#334155' }}>{formatDate(visit.date)}</span>
+                                              </p>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      ));
+                    })()}
                   </div>
 
                   {/* This card's own subtotal. There is no per-card Book button any more — the
@@ -498,7 +492,7 @@ const PremiumCartPage = () => {
             {/* RIGHT: Payment summary + Continue (sidebar on desktop, bottom on mobile) */}
             <div className="lg:sticky lg:top-24">
             <div
-              className="rounded-2xl border p-3 sm:p-4 mb-3 sm:mb-6 shadow-sm"
+              className="rounded-md border p-3 sm:p-4 mb-3 sm:mb-6 shadow-sm"
               style={{
                 backgroundColor: 'var(--card-bg)',
                 borderColor: 'var(--border)',
@@ -567,7 +561,7 @@ const PremiumCartPage = () => {
             <button
               type="button"
               onClick={handleCheckoutAll}
-              className="w-full mb-3 px-4 py-3 sm:py-3.5 rounded-xl text-sm sm:text-base font-bold text-white transition-all active:scale-[0.98] hover:opacity-90 shadow-md"
+              className="w-full mb-3 px-4 py-2 rounded-md text-xs font-semibold text-white transition-all active:scale-[0.98] hover:opacity-90 shadow-md"
               style={{ backgroundColor: 'var(--primary)' }}
             >
               Book All · ₹{total}

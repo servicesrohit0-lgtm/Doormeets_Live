@@ -125,7 +125,7 @@ const CategoryBillBreakdownModal = ({
           <div className="px-5 pb-5">
             <button
               onClick={handleClose}
-              className="w-full py-3 rounded-md text-sm font-bold text-white transition-colors"
+              className="w-full py-2 rounded-md text-xs font-semibold text-white transition-colors"
               style={{ backgroundColor: themeColors.button }}
             >
               Okay, got it

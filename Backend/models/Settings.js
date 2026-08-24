@@ -634,6 +634,24 @@ const settingsSchema = new mongoose.Schema({
     rescheduleTitle: { type: String, default: 'Need to change plans?' },
     rescheduleDesc: { type: String, default: 'Instead of cancelling, you can reschedule your booking for free up to 2 hours before the service time.' },
     rescheduleButtonLabel: { type: String, default: 'Go Back to Booking' }
+  },
+  userPlanPageConfig: {
+    bgImageUrl: { type: String, default: '/assets/subscription-hero.jpg' },
+    brandName: { type: String, default: 'Doormeets' },
+    title: { type: String, default: 'Premium Membership Plans' },
+    subtitle: { type: String, default: 'Unlock exclusive savings and free doorstep services.' },
+    bulletPoints: {
+      type: [String],
+      default: [
+        'Access to all premium categories and services',
+        'Priority booking with top-rated professionals',
+        'Zero visiting charges or platform fees',
+        'Exclusive promotions and discounts'
+      ]
+    },
+    buttonText: { type: String, default: 'Subscribe Now' },
+    termsText: { type: String, default: 'By continuing, you agree to our Terms of Service and Privacy Policy.' },
+    restoreText: { type: String, default: 'Restore' }
   }
 }, { timestamps: true });
 

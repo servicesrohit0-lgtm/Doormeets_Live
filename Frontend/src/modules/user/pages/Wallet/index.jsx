@@ -208,122 +208,72 @@ const Wallet = () => {
               <button
                 type="button"
                 onClick={() => navigate(-1)}
-                className="w-10 h-10 rounded-xl flex items-center justify-center shadow-sm border cursor-pointer transition-colors"
+                className="w-9 h-9 md:w-10 md:h-10 rounded-md flex items-center justify-center shadow-sm border cursor-pointer transition-colors"
                 style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
                 <FiArrowLeft className="w-5 h-5" />
               </button>
               <h1 className="text-xl md:text-2xl font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>Wallet</h1>
             </div>
-            <NotificationBell />
+            <div className="flex items-center gap-3">
+              {/* Wallet Balance Quick Display */}
+              <div className="flex items-center gap-1.5 px-3 h-9 bg-[#B33A35]/15 border border-[#B33A35]/25 rounded-md text-[#B33A35] font-extrabold text-xs">
+                <MdAccountBalanceWallet className="w-4 h-4" />
+                <span>₹{walletBalance.toLocaleString('en-IN')}</span>
+              </div>
+              <NotificationBell />
+            </div>
           </div>
         </header>
 
         <main className="max-w-[1360px] mx-auto px-3 md:px-8 lg:px-12 py-3 md:py-6">
-          {/* Referral Banner */}
-          <div className="rounded-xl p-3 mb-3 relative overflow-hidden flex items-center justify-between border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-            <div className="relative z-10 pr-16">
-              <h2 className="text-sm font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>Refer your friends and earn</h2>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>They get ₹100 and you get ₹100</p>
-            </div>
-            {/* Gift Box Illustration */}
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 z-0 opacity-90 scale-75 origin-right">
-              <div className="relative">
-                <div className="w-14 h-14 bg-purple-500/20 rounded-lg flex items-center justify-center transform rotate-12 shadow-md">
-                  <div className="w-11 h-11 bg-pink-500/20 rounded-lg flex items-center justify-center">
-                    <span className="text-xl">🎁</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
 
-          {/* Main Balance & Loyalty Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
-            {/* Wallet Balance Card */}
-            <div className="bg-gradient-to-r from-teal-800 to-teal-700 rounded-xl p-4 text-white shadow-md relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-20 h-20 bg-white opacity-5 rounded-full -mr-10 -mt-10"></div>
-              <div className="relative z-10">
-                <p className="text-teal-250 text-[11px] font-semibold uppercase tracking-wider mb-1 flex items-center gap-1">
-                  <MdAccountBalanceWallet className="w-3.5 h-3.5" /> Wallet Balance
-                </p>
-                <h2 className="text-2xl font-extrabold text-white">
-                  ₹{walletBalance.toLocaleString('en-IN')}
-                </h2>
-                <p className="text-[9.5px] text-teal-100 mt-1 font-medium">Use for quick checkouts and refunds</p>
-              </div>
-            </div>
-
-            {/* Loyalty Points Card */}
+          {/* Main Cards Block */}
+          <div className="mb-4">
+            {/* Compact Loyalty Points Card */}
             <div
               onClick={() => setShowLoyaltyModal(true)}
-              className="bg-gradient-to-r from-teal-900 to-emerald-800 rounded-xl p-4 text-white shadow-md relative overflow-hidden cursor-pointer hover:scale-[1.01] active:scale-[0.99] transition-all group"
+              className="bg-gradient-to-r from-teal-900 to-emerald-800 rounded-xl p-3.5 text-white shadow-sm relative overflow-hidden cursor-pointer hover:scale-[1.01] active:scale-[0.99] transition-all group flex items-center justify-between"
             >
-              <div className="absolute top-0 right-0 w-20 h-20 bg-white opacity-5 rounded-full -mr-10 -mt-10 group-hover:scale-110 transition-transform"></div>
-              <div className="relative z-10">
-                <p className="text-emerald-300 text-[11px] font-semibold uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                  <span>🎁</span> Loyalty Points
-                </p>
-                <h2 className="text-2xl font-extrabold text-emerald-100 flex items-baseline gap-1.5">
-                  {loyaltyPoints.toLocaleString('en-IN')} <span className="text-xs font-normal text-emerald-300">points</span>
-                </h2>
-                <div className="flex items-center justify-between mt-1.5 pt-1 border-t border-white/10">
-                  <span className="text-[9.5px] text-emerald-200 font-medium">1 point = ₹1 discount at checkout</span>
-                  <span className="text-[9px] bg-white/10 px-2 py-0.5 rounded-full text-emerald-100 font-bold group-hover:bg-white/20 transition-colors">History →</span>
+              <div className="relative z-10 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-lg shrink-0">
+                  🎁
+                </div>
+                <div>
+                  <p className="text-emerald-300 text-[10px] font-extrabold uppercase tracking-widest mb-0.5">Loyalty Points</p>
+                  <h2 className="text-xl font-black text-white flex items-baseline gap-1">
+                    {loyaltyPoints.toLocaleString('en-IN')} <span className="text-[10px] font-medium text-emerald-300">pts</span>
+                  </h2>
+                  <p className="text-[9px] text-emerald-250 font-semibold mt-0.5">1 point = ₹1 discount at checkout</p>
                 </div>
               </div>
+              <span className="text-[9px] bg-white/15 px-2.5 py-1 rounded-lg text-emerald-100 font-extrabold uppercase tracking-wider group-hover:bg-white/25 transition-colors shrink-0">History →</span>
             </div>
           </div>
 
           {/* Redeem Gift Card / Voucher Card */}
-          <div className="rounded-xl p-3.5 mb-4 border shadow-xs relative overflow-hidden" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-            <h3 className="text-xs font-bold mb-1 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-              <span>🎁</span> Redeem Gift Card / Voucher
+          <div className="rounded-xl p-3 mb-4 border shadow-xs relative overflow-hidden" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <h3 className="text-[10px] font-extrabold uppercase tracking-widest mb-2 flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+              <span>🎁</span> Redeem Voucher
             </h3>
-            <p className="text-[11px] mb-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Have a unique gift card code? Type it below to instantly credit cash to your wallet balance.
-            </p>
             <form onSubmit={handleRedeemVoucher} className="flex gap-2">
               <input
                 type="text"
-                placeholder="Enter Code (e.g. GIFT500)"
+                placeholder="Enter Voucher Code"
                 value={voucherCode}
                 onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
                 disabled={claiming}
-                className="flex-1 min-w-0 px-3 py-2 border rounded-lg text-xs font-semibold placeholder:text-gray-400 focus:outline-hidden transition-all uppercase"
+                className="flex-1 min-w-0 h-10 px-3 border rounded-lg text-[11px] font-bold placeholder:text-gray-400 focus:outline-hidden transition-all uppercase"
                 style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               />
               <button
                 type="submit"
                 disabled={claiming || !voucherCode.trim()}
-                className="px-4 py-2 bg-brand hover:bg-brand-dark disabled:opacity-50 text-white font-bold text-xs rounded-lg transition-all shadow-xs shrink-0 cursor-pointer active:scale-95"
+                className="px-4 h-10 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 text-white font-extrabold text-[11px] uppercase tracking-wider rounded-lg transition-all shadow-xs shrink-0 cursor-pointer active:scale-95 flex items-center justify-center"
               >
-                {claiming ? 'Claiming...' : 'Claim Code'}
+                {claiming ? 'Claiming...' : 'Claim'}
               </button>
             </form>
-          </div>
-
-          {/* Analytics Cards */}
-          <div className="grid grid-cols-1 gap-3 mb-4">
-            <div className="p-3.5 rounded-xl border shadow-xs flex items-center justify-between gap-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-full bg-emerald-500/10 flex items-center justify-center shrink-0">
-                  <svg className="w-4 h-4 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                  </svg>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Total Spent</p>
-                  <p className="text-[10px] leading-tight font-medium truncate" style={{ color: 'var(--text-secondary)' }}>All booking expenses through platform</p>
-                </div>
-              </div>
-              <p className="text-sm font-semibold shrink-0" style={{ color: 'var(--text-primary)' }}>
-                ₹{transactions
-                  .filter(t => ['payment', 'withdrawal', 'platform_fee', 'convenience_fee', 'gst', 'worker_payment', 'cash_collected'].includes(t.type))
-                  .reduce((sum, t) => sum + t.amount, 0)
-                  .toLocaleString('en-IN')}
-              </p>
-            </div>
           </div>
 
           {/* Recent Transactions List */}

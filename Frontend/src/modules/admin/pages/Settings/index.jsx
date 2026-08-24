@@ -233,7 +233,6 @@ const AdminSettings = () => {
   });
   const [levelsLoading, setLevelsLoading] = useState(false);
 
-
   const isSuperAdmin = profile.role === 'super_admin' || profile.role === 'SUPER_ADMIN' || profile.role?.toLowerCase() === 'superadmin';
 
   useEffect(() => {

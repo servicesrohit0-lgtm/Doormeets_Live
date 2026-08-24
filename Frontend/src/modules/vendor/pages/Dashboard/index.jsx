@@ -930,13 +930,6 @@ const Dashboard = memo(() => {
           <div>
             <div className="flex items-center justify-between mb-2.5 px-1">
               <h2 className="text-base font-black" style={{ color: '#01245d' }}>Your Performance</h2>
-              <button
-                onClick={() => navigate('/vendor/profile')}
-                className="text-xs font-bold flex items-center gap-0.5 hover:underline"
-                style={{ color: themeColors.button }}
-              >
-                View details <FiChevronRight className="w-3.5 h-3.5" />
-              </button>
             </div>
             
             {/* Redesigned Performance Card (Single Card, 2 Sections) */}

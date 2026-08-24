@@ -162,11 +162,11 @@ const Header = memo(({
               <div className="flex items-center gap-3">
                 {/* Logo block */}
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer shadow-sm shrink-0"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer shadow-sm shrink-0 overflow-hidden"
                   style={{ backgroundColor: '#01245d' }}
                   onClick={handleLogoClick}
                 >
-                  <span className="text-white font-black text-xl">D</span>
+                  <img src="/doormeets-logo.png" alt="Doormeets" className="w-full h-full object-contain p-0.5" />
                 </div>
                 {/* Greetings text */}
                 <div className="flex flex-col justify-center">

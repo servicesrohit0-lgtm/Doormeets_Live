@@ -58,6 +58,8 @@ const notificationSchema = new mongoose.Schema({
       'worker_started',
       'worker_completed',
       'work_done',
+      'work_done_submitted',  // Worker submitted completed work for vendor approval
+      'work_approved',        // Vendor approved a worker's submitted work
       'work_completed',       // Added for vendor self completion
       'vendor_reached',
       'journey_started',

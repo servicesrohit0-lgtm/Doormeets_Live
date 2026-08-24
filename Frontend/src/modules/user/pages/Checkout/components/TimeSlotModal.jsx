@@ -17,7 +17,11 @@ const TimeSlotModal = ({
   isTimeSelected,
   instantBookingWindowHours = 4,
   loadingSlots = false,
-  noVendorsInArea = false
+  noVendorsInArea = false,
+  bookingType = 'scheduled',
+  setBookingType,
+  isInstantBookingEnabled = true,
+  instantBookingMarkup = 99
 }) => {
   const [isClosing, setIsClosing] = useState(false);
 
@@ -105,13 +109,77 @@ const TimeSlotModal = ({
               overscrollBehavior: 'contain'
             }}
           >
-            <h2 className="text-xl font-normal mb-1" style={{ color: 'var(--text-primary)' }}>When should the professional arrive?</h2>
-            <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-              For today, slots available {instantBookingWindowHours}+ hours from now
-            </p>
+            <h2 className="text-xl font-normal mb-4" style={{ color: 'var(--text-primary)' }}>When should the professional arrive?</h2>
+
+            {/* Selection Options */}
+            <div className="space-y-3 mb-6">
+              {/* Instant Option */}
+              {isInstantBookingEnabled && (
+                <label className="flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all"
+                  style={{
+                    backgroundColor: bookingType === 'instant' ? 'rgba(0, 166, 166, 0.05)' : 'var(--card-bg)',
+                    borderColor: bookingType === 'instant' ? themeColors.button : 'var(--border)'
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="booking-type-selection"
+                    checked={bookingType === 'instant'}
+                    onChange={() => {
+                      setBookingType('instant');
+                      onTimeSelect('ASAP');
+                      onDateSelect(new Date());
+                    }}
+                    className="mt-1 w-4 h-4 accent-indigo-650 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <span className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                      ⚡ Instant
+                    </span>
+                    <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      In 60 mins {instantBookingMarkup > 0 ? `(+₹${instantBookingMarkup})` : ''}
+                    </p>
+                  </div>
+                </label>
+              )}
+
+              {/* Schedule for Later Option */}
+              <label className="flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all"
+                style={{
+                  backgroundColor: bookingType === 'scheduled' ? 'rgba(0, 166, 166, 0.05)' : 'var(--card-bg)',
+                  borderColor: bookingType === 'scheduled' ? themeColors.button : 'var(--border)'
+                }}
+              >
+                <input
+                  type="radio"
+                  name="booking-type-selection"
+                  checked={bookingType === 'scheduled'}
+                  onChange={() => {
+                    setBookingType('scheduled');
+                    onTimeSelect(null);
+                    onDateSelect(new Date());
+                  }}
+                  className="mt-1 w-4 h-4 accent-indigo-650 shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                    📅 Schedule for later
+                  </span>
+                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    Select your preferred day & time
+                  </p>
+                </div>
+              </label>
+            </div>
+
+            {bookingType === 'scheduled' && (
+              <>
+                <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
+                  For today, slots available {instantBookingWindowHours}+ hours from now
+                </p>
 
             {/* Date Selection */}
-            <div className="flex flex-wrap gap-2 pb-2 mb-4" style={{ WebkitOverflowScrolling: 'touch' }}>
+            <div className="flex overflow-x-auto flex-nowrap gap-2 pb-2 mb-4 scrollbar-none" style={{ WebkitOverflowScrolling: 'touch' }}>
               {getDates().map((date, index) => {
                 const { day, date: dateNum } = formatDate(date);
                 const isSelected = isDateSelected(date);
@@ -230,13 +298,15 @@ const TimeSlotModal = ({
                 </div>
               )}
             </div>
+          </>
+        )}
 
             {/* Proceed Button */}
             <button
               onClick={() => onSave(selectedDate, selectedTime)}
-              disabled={!selectedDate || !selectedTime}
-              className="w-full py-3.5 rounded-md text-base font-normal transition-colors mb-4"
-              style={selectedDate && selectedTime ? {
+              disabled={bookingType === 'scheduled' && (!selectedDate || !selectedTime)}
+              className="w-full py-2.5 sm:py-3.5 rounded-md text-xs sm:text-base font-semibold transition-colors mb-4"
+              style={bookingType === 'instant' || (selectedDate && selectedTime) ? {
                 backgroundColor: themeColors.button,
                 color: 'white'
               } : {

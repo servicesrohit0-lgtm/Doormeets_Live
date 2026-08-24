@@ -2559,6 +2559,73 @@ const Checkout = () => {
           </div>
         </div>
 
+        {/* Address Card (Mobile View Only) */}
+        <div className="lg:hidden border rounded-md p-3 mb-2.5 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          {(houseNumber || addressDetails) ? (
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <FiHome className="w-5 h-5 text-gray-500 mt-0.5" />
+                <div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Delivery Address</p>
+                  <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                    {houseNumber ? `${houseNumber}, ` : ''}{address}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddressModal(true)}
+                className="text-xs font-bold shrink-0"
+                style={{ color: themeColors.button }}
+              >
+                Edit
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAddressModal(true)}
+              className="w-full py-2.5 bg-red-50/10 text-red-600 border border-red-200/30 rounded-md text-xs font-semibold flex items-center justify-center gap-2"
+            >
+              <FiHome className="w-3.5 h-3.5" />
+              + Add Delivery Address
+            </button>
+          )}
+        </div>
+
+        {/* Time Slot Card (Mobile View Only) */}
+        <div className="lg:hidden border rounded-md p-3 mb-2.5 shadow-sm" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <FiClock className="w-5 h-5 text-gray-500 mt-0.5" />
+              <div>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Scheduled Time Slot</p>
+                <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                  {bookingType === 'instant' ? (
+                    <span className="text-yellow-600 font-semibold flex items-center gap-1">⚡ Instant (Priority)</span>
+                  ) : selectedDate ? (() => {
+                    const { day, date: dateNum } = formatDate(selectedDate);
+                    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                    const month = monthNames[selectedDate.getMonth()];
+                    const timeStr = selectedTime && getTimeSlots().find(slot => slot.value === selectedTime)?.display ? ` • ${getTimeSlots().find(slot => slot.value === selectedTime).display}` : '';
+                    return `${day}, ${dateNum} ${month}${timeStr}`;
+                  })() : (
+                    <span className="text-gray-400">Select Date & Time Slot</span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTimeSlotModal(true)}
+              className="text-xs font-bold shrink-0"
+              style={{ color: themeColors.button }}
+            >
+              {(bookingType === 'instant' || selectedDate) ? 'Edit' : 'Select'}
+            </button>
+          </div>
+        </div>
+
         {/* Optional GST Number Input with Checkbox Toggle */}
         <div className="border rounded-md p-3 sm:p-4 mb-2.5 sm:mb-4" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <label className="flex items-center gap-3 cursor-pointer" htmlFor="gst-checkbox-toggle">
@@ -3091,118 +3158,6 @@ const Checkout = () => {
       {/* Bottom Action Button (Mobile View Only) */}
       <div className="fixed bottom-0 left-0 right-0 z-40 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
 
-        {/* Booking Type Toggle */}
-        <div className="px-2.5 pt-1.5 pb-0">
-          <div className="flex p-0.5 rounded-[4px] mb-0.5" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
-            <button
-              onClick={() => setBookingType('scheduled')}
-              className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
-              style={bookingType === 'scheduled' ? { backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)' } : { color: 'var(--text-muted)' }}
-            >
-              <span className="text-[11px]">📅</span> Slot Booking
-            </button>
-            {isInstantBookingEnabled && (
-              <button
-                onClick={() => setBookingType('instant')}
-                className="flex-1 py-1 text-[11px] font-normal rounded-md transition-all flex items-center justify-center gap-1"
-                style={bookingType === 'instant'
-                  ? { backgroundColor: '#fef9c3', color: '#854d0e', fontWeight: 600 }
-                  : { color: 'var(--text-muted)' }}
-              >
-                <span className="text-yellow-500 text-[11px]">⚡</span> Instant
-                {instantBookingMarkup > 0 && (
-                  <span className="text-[8px] font-bold bg-yellow-100 text-yellow-700 px-1 py-0.5 rounded-full">
-                    +₹{instantBookingMarkup}
-                  </span>
-                )}
-              </button>
-            )}
-          </div>
-          {bookingType === 'scheduled' && (
-            <p className="text-[8px] text-center font-medium mt-0.5 mb-0.5" style={{ color: 'var(--text-muted)' }}>
-              📅 Choose a date & time slot below
-            </p>
-          )}
-          {bookingType === 'instant' && isInstantBookingEnabled && (
-            <p className="text-[9px] text-center text-yellow-700 font-medium mt-0.5 mb-0.5">
-              ⚡ Priority Service{showArrivalTime ? `: Your professional will arrive within ${arrivalWindowText}` : ''} · +₹{instantBookingMarkup} surcharge
-            </p>
-          )}
-        </div>
-
-        {/* Address and Slot Display */}
-        <div className="px-2.5 pt-1 pb-1 border-b" style={{ borderColor: 'var(--border)' }}>
-          {(houseNumber || addressDetails) ? (
-            <div className="space-y-1">
-              {/* Address */}
-              <div className="flex items-start gap-1.5">
-                <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                  <FiHome className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Address</p>
-                  <p className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                    {houseNumber ? `${houseNumber}, ` : ''}{address || 'Select Address'}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowAddressModal(true)}
-                  className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  <FiEdit2 className="w-3 h-3" />
-                </button>
-              </div>
-
-              {/* Time Slot (Only for Scheduled) */}
-              {bookingType === 'scheduled' && (
-                <div className="flex items-start gap-1.5">
-                  <div className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5" style={{ backgroundColor: 'rgba(0, 166, 166, 0.1)' }}>
-                    <FiClock className="w-2.5 h-2.5" style={{ color: themeColors.button }} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[9px] mb-0" style={{ color: 'var(--text-muted)' }}>Time Slot</p>
-                    <p className="text-[11px] font-medium" style={{ color: 'var(--text-primary)' }}>
-                      {selectedDate ? (() => {
-                        const { day, date: dateNum } = formatDate(selectedDate);
-                        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-                        const month = monthNames[selectedDate.getMonth()];
-                        const timeStr = selectedTime && getTimeSlots().find(slot => slot.value === selectedTime)?.display ? ` • ${getTimeSlots().find(slot => slot.value === selectedTime).display}` : '';
-                        return `${day}, ${dateNum} ${month}${timeStr}`;
-                      })() : (
-                        <span className="text-gray-400">Select Date & Time</span>
-                      )}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setShowTimeSlotModal(true)}
-                    className="p-0.5 rounded-full transition-colors shrink-0 mt-0.5"
-                    style={{ color: 'var(--text-primary)' }}
-                  >
-                    <FiEdit2 className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div
-              onClick={() => setShowAddressModal(true)}
-              className="flex items-center justify-between p-2 bg-red-50/10 border border-red-100/30 rounded-md cursor-pointer active:scale-[0.98] transition-all"
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                  <FiHome className="w-3.5 h-3.5 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-[11px] font-normal text-red-600">Delivery Address Missing</p>
-                  <p className="text-[9px] text-red-500">Please add address to see availability</p>
-                </div>
-              </div>
-              <FiEdit2 className="w-3 h-3 text-red-400" />
-            </div>
-          )}
-        </div>
-
         <div className="p-2.5">
           <button
             onClick={plan ? handlePlanPayment :
@@ -3350,6 +3305,10 @@ const Checkout = () => {
         instantBookingWindowHours={instantBookingWindowHours}
         loadingSlots={loadingSlots}
         noVendorsInArea={noVendorsInArea}
+        bookingType={bookingType}
+        setBookingType={setBookingType}
+        isInstantBookingEnabled={isInstantBookingEnabled}
+        instantBookingMarkup={instantBookingMarkup}
       />
 
       {/* Category Bill Breakdown Modal */}

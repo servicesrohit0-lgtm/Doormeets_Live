@@ -229,6 +229,7 @@ const PaymentOverview = () => {
       case 'cash_collected': return 'text-amber-600 bg-amber-50 border-amber-100'; // Cash
       case 'debit': return 'text-orange-600 bg-orange-50 border-orange-100';
       case 'refund': return 'text-purple-600 bg-purple-50 border-purple-100';
+      case 'booking_acceptance': return 'text-teal-600 bg-teal-50 border-teal-100'; // Admin's lead acceptance fee revenue
       default: return 'text-gray-600 bg-gray-50 border-gray-100';
     }
   };
@@ -403,6 +404,7 @@ const PaymentOverview = () => {
                 <option value="payment">Online Payment</option>
                 <option value="cash_collected">Cash Collected</option>
                 <option value="refund">Refund</option>
+                <option value="booking_acceptance">Lead Acceptance Fee</option>
               </select>
 
               <button
@@ -473,8 +475,8 @@ const PaymentOverview = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4">
-                          <span className={`text-sm font-semibold ${['credit', 'payment', 'cash_collected'].includes(tx.type) ? 'text-green-600' : 'text-gray-800'}`}>
-                            {['credit', 'payment', 'cash_collected'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount)}
+                          <span className={`text-sm font-semibold ${['credit', 'payment', 'cash_collected', 'booking_acceptance'].includes(tx.type) ? 'text-green-600' : 'text-gray-800'}`}>
+                            {['credit', 'payment', 'cash_collected', 'booking_acceptance'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount)}
                           </span>
                         </td>
                         <td className="py-3 px-4">

@@ -724,6 +724,23 @@ const acceptBooking = async (req, res) => {
         description: `Lead bought - ${requiredCreditsToDeduct} Credits for booking #${booking.bookingNumber}`,
         referenceId: booking._id
       });
+
+      // This deduction is admin's revenue — the platform's cut for putting this lead in front of
+      // the vendor, collected the moment they accept, in plain ₹ (not the internal Credits unit).
+      // Recorded on the same Transaction ledger the admin dashboard already reads everywhere else
+      // (cash_collection, online_collection, etc.), so it shows up in admin's income history
+      // without a separate report having to be built and kept in sync.
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        vendorId: vendorId,
+        bookingId: booking._id,
+        zoneId: booking.zoneId || null,
+        amount: acceptanceFee,
+        type: 'booking_acceptance',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        description: `Lead acceptance fee ₹${acceptanceFee} collected from vendor for booking #${booking.bookingNumber}`
+      });
     }
 
     // Update booking properties & calculate Live Accept Distance
@@ -2318,17 +2335,12 @@ const completeSelfJob = async (req, res) => {
       let pricing = null;
       if (packageVendorPayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
-        if (pricings.length > 0) {
-          if (booking.cityId) {
-            pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-          }
-          if (!pricing && booking.brandId) {
-            pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-          }
-          if (!pricing) {
-            pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-          }
-        }
+        // Zone/variant-aware selection (pricingResolver.js) — this used to match only by
+        // cityId/brandId with no variantId or zoneId check at all, so a service with several
+        // priced variants could settle the completed job against WHICHEVER row came first for
+        // that city/brand, not the variant actually booked and accepted.
+        const { resolvePricingRow } = require('../../utils/pricingResolver');
+        pricing = resolvePricingRow(pricings, booking);
       }
 
       let basePayout = 0;
@@ -3195,18 +3207,10 @@ const getPendingBookings = async (req, res) => {
       let requiredCredits = 0;
       try {
         const pricings = await PricingConfig.find({ serviceId: r.bookingId.serviceId?._id || r.bookingId.serviceId });
-        let pricing = null;
-        if (pricings.length > 0) {
-          if (r.bookingId.cityId) {
-            pricing = pricings.find(p => p.cityId && String(p.cityId) === String(r.bookingId.cityId));
-          }
-          if (!pricing && r.bookingId.brandId) {
-            pricing = pricings.find(p => p.brandId && String(p.brandId) === String(r.bookingId.brandId));
-          }
-          if (!pricing) {
-            pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-          }
-        }
+        // Zone/variant-aware selection (pricingResolver.js) — must match what acceptBooking
+        // actually charges, same reasoning as the acceptanceFee summing right below.
+        const { resolvePricingRow } = require('../../utils/pricingResolver');
+        const pricing = resolvePricingRow(pricings, r.bookingId);
         // Summed across every booked item — must match what acceptBooking actually charges.
         let acceptanceFee = 0;
         try {
@@ -3681,6 +3685,22 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
         amount: refundCredits,
         description: `Refund for cancelled booking #${booking.bookingNumber}`,
         status: 'completed'
+      });
+
+      // Mirror the reversal on admin's own revenue ledger — the acceptance fee was recorded as
+      // admin income the moment the vendor accepted (see acceptBooking's 'booking_acceptance'
+      // Transaction); refunding the vendor without also reversing that would leave admin's
+      // history overstating revenue that was actually given back.
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        vendorId: vendorId,
+        bookingId: booking._id,
+        zoneId: booking.zoneId || null,
+        amount: refundCredits * 10, // Credits back to ₹ — 1 Credit = ₹10, same rate used to deduct it
+        type: 'refund',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        description: `Lead acceptance fee refunded to vendor for cancelled booking #${booking.bookingNumber}`
       });
 
       console.log(`[RefundLeadFee] Successfully refunded ${refundCredits} credits to vendor ${vendorId} for booking #${booking.bookingNumber}`);

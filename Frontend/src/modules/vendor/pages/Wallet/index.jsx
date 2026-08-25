@@ -580,7 +580,19 @@ const Wallet = () => {
                             ? 'text-red-600'
                             : 'text-green-600'
                             }`}>
-                            {['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'credit_deduct'].includes(txn.type) ? '-' : '+'}{txn.type.startsWith('credit_') ? Math.abs(txn.amount).toLocaleString() : (Math.abs(txn.amount) / 10).toLocaleString()} <span className="text-[10px]">Credits</span>
+                            {/* Only the Credits-currency ledger (credit_purchase/credit_deduct,
+                                sourced from CreditTransaction — 1 Credit = ₹10, used to accept
+                                leads) is shown in Credits. Every other type (earnings_credit,
+                                cash_collection, withdrawal, tds_deduction, platform_fee,
+                                settlement) is a real Rupee amount from the Transaction ledger and
+                                must show as-is — previously this divided ALL of them by 10 and
+                                mislabeled them "Credits" too, so e.g. a real ₹141.07 earning
+                                showed as "14.107 Credits" here (the expanded detail row below
+                                never had this bug — it already showed ₹141.07 correctly). */}
+                            {['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'credit_deduct'].includes(txn.type) ? '-' : '+'}
+                            {txn.type.startsWith('credit_')
+                              ? <>{Math.abs(txn.amount).toLocaleString()} <span className="text-[10px]">Credits</span></>
+                              : <>₹{Math.abs(txn.amount).toLocaleString()}</>}
                           </p>
                         </div>
 

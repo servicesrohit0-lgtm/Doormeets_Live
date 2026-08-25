@@ -492,7 +492,16 @@ export const publicCatalogService = {
 
   // Register interest in a category
   registerInterest: async (categoryId) => {
-    const response = await api.post(`/public/categories/${categoryId}/interested`);
+    // Send along whatever zone the Home page already resolved for this user (see 'user_zone_id'/
+    // 'user_zone_name' set there from GPS or their default address) so admin can see WHICH area a
+    // coming-soon service is actually being asked for, not just who asked.
+    let zoneId = null;
+    let city = null;
+    try {
+      zoneId = localStorage.getItem('user_zone_id') || null;
+      city = localStorage.getItem('user_zone_name') || null;
+    } catch (e) { /* best-effort only */ }
+    const response = await api.post(`/public/categories/${categoryId}/interested`, { zoneId, city });
     return response.data;
   },
 

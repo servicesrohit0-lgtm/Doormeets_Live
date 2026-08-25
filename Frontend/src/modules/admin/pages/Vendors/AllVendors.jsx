@@ -14,6 +14,7 @@ const AllVendors = () => {
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
+  const [filterVendorType, setFilterVendorType] = useState('all'); // 'all', 'unregistered', 'registered', 'composite'
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
@@ -189,6 +190,7 @@ const AllVendors = () => {
         : (vendor.resolvedService || '');
 
       const matchesStatus = filterStatus === 'all' || vendor.approvalStatus === filterStatus;
+      const matchesVendorType = filterVendorType === 'all' || (vendor.vendorType || 'unregistered') === filterVendorType;
 
       const matchesSearch =
         (vendor.name && vendor.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
@@ -196,9 +198,9 @@ const AllVendors = () => {
         (vendor.phone && vendor.phone.includes(searchQuery)) ||
         serviceString.toLowerCase().includes(searchQuery.toLowerCase()) ||
         (vendor.businessName && vendor.businessName.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesVendorType && matchesSearch;
     });
-  }, [vendors, filterStatus, searchQuery, categories]);
+  }, [vendors, filterStatus, filterVendorType, searchQuery, categories]);
 
   const handleApprove = async (vendorId) => {
     const targetVendor = vendors.find(v => (v.id || v._id) === vendorId);
@@ -600,6 +602,9 @@ const AllVendors = () => {
   const pendingCount = vendors.filter(v => v.approvalStatus === 'pending').length;
   const approvedCount = vendors.filter(v => v.approvalStatus === 'approved').length;
   const rejectedCount = vendors.filter(v => v.approvalStatus === 'rejected').length;
+  const unregisteredCount = vendors.filter(v => (v.vendorType || 'unregistered') === 'unregistered').length;
+  const registeredCount = vendors.filter(v => v.vendorType === 'registered').length;
+  const compositeCount = vendors.filter(v => v.vendorType === 'composite').length;
 
   return (
     <div className="space-y-4">
@@ -650,6 +655,34 @@ const AllVendors = () => {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Vendor Type (Tax Category) Filter — lets admin see at a glance who's registered vs
+            unregistered vs composite, since that's what drives each vendor's SGST/CGST rate
+            (Settings > Vendor Tax by Registration Type). */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mr-0.5 whitespace-nowrap">Vendor Type:</span>
+          {[
+            { key: 'all', label: `All (${vendors.length})` },
+            { key: 'registered', label: `✓ Registered (${registeredCount})` },
+            { key: 'unregistered', label: `Unregistered (${unregisteredCount})` },
+            { key: 'composite', label: `Composite (${compositeCount})` }
+          ].map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => setFilterVendorType(opt.key)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap border ${filterVendorType === opt.key
+                ? (opt.key === 'registered'
+                  ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+                  : opt.key === 'composite'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                    : 'bg-gray-700 text-white border-gray-700 shadow-sm')
+                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {/* Table */}

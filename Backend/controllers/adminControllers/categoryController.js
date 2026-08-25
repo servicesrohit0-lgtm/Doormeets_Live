@@ -859,10 +859,31 @@ const getInterestedUsersForCategory = async (req, res) => {
       });
     }
 
+    // CategoryInterest carries the WHERE (zone/area) and WHEN for each registration — merged in
+    // per user here, alongside contact info, so admin gets the full picture: which service, which
+    // user, which area. Older registrations (before this tracking existed) simply have no zone on
+    // file and show as such, rather than being dropped from the list.
+    const CategoryInterest = require('../../models/CategoryInterest');
+    const details = await CategoryInterest.find({ categoryId: id })
+      .populate('zoneId', 'name')
+      .select('userId zoneId city createdAt')
+      .lean();
+    const detailByUserId = new Map(details.map(d => [String(d.userId), d]));
+
+    const interestedUsers = (category.interestedUsers || []).map(u => {
+      const detail = detailByUserId.get(String(u._id));
+      return {
+        ...u,
+        zoneName: detail?.zoneId?.name || null,
+        city: detail?.city || null,
+        registeredAt: detail?.createdAt || null
+      };
+    });
+
     res.status(200).json({
       success: true,
       categoryTitle: category.title,
-      interestedUsers: category.interestedUsers || []
+      interestedUsers
     });
   } catch (error) {
     console.error('Get interested users for category error:', error);

@@ -38,17 +38,20 @@ exports.exportExcel = async (req, res) => {
         .populate('userId', 'name')
         .sort({ completedAt: -1 });
 
-      // CSV Headers
-      csvContent += 'Booking Number,Completed Date,Customer Name,Category,Gross Amount (INR),Taxable Amount (INR),GST (18% in INR),Payment Status\n';
-      
+      // CSV Headers — the total GST amount/logic is unchanged, only shown split into its
+      // CGST + SGST halves (9% + 9%) instead of one flat 18% figure, per admin's request.
+      csvContent += 'Booking Number,Completed Date,Customer Name,Category,Gross Amount (INR),Taxable Amount (INR),CGST (9% in INR),SGST (9% in INR),Total GST (18% in INR),Payment Status\n';
+
       bookings.forEach(b => {
         const gross = b.finalAmount || 0;
         const tax = b.tax || parseFloat((gross * 0.18 / 1.18).toFixed(2));
         const taxable = b.basePrice || parseFloat((gross - tax).toFixed(2));
+        const cgst = parseFloat((tax / 2).toFixed(2));
+        const sgst = parseFloat((tax - cgst).toFixed(2));
         const dateStr = b.completedAt ? new Date(b.completedAt).toLocaleDateString() : '';
         const customerName = b.userId?.name || 'N/A';
 
-        csvContent += `"${b.bookingNumber}","${dateStr}","${customerName.replace(/"/g, '""')}","${b.serviceCategory || ''}",${gross},${taxable},${tax},"${b.paymentStatus}"\n`;
+        csvContent += `"${b.bookingNumber}","${dateStr}","${customerName.replace(/"/g, '""')}","${b.serviceCategory || ''}",${gross},${taxable},${cgst},${sgst},${tax},"${b.paymentStatus}"\n`;
       });
 
     } else if (reportType === 'profit') {
@@ -132,7 +135,8 @@ exports.exportPDF = async (req, res) => {
       doc.fontSize(12).text('GST Tax Collection Breakdown:', { underline: true });
       doc.moveDown(0.5);
 
-      // Render Simple Text Table Rows
+      // Render Simple Text Table Rows — same total GST figure as before, shown split into its
+      // CGST + SGST halves (9% + 9%) instead of one flat 18% figure.
       let totalGST = 0;
       let idx = 1;
 
@@ -140,16 +144,18 @@ exports.exportPDF = async (req, res) => {
         const gross = b.finalAmount || 0;
         const tax = b.tax || parseFloat((gross * 0.18 / 1.18).toFixed(2));
         totalGST += tax;
+        const cgst = parseFloat((tax / 2).toFixed(2));
+        const sgst = parseFloat((tax - cgst).toFixed(2));
         const dateStr = b.completedAt ? new Date(b.completedAt).toLocaleDateString() : '';
 
         doc.fontSize(9).text(
-          `${idx++}. Booking: ${b.bookingNumber} | Date: ${dateStr} | Gross: ₹${gross} | GST (18%): ₹${tax}`,
+          `${idx++}. Booking: ${b.bookingNumber} | Date: ${dateStr} | Gross: ₹${gross} | CGST (9%): ₹${cgst} | SGST (9%): ₹${sgst} | Total GST: ₹${tax}`,
           { lineGap: 3 }
         );
       });
 
       doc.moveDown(1.5);
-      doc.fontSize(11).font('Helvetica-Bold').text(`Total GST Tax Collected: ₹${totalGST.toFixed(2)}`);
+      doc.fontSize(11).font('Helvetica-Bold').text(`Total GST Tax Collected: ₹${totalGST.toFixed(2)} (CGST ₹${(totalGST / 2).toFixed(2)} + SGST ₹${(totalGST / 2).toFixed(2)})`);
 
     } else if (reportType === 'profit') {
       const bookings = await Booking.find(filter).sort({ completedAt: -1 });

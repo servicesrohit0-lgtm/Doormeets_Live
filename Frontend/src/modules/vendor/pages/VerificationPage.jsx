@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FiShield,
@@ -49,6 +49,15 @@ const VerificationPage = () => {
   // State for tracking overall step
   const [step, setStep] = useState(1);
   // 1 = Aadhaar & PAN Upload, 2 = Police Verification upload, then Subscription/Dashboard
+
+  // fetchStatus() can be triggered from more than one place — the mount effect and the socket
+  // 'police_verification_approved' listener both call it, and if both land while the vendor is
+  // already approved, each independently reaches the "approved" branch and fires its own
+  // handleSubscriptionComplete()/navigate('/vendor/pending-approval') — two toasts stacked and
+  // two back-to-back route transitions, which is what showed up as the screen repeatedly
+  // blanking after admin approval. A ref (survives across the same mount, unlike a plain
+  // variable) makes sure only the FIRST of those redundant checks actually acts.
+  const hasLeftPageRef = useRef(false);
 
   useEffect(() => {
     const fetchGraceDays = async () => {
@@ -124,6 +133,8 @@ const VerificationPage = () => {
         }
         // If documents submitted (hasPV or pvMethod === admin), but vendor is NOT yet approved by Admin
         else if (vendorData.approvalStatus !== 'approved') {
+          if (hasLeftPageRef.current) return;
+          hasLeftPageRef.current = true;
           if (vendorData._id || vendorData.id) {
             sessionStorage.setItem('pendingVendorId', (vendorData._id || vendorData.id).toString());
           }
@@ -133,6 +144,8 @@ const VerificationPage = () => {
         // Docs approved by admin — training now lives in the dashboard (Training tile), not
         // registration. Proceed straight to subscription/dashboard.
         else {
+          if (hasLeftPageRef.current) return;
+          hasLeftPageRef.current = true;
           handleSubscriptionComplete();
         }
       }

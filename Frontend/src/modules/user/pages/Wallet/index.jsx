@@ -217,7 +217,7 @@ const Wallet = () => {
             </div>
             <div className="flex items-center gap-3">
               {/* Wallet Balance Quick Display */}
-              <div className="flex items-center gap-1.5 px-3 h-9 bg-[#B33A35]/15 border border-[#B33A35]/25 rounded-md text-[#B33A35] font-extrabold text-xs">
+              <div className="flex items-center gap-1.5 px-3 h-9 bg-[#01245d]/10 border border-[#01245d]/20 rounded-md text-[#01245d] font-extrabold text-xs">
                 <MdAccountBalanceWallet className="w-4 h-4" />
                 <span>₹{walletBalance.toLocaleString('en-IN')}</span>
               </div>
@@ -233,21 +233,22 @@ const Wallet = () => {
             {/* Compact Loyalty Points Card */}
             <div
               onClick={() => setShowLoyaltyModal(true)}
-              className="bg-gradient-to-r from-teal-900 to-emerald-800 rounded-xl p-3.5 text-white shadow-sm relative overflow-hidden cursor-pointer hover:scale-[1.01] active:scale-[0.99] transition-all group flex items-center justify-between"
+              className="rounded-xl p-3.5 text-white shadow-sm relative overflow-hidden cursor-pointer hover:scale-[1.01] active:scale-[0.99] transition-all group flex items-center justify-between"
+              style={{ backgroundColor: '#01245d' }}
             >
               <div className="relative z-10 flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-lg shrink-0">
                   🎁
                 </div>
                 <div>
-                  <p className="text-emerald-300 text-[10px] font-extrabold uppercase tracking-widest mb-0.5">Loyalty Points</p>
+                  <p className="text-blue-200 text-[10px] font-extrabold uppercase tracking-widest mb-0.5">Loyalty Points</p>
                   <h2 className="text-xl font-black text-white flex items-baseline gap-1">
-                    {loyaltyPoints.toLocaleString('en-IN')} <span className="text-[10px] font-medium text-emerald-300">pts</span>
+                    {loyaltyPoints.toLocaleString('en-IN')} <span className="text-[10px] font-medium text-blue-200">pts</span>
                   </h2>
-                  <p className="text-[9px] text-emerald-250 font-semibold mt-0.5">1 point = ₹1 discount at checkout</p>
+                  <p className="text-[9px] text-blue-300 font-semibold mt-0.5">1 point = ₹1 discount at checkout</p>
                 </div>
               </div>
-              <span className="text-[9px] bg-white/15 px-2.5 py-1 rounded-lg text-emerald-100 font-extrabold uppercase tracking-wider group-hover:bg-white/25 transition-colors shrink-0">History →</span>
+              <span className="text-[9px] bg-white/15 px-2.5 py-1 rounded-lg text-blue-100 font-extrabold uppercase tracking-wider group-hover:bg-white/25 transition-colors shrink-0">History →</span>
             </div>
           </div>
 
@@ -257,19 +258,20 @@ const Wallet = () => {
               <span>🎁</span> Redeem Voucher
             </h3>
             <form onSubmit={handleRedeemVoucher} className="flex gap-2">
-              <input
+               <input
                 type="text"
                 placeholder="Enter Voucher Code"
                 value={voucherCode}
                 onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
                 disabled={claiming}
-                className="flex-1 min-w-0 h-10 px-3 border rounded-lg text-[11px] font-bold placeholder:text-gray-400 focus:outline-hidden transition-all uppercase"
+                className="flex-1 min-w-0 h-11 px-3 border rounded-lg text-xs font-bold placeholder:text-gray-400 focus:outline-hidden transition-all uppercase"
                 style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               />
               <button
                 type="submit"
                 disabled={claiming || !voucherCode.trim()}
-                className="px-4 h-10 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 text-white font-extrabold text-[11px] uppercase tracking-wider rounded-lg transition-all shadow-xs shrink-0 cursor-pointer active:scale-95 flex items-center justify-center"
+                className="px-5 h-11 text-white font-extrabold text-xs uppercase tracking-wider rounded-lg transition-all shadow-xs shrink-0 cursor-pointer active:scale-95 flex items-center justify-center"
+                style={{ backgroundColor: '#01245d' }}
               >
                 {claiming ? 'Claiming...' : 'Claim'}
               </button>
@@ -388,12 +390,12 @@ const Wallet = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl border border-gray-100 flex flex-col max-h-[85vh] animate-slideUp">
             {/* Modal Header */}
-            <div className="px-6 py-5 bg-gradient-to-r from-teal-900 to-emerald-800 text-white flex items-center justify-between">
+            <div className="px-6 py-5 text-white flex items-center justify-between" style={{ backgroundColor: '#01245d' }}>
               <div className="flex items-center gap-3">
                 <span className="text-2xl">🎁</span>
                 <div>
                   <h3 className="font-extrabold text-lg leading-tight">Loyalty Points History</h3>
-                  <p className="text-xs text-emerald-250 mt-0.5">Current Balance: <strong className="text-white text-sm">{loyaltyPoints}</strong> points</p>
+                  <p className="text-xs text-blue-200 mt-0.5">Current Balance: <strong className="text-white text-sm">{loyaltyPoints}</strong> points</p>
                 </div>
               </div>
               <button
@@ -486,12 +488,12 @@ const Wallet = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fadeIn">
           <div className="rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl border flex flex-col animate-slideUp" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
             {/* Modal Header */}
-            <div className="px-4 py-3 bg-gradient-to-r from-teal-900 to-emerald-800 text-white flex items-center justify-between">
+            <div className="px-4 py-3 text-white flex items-center justify-between" style={{ backgroundColor: '#01245d' }}>
               <div className="flex items-center gap-2">
                 <span className="text-xl">📄</span>
                 <div>
                   <h3 className="font-extrabold text-sm leading-tight">Transaction Details</h3>
-                  <p className="text-[10px] text-emerald-250 opacity-90">Full information & reference</p>
+                  <p className="text-[10px] text-blue-200 opacity-90">Full information & reference</p>
                 </div>
               </div>
               <button

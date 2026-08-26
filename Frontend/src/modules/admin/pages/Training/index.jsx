@@ -190,11 +190,13 @@ const VideosTab = () => {
   const handleSave = async () => {
     if (!form.title || !form.videoUrl) return toast.error('Title and Video URL are required');
     const { allZones, minWatchMinutes, ...rest } = form;
+    const durationSeconds = form.durationSeconds === '' ? 0 : form.durationSeconds;
+    const order = form.order === '' ? 0 : form.order;
     const minWatchSeconds = minWatchMinutes === '' || minWatchMinutes == null ? null : Math.round(Number(minWatchMinutes) * 60);
-    if (minWatchSeconds != null && minWatchSeconds > (form.durationSeconds || 0)) {
+    if (minWatchSeconds != null && minWatchSeconds > (durationSeconds || 0)) {
       return toast.error('Minimum watch time can\'t exceed the video duration');
     }
-    const payload = { ...rest, minWatchSeconds, zoneIds: allZones ? [] : (form.zoneIds || []) };
+    const payload = { ...rest, durationSeconds, order, minWatchSeconds, zoneIds: allZones ? [] : (form.zoneIds || []) };
     try {
       if (editingVideo) {
         await updateVideo(editingVideo._id, payload);
@@ -355,8 +357,14 @@ const VideosTab = () => {
                 <label className="block text-gray-700 text-sm font-bold mb-1.5">Duration (seconds)</label>
                 <input
                   type="number"
-                  value={form.durationSeconds}
-                  onChange={e => setForm(f => ({ ...f, durationSeconds: parseInt(e.target.value) || 0 }))}
+                  value={form.durationSeconds === 0 ? '' : form.durationSeconds}
+                  onFocus={e => { if (e.target.value === '0') setForm(f => ({ ...f, durationSeconds: '' })); }}
+                  onBlur={e => { if (e.target.value === '') setForm(f => ({ ...f, durationSeconds: 0 })); }}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === '') setForm(f => ({ ...f, durationSeconds: '' }));
+                    else setForm(f => ({ ...f, durationSeconds: parseInt(val, 10) || 0 }));
+                  }}
                   placeholder="300"
                   className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
                 />
@@ -365,8 +373,14 @@ const VideosTab = () => {
                 <label className="block text-gray-700 text-sm font-bold mb-1.5">Display Order</label>
                 <input
                   type="number"
-                  value={form.order}
-                  onChange={e => setForm(f => ({ ...f, order: parseInt(e.target.value) || 0 }))}
+                  value={form.order === 0 ? '' : form.order}
+                  onFocus={e => { if (e.target.value === '0') setForm(f => ({ ...f, order: '' })); }}
+                  onBlur={e => { if (e.target.value === '') setForm(f => ({ ...f, order: 0 })); }}
+                  onChange={e => {
+                    const val = e.target.value;
+                    if (val === '') setForm(f => ({ ...f, order: '' }));
+                    else setForm(f => ({ ...f, order: parseInt(val, 10) || 0 }));
+                  }}
                   placeholder="1"
                   className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
                 />
@@ -489,6 +503,7 @@ const QuestionsTab = () => {
     ]
   });
   const [form, setForm] = useState(emptyForm());
+  const [fieldErrors, setFieldErrors] = useState({ question: '', options: ['', '', '', ''] });
 
   useEffect(() => {
     loadQuestions();
@@ -504,10 +519,11 @@ const QuestionsTab = () => {
     finally { setLoading(false); }
   };
 
-  const openCreate = (presetVideoId = '') => { setEditingQ(null); setForm({ ...emptyForm(), videoId: presetVideoId }); setShowModal(true); };
+  const openCreate = (presetVideoId = '') => { setEditingQ(null); setForm({ ...emptyForm(), videoId: presetVideoId }); setFieldErrors({ question: '', options: ['', '', '', ''] }); setShowModal(true); };
   const openEdit = (q) => {
     setEditingQ(q);
     setForm({ question: q.question, explanation: q.explanation, difficulty: q.difficulty, videoId: q.videoId?._id || q.videoId || '', options: q.options.map(o => ({ text: o.text, isCorrect: o.isCorrect })) });
+    setFieldErrors({ question: '', options: q.options.map(() => '') });
     setShowModal(true);
   };
 
@@ -515,9 +531,34 @@ const QuestionsTab = () => {
     setForm(f => ({ ...f, options: f.options.map((o, i) => ({ ...o, isCorrect: i === idx })) }));
   };
 
+  const validateForm = () => {
+    const errors = { question: '', options: form.options.map(() => '') };
+    let isValid = true;
+
+    const question = form.question.trim();
+    if (!question) { errors.question = 'Question text is required'; isValid = false; }
+    else if (question.length < 5) { errors.question = 'Question must be at least 5 characters'; isValid = false; }
+
+    const seenTexts = new Set();
+    form.options.forEach((opt, idx) => {
+      const text = opt.text.trim();
+      if (!text) { errors.options[idx] = 'Option text is required'; isValid = false; }
+      else {
+        const normalized = text.toLowerCase();
+        if (seenTexts.has(normalized)) { errors.options[idx] = 'Duplicate option text'; isValid = false; }
+        seenTexts.add(normalized);
+      }
+    });
+
+    if (!form.options.some(o => o.isCorrect)) { toast.error('Mark one option as the correct answer'); isValid = false; }
+
+    setFieldErrors(errors);
+    return isValid;
+  };
+
   const handleSave = async () => {
-    if (!form.question || form.options.some(o => !o.text)) return toast.error('All fields required');
-    const payload = { ...form, videoId: form.videoId || null };
+    if (!validateForm()) return toast.error('Please fix the highlighted fields');
+    const payload = { ...form, question: form.question.trim(), explanation: form.explanation.trim(), options: form.options.map(o => ({ ...o, text: o.text.trim() })), videoId: form.videoId || null };
     try {
       if (editingQ) { await updateQuestion(editingQ._id, payload); toast.success('Question updated'); }
       else { await createQuestion(payload); toast.success('Question created'); }
@@ -615,31 +656,39 @@ const QuestionsTab = () => {
               <label className="block text-gray-700 text-sm font-bold mb-1.5">Question *</label>
               <textarea
                 value={form.question}
-                onChange={e => setForm(f => ({ ...f, question: e.target.value }))}
+                onChange={e => { setForm(f => ({ ...f, question: e.target.value })); setFieldErrors(fe => ({ ...fe, question: '' })); }}
                 placeholder="What is...?"
                 rows={3}
-                className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none resize-none transition-all"
+                className={`w-full bg-white border focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none resize-none transition-all ${fieldErrors.question ? 'border-red-400 focus:border-red-400' : 'border-gray-300 focus:border-[#347989]'}`}
               />
+              {fieldErrors.question && <p className="text-red-500 text-xs mt-1 font-medium">{fieldErrors.question}</p>}
             </div>
 
             <div>
               <label className="block text-gray-700 text-sm font-bold mb-2">Options (click circle to mark correct) *</label>
               <div className="space-y-3">
                 {form.options.map((opt, idx) => (
-                  <div key={idx} className={`flex items-center gap-3 p-2 rounded-xl border transition-all ${opt.isCorrect ? 'border-green-400 bg-green-50 shadow-sm' : 'border-gray-200 bg-gray-50 hover:bg-white'}`}>
-                    <button
-                      onClick={() => setCorrect(idx)}
-                      className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${opt.isCorrect ? 'border-green-500 bg-green-500' : 'border-gray-300 hover:border-gray-400 bg-white'}`}
-                    >
-                      {opt.isCorrect && <FiCheck size={14} className="text-white" />}
-                    </button>
-                    <input
-                      type="text"
-                      value={opt.text}
-                      onChange={e => setForm(f => ({ ...f, options: f.options.map((o, i) => i === idx ? { ...o, text: e.target.value } : o) }))}
-                      placeholder={`Option ${idx + 1}`}
-                      className="flex-1 bg-transparent text-gray-900 font-medium text-sm outline-none placeholder-gray-400"
-                    />
+                  <div key={idx}>
+                    <div className={`flex items-center gap-3 p-2 rounded-xl border transition-all ${fieldErrors.options[idx] ? 'border-red-400 bg-red-50' : opt.isCorrect ? 'border-green-400 bg-green-50 shadow-sm' : 'border-gray-200 bg-gray-50 hover:bg-white'}`}>
+                      <button
+                        onClick={() => setCorrect(idx)}
+                        className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition-all ${opt.isCorrect ? 'border-green-500 bg-green-500' : 'border-gray-300 hover:border-gray-400 bg-white'}`}
+                      >
+                        {opt.isCorrect && <FiCheck size={14} className="text-white" />}
+                      </button>
+                      <input
+                        type="text"
+                        value={opt.text}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setForm(f => ({ ...f, options: f.options.map((o, i) => i === idx ? { ...o, text: val } : o) }));
+                          setFieldErrors(fe => ({ ...fe, options: fe.options.map((err, i) => i === idx ? '' : err) }));
+                        }}
+                        placeholder={`Option ${idx + 1}`}
+                        className="flex-1 bg-transparent text-gray-900 font-medium text-sm outline-none placeholder-gray-400"
+                      />
+                    </div>
+                    {fieldErrors.options[idx] && <p className="text-red-500 text-xs mt-1 ml-1 font-medium">{fieldErrors.options[idx]}</p>}
                   </div>
                 ))}
               </div>

@@ -123,6 +123,35 @@ const requestWithdrawal = async (req, res) => {
       status: 'pending'
     });
 
+    // Notify the worker's own vendor first — they work under this vendor, so the vendor is who
+    // actually reviews and pays out the request day-to-day. Admin still gets notified too, for
+    // oversight/dispute resolution.
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      if (worker.vendorId) {
+        await createNotification({
+          vendorId: worker.vendorId,
+          type: 'worker_withdrawal_request',
+          title: '💸 Worker Withdrawal Request',
+          message: `${worker.name} requested a payout of ₹${amount}`,
+          relatedId: withdrawal._id,
+          relatedType: 'withdrawal',
+          data: {
+            workerId: worker._id,
+            workerName: worker.name,
+            amount,
+            withdrawalId: withdrawal._id
+          },
+          pushData: {
+            type: 'worker_withdrawal_request',
+            link: '/vendor/wallet'
+          }
+        });
+      }
+    } catch (notifyErr) {
+      console.error('[Withdrawal Notification] Vendor notify error:', notifyErr);
+    }
+
     // Notify Admins
     try {
       const { createNotification } = require('../notificationControllers/notificationController');

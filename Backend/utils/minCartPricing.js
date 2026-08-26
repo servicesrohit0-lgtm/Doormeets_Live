@@ -26,20 +26,18 @@ const calculateMinCartCharge = ({ cartTotal, minCartAmount, minCartServiceCharge
  * Splits a category's minCartServiceCharge between admin and vendor, and applies tax to each
  * share independently — admin's share gets platform GST (Settings.serviceGstPercentage, treated
  * as GST-inclusive, same convention as adminMarginGst/adminMarginNet in commissionService.js);
- * vendor's share gets their own registration-type tax (Settings.vendorTaxRatesByType, split
- * 50/50 into SGST/CGST, same as every other vendor payout in this system).
+ * vendor's share gets the same full cascade every other vendor payout in this system goes
+ * through — their own registration-type SGST/CGST, then platform commission, then level-wise
+ * commission (applyVendorDeductions) — even though admin also separately reserves its own share
+ * directly via adminShareConfigured. Deliberately chosen this way (double-charge tradeoff
+ * confirmed explicitly), not an oversight.
  *
  * adminShareConfigured/vendorShareConfigured are the booking's SNAPSHOTTED shares
  * (Booking.minCartServiceChargeAdminShare/VendorShare) — never re-read from Category at
  * completion time, so a later admin edit to the split can't change an already-placed booking.
- *
- * Deliberately does NOT run the vendor's share through commissionService's platform-commission /
- * level-commission deduction pipeline (applyVendorDeductions) — admin already reserved their own
- * share directly via adminShareConfigured, so taking a further cut out of the vendor's share here
- * would double-charge the same money twice.
  */
-const calculateServiceChargeSplit = ({ adminShareConfigured, vendorShareConfigured, vendorType, settings }) => {
-  const { splitMarginGst, getVendorTaxPercents } = require('../services/commissionService');
+const calculateServiceChargeSplit = ({ adminShareConfigured, vendorShareConfigured, vendorType, settings, platformCommPct = 0, levelCommPct = 0 }) => {
+  const { splitMarginGst, getVendorTaxPercents, applyVendorDeductions } = require('../services/commissionService');
   const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
   const adminShare = r2(adminShareConfigured);
@@ -49,18 +47,18 @@ const calculateServiceChargeSplit = ({ adminShareConfigured, vendorShareConfigur
   const { gst: adminGst, net: adminNet } = splitMarginGst(adminShare, gstPct, true);
 
   const { sgstPct, cgstPct } = getVendorTaxPercents(vendorType, settings);
-  const vendorSgst = r2(vendorShare * sgstPct / 100);
-  const vendorCgst = r2(vendorShare * cgstPct / 100);
-  const vendorNet = r2(vendorShare - vendorSgst - vendorCgst);
+  const vendorDeductions = applyVendorDeductions(vendorShare, { sgstPct, cgstPct, platformCommPct, levelCommPct });
 
   return {
     adminShareConfigured: adminShare,
     vendorShareConfigured: vendorShare,
     adminGst,
     adminNet,
-    vendorSgst,
-    vendorCgst,
-    vendorNet
+    vendorSgst: vendorDeductions.sgst,
+    vendorCgst: vendorDeductions.cgst,
+    vendorPlatformCommission: vendorDeductions.platformCommission,
+    vendorLevelCommission: vendorDeductions.levelCommission,
+    vendorNet: vendorDeductions.net
   };
 };
 

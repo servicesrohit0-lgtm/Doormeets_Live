@@ -537,6 +537,165 @@ const getVendorWorkerById = async (req, res) => {
   }
 };
 
+/**
+ * GET /api/vendors/workers/withdrawals
+ * Payout requests from THIS vendor's own workers only — a worker's withdrawal request now
+ * routes here first (see workerWalletController.requestWithdrawal) instead of only to admin.
+ */
+const getWorkerWithdrawals = async (req, res) => {
+  try {
+    const vendorId = req.user.id;
+    const { status } = req.query;
+
+    const myWorkerIds = await Worker.find({ vendorId }).select('_id');
+    const workerIds = myWorkerIds.map(w => w._id);
+
+    const query = { workerId: { $in: workerIds }, userType: 'worker' };
+    if (status) query.status = status;
+
+    const Withdrawal = require('../../models/Withdrawal');
+    const withdrawals = await Withdrawal.find(query)
+      .populate('workerId', 'name phone wallet')
+      .sort({ createdAt: -1 });
+
+    res.status(200).json({ success: true, data: withdrawals });
+  } catch (error) {
+    console.error('Get worker withdrawals error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch withdrawal requests' });
+  }
+};
+
+/**
+ * POST /api/vendors/workers/withdrawals/:id/approve
+ * Same deduction/ledger logic as the admin-side approveWithdrawal (settlementController.js) for
+ * a worker withdrawal — no TDS/platform-fee cut, the worker gets the full requested amount —
+ * just scoped so a vendor can only ever act on their own workers' requests.
+ */
+const approveWorkerWithdrawal = async (req, res) => {
+  try {
+    const vendorId = req.user.id;
+    const { id } = req.params;
+    const { transactionReference, notes } = req.body;
+
+    const Withdrawal = require('../../models/Withdrawal');
+    const withdrawal = await Withdrawal.findById(id);
+    if (!withdrawal || withdrawal.userType !== 'worker') {
+      return res.status(404).json({ success: false, message: 'Withdrawal request not found' });
+    }
+    if (withdrawal.status !== 'pending') {
+      return res.status(400).json({ success: false, message: 'This request has already been processed' });
+    }
+
+    const worker = await Worker.findOne({ _id: withdrawal.workerId, vendorId });
+    if (!worker) {
+      return res.status(404).json({ success: false, message: 'This request does not belong to one of your workers' });
+    }
+
+    if ((worker.wallet?.balance || 0) < withdrawal.amount) {
+      return res.status(400).json({
+        success: false,
+        message: `Worker's balance (₹${worker.wallet?.balance || 0}) is less than the requested amount`
+      });
+    }
+
+    worker.wallet.balance = parseFloat(((worker.wallet.balance || 0) - withdrawal.amount).toFixed(2));
+    worker.wallet.totalWithdrawn = parseFloat(((worker.wallet.totalWithdrawn || 0) + withdrawal.amount).toFixed(2));
+    await worker.save();
+
+    withdrawal.status = 'approved';
+    withdrawal.processedBy = vendorId;
+    withdrawal.processedDate = new Date();
+    withdrawal.transactionReference = transactionReference;
+    withdrawal.adminNotes = notes;
+    withdrawal.netAmount = withdrawal.amount;
+    await withdrawal.save();
+
+    const Transaction = require('../../models/Transaction');
+    await Transaction.create({
+      workerId: worker._id,
+      vendorId,
+      type: 'withdrawal',
+      amount: withdrawal.amount,
+      status: 'completed',
+      paymentMethod: 'bank_transfer',
+      description: `Withdrawal payout of ₹${withdrawal.amount} approved by vendor`,
+      referenceId: transactionReference,
+      metadata: { withdrawalId: withdrawal._id }
+    });
+
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        workerId: worker._id,
+        type: 'worker_withdrawal_approved',
+        title: '✅ Payout Approved',
+        message: `Your withdrawal request of ₹${withdrawal.amount} has been approved.`,
+        relatedId: withdrawal._id,
+        relatedType: 'withdrawal'
+      });
+    } catch (notifyErr) {
+      console.error('[approveWorkerWithdrawal] Notify error:', notifyErr);
+    }
+
+    res.status(200).json({ success: true, message: 'Withdrawal approved successfully', data: withdrawal });
+  } catch (error) {
+    console.error('Approve worker withdrawal error:', error);
+    res.status(500).json({ success: false, message: 'Failed to approve withdrawal' });
+  }
+};
+
+/**
+ * POST /api/vendors/workers/withdrawals/:id/reject
+ */
+const rejectWorkerWithdrawal = async (req, res) => {
+  try {
+    const vendorId = req.user.id;
+    const { id } = req.params;
+    const { reason } = req.body;
+
+    const Withdrawal = require('../../models/Withdrawal');
+    const withdrawal = await Withdrawal.findById(id);
+    if (!withdrawal || withdrawal.userType !== 'worker') {
+      return res.status(404).json({ success: false, message: 'Withdrawal request not found' });
+    }
+    if (withdrawal.status !== 'pending') {
+      return res.status(400).json({ success: false, message: 'This request has already been processed' });
+    }
+
+    const worker = await Worker.findOne({ _id: withdrawal.workerId, vendorId });
+    if (!worker) {
+      return res.status(404).json({ success: false, message: 'This request does not belong to one of your workers' });
+    }
+
+    withdrawal.status = 'rejected';
+    withdrawal.processedBy = vendorId;
+    withdrawal.processedDate = new Date();
+    withdrawal.rejectionReason = reason || 'Rejected by vendor';
+    await withdrawal.save();
+
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        workerId: worker._id,
+        type: 'worker_withdrawal_rejected',
+        title: '❌ Payout Rejected',
+        message: reason
+          ? `Your withdrawal request of ₹${withdrawal.amount} was rejected. Reason: ${reason}`
+          : `Your withdrawal request of ₹${withdrawal.amount} was rejected.`,
+        relatedId: withdrawal._id,
+        relatedType: 'withdrawal'
+      });
+    } catch (notifyErr) {
+      console.error('[rejectWorkerWithdrawal] Notify error:', notifyErr);
+    }
+
+    res.status(200).json({ success: true, message: 'Withdrawal rejected' });
+  } catch (error) {
+    console.error('Reject worker withdrawal error:', error);
+    res.status(500).json({ success: false, message: 'Failed to reject withdrawal' });
+  }
+};
+
 module.exports = {
   getVendorWorkers,
   getVendorWorkerById,
@@ -545,6 +704,9 @@ module.exports = {
   updateWorker,
   removeWorker,
   getWorkerPerformance,
-  getMyZones
+  getMyZones,
+  getWorkerWithdrawals,
+  approveWorkerWithdrawal,
+  rejectWorkerWithdrawal
 };
 

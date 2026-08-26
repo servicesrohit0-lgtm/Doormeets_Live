@@ -1935,6 +1935,10 @@ const getPublicTrainingData = async (req, res) => {
 const registerInterest = async (req, res) => {
   try {
     const { categoryId } = req.params;
+    // Whatever zone/area context the Home page had resolved when the user tapped "I'm
+    // Interested!" (see localStorage 'user_zone_id' on the frontend) — this is what actually lets
+    // admin see WHICH area a service is being asked for, not just a bare user list.
+    const { zoneId, city } = req.body;
     const userId = req.user ? req.user.id : null;
 
     if (!userId) {
@@ -1954,21 +1958,33 @@ const registerInterest = async (req, res) => {
       category.interestedUsers = [];
     }
 
-    if (category.interestedUsers.some(id => id.toString() === userId.toString())) {
-      return res.status(200).json({
-        success: true,
-        message: 'You have already registered interest in this category!',
-        interestedCount: category.interestedUsers.length,
-        isInterested: true
-      });
+    const alreadyInterested = category.interestedUsers.some(id => id.toString() === userId.toString());
+
+    if (!alreadyInterested) {
+      category.interestedUsers.push(userId);
+      await category.save();
     }
 
-    category.interestedUsers.push(userId);
-    await category.save();
+    // Richer per-registration record for the admin view — upsert so a repeat click never
+    // duplicates the row, but does refresh the zone/city if the user is now browsing from
+    // somewhere else.
+    try {
+      const CategoryInterest = require('../../models/CategoryInterest');
+      await CategoryInterest.findOneAndUpdate(
+        { categoryId, userId },
+        { categoryId, userId, zoneId: zoneId || null, city: city || null },
+        { upsert: true, setDefaultsOnInsert: true }
+      );
+    } catch (detailErr) {
+      // Never let the detail-tracking side collection block the actual interest registration.
+      console.error('[registerInterest] CategoryInterest upsert failed:', detailErr);
+    }
 
     res.status(200).json({
       success: true,
-      message: 'Thank you for your interest! We will notify you when it launches.',
+      message: alreadyInterested
+        ? 'You have already registered interest in this category!'
+        : 'Thank you for your interest! We will notify you when it launches.',
       interestedCount: category.interestedUsers.length,
       isInterested: true
     });

@@ -571,20 +571,16 @@ const acceptBooking = async (req, res) => {
     let pricings = [];
     if (booking.serviceId) {
       pricings = await PricingConfig.find({ serviceId: booking.serviceId });
-      if (pricings.length > 0) {
-        if (booking.zoneId) {
-          pricing = pricings.find(p => p.zoneId && String(p.zoneId) === String(booking.zoneId));
-        }
-        if (!pricing && booking.cityId) {
-          pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-        }
-        if (!pricing && booking.brandId) {
-          pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-        }
-        if (!pricing) {
-          pricing = pricings.find(p => !p.zoneId && !p.cityId && !p.brandId) || pricings[0];
-        }
-      }
+      // Zone/variant-aware selection, shared with getBookingById's pop-up preview and the
+      // payout engine — see pricingResolver.js's own doc comment for why this must be the one
+      // place this logic lives. This used to be reimplemented here by zoneId/cityId/brandId
+      // alone with no variantId check at all, so a service with several priced variants (e.g.
+      // ₹14 / ₹18 / ₹28 acceptance fee) could match ANY of their PricingConfig rows for the
+      // zone — whichever came first — regardless of which variant was actually booked. The
+      // preview pop-up (resolvePricingRow-based) showed the correct fee; this is what actually
+      // got charged, and the two could silently disagree.
+      const { resolvePricingRow } = require('../../utils/pricingResolver');
+      pricing = resolvePricingRow(pricings, booking);
     }
 
     let calculatedVendorShare = 0;
@@ -727,6 +723,23 @@ const acceptBooking = async (req, res) => {
         amount: requiredCreditsToDeduct,
         description: `Lead bought - ${requiredCreditsToDeduct} Credits for booking #${booking.bookingNumber}`,
         referenceId: booking._id
+      });
+
+      // This deduction is admin's revenue — the platform's cut for putting this lead in front of
+      // the vendor, collected the moment they accept, in plain ₹ (not the internal Credits unit).
+      // Recorded on the same Transaction ledger the admin dashboard already reads everywhere else
+      // (cash_collection, online_collection, etc.), so it shows up in admin's income history
+      // without a separate report having to be built and kept in sync.
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        vendorId: vendorId,
+        bookingId: booking._id,
+        zoneId: booking.zoneId || null,
+        amount: acceptanceFee,
+        type: 'booking_acceptance',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        description: `Lead acceptance fee ₹${acceptanceFee} collected from vendor for booking #${booking.bookingNumber}`
       });
     }
 
@@ -2322,17 +2335,12 @@ const completeSelfJob = async (req, res) => {
       let pricing = null;
       if (packageVendorPayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
-        if (pricings.length > 0) {
-          if (booking.cityId) {
-            pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-          }
-          if (!pricing && booking.brandId) {
-            pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-          }
-          if (!pricing) {
-            pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-          }
-        }
+        // Zone/variant-aware selection (pricingResolver.js) — this used to match only by
+        // cityId/brandId with no variantId or zoneId check at all, so a service with several
+        // priced variants could settle the completed job against WHICHEVER row came first for
+        // that city/brand, not the variant actually booked and accepted.
+        const { resolvePricingRow } = require('../../utils/pricingResolver');
+        pricing = resolvePricingRow(pricings, booking);
       }
 
       let basePayout = 0;
@@ -2386,26 +2394,28 @@ const completeSelfJob = async (req, res) => {
       else if (currentLevel === 'L2') levelCommPct = pricing ? (pricing.l2Commission ?? 15) : 15;
       else if (currentLevel === 'L3') levelCommPct = pricing ? (pricing.l3Commission ?? 20) : 20;
 
-      const sgstPct = pricing ? (pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-      const cgstPct = pricing ? (pricing.vendorCgstPercentage ?? 2.5) : 2.5;
-
-      // Calculations on basePayout
-      const platformCommissionAmount = basePayout * (platformCommPct / 100);
-      const sgstAmount = basePayout * (sgstPct / 100);
-      const cgstAmount = basePayout * (cgstPct / 100);
-
-      // Level commission basis (after-tax base)
-      const levelCommissionBasis = Math.max(0, basePayout - sgstAmount - cgstAmount - platformCommissionAmount);
-      const levelCommissionAmount = levelCommissionBasis * (levelCommPct / 100);
-
-      const baseVendorShare = Math.max(0, levelCommissionBasis - levelCommissionAmount);
+      // Vendor's own SGST/CGST is driven by their registration type (Settings.vendorTaxRatesByType
+      // — registered/unregistered/composite), not the legacy per-service
+      // PricingConfig.vendorSgstPercentage/vendorCgstPercentage (that field is now display-only,
+      // see Settings.js) — same source processBookingCompletion's price-matrix branch already
+      // uses, so a vendor's actual tax now depends on their registration type everywhere,
+      // consistently, instead of only in some payout paths.
+      const { getVendorTaxPercents, applyVendorDeductions, sumDeductions, splitMarginGst } = require('../../services/commissionService');
+      const { sgstPct, cgstPct } = getVendorTaxPercents(vendor?.vendorType, settings);
+      const rates = { sgstPct, cgstPct, platformCommPct, levelCommPct };
 
       let vendorInstantMarkupShare = 0;
       if (booking.bookingType === 'instant') {
         vendorInstantMarkupShare = settings?.instantBookingVendorShare !== undefined ? settings.instantBookingVendorShare : 50;
       }
 
-      vendorServiceEarning = parseFloat((baseVendorShare + vendorInstantMarkupShare).toFixed(2));
+      // Identical pipeline for both bases — the instant share is now taxed and commissioned
+      // exactly like the service payout base, instead of being added raw and untaxed.
+      const serviceDeductions = applyVendorDeductions(basePayout, rates);
+      const instantDeductions = applyVendorDeductions(vendorInstantMarkupShare, rates);
+      const vendorTotals = sumDeductions(serviceDeductions, instantDeductions);
+
+      vendorServiceEarning = vendorTotals.net;
 
       // Parts earnings: Add vendorPayoutBase directly from catalog
       let calculatedPartsEarning = 0;
@@ -2433,9 +2443,9 @@ const completeSelfJob = async (req, res) => {
 
       // Category-wise minimum-cart service charge (Booking.minCartServiceCharge), split between
       // admin and vendor per the category's configured shares (snapshotted onto the booking at
-      // creation) and taxed — admin's share gets platform GST, vendor's share gets their own
-      // registration-type tax. Added on top of the ordinary service/parts earnings computed
-      // above, never in place of them.
+      // creation) and taxed — admin's share gets platform GST, vendor's share gets the same full
+      // cascade (SGST+CGST+platform commission+level commission) as every other payout component.
+      // Added on top of the ordinary service/parts earnings computed above, never in place of them.
       let serviceChargeBreakdown = null;
       if (booking.minCartServiceCharge > 0) {
         const { calculateServiceChargeSplit } = require('../../utils/minCartPricing');
@@ -2443,7 +2453,9 @@ const completeSelfJob = async (req, res) => {
           adminShareConfigured: booking.minCartServiceChargeAdminShare,
           vendorShareConfigured: booking.minCartServiceChargeVendorShare,
           vendorType: vendor?.vendorType,
-          settings
+          settings,
+          platformCommPct,
+          levelCommPct
         });
         vendorServiceEarning = parseFloat((vendorServiceEarning + serviceChargeBreakdown.vendorNet).toFixed(2));
       }
@@ -2455,6 +2467,30 @@ const completeSelfJob = async (req, res) => {
         booking.taxBreakdown = { ...(booking.taxBreakdown || {}), serviceCharge: serviceChargeBreakdown };
         booking.markModified('taxBreakdown');
       }
+
+      // Admin's own margin — same pattern as processBookingCompletion's price-matrix branch
+      // (commissionService.js): customer-facing service+instant gross minus the vendor's GROSS
+      // bases, before the vendor-side sgst/cgst/commission deductions above (those are the
+      // vendor's own liability, not platform revenue subject to this GST). Folds in the min-cart
+      // charge's admin share too, so this is one complete admin-margin figure for the booking —
+      // previously never computed at all for self-job bills, which forced a hardcoded-18%-of-
+      // companyRevenue fallback downstream (see commissionService.js processBookingCompletion).
+      const gstPctForMargin = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
+      const gstIncludedForMargin = pricing ? (pricing.gstIncluded !== false) : true;
+      const serviceMarginGross = Math.max(0, parseFloat(
+        ((totalServiceBase + originalGST + vendorServiceGST + instantMarkup) - basePayout - vendorInstantMarkupShare).toFixed(2)
+      ));
+      const { gst: serviceMarginGst, net: serviceMarginNet } = splitMarginGst(serviceMarginGross, gstPctForMargin, gstIncludedForMargin);
+      const adminMarginGross = parseFloat((serviceMarginGross + (serviceChargeBreakdown?.adminShareConfigured || 0)).toFixed(2));
+      const adminMarginGst = parseFloat((serviceMarginGst + (serviceChargeBreakdown?.adminGst || 0)).toFixed(2));
+      const adminMarginNet = parseFloat((serviceMarginNet + (serviceChargeBreakdown?.adminNet || 0)).toFixed(2));
+
+      // Full vendor-side sgst/cgst/platform/level-commission totals, summed across service+instant
+      // AND the min-cart charge's vendor share, for the admin-facing breakdown persisted below.
+      const vendorServiceSgst = parseFloat((vendorTotals.sgst + (serviceChargeBreakdown?.vendorSgst || 0)).toFixed(2));
+      const vendorServiceCgst = parseFloat((vendorTotals.cgst + (serviceChargeBreakdown?.vendorCgst || 0)).toFixed(2));
+      const platformCommissionAmount = parseFloat((vendorTotals.platformCommission + (serviceChargeBreakdown?.vendorPlatformCommission || 0)).toFixed(2));
+      const levelCommissionAmount = parseFloat((vendorTotals.levelCommission + (serviceChargeBreakdown?.vendorLevelCommission || 0)).toFixed(2));
 
       // ═══════════════════════════════════════════
       // STEP 6: PERSIST BILL
@@ -2511,6 +2547,16 @@ const completeSelfJob = async (req, res) => {
         vendorPartsEarning,
         vendorTotalEarning,
         companyRevenue,
+
+        // Admin-facing tax/commission breakdown (see 4.5 in VendorBill schema) — previously left
+        // at their schema default of 0 for every self-job bill.
+        vendorServiceSgst,
+        vendorServiceCgst,
+        platformCommissionAmount,
+        levelCommissionAmount,
+        adminMarginGross,
+        adminMarginGst,
+        adminMarginNet,
 
         status: 'generated',
         generatedAt: new Date()
@@ -3161,18 +3207,10 @@ const getPendingBookings = async (req, res) => {
       let requiredCredits = 0;
       try {
         const pricings = await PricingConfig.find({ serviceId: r.bookingId.serviceId?._id || r.bookingId.serviceId });
-        let pricing = null;
-        if (pricings.length > 0) {
-          if (r.bookingId.cityId) {
-            pricing = pricings.find(p => p.cityId && String(p.cityId) === String(r.bookingId.cityId));
-          }
-          if (!pricing && r.bookingId.brandId) {
-            pricing = pricings.find(p => p.brandId && String(p.brandId) === String(r.bookingId.brandId));
-          }
-          if (!pricing) {
-            pricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-          }
-        }
+        // Zone/variant-aware selection (pricingResolver.js) — must match what acceptBooking
+        // actually charges, same reasoning as the acceptanceFee summing right below.
+        const { resolvePricingRow } = require('../../utils/pricingResolver');
+        const pricing = resolvePricingRow(pricings, r.bookingId);
         // Summed across every booked item — must match what acceptBooking actually charges.
         let acceptanceFee = 0;
         try {
@@ -3647,6 +3685,22 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
         amount: refundCredits,
         description: `Refund for cancelled booking #${booking.bookingNumber}`,
         status: 'completed'
+      });
+
+      // Mirror the reversal on admin's own revenue ledger — the acceptance fee was recorded as
+      // admin income the moment the vendor accepted (see acceptBooking's 'booking_acceptance'
+      // Transaction); refunding the vendor without also reversing that would leave admin's
+      // history overstating revenue that was actually given back.
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        vendorId: vendorId,
+        bookingId: booking._id,
+        zoneId: booking.zoneId || null,
+        amount: refundCredits * 10, // Credits back to ₹ — 1 Credit = ₹10, same rate used to deduct it
+        type: 'refund',
+        status: 'completed',
+        paymentMethod: 'wallet',
+        description: `Lead acceptance fee refunded to vendor for cancelled booking #${booking.bookingNumber}`
       });
 
       console.log(`[RefundLeadFee] Successfully refunded ${refundCredits} credits to vendor ${vendorId} for booking #${booking.bookingNumber}`);

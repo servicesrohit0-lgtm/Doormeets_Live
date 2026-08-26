@@ -120,9 +120,16 @@ const createOrUpdateBill = async (req, res) => {
     };
 
     const Vendor = require('../../models/Vendor');
-    const vendorDoc = await Vendor.findById(billVendorId).select('currentLevel').lean();
+    const vendorDoc = await Vendor.findById(billVendorId).select('currentLevel vendorType').lean();
     const vendorCurrentLevel = vendorDoc?.currentLevel || 'L3';
     const globalLevelCommPct = pickLevelCommission(globalLevelDefaults, vendorCurrentLevel, 0);
+
+    // Vendor's own SGST/CGST is driven by their registration type (Settings.vendorTaxRatesByType
+    // — registered/unregistered/composite), not a flat 2.5%/2.5% or a per-catalog-item/
+    // per-service override — same source every other payout path in this system now uses, so a
+    // vendor's actual tax depends on whether they're registered/unregistered/composite here too.
+    const { getVendorTaxPercents, applyVendorDeductions } = require('../../services/commissionService');
+    const { sgstPct: vendorSgstPct, cgstPct: vendorCgstPct } = getVendorTaxPercents(vendorDoc?.vendorType, settings);
 
     // ═══════════════════════════════════════
     // 1. ORIGINAL SERVICE (from booking)
@@ -188,8 +195,8 @@ const createOrUpdateBill = async (req, res) => {
           vendorPayoutBase: itemVendorPayoutBase,
           gstPct: itemGstPct,
           gstIncluded: true,
-          sgstPct: catalogItem ? Number(catalogItem.vendorSgstPercentage ?? 2.5) : 2.5,
-          cgstPct: catalogItem ? Number(catalogItem.vendorCgstPercentage ?? 2.5) : 2.5,
+          sgstPct: vendorSgstPct,
+          cgstPct: vendorCgstPct,
           platformCommPct: catalogItem ? Number(catalogItem.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
           levelCommPct: catalogItem ? Number(pickLevelCommission(catalogItem, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
         }));
@@ -349,30 +356,39 @@ const createOrUpdateBill = async (req, res) => {
       vendorPayoutBase: originalVendorPayoutBase,
       gstPct: pricing ? Number(pricing.gstPercentage ?? serviceGstPct) : serviceGstPct,
       gstIncluded: pricing ? (pricing.gstIncluded !== false) : true,
-      sgstPct: pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5,
-      cgstPct: pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5,
+      sgstPct: vendorSgstPct,
+      cgstPct: vendorCgstPct,
       platformCommPct: pricing ? Number(pricing.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
       levelCommPct: pricing ? Number(pickLevelCommission(pricing, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
     });
 
     // Instant booking markup — a flat convenience fee on top of the cascade above, split
-    // between vendor and platform by instantBookingVendorShare. Neither half is subject to
-    // sgst/cgst/commission (it's not part of the taxable service cascade at all).
+    // between vendor and platform by instantBookingVendorShare. The vendor's half now goes
+    // through the same sgst/cgst/platform-commission/level-commission cascade as every other
+    // payout component (previously added raw and untaxed here); admin's half stays a flat,
+    // untaxed remainder — it was never part of the vendor's taxable base to begin with.
     let vendorInstantMarkupShare = 0;
     let adminInstantMarkupShare = 0;
+    let instantDeductions = { sgst: 0, cgst: 0, platformCommission: 0, levelCommission: 0, net: 0 };
     if (booking.bookingType === 'instant') {
       const configuredMarkup = settings?.instantBookingMarkup !== undefined ? settings.instantBookingMarkup : 99;
       vendorInstantMarkupShare = settings?.instantBookingVendorShare !== undefined ? settings.instantBookingVendorShare : 50;
       adminInstantMarkupShare = Math.max(0, configuredMarkup - vendorInstantMarkupShare);
+      instantDeductions = applyVendorDeductions(vendorInstantMarkupShare, {
+        sgstPct: vendorSgstPct,
+        cgstPct: vendorCgstPct,
+        platformCommPct: globalPlatformCommPct,
+        levelCommPct: globalLevelCommPct
+      });
     }
 
-    let vendorServiceEarning = parseFloat((originalSettlement.vendorEarning + vendorInstantMarkupShare).toFixed(2));
+    let vendorServiceEarning = parseFloat((originalSettlement.vendorEarning + instantDeductions.net).toFixed(2));
 
     // Fold in every add-on service's settlement (computed alongside processedServices above).
-    let vendorServiceSgst = originalSettlement.sgstAmount;
-    let vendorServiceCgst = originalSettlement.cgstAmount;
-    let platformCommissionAmount = originalSettlement.platformCommissionAmount;
-    let levelCommissionAmount = originalSettlement.levelCommissionAmount;
+    let vendorServiceSgst = parseFloat((originalSettlement.sgstAmount + instantDeductions.sgst).toFixed(2));
+    let vendorServiceCgst = parseFloat((originalSettlement.cgstAmount + instantDeductions.cgst).toFixed(2));
+    let platformCommissionAmount = parseFloat((originalSettlement.platformCommissionAmount + instantDeductions.platformCommission).toFixed(2));
+    let levelCommissionAmount = parseFloat((originalSettlement.levelCommissionAmount + instantDeductions.levelCommission).toFixed(2));
     let adminMarginGross = originalSettlement.adminMarginGross;
     let adminMarginGst = originalSettlement.adminMarginGst;
     // adminInstantMarkupShare is added directly to the NET figure only — mirroring the vendor's

@@ -656,14 +656,25 @@ async function processBookingCompletion(bookingId) {
       // creation, taxed the same way as everywhere else in this file.
       if (booking.minCartServiceCharge > 0) {
         const { calculateServiceChargeSplit } = require('../utils/minCartPricing');
+        // platformCommPct is scoped inside the basePayout>0 branch above (line ~553); re-resolve
+        // it here from the same `pricing` row so the min-cart vendor share gets the full cascade
+        // regardless of which branch above actually ran.
+        const minCartPlatformCommPct = pricing ? (pricing.platformCommission ?? 0) : 0;
         const serviceChargeBreakdown = calculateServiceChargeSplit({
           adminShareConfigured: booking.minCartServiceChargeAdminShare,
           vendorShareConfigured: booking.minCartServiceChargeVendorShare,
           vendorType: vendorDocForLevel?.vendorType,
-          settings
+          settings,
+          platformCommPct: minCartPlatformCommPct,
+          levelCommPct
         });
         vendorShare = r2(vendorShare + serviceChargeBreakdown.vendorNet);
         adminCommission = r2(adminCommission + serviceChargeBreakdown.adminNet + serviceChargeBreakdown.adminGst);
+        // Fold the min-cart charge's admin share into the same admin-margin totals used
+        // everywhere else, so this stays one complete figure rather than a partial one.
+        adminMarginGross = r2(adminMarginGross + serviceChargeBreakdown.adminShareConfigured);
+        adminMarginGst = r2(adminMarginGst + serviceChargeBreakdown.adminGst);
+        adminMarginNet = r2(adminMarginNet + serviceChargeBreakdown.adminNet);
         if (taxBreakdown) {
           taxBreakdown.serviceCharge = serviceChargeBreakdown;
         } else {

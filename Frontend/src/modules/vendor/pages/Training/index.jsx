@@ -39,6 +39,10 @@ const extractYouTubeId = (videoUrl) => {
 
 const isYouTubeVideo = (video) => video.videoUrl?.includes('youtube.com') || video.videoUrl?.includes('youtu.be');
 
+const BRAND = '#B33A35';
+const BRAND_LIGHT = '#B33A3512';
+const BRAND_BORDER = '#B33A3530';
+
 const TrainingPage = () => {
   const navigate = useNavigate();
   const [videos, setVideos] = useState([]);
@@ -49,16 +53,11 @@ const TrainingPage = () => {
   const [loading, setLoading] = useState(true);
   const [activeVideo, setActiveVideo] = useState(null);
   const [isYtPlaying, setIsYtPlaying] = useState(false);
-  // Video whose checkpoint quiz is currently being shown (set right after that video is
-  // fully watched, if it has one) — sequential: the next video stays locked until this closes.
   const [checkpointVideoId, setCheckpointVideoId] = useState(null);
   const [watchTimers, setWatchTimers] = useState({});
 
-  // Furthest position each video has legitimately reached via real playback — the only thing
-  // that ever counts as "watched" progress. Seeking/fast-forwarding past this gets snapped back,
-  // so this can only advance at real-time pace while the video is actually playing.
   const maxWatchedRef = useRef({});
-  const markedRef = useRef({}); // guards against re-firing handleMarkWatched for the same video
+  const markedRef = useRef({});
   const ytPlayersRef = useRef({});
   const pollIntervalRef = useRef(null);
   const nativeVideoRef = useRef(null);
@@ -118,7 +117,6 @@ const TrainingPage = () => {
           if (res.data.hasCheckpoint && !res.data.checkpointDone) {
             setCheckpointVideoId(videoId);
           } else {
-            // No checkpoint on this video — refresh so the next video's lock state clears.
             loadData();
           }
         }
@@ -132,9 +130,6 @@ const TrainingPage = () => {
     }
   };
 
-  // Polls the real YouTube playhead once a second. Any forward jump bigger than normal playback
-  // drift (buffering etc.) is treated as a seek attempt and snapped straight back — this is what
-  // actually makes fast-forwarding impossible, not just hiding the seek bar.
   const pollYouTubeProgress = (video) => {
     const player = ytPlayersRef.current[video._id];
     if (!player || typeof player.getCurrentTime !== 'function') return;
@@ -162,7 +157,7 @@ const TrainingPage = () => {
     await loadYouTubeApi();
     if (!maxWatchedRef.current[video._id]) maxWatchedRef.current[video._id] = 0;
     const containerId = `yt-player-${video._id}`;
-    if (!document.getElementById(containerId)) return; // switched away before API resolved
+    if (!document.getElementById(containerId)) return;
 
     const player = new window.YT.Player(containerId, {
       videoId: extractYouTubeId(video.videoUrl),
@@ -198,7 +193,6 @@ const TrainingPage = () => {
     setActiveVideo(video._id);
     setIsYtPlaying(false);
     if (isYouTubeVideo(video)) {
-      // Container div renders on this tick; player attaches on the next.
       setTimeout(() => startYouTubePlayer(video), 0);
     }
   };
@@ -210,9 +204,6 @@ const TrainingPage = () => {
     else player.playVideo();
   };
 
-  // Native <video> tag path (non-YouTube uploads). Controls are hidden so there's no scrubber to
-  // drag; onSeeking snaps any programmatic/keyboard seek attempt straight back to the furthest
-  // point actually reached.
   const handleNativeTimeUpdate = (video, el) => {
     const prevMax = maxWatchedRef.current[video._id] || 0;
     if (el.currentTime > prevMax) {
@@ -258,26 +249,24 @@ const TrainingPage = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
+      <div className="min-h-screen flex items-center justify-center bg-white">
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-purple-400 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-white text-lg font-medium">Loading training content...</p>
+          <div className="w-14 h-14 border-4 border-t-transparent rounded-full animate-spin mx-auto mb-4" style={{ borderColor: `${BRAND} transparent ${BRAND} ${BRAND}` }} />
+          <p className="text-gray-500 text-sm font-medium">Loading training content...</p>
         </div>
       </div>
     );
   }
 
-  // Admin assigns each vendor a zone from All Vendors — training videos are scoped per-zone, so
-  // there's nothing to show until that assignment happens.
   if (zoneNotAssigned) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-6" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
+      <div className="min-h-screen flex items-center justify-center px-6 bg-white">
         <div className="text-center max-w-sm">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-400/30 flex items-center justify-center mx-auto mb-4">
-            <FiAlertCircle className="text-amber-400" size={28} />
+          <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4" style={{ backgroundColor: '#FEF3C7', border: '1px solid #FCD34D' }}>
+            <FiAlertCircle className="text-amber-500" size={28} />
           </div>
-          <h2 className="text-white text-lg font-bold mb-2">Zone Not Assigned Yet</h2>
-          <p className="text-purple-200 text-sm leading-relaxed">
+          <h2 className="text-gray-800 text-lg font-bold mb-2">Zone Not Assigned Yet</h2>
+          <p className="text-gray-500 text-sm leading-relaxed">
             Your training videos are chosen based on your service zone, and that hasn't been assigned to your account yet. Please wait for the Doormeets admin team to assign your zone, or contact support if this takes too long.
           </p>
         </div>
@@ -286,21 +275,17 @@ const TrainingPage = () => {
   }
 
   return (
-    <div className="min-h-screen pb-8" style={{ background: 'linear-gradient(135deg, #0f0c29, #302b63, #24243e)' }}>
+    <div className="min-h-screen pb-8 bg-gray-50">
       {/* Header */}
-      <div className="relative px-6 pt-12 pb-6">
-        <div className="absolute inset-0 overflow-hidden">
-          <div className="absolute -top-10 -left-10 w-64 h-64 bg-purple-600 rounded-full opacity-10 blur-3xl" />
-          <div className="absolute top-0 right-0 w-48 h-48 bg-blue-500 rounded-full opacity-10 blur-3xl" />
-        </div>
-        <div className="relative z-10 max-w-2xl mx-auto">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
-              <FiBookOpen className="text-white" size={20} />
+      <div className="bg-white border-b border-gray-100 px-4 pt-4 pb-5 shadow-sm">
+        <div className="max-w-2xl mx-auto">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: BRAND_LIGHT }}>
+              <FiBookOpen style={{ color: BRAND }} size={20} />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-white">Vendor Training</h1>
-              <p className="text-purple-200 text-sm">Complete training to unlock your dashboard</p>
+              <h1 className="text-lg font-bold text-gray-900">Vendor Training</h1>
+              <p className="text-xs text-gray-500">Complete training to unlock your dashboard</p>
             </div>
           </div>
 
@@ -309,39 +294,40 @@ const TrainingPage = () => {
               <FiAlertCircle className="text-amber-400 flex-shrink-0" size={20} />
               <p className="text-amber-100 text-sm">
                 A training video has been added or updated since you last completed training. Please watch it to stay eligible for bookings.
+            <div className="mb-4 flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
+              <FiAlertCircle className="text-amber-500 flex-shrink-0 mt-0.5" size={16} />
+              <p className="text-amber-700 text-xs leading-relaxed">
+                A new training video has been added since you last completed training. Please watch it to stay eligible for bookings.
               </p>
             </div>
           )}
 
           {/* Progress bar */}
-          <div className="mt-6 bg-white/10 rounded-2xl p-4 backdrop-blur-sm border border-white/20">
+          <div className="bg-white rounded-lg border border-gray-100 p-3 shadow-sm">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-white font-semibold text-sm">Progress</span>
-              <span className="text-purple-200 text-sm">{watchedRequired}/{totalRequired} required videos</span>
+              <span className="text-gray-700 font-semibold text-xs">Progress</span>
+              <span className="text-gray-400 text-xs">{watchedRequired}/{totalRequired} required videos</span>
             </div>
-            <div className="w-full bg-white/20 rounded-full h-3">
+            <div className="w-full bg-gray-100 rounded-full h-2">
               <div
-                className="h-3 rounded-full transition-all duration-700"
-                style={{
-                  width: `${progress}%`,
-                  background: 'linear-gradient(90deg, #a855f7, #3b82f6)'
-                }}
+                className="h-2 rounded-full transition-all duration-700"
+                style={{ width: `${progress}%`, backgroundColor: BRAND }}
               />
             </div>
-            <p className="text-purple-200 text-xs mt-2">{progress}% Complete</p>
+            <p className="text-gray-400 text-[10px] mt-1.5">{progress}% Complete</p>
           </div>
         </div>
       </div>
 
-      <div className="max-w-2xl mx-auto px-4">
-        {/* Status Banner */}
+      <div className="max-w-2xl mx-auto px-4 pt-4">
+        {/* Status Banner - Failed */}
         {status?.training?.status === 'failed' && (
-          <div className="mb-4 p-4 bg-red-500/20 border border-red-400/30 rounded-2xl flex items-start gap-3">
-            <FiAlertCircle className="text-red-400 flex-shrink-0 mt-0.5" size={20} />
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
+            <FiAlertCircle className="text-red-500 flex-shrink-0 mt-0.5" size={18} />
             <div>
-              <p className="text-red-200 font-semibold text-sm">Previous attempt failed</p>
+              <p className="text-red-700 font-semibold text-sm">Previous attempt failed</p>
               {status.nextAttemptAt && (
-                <p className="text-red-300 text-xs mt-1">
+                <p className="text-red-500 text-xs mt-0.5">
                   Next retake allowed: {new Date(status.nextAttemptAt).toLocaleString()}
                 </p>
               )}
@@ -349,178 +335,179 @@ const TrainingPage = () => {
           </div>
         )}
 
-        {/* Videos — vendors go through these in strict sequence; a video stays locked until the
-            one before it is fully watched and its checkpoint quiz (if any) submitted. */}
-        <div className="space-y-4">
+        {/* Video Cards */}
+        <div className="space-y-3">
           {videos.map((video, idx) => {
             const required = getRequiredSeconds(video);
             const watchedSoFar = watchTimers[video._id] || 0;
             const remaining = Math.max(0, required - watchedSoFar);
             return (
-            <React.Fragment key={video._id}>
-              <div
-                className={`bg-white/10 backdrop-blur-sm border rounded-2xl overflow-hidden transition-all duration-300 ${video.locked ? 'border-white/10 opacity-60' : 'border-white/20'}`}
-              >
-                {/* Video Header */}
-                <div className="p-4">
-                  <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                      video.isWatched
-                        ? 'bg-green-500/30 border border-green-400/50'
-                        : video.locked
-                          ? 'bg-white/10 border border-white/20'
-                          : 'bg-purple-500/30 border border-purple-400/50'
-                    }`}>
-                      {video.isWatched
-                        ? <FiCheckCircle className="text-green-400" size={20} />
-                        : video.locked
-                          ? <FiLock className="text-purple-300" size={16} />
-                          : <span className="text-purple-200 font-bold text-sm">{idx + 1}</span>
-                      }
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-white font-semibold text-sm leading-tight">{video.title}</h3>
-                        <div className="flex gap-1.5 shrink-0">
-                          {video.hasCheckpoint && (
-                            <span className="text-xs bg-purple-500/30 text-purple-200 border border-purple-400/30 rounded-full px-2 py-0.5">
-                              Quiz
-                            </span>
-                          )}
-                          {video.isRequired && (
-                            <span className="text-xs bg-orange-500/30 text-orange-300 border border-orange-400/30 rounded-full px-2 py-0.5">
-                              Required
+              <React.Fragment key={video._id}>
+                <div
+                  className={`bg-white border rounded-lg overflow-hidden transition-all duration-300 shadow-sm ${
+                    video.locked ? 'border-gray-100 opacity-60' : 'border-gray-200'
+                  }`}
+                >
+                  {/* Video Header */}
+                  <div className="p-4">
+                    <div className="flex items-start gap-3">
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                        video.isWatched
+                          ? 'bg-blue-50 border border-blue-200'
+                          : video.locked
+                            ? 'bg-gray-50 border border-gray-200'
+                            : 'border'
+                      }`}
+                        style={!video.isWatched && !video.locked ? { backgroundColor: BRAND_LIGHT, borderColor: BRAND_BORDER } : {}}
+                      >
+                        {video.isWatched
+                          ? <FiCheckCircle className="text-[#01245d]" size={18} />
+                          : video.locked
+                            ? <FiLock className="text-gray-400" size={15} />
+                            : <span className="font-bold text-sm" style={{ color: BRAND }}>{idx + 1}</span>
+                        }
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-gray-800 font-semibold text-sm leading-tight">{video.title}</h3>
+                          <div className="flex gap-1.5 shrink-0">
+                            {video.hasCheckpoint && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border" style={{ backgroundColor: BRAND_LIGHT, color: BRAND, borderColor: BRAND_BORDER }}>
+                                Quiz
+                              </span>
+                            )}
+                            {video.isRequired && (
+                              <span className="text-[10px] font-semibold bg-orange-50 text-orange-600 border border-orange-200 rounded-full px-2 py-0.5">
+                                Required
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {video.description && (
+                          <p className="text-gray-400 text-xs mt-1 line-clamp-2">{video.description}</p>
+                        )}
+                        <div className="flex items-center gap-3 mt-2">
+                          <span className="flex items-center gap-1 text-gray-400 text-xs">
+                            <FiClock size={10} />
+                            {formatDuration(video.durationSeconds)}
+                          </span>
+                          <span className="flex items-center gap-1 text-gray-400 text-xs">
+                            <FiYoutube size={10} />
+                            YouTube
+                          </span>
+                          {!video.isWatched && watchTimers[video._id] != null && (
+                            <span className="text-xs font-medium" style={{ color: BRAND }}>
+                              Watched: {formatWatchTime(video._id)} / {formatDuration(required)}
                             </span>
                           )}
                         </div>
                       </div>
-                      {video.description && (
-                        <p className="text-purple-300 text-xs mt-1 line-clamp-2">{video.description}</p>
-                      )}
-                      <div className="flex items-center gap-3 mt-2">
-                        <span className="flex items-center gap-1 text-purple-300 text-xs">
-                          <FiClock size={10} />
-                          {formatDuration(video.durationSeconds)}
-                        </span>
-                        <span className="flex items-center gap-1 text-purple-300 text-xs">
-                          <FiYoutube size={10} />
-                          YouTube
-                        </span>
-                        {!video.isWatched && watchTimers[video._id] != null && (
-                          <span className="text-yellow-300 text-xs">
-                            Watched: {formatWatchTime(video._id)} / {formatDuration(required)}
-                          </span>
-                        )}
-                      </div>
                     </div>
+
+                    {/* Watch Button */}
+                    {video.locked ? (
+                      <div className="mt-3 w-full py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs font-semibold bg-gray-50 border border-gray-200 text-gray-400">
+                        <FiLock size={13} /> Complete the previous video first
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => handleVideoToggle(video)}
+                        className="mt-3 w-full py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm font-semibold transition-all duration-200"
+                        style={video.isWatched
+                          ? { backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', color: '#01245d' }
+                          : { backgroundColor: BRAND, color: '#fff' }
+                        }
+                      >
+                        {video.isWatched ? (
+                          <><FiCheckCircle size={15} className="text-[#01245d]" /> Watched — Rewatch</>
+                        ) : (
+                          <><FiPlay size={15} /> Watch Video</>
+                        )}
+                      </button>
+                    )}
+
+                    {/* Missed checkpoint quiz re-opener */}
+                    {!video.locked && video.isWatched && video.hasCheckpoint && !video.checkpointDone && (
+                      <button
+                        onClick={() => setCheckpointVideoId(video._id)}
+                        className="mt-2 w-full py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm font-semibold border transition-colors"
+                        style={{ backgroundColor: BRAND_LIGHT, borderColor: BRAND_BORDER, color: BRAND }}
+                      >
+                        Complete Checkpoint Quiz
+                      </button>
+                    )}
                   </div>
 
-                  {/* Watch Button */}
-                  {video.locked ? (
-                    <div className="mt-3 w-full py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold bg-white/5 border border-white/10 text-purple-300">
-                      <FiLock size={14} /> Complete the previous video first
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => handleVideoToggle(video)}
-                      className={`mt-3 w-full py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold transition-all duration-300 ${video.isWatched
-                          ? 'bg-green-500/20 border border-green-400/30 text-green-300 hover:bg-green-500/30'
-                          : 'bg-gradient-to-r from-purple-600 to-blue-600 text-white hover:opacity-90 shadow-lg shadow-purple-900/50'
-                        }`}
-                    >
-                      {video.isWatched ? (
-                        <><FiCheckCircle size={16} /> Watched — Rewatch</>
-                      ) : (
-                        <><FiPlay size={16} /> Watch Video</>
+                  {/* Embedded Video Player */}
+                  {!video.locked && activeVideo === video._id && (
+                    <div className="border-t border-gray-100">
+                      <div className="relative" style={{ paddingBottom: '56.25%' }}>
+                        {isYouTubeVideo(video) ? (
+                          <>
+                            <div id={`yt-player-${video._id}`} className="absolute inset-0 w-full h-full" />
+                            {!video.isWatched && (
+                              <button
+                                onClick={() => toggleYtPlayback(video._id)}
+                                className="absolute bottom-3 right-3 w-10 h-10 rounded-full bg-black/50 hover:bg-black/70 border border-white/30 flex items-center justify-center text-white transition-colors"
+                                aria-label={isYtPlaying ? 'Pause' : 'Play'}
+                              >
+                                {isYtPlaying ? <FiPause size={16} /> : <FiPlay size={16} />}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <video
+                            ref={nativeVideoRef}
+                            src={video.videoUrl}
+                            autoPlay
+                            playsInline
+                            controlsList="nodownload noplaybackrate"
+                            className="absolute inset-0 w-full h-full object-cover"
+                            onTimeUpdate={(e) => handleNativeTimeUpdate(video, e.currentTarget)}
+                            onSeeking={(e) => handleNativeSeeking(video, e.currentTarget)}
+                          />
+                        )}
+                      </div>
+                      {!video.isWatched && (
+                        <div className="px-4 py-2.5 text-center bg-gray-50 border-t border-gray-100">
+                          <p className="text-gray-500 text-xs font-medium">
+                            {remaining > 0
+                              ? `Keep watching — ${formatDuration(remaining)} more required`
+                              : 'Finishing up…'}
+                          </p>
+                        </div>
                       )}
-                    </button>
-                  )}
-
-                  {/* Video watched but its checkpoint quiz was never submitted (e.g. closed the
-                      popup instead of answering it) — the test stays locked until it's done, and
-                      this is otherwise the only way back to it since the quiz only auto-opens
-                      once, right after the video first finishes. */}
-                  {!video.locked && video.isWatched && video.hasCheckpoint && !video.checkpointDone && (
-                    <button
-                      onClick={() => setCheckpointVideoId(video._id)}
-                      className="mt-2 w-full py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold bg-purple-500/20 border border-purple-400/30 text-purple-200 hover:bg-purple-500/30 transition-colors"
-                    >
-                      Complete Checkpoint Quiz
-                    </button>
+                    </div>
                   )}
                 </div>
 
-                {/* Embedded Video Player — no seek bar, no skip. Watching is tracked from the
-                    real playhead only; seeking forward gets snapped straight back. */}
-                {!video.locked && activeVideo === video._id && (
-                  <div className="border-t border-white/20">
-                    <div className="relative" style={{ paddingBottom: '56.25%' }}>
-                      {isYouTubeVideo(video) ? (
-                        <>
-                          <div id={`yt-player-${video._id}`} className="absolute inset-0 w-full h-full" />
-                          {!video.isWatched && (
-                            <button
-                              onClick={() => toggleYtPlayback(video._id)}
-                              className="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 border border-white/30 flex items-center justify-center text-white transition-colors"
-                              aria-label={isYtPlaying ? 'Pause' : 'Play'}
-                            >
-                              {isYtPlaying ? <FiPause size={18} /> : <FiPlay size={18} />}
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <video
-                          ref={nativeVideoRef}
-                          src={video.videoUrl}
-                          autoPlay
-                          playsInline
-                          controlsList="nodownload noplaybackrate"
-                          className="absolute inset-0 w-full h-full object-cover"
-                          onTimeUpdate={(e) => handleNativeTimeUpdate(video, e.currentTarget)}
-                          onSeeking={(e) => handleNativeSeeking(video, e.currentTarget)}
-                        />
-                      )}
-                    </div>
-                    {!video.isWatched && (
-                      <div className="px-4 py-3 text-center">
-                        <p className="text-purple-200 text-xs font-medium">
-                          {remaining > 0
-                            ? `Keep watching — ${formatDuration(remaining)} more required`
-                            : 'Finishing up…'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
+                {/* Checkpoint quiz */}
+                {checkpointVideoId === video._id && (
+                  <CheckpointQuiz videoId={video._id} onComplete={handleCheckpointComplete} />
                 )}
-              </div>
-
-              {/* Checkpoint quiz — shown right after this video, before the next one unlocks */}
-              {checkpointVideoId === video._id && (
-                <CheckpointQuiz videoId={video._id} onComplete={handleCheckpointComplete} />
-              )}
-            </React.Fragment>
+              </React.Fragment>
             );
           })}
         </div>
 
         {/* Take Test CTA */}
-        <div className="mt-6">
+        <div className="mt-5">
           {canTakeTest ? (
             <button
               onClick={() => navigate('/vendor/training/test')}
-              className="w-full py-4 rounded-2xl font-bold text-white text-lg flex items-center justify-center gap-3 transition-all duration-300 hover:opacity-90 hover:-translate-y-1 shadow-2xl"
-              style={{ background: 'linear-gradient(135deg, #a855f7, #3b82f6)' }}
+              className="w-full py-2.5 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:opacity-90 active:scale-98 shadow-md"
+              style={{ backgroundColor: BRAND }}
             >
-              <FiAward size={22} />
+              <FiAward size={20} />
               Start Certification Test
-              <FiArrowRight size={22} />
+              <FiArrowRight size={20} />
             </button>
           ) : (
-            <div className="w-full py-4 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center gap-3">
-              <FiLock className="text-purple-300" size={20} />
+            <div className="w-full py-4 rounded-lg bg-white border border-gray-200 flex items-center justify-center gap-3 shadow-sm">
+              <FiLock className="text-gray-400" size={18} />
               <div className="text-left">
-                <p className="text-white font-semibold">Test Locked</p>
-                <p className="text-purple-300 text-xs">Watch all required videos (and any checkpoint quizzes) to unlock the test</p>
+                <p className="text-gray-700 font-semibold text-sm">Test Locked</p>
+                <p className="text-gray-400 text-xs">Watch all required videos (and any checkpoint quizzes) to unlock the test</p>
               </div>
             </div>
           )}
@@ -528,13 +515,13 @@ const TrainingPage = () => {
 
         {/* Already completed */}
         {status?.training?.status === 'completed' && (
-          <div className="mt-4 p-4 bg-green-500/20 border border-green-400/30 rounded-2xl text-center">
-            <FiCheckCircle className="text-green-400 mx-auto mb-2" size={28} />
-            <p className="text-green-200 font-semibold">Training Completed!</p>
-            <p className="text-green-300 text-sm mt-1">
+          <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg text-center">
+            <FiCheckCircle className="text-[#01245d] mx-auto mb-2" size={26} />
+            <p className="font-bold" style={{ color: '#01245d' }}>Training Completed!</p>
+            <p className="text-sm mt-1" style={{ color: '#01245d' }}>
               Score: {status.trainingScore}% — Level {status.currentLevel}
             </p>
-            <p className="text-green-300 text-xs mt-1">Awaiting admin approval to go live.</p>
+            <p className="text-xs mt-1" style={{ color: '#3B82F6' }}>Awaiting admin approval to go live.</p>
           </div>
         )}
       </div>

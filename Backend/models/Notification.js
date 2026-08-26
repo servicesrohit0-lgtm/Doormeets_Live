@@ -80,6 +80,9 @@ const notificationSchema = new mongoose.Schema({
       'scrap_accepted',
       'scrap_completed',
       'vendor_withdrawal_request',
+      'worker_withdrawal_request',    // Worker requested a payout — sent to admin AND their vendor
+      'worker_withdrawal_approved',   // Vendor/admin approved a worker's withdrawal request
+      'worker_withdrawal_rejected',   // Vendor/admin rejected a worker's withdrawal request
       'new_vendor_registration',
       'retraining_assigned',  // Admin forced vendor retraining
       'account_frozen',       // Admin froze vendor account

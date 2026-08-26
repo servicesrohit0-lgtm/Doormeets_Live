@@ -1500,6 +1500,22 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                     <h4 className="font-bold text-gray-900 truncate">{user.name || 'Unnamed User'}</h4>
                     <p className="text-xs text-gray-500 truncate">{user.email || 'No email provided'}</p>
                     <p className="text-xs text-gray-700 font-semibold mt-0.5">{user.phone || 'No phone number'}</p>
+                    <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                      {user.zoneName ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          📍 {user.zoneName}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-400">
+                          Area not recorded
+                        </span>
+                      )}
+                      {user.registeredAt && (
+                        <span className="text-[10px] text-gray-400 font-medium">
+                          {new Date(user.registeredAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

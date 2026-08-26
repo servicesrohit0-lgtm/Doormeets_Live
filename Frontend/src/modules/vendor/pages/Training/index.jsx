@@ -308,7 +308,7 @@ const TrainingPage = () => {
             <div className="mt-4 flex items-center gap-3 bg-amber-500/15 border border-amber-400/30 rounded-xl px-4 py-3">
               <FiAlertCircle className="text-amber-400 flex-shrink-0" size={20} />
               <p className="text-amber-100 text-sm">
-                A new training video has been added since you last completed training. Please watch it to stay eligible for bookings.
+                A training video has been added or updated since you last completed training. Please watch it to stay eligible for bookings.
               </p>
             </div>
           )}

@@ -12,6 +12,7 @@ const Plans = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentPlan, setCurrentPlan] = useState(null);
   const [formData, setFormData] = useState({ name: 'Silver', price: '', tagline: '', description: '', validityMonths: 1, freeCategories: [], freeBrands: [], freeServices: [], bonusServices: [] });
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const [activeTab, setActiveTab] = useState('plans');
   const [configSettings, setConfigSettings] = useState({
@@ -191,10 +192,49 @@ const Plans = () => {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+    setFieldErrors(prev => ({ ...prev, [name]: '' }));
+  };
+
+  const validatePlanForm = () => {
+    const errors = {};
+
+    if (!formData.name) errors.name = 'Plan type is required';
+
+    const priceNum = Number(formData.price);
+    if (formData.price === '' || formData.price === null || formData.price === undefined) {
+      errors.price = 'Price is required';
+    } else if (Number.isNaN(priceNum) || priceNum <= 0) {
+      errors.price = 'Price must be a number greater than 0';
+    }
+
+    const validityNum = Number(formData.validityMonths);
+    if (formData.validityMonths === '' || formData.validityMonths === null || formData.validityMonths === undefined) {
+      errors.validityMonths = 'Validity is required';
+    } else if (!Number.isInteger(validityNum) || validityNum < 1) {
+      errors.validityMonths = 'Validity must be a whole number of at least 1 month';
+    }
+
+    if (!formData.status) errors.status = 'Status is required';
+
+    const tagline = (formData.tagline || '').trim();
+    if (!tagline) errors.tagline = 'Tagline is required';
+    else if (tagline.length > 100) errors.tagline = 'Tagline must be under 100 characters';
+
+    const description = (formData.description || '').trim();
+    if (!description) errors.description = 'Description is required';
+    else if (description.length < 10) errors.description = 'Description must be at least 10 characters';
+    else if (description.length > 1000) errors.description = 'Description must be under 1000 characters';
+
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!validatePlanForm()) {
+      toast.error('Please fix the highlighted fields');
+      return;
+    }
     try {
       // Create a clean payload with only IDs for benefit arrays
       const payload = {
@@ -262,6 +302,7 @@ const Plans = () => {
       setSelectedBrand('');
     }
     setSelectedService('');
+    setFieldErrors({});
   };
 
   const handleDelete = async (id) => {
@@ -306,6 +347,7 @@ const Plans = () => {
     setIsModalOpen(true);
     setSelectedCategory('');
     setSelectedService('');
+    setFieldErrors({});
   };
 
   return (
@@ -599,13 +641,14 @@ const Plans = () => {
                     name="name"
                     value={formData.name}
                     onChange={handleInputChange}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-medium"
+                    className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-medium ${fieldErrors.name ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                     required
                   >
                     {PLAN_TYPES.map(type => (
                       <option key={type} value={type}>{type}</option>
                     ))}
                   </select>
+                  {fieldErrors.name && <p className="text-red-500 text-xs font-medium">{fieldErrors.name}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -617,12 +660,13 @@ const Plans = () => {
                       name="price"
                       value={formData.price}
                       onChange={handleInputChange}
-                      className="w-full pl-8 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-bold text-gray-800"
+                      className={`w-full pl-8 pr-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-bold text-gray-800 ${fieldErrors.price ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                       required
                       placeholder="999"
                       min="0"
                     />
                   </div>
+                  {fieldErrors.price && <p className="text-red-500 text-xs font-medium">{fieldErrors.price}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -632,11 +676,12 @@ const Plans = () => {
                     name="validityMonths"
                     value={formData.validityMonths}
                     onChange={handleInputChange}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-bold text-gray-800"
+                    className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-bold text-gray-800 ${fieldErrors.validityMonths ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                     required
                     placeholder="1"
                     min="1"
                   />
+                  {fieldErrors.validityMonths && <p className="text-red-500 text-xs font-medium">{fieldErrors.validityMonths}</p>}
                 </div>
 
                 <div className="space-y-2">
@@ -645,12 +690,13 @@ const Plans = () => {
                     name="status"
                     value={formData.status}
                     onChange={handleInputChange}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-medium"
+                    className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-medium ${fieldErrors.status ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                     required
                   >
                     <option value="active">Active</option>
                     <option value="hide">Hidden</option>
                   </select>
+                  {fieldErrors.status && <p className="text-red-500 text-xs font-medium">{fieldErrors.status}</p>}
                 </div>
               </div>
 
@@ -662,9 +708,11 @@ const Plans = () => {
                     name="tagline"
                     value={formData.tagline}
                     onChange={handleInputChange}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-medium"
+                    className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-medium ${fieldErrors.tagline ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                     placeholder="e.g. Best for small families"
+                    maxLength={100}
                   />
+                  {fieldErrors.tagline && <p className="text-red-500 text-xs font-medium">{fieldErrors.tagline}</p>}
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-semibold text-gray-700">Description</label>
@@ -672,9 +720,11 @@ const Plans = () => {
                     name="description"
                     value={formData.description}
                     onChange={handleInputChange}
-                    className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-all font-medium min-h-[100px]"
+                    className={`w-full px-4 py-3 bg-gray-50 border rounded-xl focus:ring-2 focus:ring-primary-500 outline-none transition-all font-medium min-h-[100px] ${fieldErrors.description ? 'border-red-400' : 'border-gray-200 focus:border-primary-500'}`}
                     placeholder="Describe the plan benefits in detail..."
+                    maxLength={1000}
                   />
+                  {fieldErrors.description && <p className="text-red-500 text-xs font-medium">{fieldErrors.description}</p>}
                 </div>
               </div>
 

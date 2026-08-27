@@ -1043,7 +1043,7 @@ const Home = () => {
               {activeBooking && (
                 <motion.div 
                   variants={itemVariants}
-                  onClick={() => navigate(`/user/bookings/${activeBooking._id || activeBooking.id}`)}
+                  onClick={() => navigate(`/user/booking/${activeBooking._id || activeBooking.id}`)}
                   className="mx-3 md:mx-5 mb-4 max-w-lg lg:max-w-2xl md:mx-auto bg-white rounded-xl p-4 shadow-2xs border border-gray-200 flex items-center justify-between cursor-pointer hover:border-gray-300 transition-all"
                 >
                   <div className="flex items-center gap-3">
@@ -1071,7 +1071,7 @@ const Home = () => {
                   <button 
                     onClick={(e) => {
                       e.stopPropagation();
-                      navigate('/user/bookings');
+                      navigate('/user/my-bookings');
                     }}
                     className="text-xs font-bold text-[#B33A35] hover:opacity-80 transition-opacity cursor-pointer shrink-0"
                   >

@@ -272,33 +272,74 @@ const PremiumCartPage = () => {
                         });
                       });
 
-                      return groupedByService.map((serviceGroup, sIdx) => (
+                      return groupedByService.map((serviceGroup, sIdx) => {
+                        const serviceImage = serviceGroup.variants[0]?.icon || serviceGroup.variants[0]?.card?.imageUrl || '';
+                        // A plain direct booking with no distinct variant has nothing to visually list
+                        // under the service name — the dashed indent guide only makes sense once there's
+                        // an actual line to connect it to (and existed even for a single "Standard Option"
+                        // placeholder row before), so skip it rather than leaving a bare gap.
+                        const hasVariants = serviceGroup.variants.some(v => v.variantTitle);
+                        return (
                         <div key={sIdx} className="px-3 py-2 sm:px-4 sm:py-3.5 space-y-2">
-                          <p
-                            className="text-xs sm:text-sm font-medium leading-none"
-                            style={{ color: 'var(--text-secondary)' }}
-                          >
-                            {serviceGroup.parentTitle}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <div
+                              className="w-8 h-8 sm:w-9 sm:h-9 rounded-md border overflow-hidden shrink-0 flex items-center justify-center"
+                              style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                            >
+                              {serviceImage ? (
+                                <img src={serviceImage} alt={serviceGroup.parentTitle} className="w-full h-full object-cover" />
+                              ) : (
+                                <FiPackage className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+                              )}
+                            </div>
+                            <p
+                              className="text-xs sm:text-sm font-medium leading-none"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {serviceGroup.parentTitle}
+                            </p>
+                          </div>
 
-                          <div className="space-y-1.5 pl-2 sm:pl-3 border-l border-dashed" style={{ borderColor: 'var(--border)' }}>
+                          <div
+                            className={`space-y-1.5 ${hasVariants ? 'pl-2 sm:pl-3 border-l border-dashed' : ''}`}
+                            style={hasVariants ? { borderColor: 'var(--border)' } : undefined}
+                          >
                             {serviceGroup.variants.map((item, idx) => (
                               <div key={item._id || item.id} className="py-1">
                                 <div className="flex items-center justify-between gap-3">
-                                  <div className="flex-1 min-w-0">
-                                    {item.variantTitle ? (
+                                  <div className="flex-1 min-w-0 flex items-center gap-2">
+                                    {item.variantTitle && (() => {
+                                      // The variant's OWN image (Service.variants[].iconUrl, carried onto
+                                      // the cart line's selectedVariants) — falls back to the service's
+                                      // shared icon only when this particular variant has none of its own,
+                                      // so this row doesn't just repeat the service thumbnail above it.
+                                      const variantImage = item.selectedVariants?.[0]?.iconUrl || item.icon || item.card?.imageUrl || '';
+                                      return (
+                                        <div
+                                          className="w-6 h-6 rounded border overflow-hidden shrink-0 flex items-center justify-center"
+                                          style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                                        >
+                                          {variantImage ? (
+                                            <img
+                                              src={variantImage}
+                                              alt={item.variantTitle}
+                                              className="w-full h-full object-cover"
+                                            />
+                                          ) : (
+                                            <FiPackage className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                    {/* A direct booking with no distinct variant/option chosen has nothing
+                                        real to show here beyond the service name already in the header
+                                        above — "Standard Option" was a fabricated label with no meaning. */}
+                                    {item.variantTitle && (
                                       <p
-                                        className="text-xs font-semibold leading-snug"
+                                        className="text-xs font-semibold leading-snug truncate"
                                         style={{ color: 'var(--text-secondary)' }}
                                       >
                                         • {item.variantTitle}
-                                      </p>
-                                    ) : (
-                                      <p
-                                        className="text-xs font-semibold leading-snug"
-                                        style={{ color: 'var(--text-secondary)' }}
-                                      >
-                                        • Standard Option
                                       </p>
                                     )}
                                   </div>
@@ -498,7 +539,8 @@ const PremiumCartPage = () => {
                             ))}
                           </div>
                         </div>
-                      ));
+                        );
+                      });
                     })()}
                   </div>
 

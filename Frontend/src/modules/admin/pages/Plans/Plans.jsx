@@ -199,27 +199,6 @@ const Plans = () => {
         }))
       });
       setIsModalOpen(true);
-    
-    // Auto-select first category/brand for easier editing
-    if (plan.freeCategories?.length > 0) {
-      const firstCatId = plan.freeCategories[0]?._id || plan.freeCategories[0];
-      setSelectedCategory(String(firstCatId));
-    } else if (plan.freeBrands?.length > 0) {
-      const firstBrandObj = plan.freeBrands[0];
-      const bCatId = firstBrandObj?.categoryId?._id || firstBrandObj?.categoryId;
-      if (bCatId) setSelectedCategory(String(bCatId));
-      setSelectedBrand(String(firstBrandObj?._id || firstBrandObj));
-    } else if (plan.freeServices?.length > 0) {
-      const firstSvcObj = plan.freeServices[0];
-      const sCatId = firstSvcObj?.categoryId?._id || firstSvcObj?.categoryId;
-      const sBrandId = firstSvcObj?.brandId?._id || firstSvcObj?.brandId;
-      if (sCatId) setSelectedCategory(String(sCatId));
-      if (sBrandId) setSelectedBrand(String(sBrandId));
-    } else {
-      setSelectedCategory('');
-      setSelectedBrand('');
-    }
-    setSelectedService('');
   };
 
   const handleDelete = async (id) => {
@@ -262,8 +241,6 @@ const Plans = () => {
       duration: 'Monthly'
     });
     setIsModalOpen(true);
-    setSelectedCategory('');
-    setSelectedService('');
   };
 
   return (

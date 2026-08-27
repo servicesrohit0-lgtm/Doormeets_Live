@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  FiDollarSign, FiArrowUp, FiArrowDown, FiClock, FiCheckCircle, FiXCircle,
-  FiSend, FiX, FiChevronDown, FiChevronUp, FiBriefcase, FiTrendingUp, FiInbox
-} from 'react-icons/fi';
+import { FiArrowUp, FiArrowDown, FiClock, FiCheckCircle, FiXCircle, FiSend, FiX, FiChevronDown, FiChevronUp, FiBriefcase, FiTrendingUp, FiInbox } from 'react-icons/fi';
+import { FaRupeeSign } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -14,7 +12,7 @@ const TXN_META = {
   earnings_credit: { icon: FiArrowUp, color: '#16A34A', bg: '#DCFCE7', label: 'Job Earning', sign: '+' },
   worker_payment: { icon: FiArrowUp, color: '#16A34A', bg: '#DCFCE7', label: 'Payment Credited', sign: '+' },
   withdrawal: { icon: FiArrowDown, color: '#7C3AED', bg: '#EDE9FE', label: 'Withdrawal Payout', sign: '-' },
-  default: { icon: FiDollarSign, color: '#64748B', bg: '#F1F5F9', label: 'Transaction', sign: '' }
+  default: { icon: FaRupeeSign, color: '#64748B', bg: '#F1F5F9', label: 'Transaction', sign: '' }
 };
 
 const getTxnMeta = (txn) => TXN_META[txn.type] || TXN_META.default;
@@ -187,7 +185,7 @@ const WorkerWallet = () => {
                 <p className="text-4xl font-black tracking-tight">₹{(wallet.balance || 0).toLocaleString('en-IN')}</p>
               </div>
               <div className="bg-white/15 p-2.5 rounded-2xl border border-white/15 backdrop-blur-sm">
-                <FiDollarSign className="w-5 h-5 text-white" />
+                <FaRupeeSign className="w-5 h-5 text-white" />
               </div>
             </div>
 

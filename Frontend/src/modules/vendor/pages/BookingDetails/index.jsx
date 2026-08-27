@@ -2,12 +2,13 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import api from '../../../../services/api';
 import { useNavigate, useParams } from 'react-router-dom';
 import html2pdf from 'html2pdf.js';
-import { FiMapPin, FiClock, FiDollarSign, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, FiArrowRight, FiEdit, FiCheckCircle, FiCreditCard, FiX, FiCheck, FiTool, FiXCircle, FiAward, FiPackage, FiAlertCircle, FiPlus, FiTrash2, FiFileText, FiChevronUp, FiChevronDown } from 'react-icons/fi';
+import { FiMapPin, FiClock, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, FiArrowRight, FiEdit, FiCheckCircle, FiCreditCard, FiX, FiCheck, FiTool, FiXCircle, FiAward, FiPackage, FiAlertCircle, FiPlus, FiTrash2, FiFileText, FiChevronUp, FiChevronDown } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
+import { FaRupeeSign } from 'react-icons/fa';
 import {
   getBookingById as vendorGetBookingById,
   updateBookingStatus as vendorUpdateBookingStatus,
@@ -2155,7 +2156,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   <div>
                     <label className="block text-[10px] font-bold uppercase tracking-widest text-purple-200 mb-1">Your Price (₹)</label>
                     <div className="relative">
-                      <FiDollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-300" />
+                      <FaRupeeSign className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-300" />
                       <input
                         type="number"
                         placeholder="Enter total price"
@@ -2887,7 +2888,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           boxShadow: '0 2px 6px rgba(232, 93, 63, 0.25)',
                                         }}
                                       >
-                                        <FiDollarSign className="w-3 h-3 shrink-0" />
+                                        <FaRupeeSign className="w-3 h-3 shrink-0" />
                                         <span>
                                           {booking.paymentMethod === 'plan_benefit'
                                             ? 'Prepare/Edit Final Bill'
@@ -3321,7 +3322,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
             >
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-500">
-                  <FiDollarSign className="w-5 h-5" />
+                  <FaRupeeSign className="w-5 h-5" />
                 </div>
                 <h3 className="font-bold text-gray-800">Worker Payout</h3>
               </div>

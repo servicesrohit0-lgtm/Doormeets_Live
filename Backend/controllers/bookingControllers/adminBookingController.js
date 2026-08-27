@@ -156,8 +156,24 @@ const getBookingById = async (req, res) => {
     if (!bObj.visitingCharges && bObj.serviceId?.visitingCharges) {
       bObj.visitingCharges = bObj.serviceId.visitingCharges;
     }
-    if (!bObj.tax && bObj.basePrice) {
-      bObj.tax = Math.round(bObj.basePrice * 0.18);
+    // Only estimate tax as 18% of base when the booking's own numbers don't already add up to
+    // finalAmount without it — a genuinely tax-free booking (e.g. one entirely covered by
+    // basePrice + minCartServiceCharge + instantMarkupCharged, as most current bookings are)
+    // has tax correctly stored as 0, and blindly fabricating an 18% line on top of that made the
+    // admin breakdown's line items never sum to the Grand Total. This only kicks in for older
+    // bookings where tax genuinely wasn't recorded and finalAmount reflects it was charged.
+    if (!bObj.tax && bObj.basePrice && bObj.finalAmount) {
+      const knownComponents = (bObj.basePrice || 0)
+        + (bObj.visitingCharges || 0)
+        + (bObj.minCartServiceCharge || 0)
+        + (bObj.instantMarkupCharged || 0)
+        - (bObj.discount || 0)
+        - (bObj.promoDiscountAmount || 0)
+        - (bObj.voucherDiscountAmount || 0)
+        - (bObj.loyaltyDiscountAmount || 0);
+      if (Math.round(knownComponents) !== Math.round(bObj.finalAmount)) {
+        bObj.tax = Math.round(bObj.basePrice * 0.18);
+      }
     }
 
     // 2. Fetch VendorBill if available for single source of truth

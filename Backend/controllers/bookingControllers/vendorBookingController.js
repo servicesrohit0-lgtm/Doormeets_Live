@@ -404,10 +404,19 @@ const acceptBooking = async (req, res) => {
     }
 
     // ── Original Direct Acceptance Flow (For non-bidding or already assigned) ──
+    // Excludes this booking's own group siblings (same bookingGroupId) — a multi-category
+    // checkout (e.g. Electrician + Carpenter booked together) creates one independent booking
+    // per category, and a vendor covering more than one of those categories must be able to
+    // accept each sibling on its own. Without this exclusion, accepting the first sibling as a
+    // self-job made the vendor's own "active self-job, no free worker" guard immediately block
+    // them from accepting the second — the self-job restriction is meant to stop a solo vendor
+    // double-booking themselves across unrelated jobs, not to block them from the very same
+    // customer's order they're already committed to.
     const activeSelfJob = await Booking.findOne({
       vendorId: vendorId,
       isSelfJob: true,
-      status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+      status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
 
     if (activeSelfJob) {
@@ -1390,10 +1399,13 @@ const assignWorker = async (req, res) => {
     // Handle "Assign to Self"
     if (workerId === 'SELF') {
       if (!booking.isSelfJob) {
+        // Same group-sibling exclusion as acceptBooking — a booking from the same multi-category
+        // order (bookingGroupId) shouldn't count against the vendor's "one active self-job" limit.
         const activeSelfJob = await Booking.findOne({
           vendorId: vendorId,
           isSelfJob: true,
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] }
+          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] },
+          ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
         });
 
         if (activeSelfJob) {

@@ -1,18 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { 
-  FiUsers, 
-  FiDollarSign, 
-  FiSettings, 
-  FiCheckCircle, 
-  FiClock, 
-  FiAward, 
-  FiSave,
-  FiLoader
-} from 'react-icons/fi';
+import { FiUsers, FiSettings, FiCheckCircle, FiClock, FiAward, FiSave, FiLoader } from 'react-icons/fi';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const ReferralSettings = () => {
   const [loading, setLoading] = useState(true);
@@ -175,7 +167,7 @@ const ReferralSettings = () => {
           className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4"
         >
           <div className="p-3 bg-teal-50 rounded-xl text-teal-600">
-            <FiDollarSign className="w-5 h-5" />
+            <FaRupeeSign className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">Total Payouts Amount</p>

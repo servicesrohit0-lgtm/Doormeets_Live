@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiDollarSign, FiTrendingUp, FiCalendar, FiArrowRight, FiGift, FiAlertCircle, FiPieChart } from 'react-icons/fi';
-import { FaWallet } from 'react-icons/fa';
+import { FiTrendingUp, FiCalendar, FiArrowRight, FiGift, FiAlertCircle, FiPieChart } from 'react-icons/fi';
+import { FaWallet, FaRupeeSign } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -213,7 +213,7 @@ const Earnings = () => {
             <div className="bg-green-50 rounded-md p-3 flex items-center justify-between border border-green-100 shadow-2xs">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 md:w-9 md:h-9 rounded-md bg-green-100 flex items-center justify-center text-green-600">
-                  <FiDollarSign className="w-4 h-4" />
+                  <FaRupeeSign className="w-4 h-4" />
                 </div>
                 <div>
                   <p className="text-[9px] font-bold uppercase text-green-700 opacity-70">Earnings</p>

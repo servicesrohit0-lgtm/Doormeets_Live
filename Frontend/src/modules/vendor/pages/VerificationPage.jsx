@@ -225,6 +225,10 @@ const VerificationPage = () => {
       toast.error('Please upload your PAN card document');
       return;
     }
+    if (isGstRegistered && (!gstNumber || gstNumber.trim().length !== 15)) {
+      toast.error('Please enter a valid 15-character GST number');
+      return;
+    }
     if (isGstRegistered && !gstCertificate) {
       toast.error('Please upload your GST Registration Certificate');
       return;
@@ -549,9 +553,10 @@ const VerificationPage = () => {
                 {isGstRegistered && (
                   <div className="space-y-3 pt-1">
                     <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Number <span className="text-gray-400 font-medium normal-case">(Optional)</span></label>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Number <span className="text-red-500">*</span></label>
                       <input
                         type="text"
+                        required
                         maxLength={15}
                         value={gstNumber}
                         onChange={(e) => setGstNumber(e.target.value.toUpperCase().slice(0, 15))}

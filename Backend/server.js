@@ -304,6 +304,7 @@ app.use('/api/vendor/painting', checkSubscription, require('./routes/vendor-rout
 
 // Worker routes
 app.use('/api/workers', require('./routes/worker-routes/workerWallet.routes'));
+app.use('/api/workers', require('./routes/worker-routes/sos.routes'));
 
 
 

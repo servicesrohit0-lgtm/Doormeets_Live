@@ -11,9 +11,14 @@ const sosAlertSchema = new mongoose.Schema({
     ref: 'Vendor',
     default: null
   },
+  workerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Worker',
+    default: null
+  },
   userType: {
     type: String,
-    enum: ['user', 'vendor'],
+    enum: ['user', 'vendor', 'worker'],
     default: 'user'
   },
   lat: {

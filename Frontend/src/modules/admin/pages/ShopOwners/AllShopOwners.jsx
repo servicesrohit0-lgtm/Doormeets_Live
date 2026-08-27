@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiDollarSign, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const AllShopOwners = () => {
   const [shopOwners, setShopOwners] = useState([]);
@@ -275,7 +276,7 @@ const AllShopOwners = () => {
                           className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg transition cursor-pointer"
                           title="Adjust Wallet"
                         >
-                          <FiDollarSign className="w-3.5 h-3.5" />
+                          <FaRupeeSign className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => handleOpenDetails(shop)}

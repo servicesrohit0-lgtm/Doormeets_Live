@@ -2,24 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
-import {
-  FiCheckCircle,
-  FiMapPin,
-  FiClock,
-  FiCalendar,
-  FiPackage,
-  FiDollarSign,
-  FiHome,
-  FiArrowRight,
-  FiLoader,
-  FiArrowLeft,
-  FiBell,
-  FiXCircle
-} from 'react-icons/fi';
+import { FiCheckCircle, FiMapPin, FiClock, FiCalendar, FiPackage, FiHome, FiArrowRight, FiLoader, FiArrowLeft, FiBell, FiXCircle } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { userAuthService } from '../../../../services/authService';
 import NotificationBell from '../../components/common/NotificationBell';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Inline Searching Animation Component
 const SearchingAnimation = () => {
@@ -481,7 +469,7 @@ const BookingConfirmation = () => {
                 {booking.paymentMethod === 'plan_benefit' ? (
                   <FiPackage className="w-5 h-5 text-amber-600" />
                 ) : (
-                  <FiDollarSign className="w-5 h-5 text-slate-600" />
+                  <FaRupeeSign className="w-5 h-5 text-slate-600" />
                 )}
               </div>
               <h3 className="text-lg font-bold text-slate-900">Payment Summary</h3>

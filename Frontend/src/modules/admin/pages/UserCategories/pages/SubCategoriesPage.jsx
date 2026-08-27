@@ -412,6 +412,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                       }}
                       className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                     />
+                    <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). JPG, PNG, SVG up to 5MB.</p>
                     {uploadingIcon ? (
                       <div className="text-xs text-blue-500 mt-1.5 font-medium">Uploading...</div>
                     ) : formData.iconUrl ? (
@@ -425,9 +426,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                           Remove
                         </button>
                       </div>
-                    ) : (
-                      <div className="text-xs text-gray-400 mt-1.5">JPG, PNG, SVG up to 5MB</div>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </div>

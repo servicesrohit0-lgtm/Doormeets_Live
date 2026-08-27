@@ -825,7 +825,7 @@ const Dashboard = memo(() => {
         {(!vendorProfile.service || vendorProfile.service.length === 0) && (
           <div className="px-4 pt-2 -mb-2">
             <div
-              onClick={() => navigate('/vendor/profile')}
+              onClick={() => navigate(isWorker ? '/worker/profile' : '/vendor/profile')}
               className="p-4 rounded-2xl shadow-lg shadow-purple-500/10 cursor-pointer hover:opacity-95 transition-all duration-300 border border-white/50"
               style={{ background: 'linear-gradient(90deg, rgba(213, 181, 235, 1) 0%, rgba(240, 203, 242, 1) 90%)' }}
             >

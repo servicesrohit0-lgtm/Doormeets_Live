@@ -1,10 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { 
-  FiTag, FiSliders, FiLayout, FiDollarSign, FiMonitor, 
-  FiFileText, FiTrendingUp, FiActivity, FiSettings
-} from 'react-icons/fi';
+import { FiTag, FiSliders, FiLayout, FiMonitor, FiFileText, FiTrendingUp, FiActivity, FiSettings } from 'react-icons/fi';
 import PaintBrandsPage from './PaintBrandsPage';
 import PaintProductsPage from './PaintProductsPage';
 import PropertyLayoutsPage from './PropertyLayoutsPage';
@@ -13,6 +10,7 @@ import PaintingQuotationsPage from './PaintingQuotationsPage';
 import ConsultationDashboard from './ConsultationDashboard';
 import PaintingPricingConfig from './PaintingPricingConfig';
 import PaintingSettingsPage from './PaintingSettingsPage';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const PaintingConfigPage = ({ defaultTab = 'brands' }) => {
   const [activeTab, setActiveTab] = useState(defaultTab);
@@ -31,7 +29,7 @@ const PaintingConfigPage = ({ defaultTab = 'brands' }) => {
     { id: 'brands', label: 'Paint Brands', icon: FiTag },
     { id: 'products', label: 'Paint Products', icon: FiSliders },
     { id: 'layouts', label: 'Property Templates', icon: FiLayout },
-    { id: 'pricing', label: 'Pricing Config', icon: FiDollarSign },
+    { id: 'pricing', label: 'Pricing Config', icon: FaRupeeSign },
     { id: 'settings', label: 'Settings Dashboard', icon: FiSettings },
     { id: 'page-builder', label: 'Page Builder', icon: FiMonitor },
     { id: 'quotations', label: 'Painting Quotations', icon: FiFileText },

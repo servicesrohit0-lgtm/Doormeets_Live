@@ -217,7 +217,7 @@ const PremiumServiceDetailPage = () => {
     // Pricing Matrix row.
     cartData.selectedVariants = (selectedVariants || [])
       .filter(v => v._id || v.id)
-      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1, iconUrl: toAssetUrl(v.iconUrl || v.icon || '') || null }));
       cartData.title = subItem.title;
       cartData.price = subItem.price;
       cartData.unitPrice = subItem.price;
@@ -360,7 +360,7 @@ const PremiumServiceDetailPage = () => {
       cartData.originalPrice = variant.extraPrice || 0;
       cartData.card.price = variant.extraPrice || 0;
       cartData.card.originalPrice = variant.extraPrice || 0;
-      cartData.selectedVariants = [{ variantId: variant._id || variant.id, title: variant.title || '', quantity: 1 }];
+      cartData.selectedVariants = [{ variantId: variant._id || variant.id, title: variant.title || '', quantity: 1, iconUrl: toAssetUrl(variant.iconUrl || variant.icon || '') || null }];
       await addToCart(cartData);
     }
   }, [service, category, brand, cartItems, addToCart, updateItem, removeItem]);
@@ -886,7 +886,7 @@ const PremiumServiceDetailPage = () => {
     // handleAddSubItem already provides them for the inline add-on flow.
     cartData.selectedVariants = (selectedVariants || [])
       .filter(v => v._id || v.id)
-      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1, iconUrl: toAssetUrl(v.iconUrl || v.icon || '') || null }));
     // Group-based item picking (service.serviceGroups / customSelectedItems — "pick one item from
     // this group") is a completely separate selection mechanism from the `variants` cards above,
     // and it only ever wrote its picks into dynamicFieldsPayload as a free-text "Group: X" line.

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { FiX, FiTrash, FiCamera, FiDollarSign, FiCheckCircle } from 'react-icons/fi';
+import { FiX, FiTrash, FiCamera, FiCheckCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import flutterBridge from '../../../../utils/flutterBridge';
 import { compressImageToDataUrl } from '../../../../utils/imageCompression';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const WorkCompletionModal = ({ isOpen, onClose, job, onComplete, loading }) => {
   const [workPhotos, setWorkPhotos] = useState([]);
@@ -184,7 +185,7 @@ const WorkCompletionModal = ({ isOpen, onClose, job, onComplete, loading }) => {
                     <p className="text-base font-bold text-gray-800">₹{calculateTotal().toFixed(2)}</p>
                   </div>
                   <div className="w-8 h-8 rounded-full bg-white border border-gray-100 flex items-center justify-center text-emerald-600 shadow-sm">
-                    <FiDollarSign className="w-4 h-4" />
+                    <FaRupeeSign className="w-4 h-4" />
                   </div>
                 </div>
               </div>

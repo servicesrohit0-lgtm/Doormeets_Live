@@ -1096,7 +1096,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   }}
                   className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                 />
-                <p className="text-[10px] text-gray-400 mt-1">PNG, JPG, SVG up to 2MB</p>
+                <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). PNG, JPG, SVG up to 2MB.</p>
               </div>
             </div>
           </div>
@@ -1321,7 +1321,18 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   value={form.minCartServiceChargeAdminShare ?? 0}
                   onChange={(e) => {
                     const v = e.target.value;
-                    setForm((p) => ({ ...p, minCartServiceChargeAdminShare: v === '' ? '' : Number(v) }));
+                    const num = v === '' ? '' : Number(v);
+                    setForm((p) => ({
+                      ...p,
+                      minCartServiceChargeAdminShare: num,
+                      // Auto-fill the complementary share so the two always sum to the charge —
+                      // Save requires that exactly, and having to hand-calculate the other number
+                      // every time (and leaving it at its old/0 value in the meantime, which
+                      // silently failed the save with no obvious reason why) was the actual "save
+                      // doesn't work" complaint. Only auto-fills when the admin hasn't already
+                      // typed something specific into vendor share for this charge.
+                      minCartServiceChargeVendorShare: Math.max(0, Number(p.minCartServiceCharge || 0) - (num === '' ? 0 : num))
+                    }));
                   }}
                   placeholder="e.g. 40"
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
@@ -1335,7 +1346,12 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   value={form.minCartServiceChargeVendorShare ?? 0}
                   onChange={(e) => {
                     const v = e.target.value;
-                    setForm((p) => ({ ...p, minCartServiceChargeVendorShare: v === '' ? '' : Number(v) }));
+                    const num = v === '' ? '' : Number(v);
+                    setForm((p) => ({
+                      ...p,
+                      minCartServiceChargeVendorShare: num,
+                      minCartServiceChargeAdminShare: Math.max(0, Number(p.minCartServiceCharge || 0) - (num === '' ? 0 : num))
+                    }));
                   }}
                   placeholder="e.g. 60"
                   className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"

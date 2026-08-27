@@ -6,32 +6,7 @@ import useAppNotifications from '../../../../hooks/useAppNotifications';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { themeColors } from '../../../../theme';
 import { MdQrCode } from 'react-icons/md';
-import {
-  FiArrowLeft,
-  FiMapPin,
-  FiClock,
-  FiCheckCircle,
-  FiXCircle,
-  FiLoader,
-  FiCalendar,
-  FiDollarSign,
-  FiPackage,
-  FiEdit2,
-  FiPhone,
-  FiMail,
-  FiKey,
-  FiStar,
-  FiAward,
-  FiX,
-  FiUser,
-  FiChevronRight,
-  FiChevronDown,
-  FiChevronUp,
-  FiSearch,
-  FiHome,
-  FiAlertCircle,
-  FiFileText
-} from 'react-icons/fi';
+import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
@@ -45,6 +20,7 @@ import { apiCache } from '../../../../utils/apiCache';
 import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
 import { getCancelCountdownSeconds } from '../../../../utils/timeSlotUtils';
+import { FaRupeeSign } from 'react-icons/fa';
 
 
 const toAssetUrl = (url) => {
@@ -390,7 +366,7 @@ const BookingDetails = () => {
       case 'searching':
         return <FiSearch className="w-5 h-5 text-amber-500 animate-pulse" />;
       case 'bidding':
-        return <FiDollarSign className="w-5 h-5 text-purple-500 animate-bounce" />;
+        return <FaRupeeSign className="w-5 h-5 text-purple-500 animate-bounce" />;
       default:
         return <FiClock className="w-5 h-5 text-gray-500" />;
     }
@@ -1153,7 +1129,7 @@ const BookingDetails = () => {
                     {booking.paymentStatus === 'success' ? (
                       <FiCheckCircle className="w-4 h-4" />
                     ) : (
-                      <FiDollarSign className="w-4 h-4" />
+                      <FaRupeeSign className="w-4 h-4" />
                     )}
                   </div>
                   <div>
@@ -1173,7 +1149,7 @@ const BookingDetails = () => {
                       onClick={handleOnlinePayment}
                       className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
                     >
-                      <FiDollarSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
+                      <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
                       Pay Online Now
                       <FiChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1494,7 +1470,7 @@ const BookingDetails = () => {
                       {booking.paymentMethod === 'plan_benefit' ? (
                         <FiAward className="w-4 h-4" />
                       ) : (
-                        <FiDollarSign className="w-4 h-4" />
+                        <FaRupeeSign className="w-4 h-4" />
                       )}
                     </div>
                     <h3 className="font-semibold text-xs md:text-sm text-dark-text">
@@ -1621,7 +1597,7 @@ const BookingDetails = () => {
                               <div className="mt-1.5 pt-1.5 border-t border-border-color">
                                 <div className="flex justify-between text-xs font-bold text-secondary-text">
                                   <span className="flex items-center gap-2 uppercase tracking-wide">
-                                    {booking.paymentMethod === 'cash collected' ? <FiDollarSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
+                                    {booking.paymentMethod === 'cash collected' ? <FaRupeeSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
                                     Payment Method
                                   </span>
                                   <span className={`${booking.paymentMethod === 'cash collected' ? 'text-emerald-500' : 'text-blue-500'} uppercase`}>
@@ -1764,7 +1740,7 @@ const BookingDetails = () => {
               <div className="bg-card-bg rounded-md shadow-sm border border-border-color p-6 space-y-4">
                 <div className="text-center mb-4">
                   <div className="w-16 h-16 bg-brand/10 rounded-full flex items-center justify-center mx-auto mb-3 border border-brand/20">
-                    <FiDollarSign className="w-8 h-8 text-brand" />
+                    <FaRupeeSign className="w-8 h-8 text-brand" />
                   </div>
                   <h3 className="text-lg font-bold text-dark-text">
                     {isAddonPending ? 'Addon Payment Pending' : (['online', 'razorpay'].includes(booking.paymentMethod) ? 'Payment Required to Confirm' : 'Payment Required')}
@@ -1783,7 +1759,7 @@ const BookingDetails = () => {
                     onClick={handleOnlinePayment}
                     className="w-full py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
                   >
-                    <FiDollarSign className="w-5 h-5" />
+                    <FaRupeeSign className="w-5 h-5" />
                     {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
                   </button>
 

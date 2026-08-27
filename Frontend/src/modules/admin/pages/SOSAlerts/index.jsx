@@ -8,7 +8,7 @@ const SOSAlerts = () => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // 'all', 'pending', 'resolved'
-  const [userTypeFilter, setUserTypeFilter] = useState('all'); // 'all', 'user', 'vendor'
+  const [userTypeFilter, setUserTypeFilter] = useState('all'); // 'all', 'user', 'vendor', 'worker'
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [resolveNotes, setResolveNotes] = useState('');
   const [resolving, setResolving] = useState(false);
@@ -66,6 +66,9 @@ const SOSAlerts = () => {
     if (alert.userType === 'vendor') {
       const vendor = alert.vendorId || {};
       searchStr = `${vendor.businessName || ''} ${vendor.name || ''} ${vendor.phone || ''} ${vendor.email || ''}`.toLowerCase();
+    } else if (alert.userType === 'worker') {
+      const worker = alert.workerId || {};
+      searchStr = `${worker.name || ''} ${worker.phone || ''} ${worker.email || ''}`.toLowerCase();
     } else {
       const user = alert.userId || {};
       searchStr = `${user.name || ''} ${user.phone || ''} ${user.email || ''}`.toLowerCase();
@@ -89,7 +92,7 @@ const SOSAlerts = () => {
             </span>
             <h1 className="text-3xl font-extrabold tracking-tight">SOS Alarms & Logs</h1>
             <p className="text-white/80 max-w-xl text-sm leading-relaxed">
-              Monitor, investigate, and log resolution details for emergency SOS alerts triggered by customers and vendors.
+              Monitor, investigate, and log resolution details for emergency SOS alerts triggered by customers, vendors, and workers.
             </p>
           </div>
           <div className="p-4 bg-white/10 backdrop-blur-lg rounded-2xl border border-white/20 animate-pulse">
@@ -123,7 +126,8 @@ const SOSAlerts = () => {
             {[
               { value: 'all', label: 'All Users' },
               { value: 'user', label: 'Customers' },
-              { value: 'vendor', label: 'Vendors' }
+              { value: 'vendor', label: 'Vendors' },
+              { value: 'worker', label: 'Workers' }
             ].map((t) => (
               <button
                 key={t.value}
@@ -189,6 +193,16 @@ const SOSAlerts = () => {
                             <span className="text-[10px] text-gray-400">ID: {alert._id.slice(-6).toUpperCase()}</span>
                           </div>
                         </>
+                      ) : alert.userType === 'worker' ? (
+                        <>
+                          <div className="font-bold text-gray-900 text-xs">
+                            {alert.workerId?.name || 'Unknown Worker'}
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            <span className="px-1.5 py-0.5 bg-purple-100 text-purple-800 text-[9px] font-bold uppercase rounded">Worker</span>
+                            <span className="text-[10px] text-gray-400">ID: {alert._id.slice(-6).toUpperCase()}</span>
+                          </div>
+                        </>
                       ) : (
                         <>
                           <div className="font-bold text-gray-900 text-xs">
@@ -205,17 +219,21 @@ const SOSAlerts = () => {
                       <div className="flex items-center gap-1.5 text-gray-600 text-xs">
                         <FiPhone className="w-3 h-3 text-gray-400" />
                         <span>
-                          {alert.userType === 'vendor' 
-                            ? (alert.vendorId?.phone || 'No Phone') 
-                            : (alert.userId?.phone || 'No Phone')}
+                          {alert.userType === 'vendor'
+                            ? (alert.vendorId?.phone || 'No Phone')
+                            : alert.userType === 'worker'
+                              ? (alert.workerId?.phone || 'No Phone')
+                              : (alert.userId?.phone || 'No Phone')}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 text-gray-600 text-xs">
                         <FiMail className="w-3 h-3 text-gray-400" />
                         <span>
-                          {alert.userType === 'vendor' 
-                            ? (alert.vendorId?.email || 'No Email') 
-                            : (alert.userId?.email || 'No Email')}
+                          {alert.userType === 'vendor'
+                            ? (alert.vendorId?.email || 'No Email')
+                            : alert.userType === 'worker'
+                              ? (alert.workerId?.email || 'No Email')
+                              : (alert.userId?.email || 'No Email')}
                         </span>
                       </div>
                     </td>
@@ -292,7 +310,13 @@ const SOSAlerts = () => {
                 <h3 className="text-lg font-bold">Resolve SOS Alarm</h3>
               </div>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Confirming resolution details for <strong>{selectedAlert.userType === 'vendor' ? (selectedAlert.vendorId?.businessName || selectedAlert.vendorId?.name) : selectedAlert.userId?.name}</strong>'s alarm at {new Date(selectedAlert.createdAt).toLocaleTimeString()}. Log investigative details below.
+                Confirming resolution details for <strong>{
+                  selectedAlert.userType === 'vendor'
+                    ? (selectedAlert.vendorId?.businessName || selectedAlert.vendorId?.name)
+                    : selectedAlert.userType === 'worker'
+                      ? selectedAlert.workerId?.name
+                      : selectedAlert.userId?.name
+                }</strong>'s alarm at {new Date(selectedAlert.createdAt).toLocaleTimeString()}. Log investigative details below.
               </p>
 
               <form onSubmit={handleResolveSubmit} className="space-y-4">

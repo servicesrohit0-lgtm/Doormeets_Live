@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   FiArrowLeft, FiSearch, FiMessageCircle, FiMail, FiPhone,
   FiChevronRight, FiHelpCircle, FiBook, FiAlertCircle,
-  FiCheckCircle, FiClock, FiSend
+  FiCheckCircle, FiClock, FiSend,
+  FiCreditCard, FiUser, FiShield, FiTool, FiPackage, FiSettings
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';

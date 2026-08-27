@@ -559,7 +559,10 @@ const PaintBrandsPage = ({ isNested = false }) => {
                 <div className="flex-1 overflow-y-auto p-6 space-y-5">
                 {/* Brand Logo Uploader */}
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Brand Logo</label>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-400">Brand Logo</label>
+                    <span className="text-[10px] font-semibold text-gray-400 normal-case">Recommended: 256 × 256 px (1:1)</span>
+                  </div>
                   {formValues.logo?.url ? (
                     <div className="relative w-32 h-32 rounded-2xl border border-gray-200 overflow-hidden bg-white p-2 group flex items-center justify-center">
                       <img src={formValues.logo.url} alt="Logo preview" className="max-w-full max-h-full object-contain" />

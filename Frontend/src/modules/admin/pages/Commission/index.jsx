@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiDollarSign, FiSave, FiAlertCircle, FiCheckCircle, FiInfo, FiTrendingUp } from 'react-icons/fi';
+import { FiSave, FiAlertCircle, FiCheckCircle, FiInfo, FiTrendingUp } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import adminVendorService from '../../../../services/adminVendorService';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const CommissionSettings = () => {
   const [loading, setLoading] = useState(true);
@@ -100,7 +101,7 @@ const CommissionSettings = () => {
   return (
     <div className="space-y-6 max-w-4xl">
       <CardShell
-        icon={FiDollarSign}
+        icon={FaRupeeSign}
         title="Commission & Fee Management"
         subtitle="Configure level-based commission and platform fees"
       >
@@ -141,7 +142,7 @@ const CommissionSettings = () => {
           {/* Platform Fees & TDS Section */}
           <div className="space-y-6">
             <div className="flex items-center gap-2 pb-2 border-b border-gray-100">
-              <FiDollarSign className="text-emerald-600" />
+              <FaRupeeSign className="text-emerald-600" />
               <h3 className="font-bold text-gray-800">Platform & Tax (%)</h3>
             </div>
             <p className="text-xs text-gray-500 italic">

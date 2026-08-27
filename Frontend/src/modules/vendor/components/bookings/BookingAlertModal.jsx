@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiMapPin, FiClock, FiDollarSign, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiPhone, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
+import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiPhone, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTimeMins = 1 }) => {
   const [isWaiting, setIsWaiting] = useState(false);
@@ -310,7 +311,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
 
             {(booking.deductionAmount > 0 || booking.requiredCredits > 0) && (
               <div className="flex items-center gap-2 mt-3 bg-red-50 p-2.5 rounded-xl border border-red-100">
-                <FiDollarSign className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                <FaRupeeSign className="w-3.5 h-3.5 text-red-500 shrink-0" />
                 <span className="text-[10px] font-bold text-red-500 flex-1">Deduction on Acceptance</span>
                 <span className="text-[12px] font-black text-red-600">{booking.requiredCredits || booking.deductionAmount} Credits</span>
               </div>
@@ -322,7 +323,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         {isProduct && (
           <div className="mb-5 space-y-3 p-4 bg-purple-50 rounded-2xl border border-purple-100 shadow-sm">
             <div className="flex items-center gap-2 mb-1">
-              <FiDollarSign className="w-3.5 h-3.5 text-purple-600" />
+              <FaRupeeSign className="w-3.5 h-3.5 text-purple-600" />
               <span className="text-[10px] font-black text-purple-700 uppercase tracking-widest">Your Best Quote</span>
             </div>
             <div className="relative">

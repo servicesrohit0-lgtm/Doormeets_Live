@@ -1,24 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  FiSearch,
-  FiFilter,
-  FiDownload,
-  FiDollarSign,
-  FiTrendingUp,
-  FiTrendingDown,
-  FiAlertCircle,
-  FiCheckCircle,
-  FiClock,
-  FiXCircle,
-  FiPercent,
-  FiX,
-  FiCreditCard
-} from 'react-icons/fi';
+import { FiSearch, FiFilter, FiDownload, FiTrendingUp, FiTrendingDown, FiAlertCircle, FiCheckCircle, FiClock, FiXCircle, FiPercent, FiX, FiCreditCard } from 'react-icons/fi';
 import { adminTransactionService } from '../../../../services/adminTransactionService';
 import api from '../../../../services/api';
 import toast from 'react-hot-toast';
 import { exportToCSV, formatCurrencyIndian } from '../../../../utils/csvExport';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const PaymentOverview = () => {
   const [stats, setStats] = useState({
@@ -269,7 +256,7 @@ const PaymentOverview = () => {
             <h3 className="text-2xl font-bold text-gray-800 mt-1">{formatCurrency(stats.totalRevenue)}</h3>
           </div>
           <div className="h-10 w-10 rounded-full bg-green-100 flex items-center justify-center text-green-600">
-            <FiDollarSign className="w-5 h-5" />
+            <FaRupeeSign className="w-5 h-5" />
           </div>
         </div>
 
@@ -355,7 +342,7 @@ const PaymentOverview = () => {
           onClick={() => { setActiveTab('commissions'); }}
           className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'commissions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
-          <FiDollarSign className="w-4 h-4" /> Commission Earnings
+          <FaRupeeSign className="w-4 h-4" /> Commission Earnings
         </button>
         <button
           onClick={() => { setActiveTab('taxes'); }}

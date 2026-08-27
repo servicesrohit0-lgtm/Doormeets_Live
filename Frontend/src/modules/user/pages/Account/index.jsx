@@ -271,7 +271,7 @@ const Account = () => {
   // Never block render with full-screen spinner — data available from cache/localStorage
 
   return (
-    <div className="min-h-screen pb-32 relative bg-transparent">
+    <div className="pb-20 relative bg-transparent">
       {/* Clean Theme Background */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div className="absolute inset-0"
@@ -312,7 +312,7 @@ const Account = () => {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="px-4 md:px-8 lg:px-12 pt-[72px] max-w-[1360px] mx-auto w-full pb-12"
+          className="px-4 md:px-8 lg:px-12 pt-[72px] max-w-[1360px] mx-auto w-full pb-4"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-8 lg:gap-10 items-start">
             {/* Left Column: Profile Card, Active Plan, Quick Actions */}

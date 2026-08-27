@@ -353,7 +353,7 @@ const BlockDataEditor = ({ block, onChange }) => {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-3 border border-gray-200 rounded-xl bg-white shadow-sm space-y-2">
-              <span className="text-xs font-bold text-gray-700 block">Before Image</span>
+              <span className="text-xs font-bold text-gray-700 block">Before Image <span className="font-normal text-gray-400">(800 × 450 px, 16:9)</span></span>
               {data.beforeImage && data.beforeImage.startsWith('http') ? (
                 <div className="relative aspect-video rounded-lg overflow-hidden border">
                   <img src={data.beforeImage} alt="Before" className="w-full h-full object-cover" />
@@ -383,7 +383,7 @@ const BlockDataEditor = ({ block, onChange }) => {
             </div>
 
             <div className="p-3 border border-gray-200 rounded-xl bg-white shadow-sm space-y-2">
-              <span className="text-xs font-bold text-gray-700 block">After Image</span>
+              <span className="text-xs font-bold text-gray-700 block">After Image <span className="font-normal text-gray-400">(800 × 450 px, 16:9)</span></span>
               {data.afterImage && data.afterImage.startsWith('http') ? (
                 <div className="relative aspect-video rounded-lg overflow-hidden border">
                   <img src={data.afterImage} alt="After" className="w-full h-full object-cover" />
@@ -543,6 +543,7 @@ const BlockDataEditor = ({ block, onChange }) => {
                       <img src={step.imageUrl} alt="" className="w-full h-full object-cover" />
                     </div>
                   )}
+                  <p className="text-[10px] text-gray-400">Recommended size: 400 × 300 px (4:3)</p>
                 </div>
               )}
             </div>
@@ -616,6 +617,7 @@ const BlockDataEditor = ({ block, onChange }) => {
                 />
               </label>
             </div>
+            <p className="text-[10px] text-gray-400 mt-1">Recommended size: 1000 × 400 px</p>
             {data.imageUrl && (
               <div className="mt-2 max-w-[200px] max-h-36 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 p-1">
                 <img src={data.imageUrl} alt="Preview" className="w-full h-full object-contain rounded-md" />
@@ -2584,6 +2586,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                             Choose
                                           </label>
                                         </div>
+                                        <p className="text-[9px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
                                       </div>
                                     </div>
                                   </div>
@@ -2890,6 +2893,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                     Choose
                                   </label>
                                 </div>
+                                <p className="text-[9px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
                               </div>
                             </div>
                           </div>

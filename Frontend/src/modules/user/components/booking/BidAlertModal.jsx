@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiDollarSign, FiCheck, FiX, FiUser, FiStar, FiClock } from 'react-icons/fi';
+import { FiCheck, FiX, FiUser, FiStar, FiClock } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { bookingService } from '../../../../services/bookingService';
 import { useSocket } from '../../../../context/SocketContext';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const BidAlertModal = () => {
   const [bid, setBid] = useState(null);
@@ -87,7 +88,7 @@ const BidAlertModal = () => {
           <div className="bg-gradient-to-br from-indigo-600 to-purple-700 p-8 text-white text-center relative">
             <div className="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -translate-y-12 translate-x-12 blur-2xl"></div>
             <div className="w-16 h-16 bg-white/20 backdrop-blur-xl rounded-2xl mx-auto mb-4 flex items-center justify-center border border-white/20 shadow-lg">
-              <FiDollarSign className="w-8 h-8 text-white animate-bounce" />
+              <FaRupeeSign className="w-8 h-8 text-white animate-bounce" />
             </div>
             <h3 className="text-xl font-black mb-1">New Quote Received!</h3>
             <p className="text-xs font-bold text-indigo-100 uppercase tracking-widest opacity-80">Vendor is ready to work</p>

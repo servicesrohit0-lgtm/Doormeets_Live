@@ -1,7 +1,8 @@
 import React from 'react';
 import { Routes, Route, Navigate, useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiUsers, FiShoppingBag, FiActivity, FiDollarSign } from 'react-icons/fi';
+import { FiUsers, FiShoppingBag, FiActivity } from 'react-icons/fi';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Import sub-components
 // Import sub-components
@@ -17,7 +18,7 @@ const Users = () => {
     { name: 'All Users', path: '/admin/users/all', icon: FiUsers },
     { name: 'User Bookings', path: '/admin/users/bookings', icon: FiShoppingBag },
     { name: 'User Analytics', path: '/admin/users/analytics', icon: FiActivity },
-    { name: 'Referral Settings', path: '/admin/users/referrals', icon: FiDollarSign },
+    { name: 'Referral Settings', path: '/admin/users/referrals', icon: FaRupeeSign },
   ];
 
   const getPageTitle = () => {

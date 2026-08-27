@@ -14,9 +14,9 @@ const VendorSignup = () => {
   const [formData, setFormData] = useState(() => {
     try {
       const saved = sessionStorage.getItem('vendorSignupDraft');
-      return saved ? JSON.parse(saved) : { name: '', phone: '', professionIds: [], referralCode: '' };
+      return saved ? JSON.parse(saved) : { name: '', businessName: '', phone: '', professionIds: [], referralCode: '' };
     } catch {
-      return { name: '', phone: '', professionIds: [], referralCode: '' };
+      return { name: '', businessName: '', phone: '', professionIds: [], referralCode: '' };
     }
   });
   const [professions, setProfessions] = useState([]);
@@ -138,6 +138,7 @@ const VendorSignup = () => {
     try {
       const payload = {
         name: formData.name,
+        businessName: formData.businessName,
         phone: formData.phone,
         professionIds: formData.professionIds,
         professionId: formData.professionIds[0], // Fallback for backward compatibility
@@ -211,6 +212,28 @@ const VendorSignup = () => {
                       onChange={handleInputChange}
                       className="block w-full pl-10 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
                       placeholder="Your Name"
+                    />
+                  </div>
+                </div>
+
+                {/* Business Name */}
+                <div>
+                  <label htmlFor="businessName" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5 flex justify-between items-center">
+                    <span>Business Name</span>
+                    <span className="text-[10px] text-gray-400 font-normal normal-case">Optional</span>
+                  </label>
+                  <div className="relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">
+                      <FiBriefcase />
+                    </div>
+                    <input
+                      id="businessName"
+                      name="businessName"
+                      type="text"
+                      value={formData.businessName || ''}
+                      onChange={handleInputChange}
+                      className="block w-full pl-10 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
+                      placeholder="Your Business Name"
                     />
                   </div>
                 </div>

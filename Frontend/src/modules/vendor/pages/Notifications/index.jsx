@@ -16,22 +16,30 @@ import {
   deleteAllNotifications
 } from '../../services/notificationService';
 
+// Shared by the vendor and worker apps — the initial-render cache/localStorage reads below must
+// match whichever role's data notificationService.js actually fetched and stored, or a worker
+// briefly (and on a cold cache, permanently until the fetch resolves) reads the vendor's cache
+// keys and sees nothing.
+const isWorkerAccount = () => localStorage.getItem('role') === 'worker' || window.location.pathname.startsWith('/worker');
+const cachedNotifsKey = () => (isWorkerAccount() ? 'worker_cached_notifications' : 'vendor_cached_notifications');
+const notifsCacheKey = () => `${isWorkerAccount() ? 'worker' : 'vendor'}:notifications:{}`;
+
 const Notifications = () => {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState(() => {
-    const cached = apiCache.getStale('vendor:notifications:{}');
+    const cached = apiCache.getStale(notifsCacheKey());
     if (cached && Array.isArray(cached) && cached.length > 0) return cached;
     try {
-      const stored = localStorage.getItem('vendor_cached_notifications');
+      const stored = localStorage.getItem(cachedNotifsKey());
       if (stored) return JSON.parse(stored);
     } catch {}
     return [];
   });
   const [loading, setLoading] = useState(() => {
-    const cached = apiCache.getStale('vendor:notifications:{}');
+    const cached = apiCache.getStale(notifsCacheKey());
     if (cached && Array.isArray(cached) && cached.length > 0) return false;
     try {
-      const stored = localStorage.getItem('vendor_cached_notifications');
+      const stored = localStorage.getItem(cachedNotifsKey());
       if (stored && JSON.parse(stored).length > 0) return false;
     } catch {}
     return true;
@@ -76,12 +84,14 @@ const Notifications = () => {
   useEffect(() => {
     fetchNotifications(notifications.length > 0);
 
-    // Listen for real-time updates
+    // Listen for real-time updates — SocketContext only ever dispatched the vendor event, so a
+    // worker viewing this page never refreshed on a live "notification" socket event.
     const handleUpdate = () => fetchNotifications(true);
-    window.addEventListener('vendorNotificationsUpdated', handleUpdate);
+    const updateEvent = isWorkerAccount() ? 'workerNotificationsUpdated' : 'vendorNotificationsUpdated';
+    window.addEventListener(updateEvent, handleUpdate);
 
     return () => {
-      window.removeEventListener('vendorNotificationsUpdated', handleUpdate);
+      window.removeEventListener(updateEvent, handleUpdate);
     };
   }, []);
 

@@ -1,11 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import {
-  FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
-  FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX
-} from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
 import { toast } from 'react-hot-toast';
@@ -845,28 +841,35 @@ const BookingDetails = () => {
                 <span>Base Service Price:</span>
                 <span className="font-semibold text-gray-700">{formatCurrency(booking.basePrice || 0)}</span>
               </div>
-              <div className="flex justify-between text-xs text-gray-500">
-                <span>GST Tax (18%):</span>
-                <span className="font-semibold text-gray-700">
-                  {formatCurrency(booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0))}
-                </span>
-              </div>
-              {(() => {
-                const gstAmt = booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0);
-                if (!gstAmt) return null;
-                const half = Math.round((gstAmt / 2) * 100) / 100;
-                return (
+              {booking.tax > 0 && (
+                <>
+                  <div className="flex justify-between text-xs text-gray-500">
+                    <span>GST Tax (18%):</span>
+                    <span className="font-semibold text-gray-700">
+                      {formatCurrency(booking.tax)}
+                    </span>
+                  </div>
                   <div className="flex justify-between text-[10px] text-gray-400 pl-3">
                     <span>↳ CGST (9%) + SGST (9%):</span>
-                    <span className="font-medium text-gray-500">{formatCurrency(half)} + {formatCurrency(half)}</span>
+                    <span className="font-medium text-gray-500">
+                      {formatCurrency(round2(booking.tax / 2))} + {formatCurrency(round2(booking.tax / 2))}
+                    </span>
                   </div>
-                );
-              })()}
+                </>
+              )}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Visiting/Visitation Charges:</span>
                   <span className="font-semibold text-gray-700">
                     {formatCurrency(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0)}
+                  </span>
+                </div>
+              )}
+              {booking.minCartApplied && booking.minCartServiceCharge > 0 && (
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>Minimum Cart Charge:</span>
+                  <span className="font-semibold text-gray-700">
+                    {formatCurrency(booking.minCartServiceCharge || 0)}
                   </span>
                 </div>
               )}

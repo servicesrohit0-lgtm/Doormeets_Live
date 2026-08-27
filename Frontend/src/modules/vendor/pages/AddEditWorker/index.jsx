@@ -422,7 +422,7 @@ const AddEditWorker = () => {
     <div className="min-h-screen pb-20" style={{ background: themeColors.backgroundGradient }}>
       <Header title={isEdit ? 'Edit Worker' : 'Add Worker'} />
 
-      <main className="px-3.5 py-4 max-w-lg mx-auto">
+      <main className="px-3.5 pt-4 pb-24 max-w-lg mx-auto">
 
         {/* Create / Edit Mode */}
           <div className="space-y-4">

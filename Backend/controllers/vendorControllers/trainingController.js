@@ -79,9 +79,18 @@ const computeVideoSequenceState = async (vendorId, zoneMatch = {}) => {
     .sort({ createdAt: -1 })
     .select('videoWatchData checkpointsCompleted');
 
+  // Admin edits (updateVideo) bump the video's updatedAt. If a vendor watched a video before it
+  // was last edited, treat it as unwatched again — otherwise an edited video/details would never
+  // surface to vendors who'd already watched the old version, making the edit look like it had
+  // no effect on the vendor app.
+  const videoUpdatedAtById = new Map(videos.map(v => [v._id.toString(), v.updatedAt]));
   const watchedVideoIds = new Set(
     (latestAttempt?.videoWatchData || [])
-      .filter(v => v.fullyWatched)
+      .filter(v => {
+        if (!v.fullyWatched) return false;
+        const videoUpdatedAt = videoUpdatedAtById.get(v.videoId.toString());
+        return !videoUpdatedAt || new Date(v.watchedAt) >= new Date(videoUpdatedAt);
+      })
       .map(v => v.videoId.toString())
   );
   const checkpointDoneIds = new Set(
@@ -194,11 +203,12 @@ const getTrainingVideos = async (req, res) => {
       return state && state.isWatched && (!state.hasCheckpoint || state.checkpointDone);
     });
 
-    // Vendor already passed the final test before, but a new required video was added to their
-    // zone since then (e.g. admin adds a second Indore video) — canTakeTest naturally goes false
-    // again since the new video is unwatched, but training.status is still 'completed' from the
-    // earlier pass. Surface that distinction explicitly so the UI can show "please watch the new
-    // training video" instead of silently re-locking the test with no explanation.
+    // Vendor already passed the final test before, but a required video is now unwatched from
+    // their perspective — either a new one was added to their zone, or an existing one was
+    // edited after they watched it (see computeVideoSequenceState) — so canTakeTest naturally
+    // goes false again while training.status is still 'completed' from the earlier pass. Surface
+    // that distinction explicitly so the UI can show "please watch the video" instead of silently
+    // re-locking the test with no explanation.
     const hasNewVideo = req.user?.training?.status === 'completed' && !canTakeTest;
 
     res.status(200).json({

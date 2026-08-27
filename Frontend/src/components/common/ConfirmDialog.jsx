@@ -17,15 +17,15 @@ const ConfirmDialog = ({
   const typeConfig = {
     warning: {
       iconColor: '#F59E0B',
-      iconBg: '#FEF3C7',
+      iconBg: 'rgba(245, 158, 11, 0.1)',
     },
     danger: {
       iconColor: '#EF4444',
-      iconBg: '#FEE2E2',
+      iconBg: 'rgba(239, 68, 68, 0.1)',
     },
     info: {
       iconColor: themeColors.button || '#00a6a6',
-      iconBg: `${themeColors.button || '#00a6a6'}25`,
+      iconBg: `${themeColors.button || '#00a6a6'}15`,
     },
   };
 
@@ -50,13 +50,14 @@ const ConfirmDialog = ({
 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 relative animate-in fade-in zoom-in duration-200">
+      <div className="rounded-2xl shadow-2xl max-w-md w-full p-6 relative animate-in fade-in zoom-in duration-200 border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-lg hover:bg-gray-100 transition-colors"
+          className="absolute top-4 right-4 p-1 rounded-lg transition-colors border"
+          style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
         >
-          <FiX className="w-5 h-5 text-gray-500" />
+          <FiX className="w-5 h-5" />
         </button>
 
         {/* Icon */}
@@ -70,14 +71,15 @@ const ConfirmDialog = ({
         </div>
 
         {/* Content */}
-        <h3 className="text-xl font-bold text-gray-900 text-center mb-2">{title}</h3>
-        <p className="text-sm text-gray-600 text-center mb-6">{message}</p>
+        <h3 className="text-xl font-bold text-center mb-2" style={{ color: 'var(--text-primary)' }}>{title}</h3>
+        <p className="text-sm text-center mb-6" style={{ color: 'var(--text-secondary)' }}>{message}</p>
 
         {/* Actions */}
         <div className="flex gap-3">
           <button
             onClick={onClose}
-            className="flex-1 py-3.5 rounded-xl font-bold border-2 border-gray-100 text-gray-600 transition-all active:scale-95 hover:bg-gray-50"
+            className="flex-1 py-3.5 rounded-xl font-bold border transition-all active:scale-95"
+            style={{ backgroundColor: 'var(--background)', color: 'var(--text-primary)', borderColor: 'var(--border)' }}
           >
             {cancelLabel}
           </button>

@@ -108,7 +108,7 @@ const CouponsListModal = ({ isOpen, onClose, onApply, applying = false, appliedC
                 placeholder="Enter coupon code"
                 disabled={applying}
                 className="flex-1 min-w-0 px-3 py-2.5 rounded-md border text-sm font-bold uppercase tracking-wide disabled:opacity-50"
-                style={{ backgroundColor: 'var(--input-bg, #f9fafb)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               />
               <button
                 type="button"

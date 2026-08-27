@@ -34,6 +34,14 @@ const AllVendors = () => {
   const [docEditForm, setDocEditForm] = useState({});
   const navigate = useNavigate();
 
+  // Custom error toast helper to bypass global toast.error silencing
+  const showError = (msg, options = {}) => {
+    toast(msg, {
+      icon: options.icon || '❌',
+      ...options
+    });
+  };
+
   // Load vendors from backend
   useEffect(() => {
     loadVendors();
@@ -151,23 +159,17 @@ const AllVendors = () => {
     }
   };
 
-  // Helper to resolve ObjectIds to titles
+  // Helper to resolve ObjectIds to titles.
+  // Only vendor.service (falling back to vendor.categories when service is empty) reflects the
+  // vendor's actual, currently-assigned category — vendor.professions is set once at signup and
+  // never kept in sync with later admin category edits, so merging it back in re-inflated this
+  // to "every category under every profession" instead of what the vendor is actually assigned.
   const resolveServiceNames = (vendor) => {
     if (!vendor) return [];
-    const rawServices = [
-      ...(Array.isArray(vendor.service) ? vendor.service : (vendor.service ? [vendor.service] : [])),
-      ...(Array.isArray(vendor.categories) ? vendor.categories : (vendor.categories ? [vendor.categories] : []))
-    ];
-
-    if (vendor.professions && Array.isArray(vendor.professions)) {
-      vendor.professions.forEach(p => {
-        if (typeof p === 'object' && p !== null && (p.title || p.name)) {
-          rawServices.push(p.title || p.name);
-        } else if (typeof p === 'string') {
-          rawServices.push(p);
-        }
-      });
-    }
+    const hasService = Array.isArray(vendor.service) ? vendor.service.length > 0 : !!vendor.service;
+    const rawServices = hasService
+      ? (Array.isArray(vendor.service) ? vendor.service : [vendor.service])
+      : (Array.isArray(vendor.categories) ? vendor.categories : (vendor.categories ? [vendor.categories] : []));
 
     if (rawServices.length === 0) return [];
 
@@ -210,7 +212,7 @@ const AllVendors = () => {
   const handleApprove = async (vendorId) => {
     const targetVendor = vendors.find(v => (v.id || v._id) === vendorId);
     if (targetVendor && targetVendor.policeVerification?.status !== 'approved') {
-      toast.error('Police Verification must be approved first! Please approve Police Verification on the Police Verification page before approving vendor.', {
+      showError('Police Verification must be approved first! Please approve Police Verification on the Police Verification page before approving vendor.', {
         duration: 5000,
         style: {
           background: '#FEF08A',
@@ -230,13 +232,13 @@ const AllVendors = () => {
         ));
         toast.success('Vendor approved successfully!');
       } else {
-        toast.error(response.message || 'Failed to approve vendor');
+        showError(response.message || 'Failed to approve vendor');
       }
     } catch (error) {
       console.error('Error approving vendor:', error);
       const msg = error.response?.data?.message || 'Failed to approve vendor. Please try again.';
       if (error.response?.data?.requiresPoliceVerification) {
-        toast.error(msg, {
+        showError(msg, {
           duration: 5000,
           style: {
             background: '#FEF08A',
@@ -246,7 +248,7 @@ const AllVendors = () => {
           icon: '⚠️'
         });
       } else {
-        toast.error(msg);
+        showError(msg);
       }
     }
   };
@@ -476,16 +478,6 @@ const AllVendors = () => {
   };
 
   const handleUpdateVendor = async () => {
-    if (!editFormData.name || !editFormData.name.trim()) {
-      toast.error('Name cannot be empty');
-      return;
-    }
-    const cleanedPhone = (editFormData.phone || '').replace(/\D/g, '');
-    if (cleanedPhone.length < 10 || cleanedPhone.length > 13) {
-      toast.error('Please enter a valid phone number');
-      return;
-    }
-
     // Determine all required assigned zones
     const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
     const requiredZones = isAll
@@ -803,10 +795,10 @@ const AllVendors = () => {
                               : (vendor.resolvedService || 'No service')}
                           </p>
                           <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${vendor.vendorType === 'registered'
-                              ? 'bg-teal-50 text-teal-700 border-teal-200'
-                              : vendor.vendorType === 'composite'
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : 'bg-gray-50 text-gray-500 border-gray-200'
+                            ? 'bg-teal-50 text-teal-700 border-teal-200'
+                            : vendor.vendorType === 'composite'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-gray-50 text-gray-500 border-gray-200'
                             }`}>
                             {vendor.vendorType === 'registered' ? '✓ Registered' : vendor.vendorType === 'composite' ? 'Composite' : 'Unregistered'}
                           </span>
@@ -815,10 +807,10 @@ const AllVendors = () => {
                       <td className="px-4 py-3">
                         {vendor.training?.status === 'completed' ? (
                           <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.currentLevel === 'L1'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : vendor.currentLevel === 'L2'
-                                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                : 'bg-red-50 text-red-700 border-red-200'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : vendor.currentLevel === 'L2'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-red-50 text-red-700 border-red-200'
                             }`}>
                             {vendor.currentLevel || 'L3'} — {
                               vendor.currentLevel === 'L1'
@@ -847,8 +839,8 @@ const AllVendors = () => {
                           </span>
                           <div>
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.isActive !== false
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-gray-100 text-gray-600 border-gray-200'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-gray-100 text-gray-600 border-gray-200'
                               }`}>
                               {vendor.isActive !== false ? 'Account Active' : 'Account Inactive'}
                             </span>
@@ -901,8 +893,8 @@ const AllVendors = () => {
                               onClick={() => handleToggleActiveClick(vendor)}
                               disabled={togglingVendorId === vendor.id}
                               className={`p-1.5 rounded-lg transition-colors disabled:opacity-60 ${vendor.isActive !== false
-                                  ? 'text-orange-500 hover:bg-orange-50'
-                                  : 'text-green-600 hover:bg-green-50'
+                                ? 'text-orange-500 hover:bg-orange-50'
+                                : 'text-green-600 hover:bg-green-50'
                                 }`}
                               title={vendor.isActive !== false ? 'Deactivate vendor (force offline)' : 'Activate vendor'}
                             >
@@ -947,16 +939,8 @@ const AllVendors = () => {
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Business Name</label>
-                <div className="text-gray-900">{selectedVendor.businessName || 'N/A'}</div>
-              </div>
-              <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Owner Name</label>
                 <div className="text-gray-900">{selectedVendor.name}</div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Email</label>
-                <div className="text-gray-900">{selectedVendor.email || 'N/A'}</div>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Phone</label>
@@ -1581,8 +1565,8 @@ const AllVendors = () => {
                 onClick={handleToggleActiveConfirm}
                 disabled={!!togglingVendorId}
                 className={`flex-1 px-4 py-2.5 text-white rounded-xl font-semibold transition-colors disabled:opacity-60 flex items-center justify-center gap-2 ${toggleConfirmVendor.isActive !== false
-                    ? 'bg-orange-500 hover:bg-orange-600'
-                    : 'bg-green-600 hover:bg-green-700'
+                  ? 'bg-orange-500 hover:bg-orange-600'
+                  : 'bg-green-600 hover:bg-green-700'
                   }`}
               >
                 {togglingVendorId === toggleConfirmVendor.id ? (

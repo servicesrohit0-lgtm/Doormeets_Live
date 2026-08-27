@@ -23,10 +23,11 @@ const uploadPoliceVerification = async (req, res) => {
     let finalDocUrl = documentUrl;
     if (documentUrl.startsWith('data:')) {
       const uploadRes = await cloudinaryService.uploadFile(documentUrl, { folder: 'vendors/police_verification' });
-      if (!uploadRes.success) {
-         return res.status(500).json({ success: false, message: 'Failed to upload document.' });
+      if (uploadRes.success) {
+        finalDocUrl = uploadRes.url;
+      } else {
+        console.warn('[PoliceVerification] Cloudinary upload failed, falling back to raw document data');
       }
-      finalDocUrl = uploadRes.url;
     }
 
     vendor.policeVerification = {

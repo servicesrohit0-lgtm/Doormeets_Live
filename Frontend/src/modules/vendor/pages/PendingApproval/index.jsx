@@ -44,6 +44,7 @@ const PendingApproval = () => {
       try {
         const response = await getRegistrationStatus(vendorId);
         if (response.success && response.vendor) {
+          localStorage.setItem('vendorData', JSON.stringify(response.vendor));
           const status = response.vendor.approvalStatus?.toLowerCase();
           if (response.vendor.policeVerification?.method) {
             setPvMethod(response.vendor.policeVerification.method);

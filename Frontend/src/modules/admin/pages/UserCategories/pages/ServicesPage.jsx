@@ -2458,8 +2458,11 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                           min={0}
                                           placeholder="0"
                                           className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400 font-bold text-gray-800"
-                                          value={variant.extraPrice}
-                                          onChange={e => updateVariant(originalIndex, 'extraPrice', parseFloat(e.target.value) || 0)}
+                                          value={variant.extraPrice === 0 ? '' : variant.extraPrice}
+                                          onChange={e => {
+                                            const val = e.target.value.replace(/^0+/, '');
+                                            updateVariant(originalIndex, 'extraPrice', val === '' ? 0 : parseFloat(val) || 0);
+                                          }}
                                         />
                                       </div>
                                     </div>

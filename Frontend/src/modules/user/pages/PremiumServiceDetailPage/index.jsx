@@ -2403,19 +2403,7 @@ const PremiumServiceDetailPage = () => {
             </div>
 
 
-            {(!service.packages || service.packages.length === 0) && (
-              <div className="pt-4 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={handleAdd}
-                  className="w-full py-4 rounded-2xl font-black text-white text-xs shadow-lg transition-transform hover:scale-[1.01] uppercase tracking-wider cursor-pointer flex items-center justify-between px-6"
-                  style={{ background: 'linear-gradient(to right, var(--primary), var(--primary-dark, #e08a30))' }}
-                >
-                  <span className="text-sm font-black">₹{finalPrice}</span>
-                  <span>{variants.length > 0 ? 'Select & Add to Cart' : 'Add to Cart'}</span>
-                </button>
-              </div>
-            )}
+
 
             {/* CART Sidebar widget */}
             <div className="border rounded-md p-4 md:p-6 shadow-sm space-y-4 md:space-y-6 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>

@@ -1937,7 +1937,7 @@ const PremiumCategoryPage = () => {
               onClick={(e) => e.stopPropagation()}
             >
               {/* Main Card */}
-              <div className="w-full bg-white dark:bg-zinc-900 rounded-[28px] p-5 shadow-2xl overflow-hidden border border-black/5 dark:border-white/10">
+              <div className="w-full rounded-[28px] p-5 shadow-2xl overflow-hidden border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
                 <div className="max-h-[65vh] overflow-y-auto pr-0.5 scrollbar-none">
                   <div className="grid grid-cols-3 gap-x-3 gap-y-5">
                     {subCategories.map((sub) => {
@@ -1950,7 +1950,7 @@ const PremiumCategoryPage = () => {
                           onClick={() => handleMenuSubCategoryClick(sub)}
                           className="flex flex-col items-center group cursor-pointer active:scale-95 transition-transform text-center w-full focus:outline-none"
                         >
-                          <div className="w-full aspect-square rounded-2xl bg-[#F4F4F6] dark:bg-zinc-800 p-2.5 flex items-center justify-center overflow-hidden mb-1.5 border border-gray-100 dark:border-zinc-700/50 group-hover:scale-105 transition-transform">
+                          <div className="w-full aspect-square rounded-2xl p-2.5 flex items-center justify-center overflow-hidden mb-1.5 border group-hover:scale-105 transition-transform" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
                             <img
                               src={subImage}
                               alt={sub.title}
@@ -1958,7 +1958,7 @@ const PremiumCategoryPage = () => {
                               loading="lazy"
                             />
                           </div>
-                          <span className="text-[11px] font-medium text-gray-800 dark:text-zinc-200 text-center leading-tight line-clamp-2">
+                          <span className="text-[11px] font-medium text-center leading-tight line-clamp-2" style={{ color: 'var(--text-primary)' }}>
                             {sub.title}
                           </span>
                         </button>
@@ -1972,7 +1972,8 @@ const PremiumCategoryPage = () => {
               <button
                 type="button"
                 onClick={() => setShowMenuModal(false)}
-                className="mt-4 w-11 h-11 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-105 active:scale-90 transition-all border border-gray-100 dark:border-zinc-700 cursor-pointer"
+                className="mt-4 w-11 h-11 rounded-full flex items-center justify-center shadow-2xl hover:scale-105 active:scale-90 transition-all border cursor-pointer"
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
                 <FiX className="w-5 h-5 stroke-[2.5]" />
               </button>

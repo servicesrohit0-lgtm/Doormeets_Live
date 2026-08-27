@@ -1,12 +1,22 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { FiBell, FiChevronDown, FiMapPin, FiSearch, FiShoppingBag } from 'react-icons/fi';
 import Logo from '../../../../components/common/Logo';
 import NotificationBell from '../common/NotificationBell';
 import Header from '../layout/Header';
+import SearchOverlay from '../../pages/Home/components/SearchOverlay';
 
 const Navbar = ({ locationLabel = 'Select location', cartCount = 0, onSearchClick, onLocationClick }) => {
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const address = localStorage.getItem('currentAddress') || locationLabel;
+  const navigate = useNavigate();
+
+  const handleSearchClick = () => {
+    setIsSearchOpen(true);
+    if (typeof onSearchClick === 'function') {
+      onSearchClick();
+    }
+  };
 
   return (
     <>
@@ -18,7 +28,7 @@ const Navbar = ({ locationLabel = 'Select location', cartCount = 0, onSearchClic
         <Header 
           location={address} 
           onLocationClick={onLocationClick} 
-          onSearchClick={onSearchClick} 
+          onSearchClick={handleSearchClick} 
         />
       </div>
 
@@ -58,6 +68,12 @@ const Navbar = ({ locationLabel = 'Select location', cartCount = 0, onSearchClic
           </div>
         </div>
       </header>
+
+      {/* Search Overlay */}
+      <SearchOverlay 
+        isOpen={isSearchOpen} 
+        onClose={() => setIsSearchOpen(false)} 
+      />
     </>
   );
 };

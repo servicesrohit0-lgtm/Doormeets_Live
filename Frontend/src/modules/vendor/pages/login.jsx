@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FiPhone, FiArrowRight, FiChevronLeft } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { sendOTP, verifyLogin } from '../services/authService';
@@ -34,17 +34,27 @@ const clearOtherRoleTokens = (otherRole) => {
 
 const VendorLogin = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [isCheckingAuth, setIsCheckingAuth] = useState(() => {
     const workerToken = localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken');
     const vendorToken = localStorage.getItem('vendorAccessToken') || sessionStorage.getItem('vendorAccessToken');
     return !!(workerToken || vendorToken);
   });
   const [step, setStep] = useState('phone'); // 'phone' or 'otp'
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState(location.state?.phone || '');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [otpToken, setOtpToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const toastShownRef = useRef(false);
+
+  // Show prefill toast
+  useEffect(() => {
+    if (location.state?.phone && !toastShownRef.current) {
+      toast.success('Phone number prefilled. Please login.');
+      toastShownRef.current = true;
+    }
+  }, [location.state]);
 
   // Timer countdown effect
   useEffect(() => {
@@ -232,7 +242,7 @@ const VendorLogin = () => {
             if (response.vendor?._id || response.vendor?.id) {
               sessionStorage.setItem('pendingVendorId', (response.vendor._id || response.vendor.id).toString());
             }
-            navigate('/vendor/pending-approval');
+            navigate('/vendor/verification');
             return;
           }
 
@@ -449,7 +459,7 @@ const VendorLogin = () => {
             {step === 'phone' && (
               <p className="text-center text-xs text-gray-500 font-medium">
                 Don't have a vendor account?{' '}
-                <Link to="/vendor/signup" className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">
+                <Link to="/vendor/signup" state={{ phone: phoneNumber }} className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">
                   Register Now
                 </Link>
               </p>

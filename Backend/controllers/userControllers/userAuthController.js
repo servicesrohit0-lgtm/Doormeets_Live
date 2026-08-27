@@ -224,8 +224,10 @@ const register = async (req, res) => {
         const globalSettings = await Settings.findOne({ type: 'global' }).lean();
         refereeRewardAmount = globalSettings?.referralRewardReferee !== undefined ? globalSettings.referralRewardReferee : 100;
       } else {
-        // Option: return an error if code is invalid, or ignore? We can ignore and log or return a warning, but let's just proceed without referral
-        console.warn(`[Referral] Invalid referral code used on signup: ${req.body.referralCode}`);
+        return res.status(400).json({
+          success: false,
+          message: 'The referral code you entered is invalid. Please check the code or leave it blank.'
+        });
       }
     }
 

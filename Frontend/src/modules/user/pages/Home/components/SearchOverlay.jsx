@@ -21,7 +21,15 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
   const [loading, setLoading] = useState(false);
   const [recentSearches, setRecentSearches] = useState([]);
   const [trendingServices, setTrendingServices] = useState([]);
+  const [localCategories, setLocalCategories] = useState([]);
   const inputRef = useRef(null);
+
+  // Sync prop categories to local categories
+  useEffect(() => {
+    if (categories && categories.length > 0) {
+      setLocalCategories(categories);
+    }
+  }, [categories]);
 
   // Load recent searches and trending services on mount
   useEffect(() => {
@@ -29,6 +37,24 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
     if (saved) {
       setRecentSearches(JSON.parse(saved).slice(0, 5));
     }
+
+    // Fetch categories if not passed
+    const loadCategories = async () => {
+      if (categories && categories.length > 0) {
+        setLocalCategories(categories);
+        return;
+      }
+      try {
+        const zoneId = localStorage.getItem('user_zone_id');
+        const res = await publicCatalogService.getCategories(zoneId);
+        if (res.success && Array.isArray(res.categories)) {
+          setLocalCategories(res.categories);
+        }
+      } catch (err) {
+        console.error("Failed to fetch categories in search overlay", err);
+      }
+    };
+    loadCategories();
 
     // Fetch trending services (Most Booked)
     const fetchTrending = async () => {
@@ -77,8 +103,8 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
     }
   }, [isOpen]);
 
-  const categoriesRef = useRef(categories);
-  categoriesRef.current = categories;
+  const categoriesRef = useRef(localCategories);
+  categoriesRef.current = localCategories;
   const activeSearchQueryRef = useRef('');
 
   // Relevance ranking algorithm: Exact match (0) > Starts with (1) > Word starts with (2) > Contains (3)
@@ -285,7 +311,16 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
 
     // 1. If item is a Category, navigate to Category page or trigger Category click
     if (item.isCategory) {
-      onCategoryClick(item);
+      if (typeof onCategoryClick === 'function') {
+        onCategoryClick(item);
+      } else {
+        const isPainting = item.slug === 'painting' || (item.title && item.title.toLowerCase() === 'painting');
+        if (isPainting) {
+          navigate('/user/painting');
+        } else {
+          navigate(`/user/category/${item.slug || item._id || item.id}`, { state: { category: item } });
+        }
+      }
       return;
     }
 
@@ -299,17 +334,27 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
     // 3. Fallback: try resolving by category
     let catId = item.categoryId || item.targetCategoryId;
     let category = null;
+    const catsToSearch = (categories && categories.length > 0) ? categories : localCategories;
 
     if (catId) {
-      category = categories.find(c => (c.id === catId || c._id === catId));
+      category = catsToSearch.find(c => (c.id === catId || c._id === catId));
     }
 
     if (!category && item.category) {
-      category = categories.find(c => c.title === item.category);
+      category = catsToSearch.find(c => c.title === item.category);
     }
 
     if (category) {
-      onCategoryClick(category);
+      if (typeof onCategoryClick === 'function') {
+        onCategoryClick(category);
+      } else {
+        const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
+        if (isPainting) {
+          navigate('/user/painting');
+        } else {
+          navigate(`/user/category/${category.slug || category._id || category.id}`, { state: { category } });
+        }
+      }
     }
   };
 
@@ -356,7 +401,14 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
                   ref={inputRef}
                   type="text"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    // Prevent leading space
+                    if (val.startsWith(' ')) return;
+                    // Prevent multiple consecutive spaces
+                    if (val.includes('  ')) return;
+                    setQuery(val);
+                  }}
                   placeholder="Search for services, packages, repairs..."
                   className="w-full pl-10 pr-10 py-3 rounded-xl focus:ring-2 transition-all border outline-none text-base font-medium"
                   style={{
@@ -520,13 +572,13 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
 
 
                   {/* Browse Categories */}
-                  {categories.length > 0 && (
+                  {localCategories.length > 0 && (
                     <section>
                       <h4 className="text-xs font-black uppercase tracking-widest mb-3" style={{ color: 'var(--text-muted)' }}>
                         Browse Categories
                       </h4>
                       <div className="max-w-4xl grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
-                        {categories
+                        {localCategories
                           .filter(c => c.categoryType === 'service' && c.isGroupCategory)
                           .slice(0, 6)
                           .map((cat, index) => {

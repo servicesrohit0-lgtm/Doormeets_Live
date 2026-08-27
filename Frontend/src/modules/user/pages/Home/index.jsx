@@ -101,17 +101,19 @@ const Home = () => {
       const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
       if (!token) return;
 
-      const res = await bookingService.getUserBookings({ limit: 5 });
+      const res = await bookingService.getUserBookings({ limit: 20 });
       if (res.success && res.data && res.data.length > 0) {
         const ongoing = res.data.find(b => {
-          const s = b.status?.toUpperCase();
-          if (s === 'WORK_DONE' && b.rating) return false;
-          return ['STARTED', 'JOURNEY_STARTED', 'VISITED', 'IN_PROGRESS', 'WORK_DONE', 'SEARCHING', 'REQUESTED', 'ASSIGNED'].includes(s);
+          const s = b.status?.toLowerCase();
+          return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected';
         });
         setActiveBooking(ongoing || null);
+      } else {
+        setActiveBooking(null);
       }
     } catch (err) {
       console.error('Error fetching active booking on home:', err);
+      setActiveBooking(null);
     }
   };
 
@@ -157,7 +159,7 @@ const Home = () => {
       const newAddress = locationObj.address;
       setAddress(newAddress);
       localStorage.setItem('currentAddress', newAddress);
-      
+
       if (locationObj.lat && locationObj.lng) {
         localStorage.setItem('user_lat', locationObj.lat);
         localStorage.setItem('user_lng', locationObj.lng);
@@ -229,12 +231,12 @@ const Home = () => {
   useEffect(() => {
     const stored = localStorage.getItem('currentAddress');
     if (stored && stored !== 'Select Location') {
-      registerFCMToken('user', true).catch(() => {});
+      registerFCMToken('user', true).catch(() => { });
       return;
     }
 
     if (!navigator.geolocation) {
-      registerFCMToken('user', true).catch(() => {});
+      registerFCMToken('user', true).catch(() => { });
       return;
     }
 
@@ -298,11 +300,11 @@ const Home = () => {
           // Silent fail
         }
       },
-      () => {},
+      () => { },
       { enableHighAccuracy: true, timeout: 5000, maximumAge: 300000 }
     );
 
-    registerFCMToken('user', true).catch(() => {});
+    registerFCMToken('user', true).catch(() => { });
   }, []);
 
   // Sync profile addresses cache once on mount. Runs only once — cities
@@ -525,7 +527,7 @@ const Home = () => {
             } else {
               const storedNearest = localStorage.getItem('nearest_zone_info');
               if (storedNearest) {
-                try { setNearestZoneInfo(JSON.parse(storedNearest)); } catch (e) {}
+                try { setNearestZoneInfo(JSON.parse(storedNearest)); } catch (e) { }
               }
             }
             setLoading(false);
@@ -688,13 +690,13 @@ const Home = () => {
 
   const handleServiceClick = (service) => {
     if (!service) return;
-    
+
     // 0. Try resolving by targetServiceId
     if (service.targetServiceId) {
       navigate(`/user/service/${service.targetServiceId}`);
       return;
     }
-    
+
     // 1. Try resolving by targetCategoryId
     if (service.targetCategoryId) {
       const targetIdStr = String(service.targetCategoryId);
@@ -802,7 +804,7 @@ const Home = () => {
           return;
         }
       }
-      
+
       new Notification("🔔 Test Push Notification", {
         body: "This is a local test notification demonstrating that your browser channel works!",
         icon: "/vite.svg"
@@ -815,22 +817,22 @@ const Home = () => {
   const handleTestPushNotification = async () => {
     try {
       toast.loading('Initializing notification service...', { id: 'push-test' });
-      
+
       const token = await registerFCMToken('user', true);
       if (!token) {
         toast.error('Failed to get notification token. Please allow notifications.', { id: 'push-test' });
         return;
       }
-      
+
       toast.loading('Sending test push from server...', { id: 'push-test' });
-      
+
       const authToken = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
       if (!authToken) {
         toast.error('Please login first to test server push notifications. Triggering local fallback...', { id: 'push-test', duration: 4000 });
         triggerLocalNotification();
         return;
       }
-      
+
       const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
       const response = await fetch(`${baseUrl}/users/fcm-tokens/test`, {
         method: 'POST',
@@ -839,9 +841,9 @@ const Home = () => {
           'Authorization': `Bearer ${authToken}`
         }
       });
-      
+
       const result = await response.json();
-      
+
       if (response.ok && result.success) {
         toast.success('Test push sent! Check your notification tray.', { id: 'push-test' });
       } else {
@@ -970,7 +972,7 @@ const Home = () => {
   }
 
   return (
-  <div className="w-full relative" style={{ backgroundColor: 'var(--background)' }}>
+    <div className="w-full relative" style={{ backgroundColor: 'var(--background)' }}>
       {/* Group Category Bottom Sheet */}
       <GroupCategoryBottomSheet
         isOpen={groupCategorySheet.open}
@@ -1012,7 +1014,7 @@ const Home = () => {
             categories={categories}
           />
         </motion.div>
- 
+
         <main className="pt-[66px] md:pt-[80px] space-y-4 md:space-y-10 max-w-[1600px] mx-auto w-full px-0 md:px-12">
           {!isLocationSupported ? (
             <div className="flex flex-col items-center justify-center pt-20 pb-10 px-6 text-center min-h-[60vh]">
@@ -1041,9 +1043,9 @@ const Home = () => {
             <>
               {/* Active Booking Card */}
               {activeBooking && (
-                <motion.div 
+                <motion.div
                   variants={itemVariants}
-                  onClick={() => navigate(`/user/booking/${activeBooking._id || activeBooking.id}`)}
+                  onClick={() => navigate(`/user/bookings/${activeBooking._id || activeBooking.id}`)}
                   className="mx-3 md:mx-5 mb-4 max-w-lg lg:max-w-2xl md:mx-auto bg-white rounded-xl p-4 shadow-2xs border border-gray-200 flex items-center justify-between cursor-pointer hover:border-gray-300 transition-all"
                 >
                   <div className="flex items-center gap-3">
@@ -1062,16 +1064,16 @@ const Home = () => {
                       </p>
                       <p className="text-[10px] text-gray-500 font-medium mt-0.5 flex items-center gap-1.5">
                         <span>Status:</span>
-                        <span className="text-[#B33A35] font-bold capitalize bg-[#B33A35]/5 px-2 py-0.5 rounded-full text-[9px]">
+                        <span className="text-[#B33A35] font-bold capitalize bg-[#B33A35]/5 px-1.5 py-0.2 rounded text-[8px]">
                           {activeBooking.status?.toLowerCase().replace(/_/g, ' ')}
                         </span>
                       </p>
                     </div>
                   </div>
-                  <button 
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      navigate('/user/my-bookings');
+                      navigate('/user/bookings');
                     }}
                     className="text-xs font-bold text-[#B33A35] hover:opacity-80 transition-opacity cursor-pointer shrink-0"
                   >
@@ -1083,7 +1085,7 @@ const Home = () => {
               {/* Painting Quote Approval Section */}
               {pendingQuotes.length > 0 && (
                 <motion.div variants={itemVariants} className="px-3 md:px-5 max-w-lg lg:max-w-2xl mx-auto w-full">
-                  <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
+                  <h3 className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
                     <span className="w-2.5 h-2.5 bg-orange-500 rounded-full animate-ping" />
                     🎨 Painting Quotes Awaiting Your Approval
                   </h3>
@@ -1198,97 +1200,97 @@ const Home = () => {
                             {/* Desktop/Tablet: 2-column — categories left, banner right */}
                             <div className="hidden md:block px-5 pb-6">
                               <div className="relative">
-                               {/* Left: Categories — determines the section height */}
-                               <div className="w-[480px] lg:w-[520px]">
-                                 <div className="grid grid-cols-3 gap-x-4 gap-y-5">
-                                   {(
-                                     categories.some(c => c.categoryType === 'service' && c.isGroupCategory)
-                                       ? categories.filter(c => c.categoryType === 'service' && c.isGroupCategory)
-                                       : categories.filter(c => c.categoryType === 'service')
-                                   )
-                                     .map((category, index) => {
-                                       const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-                                       const cardColors = isDark ? [
-                                         { bg: 'rgba(253,230,0,0.08)', text: '#FDE68A' },
-                                         { bg: 'rgba(168,85,247,0.08)', text: '#C084FC' },
-                                         { bg: 'rgba(244,63,94,0.08)', text: '#FDA4AF' },
-                                         { bg: 'rgba(239,68,68,0.08)', text: '#FCA5A5' },
-                                         { bg: 'rgba(34,197,94,0.08)', text: '#86EFAC' },
-                                         { bg: 'rgba(14,165,233,0.08)', text: '#7DD3FC' },
-                                         { bg: 'rgba(99,102,241,0.08)', text: '#A5B4FC' },
-                                         { bg: 'rgba(245,158,11,0.08)', text: '#FCD34D' },
-                                         { bg: 'rgba(59,130,246,0.08)', text: '#93C5FD' },
-                                       ] : [
-                                         { bg: '#FEFBE8', text: '#854D0E' },
-                                         { bg: '#FAE8FF', text: '#86198F' },
-                                         { bg: '#FFE4E6', text: '#9F1239' },
-                                         { bg: '#FFF1F2', text: '#991B1B' },
-                                         { bg: '#F0FDF4', text: '#166534' },
-                                         { bg: '#E0F2FE', text: '#075985' },
-                                         { bg: '#EEF2FF', text: '#3730A3' },
-                                         { bg: '#FEF3C7', text: '#92400E' },
-                                         { bg: '#EFF6FF', text: '#1E40AF' },
-                                       ];
-                                       const colorScheme = cardColors[index % cardColors.length];
-                                       return (
-                                         <div
-                                           key={category.id || index}
-                                           onClick={() => handleCategoryClick(category)}
-                                           className="flex flex-col items-center gap-2 cursor-pointer active:scale-95 transition-all duration-200 group w-full"
-                                         >
-                                           <div
-                                             className="w-full aspect-square rounded-md overflow-hidden relative shadow-[0_2px_8px_rgba(0,0,0,0.06)] group-hover:scale-[1.02] transition-transform duration-200"
-                                             style={{ backgroundColor: colorScheme.bg }}
-                                           >
-                                             {category.icon || category.image ? (
-                                               <img
-                                                 src={toAssetUrl(category.icon || category.image)}
-                                                 alt={category.title}
-                                                 className="w-full h-full object-cover contrast-[1.02] brightness-[1.01]"
-                                                 onError={e => { e.target.style.display = 'none'; }}
-                                               />
-                                             ) : (
-                                               <div className="w-full h-full flex items-center justify-center">
-                                                 <svg className="w-10 h-10" fill="none" stroke={colorScheme.text} viewBox="0 0 24 24" strokeWidth="2.2">
-                                                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                                                 </svg>
-                                               </div>
-                                             )}
-                                           </div>
-                                           <span
-                                             className="text-[12px] font-medium text-center leading-snug line-clamp-2 w-full px-1"
-                                             style={{ color: 'var(--text-primary)' }}
-                                           >
-                                             {category.title}
-                                           </span>
-                                         </div>
-                                       );
-                                     })
-                                   }
-                                 </div>
-                               </div>
+                                {/* Left: Categories — determines the section height */}
+                                <div className="w-[480px] lg:w-[520px]">
+                                  <div className="grid grid-cols-3 gap-x-4 gap-y-5">
+                                    {(
+                                      categories.some(c => c.categoryType === 'service' && c.isGroupCategory)
+                                        ? categories.filter(c => c.categoryType === 'service' && c.isGroupCategory)
+                                        : categories.filter(c => c.categoryType === 'service')
+                                    )
+                                      .map((category, index) => {
+                                        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                                        const cardColors = isDark ? [
+                                          { bg: 'rgba(253,230,0,0.08)', text: '#FDE68A' },
+                                          { bg: 'rgba(168,85,247,0.08)', text: '#C084FC' },
+                                          { bg: 'rgba(244,63,94,0.08)', text: '#FDA4AF' },
+                                          { bg: 'rgba(239,68,68,0.08)', text: '#FCA5A5' },
+                                          { bg: 'rgba(34,197,94,0.08)', text: '#86EFAC' },
+                                          { bg: 'rgba(14,165,233,0.08)', text: '#7DD3FC' },
+                                          { bg: 'rgba(99,102,241,0.08)', text: '#A5B4FC' },
+                                          { bg: 'rgba(245,158,11,0.08)', text: '#FCD34D' },
+                                          { bg: 'rgba(59,130,246,0.08)', text: '#93C5FD' },
+                                        ] : [
+                                          { bg: '#FEFBE8', text: '#854D0E' },
+                                          { bg: '#FAE8FF', text: '#86198F' },
+                                          { bg: '#FFE4E6', text: '#9F1239' },
+                                          { bg: '#FFF1F2', text: '#991B1B' },
+                                          { bg: '#F0FDF4', text: '#166534' },
+                                          { bg: '#E0F2FE', text: '#075985' },
+                                          { bg: '#EEF2FF', text: '#3730A3' },
+                                          { bg: '#FEF3C7', text: '#92400E' },
+                                          { bg: '#EFF6FF', text: '#1E40AF' },
+                                        ];
+                                        const colorScheme = cardColors[index % cardColors.length];
+                                        return (
+                                          <div
+                                            key={category.id || index}
+                                            onClick={() => handleCategoryClick(category)}
+                                            className="flex flex-col items-center gap-2 cursor-pointer active:scale-95 transition-all duration-200 group w-full"
+                                          >
+                                            <div
+                                              className="w-full aspect-square rounded-md overflow-hidden relative shadow-[0_2px_8px_rgba(0,0,0,0.06)] group-hover:scale-[1.02] transition-transform duration-200"
+                                              style={{ backgroundColor: colorScheme.bg }}
+                                            >
+                                              {category.icon || category.image ? (
+                                                <img
+                                                  src={toAssetUrl(category.icon || category.image)}
+                                                  alt={category.title}
+                                                  className="w-full h-full object-cover contrast-[1.02] brightness-[1.01]"
+                                                  onError={e => { e.target.style.display = 'none'; }}
+                                                />
+                                              ) : (
+                                                <div className="w-full h-full flex items-center justify-center">
+                                                  <svg className="w-10 h-10" fill="none" stroke={colorScheme.text} viewBox="0 0 24 24" strokeWidth="2.2">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                                  </svg>
+                                                </div>
+                                              )}
+                                            </div>
+                                            <span
+                                              className="text-[12px] font-medium text-center leading-snug line-clamp-2 w-full px-1"
+                                              style={{ color: 'var(--text-primary)' }}
+                                            >
+                                              {category.title}
+                                            </span>
+                                          </div>
+                                        );
+                                      })
+                                    }
+                                  </div>
+                                </div>
 
-                               {/* Right: Banner — absolutely positioned, always matches categories height */}
-                               {((offerBanners && offerBanners.length > 0) || (homeContent?.banners && homeContent.banners.length > 0)) && (
-                                 <div className="absolute top-0 bottom-0 right-0 left-[496px] lg:left-[536px] overflow-hidden rounded-md">
-                                   <OfferBannerSlider
-                                     noPadding
-                                     banners={
-                                       (offerBanners && offerBanners.length > 0
-                                         ? offerBanners
-                                         : (homeContent?.banners || [])
-                                       ).map(b => ({
-                                         ...b,
-                                         imageUrl: toAssetUrl(b.imageUrl),
-                                         link: b.link || '',
-                                         targetCategoryId: b.targetCategoryId || b.categoryId,
-                                         slug: b.slug,
-                                         scrollToSection: b.scrollToSection
-                                       }))
-                                     }
-                                   />
-                                 </div>
-                               )}
+                                {/* Right: Banner — absolutely positioned, always matches categories height */}
+                                {((offerBanners && offerBanners.length > 0) || (homeContent?.banners && homeContent.banners.length > 0)) && (
+                                  <div className="absolute top-0 bottom-0 right-0 left-[496px] lg:left-[536px] overflow-hidden rounded-md">
+                                    <OfferBannerSlider
+                                      noPadding
+                                      banners={
+                                        (offerBanners && offerBanners.length > 0
+                                          ? offerBanners
+                                          : (homeContent?.banners || [])
+                                        ).map(b => ({
+                                          ...b,
+                                          imageUrl: toAssetUrl(b.imageUrl),
+                                          link: b.link || '',
+                                          targetCategoryId: b.targetCategoryId || b.categoryId,
+                                          slug: b.slug,
+                                          scrollToSection: b.scrollToSection
+                                        }))
+                                      }
+                                    />
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </motion.section>
@@ -1314,8 +1316,8 @@ const Home = () => {
                     );
                   case 'popularServices':
                     return (
-                      homeContent?.isPopularServicesVisible !== false && 
-                      Array.isArray(homeContent?.popularServices) && 
+                      homeContent?.isPopularServicesVisible !== false &&
+                      Array.isArray(homeContent?.popularServices) &&
                       homeContent.popularServices.length > 0 && (
                         <motion.div key="popularServices" variants={itemVariants}>
                           <ServiceSectionWithRating
@@ -1440,8 +1442,8 @@ const Home = () => {
                       homeContent?.ctaBanner && homeContent.ctaBanner.title && (
                         <motion.div key="ctaBanner" variants={itemVariants}>
                           <Suspense fallback={<div className="h-32 bg-gray-50 animate-pulse rounded-xl mx-4 my-2" />}>
-                            <CTABanner 
-                              ctaBanner={{ ...homeContent.ctaBanner, imageUrl: toAssetUrl(homeContent.ctaBanner.imageUrl) }} 
+                            <CTABanner
+                              ctaBanner={{ ...homeContent.ctaBanner, imageUrl: toAssetUrl(homeContent.ctaBanner.imageUrl) }}
                               onNavigate={(nav) => {
                                 if (nav.slug) {
                                   const cat = categories.find(c => c.slug === nav.slug || c.id === nav.slug);
@@ -1454,7 +1456,7 @@ const Home = () => {
                                   const cat = categories.find(c => c.id === nav.targetCategoryId || c._id === nav.targetCategoryId);
                                   if (cat) handleCategoryClick(cat);
                                 }
-                              }} 
+                              }}
                             />
                           </Suspense>
                         </motion.div>
@@ -1532,7 +1534,7 @@ const Home = () => {
                     return null;
                 }
               })}
-              </>
+            </>
           )}
         </main>
       </motion.div>
@@ -1571,15 +1573,15 @@ const Home = () => {
       />
 
       {comingSoonCategory && createPortal(
-        <div 
+        <div
           className="fixed inset-0 z-[999999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
           onClick={() => setComingSoonCategory(null)}
         >
-          <div 
+          <div
             className="bg-white rounded-md p-6 max-w-sm w-full shadow-2xl relative border border-gray-100 flex flex-col items-center text-center my-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <button 
+            <button
               onClick={() => setComingSoonCategory(null)}
               className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
             >
@@ -1587,21 +1589,21 @@ const Home = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
-            
+
             <div className="w-16 h-16 bg-amber-50 rounded-full flex items-center justify-center mb-4">
               <svg className="w-8 h-8 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
               </svg>
             </div>
-            
+
             <h3 className="text-xl font-extrabold text-gray-900 mb-2">
               {comingSoonCategory.title}
             </h3>
-            
+
             <p className="text-sm text-gray-500 mb-6 font-medium">
               We are launching this category soon in your area. Click below to show your interest, and we'll notify you!
             </p>
-            
+
             <button
               disabled={comingSoonCategory.isInterested}
               onClick={async () => {
@@ -1609,8 +1611,8 @@ const Home = () => {
                   const res = await publicCatalogService.registerInterest(comingSoonCategory.id || comingSoonCategory._id);
                   if (res.success) {
                     toast.success(res.message);
-                    setCategories(prev => prev.map(c => 
-                      c.id === comingSoonCategory.id 
+                    setCategories(prev => prev.map(c =>
+                      c.id === comingSoonCategory.id
                         ? { ...c, isInterested: true, interestedCount: (c.interestedCount || 0) + 1 }
                         : c
                     ));
@@ -1624,11 +1626,10 @@ const Home = () => {
                   toast.error(msg);
                 }
               }}
-              className={`w-full py-3.5 px-6 rounded-md font-bold shadow-md transition-all ${
-                comingSoonCategory.isInterested 
+              className={`w-full py-3.5 px-6 rounded-md font-bold shadow-md transition-all ${comingSoonCategory.isInterested
                   ? 'bg-green-500 text-white cursor-default shadow-none'
                   : 'bg-[#B33A35] text-white hover:bg-[#9E2E2A] hover:shadow-lg'
-              }`}
+                }`}
               style={{ backgroundColor: comingSoonCategory.isInterested ? '#22c55e' : '#B33A35' }}
             >
               {comingSoonCategory.isInterested ? "✓ Interest Registered" : "I'm Interested!"}

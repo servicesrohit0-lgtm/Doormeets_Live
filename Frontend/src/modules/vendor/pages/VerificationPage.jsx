@@ -80,6 +80,7 @@ const VerificationPage = () => {
       if (profileRes.data?.success) {
         const vendorData = profileRes.data.vendor;
         setVendor(vendorData);
+        localStorage.setItem('vendorData', JSON.stringify(vendorData));
 
         // Prepopulate basic documents if they exist
         if (vendorData.aadhar) {
@@ -217,8 +218,10 @@ const VerificationPage = () => {
       toast.error('Please upload both Aadhaar Front & Back images');
       return;
     }
-    if (!panNumber || panNumber.length !== 10) {
-      toast.error('Please enter a valid 10-character PAN number');
+    const cleanPan = (panNumber || '').trim().toUpperCase();
+    const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+    if (!cleanPan || !panRegex.test(cleanPan)) {
+      toast.error('Please enter a valid 10-character PAN number (e.g. ABCDE1234F)');
       return;
     }
     if (!panDoc) {
@@ -241,7 +244,7 @@ const VerificationPage = () => {
         aadharNumber,
         aadharDocument: aadharFront,
         aadharBackDocument: aadharBack,
-        panNumber,
+        panNumber: cleanPan,
         panDocument: panDoc,
         // All 4 optional — only sent when the vendor actually chose to upload one here.
         ...(otherDoc1 ? { otherDocument1: otherDoc1 } : {}),

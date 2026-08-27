@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiDollarSign, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import { FaRupeeSign } from 'react-icons/fa';
@@ -12,12 +12,12 @@ const AllShopOwners = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  
+
   const [selectedShop, setSelectedShop] = useState(null);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  
+
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustType, setAdjustType] = useState('credit');
   const [adjustDescription, setAdjustDescription] = useState('');
@@ -34,6 +34,7 @@ const AllShopOwners = () => {
     businessName: '',
     password: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
 
   const fetchShopOwners = async () => {
     try {
@@ -260,11 +261,10 @@ const AllShopOwners = () => {
                     <td className="px-6 py-3.5">
                       <button
                         onClick={() => handleStatusToggle(shop._id, shop.isActive)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${
-                          shop.isActive
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${shop.isActive
                             ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                             : 'bg-rose-50 text-rose-600 border border-rose-200'
-                        }`}
+                          }`}
                       >
                         {shop.isActive ? 'Active' : 'Inactive'}
                       </button>
@@ -351,22 +351,20 @@ const AllShopOwners = () => {
                     <button
                       type="button"
                       onClick={() => setAdjustType('credit')}
-                      className={`py-2 rounded-lg font-bold transition text-xs cursor-pointer ${
-                        adjustType === 'credit'
+                      className={`py-2 rounded-lg font-bold transition text-xs cursor-pointer ${adjustType === 'credit'
                           ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                           : 'bg-gray-50 text-gray-500 border border-transparent'
-                      }`}
+                        }`}
                     >
                       Credit (Add Cash)
                     </button>
                     <button
                       type="button"
                       onClick={() => setAdjustType('debit')}
-                      className={`py-2 rounded-lg font-bold transition text-xs cursor-pointer ${
-                        adjustType === 'debit'
+                      className={`py-2 rounded-lg font-bold transition text-xs cursor-pointer ${adjustType === 'debit'
                           ? 'bg-rose-50 text-rose-600 border border-rose-200'
                           : 'bg-gray-50 text-gray-500 border border-transparent'
-                      }`}
+                        }`}
                     >
                       Debit (Deduct Cash)
                     </button>
@@ -492,11 +490,10 @@ const AllShopOwners = () => {
                               <p className="text-[9px] text-gray-400 mt-0.5">Phone: {v.phone}</p>
                             </div>
                             <div>
-                              <span className={`px-1.5 py-0.5 rounded font-bold uppercase text-[9px] ${
-                                v.approvalStatus === 'approved' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
-                                v.approvalStatus === 'rejected' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
-                                'bg-amber-50 text-amber-600 border border-amber-100'
-                              }`}>
+                              <span className={`px-1.5 py-0.5 rounded font-bold uppercase text-[9px] ${v.approvalStatus === 'approved' ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' :
+                                  v.approvalStatus === 'rejected' ? 'bg-rose-50 text-rose-600 border border-rose-100' :
+                                    'bg-amber-50 text-amber-600 border border-amber-100'
+                                }`}>
                                 {v.approvalStatus}
                               </span>
                             </div>
@@ -607,13 +604,20 @@ const AllShopOwners = () => {
                     <FiLock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
                     <input
                       id="shopPass"
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       required
                       placeholder="Min 6 characters"
                       value={newShopOwner.password}
                       onChange={(e) => setNewShopOwner({ ...newShopOwner, password: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-gray-700 transition"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-10 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-gray-700 transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none cursor-pointer"
+                    >
+                      {showPassword ? <FiEyeOff className="w-3.5 h-3.5" /> : <FiEye className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
                 </div>
 

@@ -58,7 +58,10 @@ const BookingCard = ({ booking, onClick }) => {
             </p>
             {booking.location?.distance && (
               <span className="text-xs text-gray-500 whitespace-nowrap ml-2">
-                {booking.location.distance} km
+                {(() => {
+                  const d = parseFloat(booking.location.distance);
+                  return isNaN(d) ? booking.location.distance : `${d.toFixed(1)} km`;
+                })()}
               </span>
             )}
           </div>

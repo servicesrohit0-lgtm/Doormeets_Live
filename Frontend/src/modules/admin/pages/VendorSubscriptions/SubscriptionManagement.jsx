@@ -48,6 +48,18 @@ const VendorSubscriptionManagement = () => {
     }
   }, [activeTab, dateRange]);
 
+  // Prevent background scrolling when plan modal is open
+  useEffect(() => {
+    if (isModalOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+    return () => {
+      document.body.style.overflow = 'unset';
+    };
+  }, [isModalOpen]);
+
   const fetchPlans = async () => {
     setLoading(true);
     try {

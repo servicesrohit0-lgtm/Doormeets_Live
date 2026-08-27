@@ -101,17 +101,19 @@ const Home = () => {
       const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
       if (!token) return;
 
-      const res = await bookingService.getUserBookings({ limit: 5 });
+      const res = await bookingService.getUserBookings({ limit: 20 });
       if (res.success && res.data && res.data.length > 0) {
         const ongoing = res.data.find(b => {
-          const s = b.status?.toUpperCase();
-          if (s === 'WORK_DONE' && b.rating) return false;
-          return ['STARTED', 'JOURNEY_STARTED', 'VISITED', 'IN_PROGRESS', 'WORK_DONE', 'SEARCHING', 'REQUESTED', 'ASSIGNED'].includes(s);
+          const s = b.status?.toLowerCase();
+          return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected';
         });
         setActiveBooking(ongoing || null);
+      } else {
+        setActiveBooking(null);
       }
     } catch (err) {
       console.error('Error fetching active booking on home:', err);
+      setActiveBooking(null);
     }
   };
 
@@ -1040,50 +1042,60 @@ const Home = () => {
           ) : (
             <>
               {/* Active Booking Card */}
-              {activeBooking && (
-                <motion.div 
-                  variants={itemVariants}
-                  onClick={() => navigate(`/user/bookings/${activeBooking._id || activeBooking.id}`)}
-                  className="mx-3 md:mx-5 mb-4 max-w-lg lg:max-w-2xl md:mx-auto bg-white rounded-xl p-4 shadow-2xs border border-gray-200 flex items-center justify-between cursor-pointer hover:border-gray-300 transition-all"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#B33A35]/10 flex items-center justify-center shrink-0">
-                      <svg className="w-5 h-5 text-[#B33A35]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                        <line x1="16" y1="2" x2="16" y2="6" />
-                        <line x1="8" y1="2" x2="8" y2="6" />
-                        <line x1="3" y1="10" x2="21" y2="10" />
-                        <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
-                      </svg>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-gray-800">
-                        {activeBooking.serviceName || 'Active Booking'}
-                      </p>
-                      <p className="text-[10px] text-gray-500 font-medium mt-0.5 flex items-center gap-1.5">
+              <motion.div 
+                variants={itemVariants}
+                onClick={() => {
+                  if (activeBooking) {
+                    navigate(`/user/booking/${activeBooking._id || activeBooking.id}`);
+                  } else {
+                    navigate('/user/my-bookings');
+                  }
+                }}
+                className="mx-3 md:mx-5 mb-2 max-w-lg lg:max-w-2xl md:mx-auto rounded-xl p-2.5 px-4 shadow-2xs flex items-center justify-between cursor-pointer transition-all border"
+                style={{
+                  backgroundColor: 'var(--card-bg)',
+                  borderColor: 'var(--border)'
+                }}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#B33A35]/10 flex items-center justify-center shrink-0">
+                    <svg className="w-4 h-4 text-[#B33A35]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                      <line x1="16" y1="2" x2="16" y2="6" />
+                      <line x1="8" y1="2" x2="8" y2="6" />
+                      <line x1="3" y1="10" x2="21" y2="10" />
+                      <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01" />
+                    </svg>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold leading-none" style={{ color: 'var(--text-primary)' }}>
+                      {activeBooking ? (activeBooking.serviceName || 'Active Booking') : 'No active booking'}
+                    </p>
+                    {activeBooking && (
+                      <p className="text-[9px] font-medium mt-1 flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                         <span>Status:</span>
-                        <span className="text-[#B33A35] font-bold capitalize bg-[#B33A35]/5 px-2 py-0.5 rounded-full text-[9px]">
+                        <span className="text-[#B33A35] font-bold capitalize bg-[#B33A35]/5 px-1.5 py-0.2 rounded text-[8px]">
                           {activeBooking.status?.toLowerCase().replace(/_/g, ' ')}
                         </span>
                       </p>
-                    </div>
+                    )}
                   </div>
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      navigate('/user/bookings');
-                    }}
-                    className="text-xs font-bold text-[#B33A35] hover:opacity-80 transition-opacity cursor-pointer shrink-0"
-                  >
-                    View Bookings
-                  </button>
-                </motion.div>
-              )}
+                </div>
+                <button 
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate('/user/my-bookings');
+                  }}
+                  className="text-xs font-bold text-[#B33A35] hover:opacity-80 transition-opacity cursor-pointer shrink-0"
+                >
+                  View Bookings
+                </button>
+              </motion.div>
 
               {/* Painting Quote Approval Section */}
               {pendingQuotes.length > 0 && (
                 <motion.div variants={itemVariants} className="px-3 md:px-5 max-w-lg lg:max-w-2xl mx-auto w-full">
-                  <h3 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-2">
+                  <h3 className="text-sm font-bold mb-3 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
                     <span className="w-2.5 h-2.5 bg-orange-500 rounded-full animate-ping" />
                     🎨 Painting Quotes Awaiting Your Approval
                   </h3>

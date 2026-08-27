@@ -1953,16 +1953,23 @@ const vendorReachedLocation = async (req, res) => {
 
     if (reachedPhotos) {
       const { uploadBookingPhotos } = require('../../utils/bookingPhotoUpload');
-      booking.reachedPhotos = await uploadBookingPhotos(reachedPhotos);
-      await booking.save();
+      const uploadedUrls = await uploadBookingPhotos(reachedPhotos);
+      await Booking.updateOne({ _id: booking._id }, { $set: { reachedPhotos: uploadedUrls } });
+      booking.reachedPhotos = uploadedUrls;
     }
 
-    const otp = booking.visitOtp;
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
+    // Ensure visitOtp is generated if skipCustomerOtp is false and otp is somehow missing
+    let otp = booking.visitOtp;
+    if (!skipCustomerOtp && !otp) {
+      otp = Math.floor(1000 + Math.random() * 9000).toString();
+      await Booking.updateOne({ _id: booking._id }, { $set: { visitOtp: otp } });
+      booking.visitOtp = otp;
+    }
+
     // Notify user
-    const { createNotification } = require('../notificationControllers/notificationController');
     createNotification({
       userId: booking.userId,
       type: 'vendor_reached',
@@ -1980,8 +1987,6 @@ const vendorReachedLocation = async (req, res) => {
         link: `/user/booking/${booking._id}`
       }
     });
-
-    // Socket notification removed - createNotification already handles this
 
     res.status(200).json({ success: true, message: 'User notified that vendor reached' });
   } catch (error) {

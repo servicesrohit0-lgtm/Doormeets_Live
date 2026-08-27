@@ -482,8 +482,9 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
               }}
             >
               <div
-                className="bg-white rounded-md w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl"
+                className="rounded-md w-full max-w-lg max-h-[85vh] overflow-y-auto shadow-2xl border"
                 onClick={(e) => e.stopPropagation()}
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
               >
                 {isRedirecting ? (
                   <div className="flex flex-col items-center justify-center min-h-[40vh] py-12">
@@ -495,8 +496,8 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
                     >
                       <FiCheck className="w-10 h-10 text-green-500" />
                     </motion.div>
-                    <h3 className="text-xl font-bold text-gray-900 mb-2">Service Added!</h3>
-                    <p className="text-gray-500 text-sm">Proceeding to checkout...</p>
+                    <h3 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Service Added!</h3>
+                    <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Proceeding to checkout...</p>
                   </div>
                 ) : (
                   <div className="px-4 py-5">
@@ -511,34 +512,37 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
                               handleBackToSubCategories();
                             }
                           }}
-                          className="p-1 rounded-full hover:bg-gray-100"
+                          className="p-1 rounded-full cursor-pointer hover:opacity-80"
+                          style={{ color: 'var(--text-primary)' }}
                         >
-                          <FiArrowLeft className="w-5 h-5 text-gray-800" />
+                          <FiArrowLeft className="w-5 h-5" />
                         </button>
                       )}
                       {view === 'brands' && category?.hasSubCategory !== false && (
                         <button
                           onClick={handleBackToSubCategories}
-                          className="p-1 rounded-full hover:bg-gray-100"
+                          className="p-1 rounded-full cursor-pointer hover:opacity-80"
+                          style={{ color: 'var(--text-primary)' }}
                         >
-                          <FiArrowLeft className="w-5 h-5 text-gray-800" />
+                          <FiArrowLeft className="w-5 h-5" />
                         </button>
                       )}
                       <div className="flex-1">
-                        <h1 className="text-lg font-bold text-gray-900">
+                        <h1 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
                           {view === 'subcategories' ? (category?.title || 'Categories') :
                             view === 'brands' ? (selectedSubCategory?.title || category?.title || 'Brands') :
                               (selectedBrand?.title || 'Services')}
                         </h1>
-                        {view === 'services' && <p className="text-xs text-gray-500">Select a service to add</p>}
+                        {view === 'services' && <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Select a service to add</p>}
                       </div>
                       {loading && <div className="w-4 h-4 border-2 border-primary-500 border-t-transparent rounded-full animate-spin"></div>}
                       {/* Close button inside header */}
                       <button
                         onClick={onClose}
-                        className="w-8 h-8 bg-gray-100 rounded-full flex items-center justify-center hover:bg-gray-200 transition-colors flex-shrink-0"
+                        className="w-8 h-8 rounded-full flex items-center justify-center transition-colors flex-shrink-0 cursor-pointer"
+                        style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
                       >
-                        <FiX className="w-4 h-4 text-gray-600" />
+                        <FiX className="w-4 h-4" />
                       </button>
                     </div>
 
@@ -631,6 +635,15 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
                                   <div className="flex-1 pr-4">
                                     <div className="flex items-center gap-2 mb-0.5">
                                       <h3 className="font-black text-gray-900 text-[15px] leading-snug">{svc.title}</h3>
+                                      {svc.rating > 0 && (
+                                        <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100 shrink-0">
+                                          <FiStar className="fill-amber-400 text-amber-400 w-3 h-3" />
+                                          {Number(svc.rating).toFixed(1)}
+                                          {(svc.reviewCount || svc.reviewsCount || svc.ratingCount) && (
+                                            <span className="text-gray-400 text-[10px] font-normal">({svc.reviewCount || svc.reviewsCount || svc.ratingCount})</span>
+                                          )}
+                                        </span>
+                                      )}
                                       <div className="flex items-center gap-2">
                                         <span className="text-[10px] font-bold text-gray-400 uppercase">by {svc.vendor?.businessName || svc.vendor?.name || 'Pro'}</span>
                                         <button

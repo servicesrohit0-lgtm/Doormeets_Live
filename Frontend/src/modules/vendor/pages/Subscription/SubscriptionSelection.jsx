@@ -62,25 +62,6 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
     // vendor sees a flash of "Choose Your Growth Plan" before it swaps to the active-plan card.
     Promise.all([fetchPlans(), checkActive()]).finally(() => setLoading(false));
 
-    // 1. Push a dummy state to history to intercept the NEXT back button press
-    window.history.pushState(null, "", window.location.href);
-
-    // 2. Handle browser back button (hardware or browser)
-    const handlePopState = (event) => {
-      // Clear vendor tokens so they land on login page as guest
-      localStorage.removeItem('vendorAccessToken');
-      localStorage.removeItem('vendorRefreshToken');
-      localStorage.removeItem('vendorData');
-      sessionStorage.removeItem('vendorAccessToken');
-      sessionStorage.removeItem('vendorRefreshToken');
-      sessionStorage.removeItem('vendorData');
-      
-      // Force navigation to login
-      navigate('/vendor/login', { replace: true });
-    };
-
-    window.addEventListener('popstate', handlePopState);
-
     // Load Razorpay Script
     const script = document.createElement('script');
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -88,21 +69,14 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
     document.body.appendChild(script);
 
     return () => {
-      window.removeEventListener('popstate', handlePopState);
       if (document.body.contains(script)) {
         document.body.removeChild(script);
       }
     };
   }, [navigate, vendorId]);
 
-  const handleBackToLogin = () => {
-    localStorage.removeItem('vendorAccessToken');
-    localStorage.removeItem('vendorRefreshToken');
-    localStorage.removeItem('vendorData');
-    sessionStorage.removeItem('vendorAccessToken');
-    sessionStorage.removeItem('vendorRefreshToken');
-    sessionStorage.removeItem('vendorData');
-    navigate('/vendor/login', { replace: true });
+  const handleBack = () => {
+    navigate(-1);
   };
 
   const handleSubscribe = async (plan) => {
@@ -216,13 +190,13 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
         <div className="text-center relative max-w-xl mx-auto mb-6">
           {/* Back Button */}
           <button
-            onClick={handleBackToLogin}
+            onClick={handleBack}
             className="absolute top-0 left-0 flex items-center gap-1.5 text-slate-500 hover:text-[#B33A35] font-bold transition-all z-20 group"
           >
             <div className="p-1.5 rounded-full bg-white shadow-sm border border-slate-100 group-hover:border-[#B33A35] transition-all">
               <FiArrowLeft className="w-4 h-4" />
             </div>
-            <span className="hidden sm:inline text-xs">Back to Login</span>
+            <span className="hidden sm:inline text-xs">Back</span>
           </button>
 
           <Logo className="h-10 mx-auto mb-3" />

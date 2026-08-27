@@ -301,6 +301,10 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Section Headers
   const [sectionHeaders, setSectionHeaders] = useState({ promoTitle: '', promoSubtitle: '', curatedTitle: '', curatedSubtitle: '', noteworthyTitle: '', bookedTitle: '', sectionsTitle: '', trustTitle: '' });
 
+  // Home Categories Pagination States
+  const [categoriesPage, setCategoriesPage] = useState(1);
+  const [categoriesPerPage, setCategoriesPerPage] = useState(10);
+
   const categories = useMemo(() => {
     const list = ensureIds(catalog).categories || [];
     return [...list].sort((a, b) => {
@@ -309,6 +313,18 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       return ao - bo;
     });
   }, [catalog]);
+
+  const paginatedCategories = useMemo(() => {
+    const start = (categoriesPage - 1) * categoriesPerPage;
+    return categories.slice(start, start + categoriesPerPage);
+  }, [categories, categoriesPage, categoriesPerPage]);
+
+  const categoriesTotalPages = Math.ceil(categories.length / categoriesPerPage);
+
+  // Reset page when category count changes or categoriesPerPage changes
+  useEffect(() => {
+    setCategoriesPage(1);
+  }, [categories.length, categoriesPerPage]);
 
   const home = ensureIds(catalog).home;
 
@@ -1667,12 +1683,28 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       </CardShell>
       <CardShell icon={FiGrid} title="Home Categories" action={renderArrangementControls('categories')}>
         <div className="flex items-center justify-between mb-4">
-          <div className="text-sm text-gray-600">{categories.length} categories</div>
-          <ToggleSwitch
-            label="Show Home Categories"
-            checked={home?.isCategoriesVisible !== false}
-            onChange={() => patchHome({ isCategoriesVisible: !home?.isCategoriesVisible })}
-          />
+          <div className="text-sm text-gray-600">
+            {categories.length} categories (showing {Math.min(categories.length - (categoriesPage - 1) * categoriesPerPage, categoriesPerPage)} on page {categoriesPage})
+          </div>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1.5 text-xs text-gray-500 font-semibold">
+              <span>Show:</span>
+              <select
+                value={categoriesPerPage}
+                onChange={(e) => setCategoriesPerPage(Number(e.target.value))}
+                className="px-2 py-1 border border-gray-200 rounded bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
+            <ToggleSwitch
+              label="Show Home Categories"
+              checked={home?.isCategoriesVisible !== false}
+              onChange={() => patchHome({ isCategoriesVisible: !home?.isCategoriesVisible })}
+            />
+          </div>
         </div>
         {categories.length === 0 ? (
           <div className="text-center py-8 text-gray-500">No categories yet</div>
@@ -1693,126 +1725,193 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                 </tr>
               </thead>
               <tbody>
-                {categories.map((c, idx) => (
-                  <tr key={c.id} className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${c.showOnHome === false ? 'opacity-50 bg-gray-50' : ''}`}>
-                    <td className="py-4 px-4 text-sm font-semibold text-gray-600">{idx + 1}</td>
-                    <td className="py-4 px-4">
-                      {c.homeIconUrl ? (
-                        <img src={c.homeIconUrl} alt={c.title} className="h-12 w-12 object-cover rounded-lg border border-gray-200" />
-                      ) : (
-                        <div className="h-12 w-12 bg-gray-100 rounded-lg border border-gray-200 flex items-center justify-center">
-                          <span className="text-xs text-gray-400">No icon</span>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="font-bold text-gray-900">{c.title || "Untitled"}</div>
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="text-sm text-gray-600">{c.slug || "—"}</div>
-                    </td>
-                    <td className="py-4 px-4">
-                      {c.homeBadge ? (
-                        <span className="inline-block px-2 py-1 text-xs font-semibold bg-blue-100 text-blue-700 rounded">{c.homeBadge}</span>
-                      ) : (
-                        <span className="text-sm text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-4 px-4 text-center">
-                      <select
-                        value={c.status || "active"}
-                        onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                        className={`px-2 py-1 text-xs font-bold rounded border border-transparent cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 ${
-                          c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
-                          c.status === "coming_soon" ? "bg-amber-500 text-white focus:ring-amber-500" :
-                          "bg-gray-300 text-gray-700 focus:ring-gray-400"
-                        }`}
-                      >
-                        <option value="active" className="bg-white text-gray-800">ACTIVE</option>
-                        <option value="inactive" className="bg-white text-gray-800">DEACTIVE</option>
-                        <option value="coming_soon" className="bg-white text-gray-800">COMING SOON</option>
-                      </select>
-                      {c.status === "coming_soon" && (
-                        <div className="text-[10px] text-gray-500 mt-1 font-semibold">
-                          {c.interestedCount || 0} Interested
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-4 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleShowOnHomeToggle(c.id, c.showOnHome !== false)}
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
-                          c.showOnHome !== false ? 'bg-green-500' : 'bg-gray-300'
-                        }`}
-                        title={c.showOnHome !== false ? 'Visible on home — click to hide' : 'Hidden from home — click to show'}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                            c.showOnHome !== false ? 'translate-x-[18px]' : 'translate-x-0.5'
+                {paginatedCategories.map((c, idx) => {
+                  const absoluteIndex = (categoriesPage - 1) * categoriesPerPage + idx + 1;
+                  return (
+                    <tr key={c.id} className={`border-b border-gray-100 hover:bg-gray-50 transition-colors ${c.showOnHome === false ? 'opacity-50 bg-gray-50' : ''}`}>
+                      <td className="py-4 px-4 text-sm font-semibold text-gray-600">{absoluteIndex}</td>
+                      <td className="py-4 px-4">
+                        {c.homeIconUrl ? (
+                          <img src={c.homeIconUrl} alt={c.title} className="h-12 w-12 object-cover rounded-lg border border-gray-200" />
+                        ) : (
+                          <div className="h-12 w-12 bg-gray-100 rounded-lg border border-gray-200 flex items-center justify-center">
+                            <span className="text-xs text-gray-400">No icon</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-4 px-4">
+                        <div className="font-bold text-gray-900">{c.title || "Untitled"}</div>
+                      </td>
+                      <td className="py-4 px-4">
+                        <div className="text-sm text-gray-600">{c.slug || "—"}</div>
+                      </td>
+                      <td className="py-4 px-4">
+                        {c.homeBadge ? (
+                          <span className="inline-block px-2 py-1 text-xs font-semibold bg-blue-100 text-blue-700 rounded">{c.homeBadge}</span>
+                        ) : (
+                          <span className="text-sm text-gray-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-4 px-4 text-center">
+                        <select
+                          value={c.status || "active"}
+                          onChange={(e) => handleStatusChange(c.id, e.target.value)}
+                          className={`px-2 py-1 text-xs font-bold rounded border border-transparent cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 ${
+                            c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
+                            c.status === "coming_soon" ? "bg-amber-500 text-white focus:ring-amber-500" :
+                            "bg-gray-300 text-gray-700 focus:ring-gray-400"
                           }`}
-                        />
-                      </button>
-                      <div className="text-[10px] text-gray-400 mt-0.5">
-                        {c.showOnHome !== false ? 'Visible' : 'Hidden'}
-                      </div>
-                    </td>
-                    <td className="py-2 px-4">
-                      <div className="flex items-center justify-center gap-2">
-                        <input
-                          type="number"
-                          min="0"
-                          className="w-16 px-2 py-1 text-sm text-center border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
-                          defaultValue={c.homeOrder !== undefined ? c.homeOrder : 0}
-                          key={`${c.id}-${c.homeOrder}`}
-                          onKeyDown={async (e) => {
-                            if (e.key === "Enter") {
-                              e.target.blur();
-                            }
-                          }}
-                          onBlur={async (e) => {
-                            const val = parseInt(e.target.value, 10);
-                            const newOrder = isNaN(val) ? 0 : Math.max(0, val);
-                            if (newOrder === c.homeOrder) return;
-
-                            // Optimistic update
-                            const next = ensureIds(catalog);
-                            next.categories = next.categories.map((cat) =>
-                              cat.id === c.id ? { ...cat, homeOrder: newOrder } : cat
-                            );
-                            setCatalog(next);
-
-                            try {
-                              const response = await categoryService.updateOrder(c.id, newOrder);
-                              if (response.success) {
-                                saveCatalog(next);
-                                toast.success("Order updated!");
-                              } else {
-                                throw new Error(response.message || 'Failed to update order');
+                        >
+                          <option value="active" className="bg-white text-gray-800">ACTIVE</option>
+                          <option value="inactive" className="bg-white text-gray-800">DEACTIVE</option>
+                          <option value="coming_soon" className="bg-white text-gray-800">COMING SOON</option>
+                        </select>
+                        {c.status === "coming_soon" && (
+                          <div className="text-[10px] text-gray-500 mt-1 font-semibold">
+                            {c.interestedCount || 0} Interested
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-4 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleShowOnHomeToggle(c.id, c.showOnHome !== false)}
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none ${
+                            c.showOnHome !== false ? 'bg-green-500' : 'bg-gray-300'
+                          }`}
+                          title={c.showOnHome !== false ? 'Visible on home — click to hide' : 'Hidden from home — click to show'}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              c.showOnHome !== false ? 'translate-x-[18px]' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                        <div className="text-[10px] text-gray-400 mt-0.5">
+                          {c.showOnHome !== false ? 'Visible' : 'Hidden'}
+                        </div>
+                      </td>
+                      <td className="py-2 px-4">
+                        <div className="flex items-center justify-center gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            className="w-16 px-2 py-1 text-sm text-center border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
+                            defaultValue={c.homeOrder !== undefined ? c.homeOrder : 0}
+                            key={`${c.id}-${c.homeOrder}`}
+                            onKeyDown={async (e) => {
+                              if (e.key === "Enter") {
+                                e.target.blur();
                               }
-                            } catch (err) {
-                              console.error('Failed to update category order inline:', err);
-                              toast.error('Failed to save order change');
-                              window.location.reload();
-                            }
-                          }}
-                        />
-                      </div>
-                    </td>
-                    <td className="py-4 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => removeCategory(c.id)}
-                        className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                        title="Delete"
-                      >
-                        <FiTrash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                            }}
+                            onBlur={async (e) => {
+                              const val = parseInt(e.target.value, 10);
+                              const newOrder = isNaN(val) ? 0 : Math.max(0, val);
+                              if (newOrder === c.homeOrder) return;
+
+                              // Optimistic update
+                              const next = ensureIds(catalog);
+                              next.categories = next.categories.map((cat) =>
+                                cat.id === c.id ? { ...cat, homeOrder: newOrder } : cat
+                              );
+                              setCatalog(next);
+
+                              try {
+                                const response = await categoryService.updateOrder(c.id, newOrder);
+                                if (response.success) {
+                                  saveCatalog(next);
+                                  toast.success("Order updated!");
+                                } else {
+                                  throw new Error(response.message || 'Failed to update order');
+                                }
+                              } catch (err) {
+                                console.error('Failed to update category order inline:', err);
+                                toast.error('Failed to save order change');
+                                window.location.reload();
+                              }
+                            }}
+                          />
+                        </div>
+                      </td>
+                      <td className="py-4 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => removeCategory(c.id)}
+                          className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                          title="Delete"
+                        >
+                          <FiTrash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+
+            {/* Pagination Controls */}
+            {categoriesTotalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-3 sm:px-6 mt-4 select-none">
+                <div className="flex flex-1 justify-between sm:hidden">
+                  <button
+                    onClick={() => setCategoriesPage(p => Math.max(1, p - 1))}
+                    disabled={categoriesPage === 1}
+                    className="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    onClick={() => setCategoriesPage(p => Math.min(categoriesTotalPages, p + 1))}
+                    disabled={categoriesPage === categoriesTotalPages}
+                    className="relative ml-3 inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Next
+                  </button>
+                </div>
+                <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs text-gray-500 font-medium">
+                      Showing <span className="font-bold">{(categoriesPage - 1) * categoriesPerPage + 1}</span> to{' '}
+                      <span className="font-bold">{Math.min(categoriesPage * categoriesPerPage, categories.length)}</span> of{' '}
+                      <span className="font-bold">{categories.length}</span> categories
+                    </p>
+                  </div>
+                  <div>
+                    <nav className="isolate inline-flex -space-x-px rounded-md shadow-sm border border-gray-300" aria-label="Pagination">
+                      <button
+                        onClick={() => setCategoriesPage(p => Math.max(1, p - 1))}
+                        disabled={categoriesPage === 1}
+                        className="relative inline-flex items-center rounded-l-md px-2 py-2 text-gray-400 hover:bg-gray-50 focus:z-20 disabled:opacity-50 cursor-pointer"
+                      >
+                        <span className="sr-only">Previous</span>
+                        &larr;
+                      </button>
+                      {Array.from({ length: categoriesTotalPages }).map((_, i) => (
+                        <button
+                          key={i}
+                          onClick={() => setCategoriesPage(i + 1)}
+                          className={`relative inline-flex items-center px-3 py-1.5 text-xs font-semibold focus:z-20 border-r border-gray-300 last:border-r-0 cursor-pointer ${
+                            categoriesPage === i + 1
+                              ? 'bg-blue-600 text-white'
+                              : 'text-gray-900 bg-white hover:bg-gray-50'
+                          }`}
+                        >
+                          {i + 1}
+                        </button>
+                      ))}
+                      <button
+                        onClick={() => setCategoriesPage(p => Math.min(categoriesTotalPages, p + 1))}
+                        disabled={categoriesPage === categoriesTotalPages}
+                        className="relative inline-flex items-center rounded-r-md px-2 py-2 text-gray-400 hover:bg-gray-50 focus:z-20 disabled:opacity-50 cursor-pointer"
+                      >
+                        <span className="sr-only">Next</span>
+                        &rarr;
+                      </button>
+                    </nav>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </CardShell>

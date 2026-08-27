@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiDollarSign, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiDollarSign, FiLayers, FiActivity, FiPlus, FiBriefcase, FiLock, FiMail, FiEye, FiEyeOff } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 
@@ -33,6 +33,7 @@ const AllShopOwners = () => {
     businessName: '',
     password: ''
   });
+  const [showPassword, setShowPassword] = useState(false);
 
   const fetchShopOwners = async () => {
     try {
@@ -606,13 +607,20 @@ const AllShopOwners = () => {
                     <FiLock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
                     <input
                       id="shopPass"
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       required
                       placeholder="Min 6 characters"
                       value={newShopOwner.password}
                       onChange={(e) => setNewShopOwner({ ...newShopOwner, password: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-gray-700 transition"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-10 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 text-gray-700 transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none cursor-pointer"
+                    >
+                      {showPassword ? <FiEyeOff className="w-3.5 h-3.5" /> : <FiEye className="w-3.5 h-3.5" />}
+                    </button>
                   </div>
                 </div>
 

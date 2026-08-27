@@ -30,6 +30,14 @@ const AllVendors = () => {
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
   const navigate = useNavigate();
 
+  // Custom error toast helper to bypass global toast.error silencing
+  const showError = (msg, options = {}) => {
+    toast(msg, {
+      icon: options.icon || '❌',
+      ...options
+    });
+  };
+
   // Load vendors from backend
   useEffect(() => {
     loadVendors();
@@ -205,7 +213,7 @@ const AllVendors = () => {
   const handleApprove = async (vendorId) => {
     const targetVendor = vendors.find(v => (v.id || v._id) === vendorId);
     if (targetVendor && targetVendor.policeVerification?.status !== 'approved') {
-      toast.error('Police Verification must be approved first! Please approve Police Verification on the Police Verification page before approving vendor.', {
+      showError('Police Verification must be approved first! Please approve Police Verification on the Police Verification page before approving vendor.', {
         duration: 5000,
         style: {
           background: '#FEF08A',
@@ -225,13 +233,13 @@ const AllVendors = () => {
         ));
         toast.success('Vendor approved successfully!');
       } else {
-        toast.error(response.message || 'Failed to approve vendor');
+        showError(response.message || 'Failed to approve vendor');
       }
     } catch (error) {
       console.error('Error approving vendor:', error);
       const msg = error.response?.data?.message || 'Failed to approve vendor. Please try again.';
       if (error.response?.data?.requiresPoliceVerification) {
-        toast.error(msg, {
+        showError(msg, {
           duration: 5000,
           style: {
             background: '#FEF08A',
@@ -241,7 +249,7 @@ const AllVendors = () => {
           icon: '⚠️'
         });
       } else {
-        toast.error(msg);
+        showError(msg);
       }
     }
   };
@@ -450,6 +458,12 @@ const AllVendors = () => {
   };
 
   const handleUpdateVendor = async () => {
+    // MANDATORY VALIDATION: GSTIN is mandatory if vendor type is set to registered
+    if (editFormData.vendorType === 'registered' && !editFormData.gstin?.trim()) {
+      showError('GST number is mandatory for registered vendors.');
+      return;
+    }
+
     // Determine all required assigned zones
     const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
     const requiredZones = isAll
@@ -892,16 +906,8 @@ const AllVendors = () => {
           <div className="space-y-6">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Business Name</label>
-                <div className="text-gray-900">{selectedVendor.businessName || 'N/A'}</div>
-              </div>
-              <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Owner Name</label>
                 <div className="text-gray-900">{selectedVendor.name}</div>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Email</label>
-                <div className="text-gray-900">{selectedVendor.email || 'N/A'}</div>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Phone</label>

@@ -1143,7 +1143,8 @@ const BookingDetails = () => {
             {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
               <div
                 onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
-                className={`relative overflow-hidden rounded-md shadow-xs border border-border-color p-3 bg-white dark:bg-zinc-900 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
+                className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
+                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
               >
                 <div className="flex items-center gap-2.5 mb-2.5">
                   <div className={`w-8 h-8 rounded-md flex items-center justify-center border shrink-0 ${booking.paymentStatus === 'success'
@@ -1185,13 +1186,14 @@ const BookingDetails = () => {
                           {String(booking.customerConfirmationOTP).split('').map((digit, idx) => (
                             <div
                               key={idx}
-                              className="w-8 h-9 bg-light-bg rounded-[4px] flex items-center justify-center border border-border-color shadow-xs"
+                              className="w-8 h-9 rounded-[4px] flex items-center justify-center border shadow-xs"
+                              style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
                             >
                               <span className="text-base font-bold text-dark-text">{digit}</span>
                             </div>
                           ))}
                         </div>
-                        <p className="text-[8px] text-secondary-text mt-1.5 font-medium bg-light-bg border border-border-color px-2.5 py-0.5 rounded-[4px]">
+                        <p className="text-[8px] text-secondary-text mt-1.5 font-medium border px-2.5 py-0.5 rounded-[4px]" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
                           Share this code with the professional ONLY after your satisfaction
                         </p>
                       </div>
@@ -1199,7 +1201,7 @@ const BookingDetails = () => {
                   </>
                 )}
 
-                <div className="bg-light-bg rounded-md p-2.5 border border-border-color">
+                <div className="rounded-md p-2.5 border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
                   <div className="flex items-center gap-2 text-dark-text">
                     {booking.paymentStatus === 'success' ? (
                       <FiCheckCircle className="w-4 h-4 text-green-500 shrink-0" />

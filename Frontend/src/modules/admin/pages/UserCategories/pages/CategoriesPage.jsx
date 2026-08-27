@@ -32,11 +32,11 @@ const categorySchema = z.object({
   enableWarranty: z.boolean().default(false),
   enableMultiVisit: z.boolean().default(false),
   enablePricingMatrix: z.boolean().default(true),
-  minWalletBalance: z.number().optional().default(0),
-  minCartAmount: z.number().optional().default(0),
-  minCartServiceCharge: z.number().optional().default(0),
-  minCartServiceChargeAdminShare: z.number().optional().default(0),
-  minCartServiceChargeVendorShare: z.number().optional().default(0),
+  minWalletBalance: z.number().nonnegative("Minimum wallet balance cannot be negative").optional().default(0),
+  minCartAmount: z.number().nonnegative("Minimum cart amount cannot be negative").optional().default(0),
+  minCartServiceCharge: z.number().nonnegative("Minimum cart service charge cannot be negative").optional().default(0),
+  minCartServiceChargeAdminShare: z.number().nonnegative("Service charge admin share cannot be negative").optional().default(0),
+  minCartServiceChargeVendorShare: z.number().nonnegative("Service charge vendor share cannot be negative").optional().default(0),
   sacCode: z.string().optional().nullable(),
 });
 
@@ -83,6 +83,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [showReorderModal, setShowReorderModal] = useState(false);
   const [draggedItem, setDraggedItem] = useState(null);
+  const [errors, setErrors] = useState({});
 
   const [interestedModalOpen, setInterestedModalOpen] = useState(false);
   const [interestedUsers, setInterestedUsers] = useState([]);
@@ -259,6 +260,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
 
   const reset = () => {
     setEditingId(null);
+    setErrors({});
     setForm({
       title: "",
       slug: "",
@@ -322,7 +324,11 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
     const homeIconUrlVal = (form.homeIconUrl || '').trim();
     const homeBadgeVal = (form.homeBadge || '').trim();
 
+    // Clear previous errors
+    setErrors({});
+
     if (!titleVal || titleVal.length < 2) {
+      setErrors(p => ({ ...p, title: 'Category title must be at least 2 characters' }));
       toast.error('Category title must be at least 2 characters');
       return;
     }
@@ -358,6 +364,14 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
     });
 
     if (!validationResult.success) {
+      const fieldErrors = {};
+      validationResult.error.errors.forEach(err => {
+        const path = err.path[0];
+        if (path) {
+          fieldErrors[path] = err.message;
+        }
+      });
+      setErrors(fieldErrors);
       const firstError = validationResult.error.errors[0];
       toast.error(firstError.message);
       return;
@@ -1054,13 +1068,16 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                 setForm((p) => ({ ...p, title, slug: slugify(title) }));
               }}
               placeholder="e.g. Electricity, Salon for Women"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 ${errors.title ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
             />
+            {errors.title && (
+              <p className="text-xs text-red-500 mt-1 font-semibold">{errors.title}</p>
+            )}
           </div>
 
           <div>
             <label className="block text-sm font-bold text-gray-700 mb-2">Category Icon / Image</label>
-            <div className="flex items-center gap-4 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+            <div className={`flex items-center gap-4 bg-gray-50 p-3.5 rounded-xl border ${errors.homeIconUrl ? 'border-red-500' : 'border-gray-200'}`}>
               <div className="h-16 w-16 bg-white rounded-lg border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
                 {form.homeIconUrl ? (
                   <DynamicIcon icon={form.homeIconUrl} alt="Preview" className="w-full h-full object-contain p-1" />
@@ -1083,6 +1100,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                         const response = await serviceService.uploadImage(file, folder);
                         if (response.success && response.imageUrl) {
                           setForm((p) => ({ ...p, homeIconUrl: response.imageUrl }));
+                          setErrors(p => ({ ...p, homeIconUrl: undefined }));
                           toast.success("Icon uploaded successfully");
                         } else {
                           toast.error("Upload failed");
@@ -1099,6 +1117,9 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                 <p className="text-[10px] text-gray-400 mt-1">PNG, JPG, SVG up to 2MB</p>
               </div>
             </div>
+            {errors.homeIconUrl && (
+              <p className="text-xs text-red-500 mt-1 font-semibold">{errors.homeIconUrl}</p>
+            )}
           </div>
 
           <div>
@@ -1261,14 +1282,17 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             <input
               type="number"
               min="0"
-              value={form.minWalletBalance ?? 0}
+              value={form.minWalletBalance === 0 ? '' : (form.minWalletBalance ?? '')}
               onChange={(e) => {
-                const v = e.target.value;
+                const v = e.target.value.replace(/^0+/, '');
                 setForm((p) => ({ ...p, minWalletBalance: v === '' ? '' : Number(v) }));
               }}
               placeholder="e.g. 500"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.minWalletBalance ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
             />
+            {errors.minWalletBalance && (
+              <p className="text-xs text-red-500 mt-1 font-semibold">{errors.minWalletBalance}</p>
+            )}
             <p className="text-xs text-gray-500 mt-1">Minimum wallet balance required for vendors to receive bookings in this category.</p>
           </div>
 
@@ -1281,14 +1305,17 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
               <input
                 type="number"
                 min="0"
-                value={form.minCartAmount ?? 0}
+                value={form.minCartAmount === 0 ? '' : (form.minCartAmount ?? '')}
                 onChange={(e) => {
-                  const v = e.target.value;
+                  const v = e.target.value.replace(/^0+/, '');
                   setForm((p) => ({ ...p, minCartAmount: v === '' ? '' : Number(v) }));
                 }}
                 placeholder="e.g. 200"
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.minCartAmount ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
               />
+              {errors.minCartAmount && (
+                <p className="text-xs text-red-500 mt-1 font-semibold">{errors.minCartAmount}</p>
+              )}
               <p className="text-xs text-gray-500 mt-1">0 = no minimum for this category. Carts below this are topped up to this amount at checkout.</p>
             </div>
             <div>
@@ -1296,14 +1323,17 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
               <input
                 type="number"
                 min="0"
-                value={form.minCartServiceCharge ?? 0}
+                value={form.minCartServiceCharge === 0 ? '' : (form.minCartServiceCharge ?? '')}
                 onChange={(e) => {
-                  const v = e.target.value;
+                  const v = e.target.value.replace(/^0+/, '');
                   setForm((p) => ({ ...p, minCartServiceCharge: v === '' ? '' : Number(v) }));
                 }}
                 placeholder="e.g. 40"
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.minCartServiceCharge ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
               />
+              {errors.minCartServiceCharge && (
+                <p className="text-xs text-red-500 mt-1 font-semibold">{errors.minCartServiceCharge}</p>
+              )}
               <p className="text-xs text-gray-500 mt-1">Extra flat fee charged only when the cart is below the minimum above.</p>
             </div>
           </div>
@@ -1318,28 +1348,34 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                 <input
                   type="number"
                   min="0"
-                  value={form.minCartServiceChargeAdminShare ?? 0}
+                  value={form.minCartServiceChargeAdminShare === 0 ? '' : (form.minCartServiceChargeAdminShare ?? '')}
                   onChange={(e) => {
-                    const v = e.target.value;
+                    const v = e.target.value.replace(/^0+/, '');
                     setForm((p) => ({ ...p, minCartServiceChargeAdminShare: v === '' ? '' : Number(v) }));
                   }}
                   placeholder="e.g. 40"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.minCartServiceChargeAdminShare ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
                 />
+                {errors.minCartServiceChargeAdminShare && (
+                  <p className="text-xs text-red-500 mt-1 font-semibold">{errors.minCartServiceChargeAdminShare}</p>
+                )}
               </div>
               <div>
                 <label className="block text-base font-bold text-gray-900 mb-2">Service Charge — Vendor Share (₹)</label>
                 <input
                   type="number"
                   min="0"
-                  value={form.minCartServiceChargeVendorShare ?? 0}
+                  value={form.minCartServiceChargeVendorShare === 0 ? '' : (form.minCartServiceChargeVendorShare ?? '')}
                   onChange={(e) => {
-                    const v = e.target.value;
+                    const v = e.target.value.replace(/^0+/, '');
                     setForm((p) => ({ ...p, minCartServiceChargeVendorShare: v === '' ? '' : Number(v) }));
                   }}
                   placeholder="e.g. 60"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+                  className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.minCartServiceChargeVendorShare ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
                 />
+                {errors.minCartServiceChargeVendorShare && (
+                  <p className="text-xs text-red-500 mt-1 font-semibold">{errors.minCartServiceChargeVendorShare}</p>
+                )}
               </div>
               {Math.abs((Number(form.minCartServiceChargeAdminShare) || 0) + (Number(form.minCartServiceChargeVendorShare) || 0) - Number(form.minCartServiceCharge)) > 0.01 && (
                 <p className="sm:col-span-2 text-xs font-semibold text-red-600">
@@ -1357,8 +1393,11 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
               value={form.sacCode || ""}
               onChange={(e) => setForm((p) => ({ ...p, sacCode: e.target.value }))}
               placeholder="e.g. 998599"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+              className={`w-full px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 font-semibold ${errors.sacCode ? 'border-red-500 focus:ring-red-500' : 'border-gray-300 focus:ring-primary-500'}`}
             />
+            {errors.sacCode && (
+              <p className="text-xs text-red-500 mt-1 font-semibold">{errors.sacCode}</p>
+            )}
             <p className="text-xs text-gray-500 mt-1">SAC Code used for invoicing services in this category (falls back to global setting if blank).</p>
           </div>
 

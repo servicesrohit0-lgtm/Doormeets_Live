@@ -434,6 +434,11 @@ const register = async (req, res) => {
         const referrerVendor = await Vendor.findOne({ referralCode: inputRefCode });
         if (referrerVendor) {
           referredByVendor = referrerVendor._id;
+        } else {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid referral code.'
+          });
         }
       }
     }

@@ -151,7 +151,8 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
               {(() => {
                 const dist = booking.location?.distance || booking.distance;
                 if (!dist || dist === 'N/A') return 'N/A';
-                return String(dist).includes('km') ? dist : `${dist} km`;
+                const parsedDist = parseFloat(dist);
+                return isNaN(parsedDist) ? dist : `${parsedDist.toFixed(1)} km`;
               })()}
             </span>
           </div>

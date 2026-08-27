@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FiUser, FiPhone, FiBriefcase, FiArrowRight, FiChevronDown, FiCheck, FiGift, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../theme';
@@ -11,13 +11,25 @@ import loginIllustration from '../../../assets/images/loginpage.png';
 
 const VendorSignup = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  // Custom error toast helper to bypass global toast.error silencing
+  const showError = (msg) => {
+    toast(msg, { icon: '❌' });
+  };
+
   const [formData, setFormData] = useState(() => {
+    let initial = { name: '', phone: '', professionIds: [], referralCode: '' };
     try {
       const saved = sessionStorage.getItem('vendorSignupDraft');
-      return saved ? JSON.parse(saved) : { name: '', phone: '', professionIds: [], referralCode: '' };
-    } catch {
-      return { name: '', phone: '', professionIds: [], referralCode: '' };
+      if (saved) initial = JSON.parse(saved);
+    } catch (e) {}
+
+    // Prefill phone from location state if present
+    if (location.state?.phone) {
+      initial.phone = location.state.phone;
     }
+    return initial;
   });
   const [professions, setProfessions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -48,7 +60,7 @@ const VendorSignup = () => {
       }
     } catch (err) {
       console.error('Failed to load legal policy settings:', err);
-      toast.error('Could not load content');
+      showError('Could not load content');
     } finally {
       setFetchingLegal(false);
     }
@@ -86,7 +98,7 @@ const VendorSignup = () => {
         setProfessions(response.data?.data || []);
       } catch (err) {
         console.error('Error fetching professions:', err);
-        toast.error('Failed to load professions');
+        showError('Failed to load professions');
       } finally {
         setLoadingProfessions(false);
       }
@@ -118,19 +130,19 @@ const VendorSignup = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !/^[a-zA-Z\s]{2,}$/.test(formData.name.trim())) {
-      toast.error('Full Name should contain only letters (at least 2 characters)');
+      showError('Full Name should contain only letters (at least 2 characters)');
       return;
     }
     if (!formData.phone || !/^[6-9]\d{9}$/.test(formData.phone)) {
-      toast.error('Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9');
+      showError('Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9');
       return;
     }
     if (!formData.professionIds || formData.professionIds.length === 0) {
-      toast.error('Please select at least one profession');
+      showError('Please select at least one profession');
       return;
     }
     if (!agreedToTerms) {
-      toast.error('Please accept the Terms & Conditions and Privacy Policy to continue');
+      showError('Please accept the Terms & Conditions and Privacy Policy to continue');
       return;
     }
 
@@ -155,10 +167,17 @@ const VendorSignup = () => {
           navigate('/vendor/login');
         }
       } else {
-        toast.error(response.message || 'Registration failed');
+        showError(response.message || 'Registration failed');
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Registration failed');
+      if (error.response?.data?.isPhoneConflict) {
+        showError('Phone number already registered. Redirecting to Login...');
+        setTimeout(() => {
+          navigate('/vendor/login', { state: { phone: formData.phone } });
+        }, 1500);
+      } else {
+        showError(error.response?.data?.message || 'Registration failed');
+      }
     } finally {
       setIsLoading(false);
     }

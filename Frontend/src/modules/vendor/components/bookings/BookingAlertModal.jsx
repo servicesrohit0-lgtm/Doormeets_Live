@@ -4,6 +4,40 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
 
+const toAssetUrl = (url) => {
+  if (!url) return '';
+  const clean = url.replace('/api/upload', '/upload');
+  if (clean.startsWith('http')) return clean;
+  const base = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '');
+  return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
+};
+
+const getBookingImage = (booking) => {
+  if (!booking) return null;
+  if (booking.categoryIcon) {
+    return toAssetUrl(booking.categoryIcon);
+  }
+  if (booking.serviceId?.iconUrl) {
+    return toAssetUrl(booking.serviceId.iconUrl);
+  }
+  if (booking.serviceImage) {
+    return toAssetUrl(booking.serviceImage);
+  }
+  if (booking.categoryIconUrl) {
+    return toAssetUrl(booking.categoryIconUrl);
+  }
+  if (booking.bookedItems && booking.bookedItems.length > 0) {
+    const firstItem = booking.bookedItems[0];
+    if (firstItem.icon) return toAssetUrl(firstItem.icon);
+    if (firstItem.image) return toAssetUrl(firstItem.image);
+    if (firstItem.imageUrl) return toAssetUrl(firstItem.imageUrl);
+    if (firstItem.card?.icon) return toAssetUrl(firstItem.card.icon);
+    if (firstItem.card?.image) return toAssetUrl(firstItem.card.image);
+    if (firstItem.card?.imageUrl) return toAssetUrl(firstItem.card.imageUrl);
+  }
+  return null;
+};
+
 const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTimeMins = 1 }) => {
   const [isWaiting, setIsWaiting] = useState(false);
   const [loadingAction, setLoadingAction] = useState(null);
@@ -242,8 +276,16 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           <div className="bg-white rounded-[1.2rem] p-4 border border-gray-100 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
             <div className="flex items-start gap-2.5">
-              <span className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0">
-                <FiClipboard className="w-3.5 h-3.5 text-indigo-500" />
+              <span className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0 overflow-hidden border border-gray-100">
+                {getBookingImage(booking) ? (
+                  <img 
+                    src={getBookingImage(booking)} 
+                    alt="Category" 
+                    className="w-full h-full object-cover" 
+                  />
+                ) : (
+                  <FiClipboard className="w-3.5 h-3.5 text-indigo-500" />
+                )}
               </span>
               <div className="min-w-0 flex-1">
                 {bookedItemsList.length > 1 ? (

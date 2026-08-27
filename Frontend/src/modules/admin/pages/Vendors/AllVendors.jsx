@@ -154,23 +154,17 @@ const AllVendors = () => {
     }
   };
 
-  // Helper to resolve ObjectIds to titles
+  // Helper to resolve ObjectIds to titles.
+  // Only vendor.service (falling back to vendor.categories when service is empty) reflects the
+  // vendor's actual, currently-assigned category — vendor.professions is set once at signup and
+  // never kept in sync with later admin category edits, so merging it back in re-inflated this
+  // to "every category under every profession" instead of what the vendor is actually assigned.
   const resolveServiceNames = (vendor) => {
     if (!vendor) return [];
-    const rawServices = [
-      ...(Array.isArray(vendor.service) ? vendor.service : (vendor.service ? [vendor.service] : [])),
-      ...(Array.isArray(vendor.categories) ? vendor.categories : (vendor.categories ? [vendor.categories] : []))
-    ];
-
-    if (vendor.professions && Array.isArray(vendor.professions)) {
-      vendor.professions.forEach(p => {
-        if (typeof p === 'object' && p !== null && (p.title || p.name)) {
-          rawServices.push(p.title || p.name);
-        } else if (typeof p === 'string') {
-          rawServices.push(p);
-        }
-      });
-    }
+    const hasService = Array.isArray(vendor.service) ? vendor.service.length > 0 : !!vendor.service;
+    const rawServices = hasService
+      ? (Array.isArray(vendor.service) ? vendor.service : [vendor.service])
+      : (Array.isArray(vendor.categories) ? vendor.categories : (vendor.categories ? [vendor.categories] : []));
 
     if (rawServices.length === 0) return [];
 

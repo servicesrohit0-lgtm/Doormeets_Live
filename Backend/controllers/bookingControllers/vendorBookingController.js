@@ -2734,6 +2734,23 @@ const completeSelfJob = async (req, res) => {
     if (skipCustomerOtp || alreadyPaidOnline) {
       const { processBookingCompletion } = require('../../services/commissionService');
       processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+
+      // This branch marks the booking COMPLETED right here — unlike the cash-payment branch
+      // above, there is no later collectSelfCash call to release the vendor's ON_JOB/BUSY state
+      // (see that function's own `Vendor.updateWorkStatus` call). Without this, a vendor whose
+      // job finished through this exact path (paid online, or an admin no-OTP booking) stayed
+      // permanently marked `availability: 'ON_JOB'` / `availabilityStatus: 'BUSY'` even with zero
+      // actually-active bookings — silently excluded from every future zone/category broadcast
+      // (`_buildVendorQuery` in locationService.js hard-requires `availability: 'AVAILABLE'`)
+      // until something else happened to touch their record. For a self-job vendor this is their
+      // own account; for a worker-completed job it's the worker's vendor account that was ever
+      // marked busy in the first place.
+      try {
+        const Vendor = require('../../models/Vendor');
+        await Vendor.updateWorkStatus(isWorkerRole ? booking.vendorId : vendorId);
+      } catch (workStatusErr) {
+        console.error('[completeSelfJob] Failed to refresh vendor work status after online-paid completion:', workStatusErr);
+      }
     }
 
     // ── Notify user ──

@@ -533,9 +533,16 @@ const AllVendors = () => {
 
       const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
-        const assignedZoneNames = zones
-          .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id))
-          .map(z => z.name);
+        // Table row's zone badges (below) only render an entry when it's a populated {_id, name}
+        // object — `typeof z === 'object'` — same as what the server's own populated response
+        // already looks like on initial load. editFormData.zoneIds is just the raw id strings the
+        // zone checkboxes store, so writing those straight into vendor.zoneIds here made every
+        // badge fail that check and vanish until the next full vendor-list refetch repopulated
+        // them from the server. Re-resolve to the full zone objects (already loaded in `zones`)
+        // before writing, so the optimistic update matches the server's shape.
+        const assignedZoneObjects = zones
+          .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id));
+        const assignedZoneNames = assignedZoneObjects.map(z => z.name);
 
         setVendors(prev => prev.map(v =>
           v.id === selectedVendor.id
@@ -548,8 +555,8 @@ const AllVendors = () => {
               currentLevel: editFormData.currentLevel,
               vendorType: editFormData.vendorType,
               gstin: editFormData.gstin,
-              zoneId: editFormData.zoneIds?.[0] || null,
-              zoneIds: editFormData.zoneIds || [],
+              zoneId: assignedZoneObjects[0] || null,
+              zoneIds: assignedZoneObjects,
               zoneLocations: zoneLocationsArray,
               zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
               address: {

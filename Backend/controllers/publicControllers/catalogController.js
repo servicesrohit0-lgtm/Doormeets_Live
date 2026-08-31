@@ -1134,28 +1134,34 @@ const getPublicServices = async (req, res) => {
       isActive: c.isActive !== false
     }));
 
-    // Map pricing back to activeServices - EXACT zone match only, no fallback. If admin hasn't
-    // configured a price for the customer's own resolved zone, the PRICE shown is 0/unset — but
-    // the service itself still shows (it's still an admin-added service in this category; hiding
-    // it entirely just because pricing hasn't been configured yet was a real regression: 28 of 32
-    // Electrician services had zero PricingConfig rows and disappeared from the category page).
-    // Only the number is zone-scoped here, never the visibility of the service.
+    // Map pricing back to activeServices. Price precedence, most specific first: 1. a row for
+    // THIS zone, 2. a Global row (zoneId: null) — the admin panel's own "Global (All Zones
+    // Default Price)" option. Never another zone's row (that's a real cross-zone price leak) —
+    // but Global was wrongly being treated as "another zone's price" too and skipped entirely
+    // (the comment here used to say "EXACT zone match only, no fallback"), so a service priced
+    // ONLY via Global showed as ₹0/unpriced on every category page in every zone even though
+    // admin's Pricing Matrix said otherwise. If admin hasn't configured a price for the
+    // customer's zone OR Global, the PRICE shown is 0/unset — but the service itself still shows
+    // (it's still an admin-added service in this category; hiding it entirely just because
+    // pricing hasn't been configured yet was a real regression: 28 of 32 Electrician services had
+    // zero PricingConfig rows and disappeared from the category page). Only the number is
+    // zone-scoped here, never the visibility of the service.
     activeServices = activeServices.map(svc => {
       let resolvedVariants = [];
       const zoneExactVariantPrices = [];
       if (Array.isArray(svc.variants)) {
         resolvedVariants = svc.variants.map(v => {
-          let variantPricing = null;
-          if (resolvedZoneId) {
-            variantPricing = pricings.find(p =>
-              p.serviceId.toString() === svc._id.toString() &&
-              p.variantId && (p.variantId.toString() === (v._id || v.id || '').toString() || p.variantId.toString() === v.title) &&
-              p.zoneId && p.zoneId.toString() === resolvedZoneId.toString()
-            );
-            if (variantPricing) {
-              const zvp = Number(variantPricing.customerPrice ?? variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? 0);
-              if (zvp > 0) zoneExactVariantPrices.push(zvp);
-            }
+          const isThisVariant = p => p.serviceId.toString() === svc._id.toString() &&
+            p.variantId && (p.variantId.toString() === (v._id || v.id || '').toString() || p.variantId.toString() === v.title);
+          let variantPricing = resolvedZoneId
+            ? pricings.find(p => isThisVariant(p) && p.zoneId && p.zoneId.toString() === resolvedZoneId.toString())
+            : null;
+          if (!variantPricing) {
+            variantPricing = pricings.find(p => isThisVariant(p) && !p.zoneId);
+          }
+          if (variantPricing) {
+            const zvp = Number(variantPricing.customerPrice ?? variantPricing.finalCustomerPrice ?? variantPricing.basePrice ?? 0);
+            if (zvp > 0) zoneExactVariantPrices.push(zvp);
           }
           return {
             ...v,
@@ -1164,9 +1170,12 @@ const getPublicServices = async (req, res) => {
         });
       }
 
-      let basePricing = null;
-      if (resolvedZoneId) {
-        basePricing = pricings.find(p => p.serviceId.toString() === svc._id.toString() && (!p.variantId || p.variantId === null) && p.zoneId && p.zoneId.toString() === resolvedZoneId.toString());
+      const isThisServiceBase = p => p.serviceId.toString() === svc._id.toString() && (!p.variantId || p.variantId === null);
+      let basePricing = resolvedZoneId
+        ? pricings.find(p => isThisServiceBase(p) && p.zoneId && p.zoneId.toString() === resolvedZoneId.toString())
+        : null;
+      if (!basePricing) {
+        basePricing = pricings.find(p => isThisServiceBase(p) && !p.zoneId);
       }
 
       const candidatePrices = [];
@@ -2112,11 +2121,19 @@ const getPublicServiceDynamicDetails = async (req, res) => {
     const PricingConfig = require('../../models/PricingConfig');
     let pricing = null;
 
-    // Exact zone match only — no Global/city/any-zone fallback. If admin hasn't configured a
-    // price for the customer's own resolved zone, this service simply has no price here (handled
-    // below by falling back to the service's own default fields, never another zone's price).
+    // Price precedence, most specific first (same rule the variant-pricing block below already
+    // follows, see its comment): 1. a row for THIS zone, 2. a Global row (zoneId: null) — the
+    // admin panel's own "Global (All Zones Default Price)" option. Never another zone's row
+    // (that's a real cross-zone price leak) — but Global was wrongly being treated as "another
+    // zone's price" too and skipped entirely, so a service priced ONLY via Global (no per-zone
+    // override anywhere) showed as unpriced/"not priced for your zone" for every customer, in
+    // every zone, even though admin's Pricing Matrix said otherwise.
+    const zoneOrGlobalMatch = { $or: [{ variantId: null }, { variantId: { $exists: false } }] };
     if (targetZoneId) {
-      pricing = await PricingConfig.findOne({ serviceId, zoneId: targetZoneId, $or: [{ variantId: null }, { variantId: { $exists: false } }] }).lean();
+      pricing = await PricingConfig.findOne({ serviceId, zoneId: targetZoneId, ...zoneOrGlobalMatch }).lean();
+    }
+    if (!pricing) {
+      pricing = await PricingConfig.findOne({ serviceId, zoneId: null, ...zoneOrGlobalMatch }).lean();
     }
 
     let resolvedService = { ...service };

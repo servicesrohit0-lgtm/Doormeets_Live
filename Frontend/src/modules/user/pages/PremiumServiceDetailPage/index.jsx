@@ -1846,14 +1846,33 @@ const PremiumServiceDetailPage = () => {
               <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Choose Subscription Plan</h2>
             </div>
             <div className="space-y-3">
-              {service.packages.map((pkg, idx) => (
+              {service.packages.map((pkg, idx) => {
+                // Was: onClick={() => setSelectedPackage(pkg)} — that only ever staged the plan
+                // in local state. The only thing that actually added it to the cart was the
+                // separate sticky bottom bar (which only appears once a plan is staged, further
+                // down the screen) — so tapping this card/"Select Plan" button, the obvious CTA
+                // right here, looked like it did nothing. handleSelectPackage already exists and
+                // does the real add-to-cart (it's used by the disabled package_base section below,
+                // SHOW_PACKAGES_SECTION) — wiring it here makes one tap actually add the plan,
+                // exactly like every other add-on/variant tile on this page already does.
+                const addedCount = getAddedPackageCount(pkg.title);
+                const isPkgSelected = selectedPackage?.title === pkg.title;
+                return (
                 <div
                   key={idx}
-                  onClick={() => setSelectedPackage(pkg)}
-                  className={`p-3.5 sm:p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col gap-2.5 shadow-xs ${selectedPackage?.title === pkg.title ? 'border-[#B33A35]' : 'border-border-color hover:border-[#B33A35]/40'
+                  onClick={() => {
+                    if (addedCount > 0) {
+                      toast.success(`${pkg.title} is already in your cart!`);
+                      return;
+                    }
+                    handleSelectPackage(pkg);
+                  }}
+                  className={`p-3.5 sm:p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col gap-2.5 shadow-xs ${addedCount > 0 ? 'border-emerald-500/40' : isPkgSelected ? 'border-[#B33A35]' : 'border-border-color hover:border-[#B33A35]/40'
                     }`}
                   style={
-                    selectedPackage?.title === pkg.title
+                    addedCount > 0
+                      ? { backgroundColor: 'rgba(16,185,129,0.06)' }
+                      : isPkgSelected
                       ? { backgroundColor: 'rgba(179, 58, 53, 0.08)' }
                       : { backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }
                   }
@@ -1909,16 +1928,27 @@ const PremiumServiceDetailPage = () => {
                   <div className="flex justify-end pt-0.5">
                     <button
                       type="button"
-                      className={`text-[11px] font-bold px-4 py-1.5 rounded-xl border transition-all ${selectedPackage?.title === pkg.title
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (addedCount > 0) {
+                          toast.success(`${pkg.title} is already in your cart!`);
+                        } else {
+                          handleSelectPackage(pkg);
+                        }
+                      }}
+                      className={`text-[11px] font-bold px-4 py-1.5 rounded-xl border transition-all ${addedCount > 0
+                        ? 'text-white bg-emerald-600 border-emerald-600'
+                        : isPkgSelected
                         ? 'text-white bg-[#B33A35] border-[#B33A35]'
                         : 'text-[#B33A35] border-[#B33A35] hover:bg-red-50/50'
                         }`}
                     >
-                      {selectedPackage?.title === pkg.title ? 'Selected' : 'Select Plan'}
+                      {addedCount > 0 ? 'Added ✓' : 'Select Plan'}
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

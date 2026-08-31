@@ -513,20 +513,39 @@ const BookingAlertModal = ({ isOpen, booking, bookings, onAccept, onReject, onAs
             </button>
           )}
 
-          <div className="w-full overflow-x-auto snap-x snap-mandatory scrollbar-hide flex gap-4 px-8 items-center h-full">
-            <div className="flex gap-4 m-auto">
-              {alertsArray.map(b => (
-                <BookingAlertCard
-                  key={b.id || b._id}
-                  booking={b}
-                  onAccept={onAccept}
-                  onReject={onReject}
-                  onAssign={onAssign}
-                  maxSearchTimeMins={maxSearchTimeMins}
-                />
-              ))}
+          {/* The horizontal swipe-carousel (overflow-x-auto + snap) only makes sense with more
+              than one simultaneous alert to swipe between. With exactly one — the common case —
+              this container had nothing that actually needed scrolling, but the touch/scroll
+              region was still live, so a normal tap-and-drag on the card could nudge it
+              sideways: the whole popup visibly "scrolling" for no reason. Rendering the single
+              card in a plain centered wrapper removes that scrollable region entirely. */}
+          {alertsArray.length > 1 ? (
+            <div className="w-full overflow-x-auto snap-x snap-mandatory scrollbar-hide flex gap-4 px-8 items-center h-full">
+              <div className="flex gap-4 m-auto">
+                {alertsArray.map(b => (
+                  <BookingAlertCard
+                    key={b.id || b._id}
+                    booking={b}
+                    onAccept={onAccept}
+                    onReject={onReject}
+                    onAssign={onAssign}
+                    maxSearchTimeMins={maxSearchTimeMins}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="w-full flex items-center justify-center h-full px-8">
+              <BookingAlertCard
+                key={alertsArray[0].id || alertsArray[0]._id}
+                booking={alertsArray[0]}
+                onAccept={onAccept}
+                onReject={onReject}
+                onAssign={onAssign}
+                maxSearchTimeMins={maxSearchTimeMins}
+              />
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

@@ -419,7 +419,15 @@ const createOrUpdateBill = async (req, res) => {
 
     // Clean admin-facing totals: what was originally booked vs what got added on site.
     const totalServiceCharge = originalServiceBaseForBill;
-    const totalAddonCharge = parseFloat((vendorServiceBase + totalPartsBase).toFixed(2));
+    // GST-INCLUSIVE — this is the customer-facing "extra services added" figure: it feeds
+    // booking.extraChargesTotal (which the user's booking-details screen shows and adds straight
+    // into what the customer owes) and the "Extra services worth ₹X" push notification below. It
+    // used to be base-only (vendorServiceBase + totalPartsBase, excluding vendorServiceGST/
+    // partsGST), so the amount shown was always short by the GST portion — e.g. an addon whose
+    // real price is ₹118 (₹100 + 18% GST) showed as "₹100 added", then the very same
+    // notification's "Please pay ₹Y" (pendingAddonAmount, always GST-inclusive) said ₹118 —
+    // two different amounts for the one addon, on every single addon notification.
+    const totalAddonCharge = parseFloat((vendorServiceBase + vendorServiceGST + totalPartsBase + partsGST).toFixed(2));
 
     // ═══════════════════════════════════════
     // 6. ALL SERVICES (original + vendor-added)

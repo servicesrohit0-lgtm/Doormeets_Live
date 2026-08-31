@@ -2541,10 +2541,37 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           )}
                                         </div>
 
+                                        {/* Add-on Services — this booking's own extras (added by this vendor via the Addon
+                                            modal, or by admin), same fields the customer's Booking Details screen already
+                                            shows. This whole block was missing here, so the vendor had no way to see that
+                                            an add-on actually landed on the bill — only the Grand Total silently changed. */}
+                                        {booking.extraCharges && booking.extraCharges.length > 0 && (
+                                          <div className="space-y-1.5">
+                                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Add-on Services</p>
+                                            <div className="bg-amber-50 border border-amber-100 rounded-lg p-2 space-y-1.5">
+                                              {booking.extraCharges.map((item, idx) => (
+                                                <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                                                  <span className="flex items-center gap-2 min-w-0 flex-1">
+                                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-700 shrink-0">
+                                                      ×{item.quantity || 1}
+                                                    </span>
+                                                    <span className="font-semibold text-gray-800 truncate">{item.name}</span>
+                                                  </span>
+                                                  <span className="font-bold text-gray-900 shrink-0">+₹{(item.total || item.price || 0).toLocaleString('en-IN')}</span>
+                                                </div>
+                                              ))}
+                                              <div className="flex justify-between items-center pt-1.5 mt-1 border-t border-amber-200 text-xs">
+                                                <span className="font-bold text-amber-700">Added Total</span>
+                                                <span className="font-black text-amber-700">+₹{(booking.extraChargesTotal || 0).toLocaleString('en-IN')}</span>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        )}
+
                                         {/* Billing Breakdown */}
                                         <div className="pt-2 border-t border-dashed border-gray-200 space-y-1.5 text-[11px]">
                                           <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Billing Breakdown</p>
-                                          
+
                                           <div className="flex justify-between text-gray-600">
                                             <span>Service Amount (incl. tax)</span>
                                             <span className="font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
@@ -2556,6 +2583,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                                 <span className="text-amber-500 text-[10px]">⚡</span> Instant Booking Fee
                                               </span>
                                               <span className="font-medium text-gray-600">₹{parseFloat(computedInstantFee).toFixed(2)}</span>
+                                            </div>
+                                          )}
+
+                                          {booking.extraChargesTotal > 0 && (
+                                            <div className="flex justify-between text-gray-600">
+                                              <span className="flex items-center gap-1">
+                                                <span className="text-amber-500 text-[10px]">➕</span> Add-on Services
+                                              </span>
+                                              <span className="font-medium text-gray-600">₹{parseFloat(booking.extraChargesTotal).toFixed(2)}</span>
                                             </div>
                                           )}
 

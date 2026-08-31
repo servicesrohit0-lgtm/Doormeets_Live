@@ -11,6 +11,7 @@ import { walletService } from '../../../../services/walletService';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { motion } from 'framer-motion';
 import { useTheme } from '../../../../context/ThemeContext';
+import { useCart } from '../../../../context/CartContext';
 import {
   FiArrowLeft,
   FiUser,
@@ -44,6 +45,7 @@ const PROFILE_CACHE_KEY = 'user:profile';
 
 const Account = () => {
   const navigate = useNavigate();
+  const { resetCart } = useCart();
   const { themeMode, setThemeMode, isDark } = useTheme();
   const [showAppearanceModal, setShowAppearanceModal] = useState(false);
 
@@ -171,6 +173,12 @@ const Account = () => {
   const handleLogout = async () => {
     try {
       await userAuthService.logout();
+      // CartContext's cartItems are only ever fetched once, on the app's first mount — without
+      // clearing them (and the shared apiCache, which isn't scoped per account either) here, the
+      // NEXT account to log in on this same device/tab kept seeing this account's cart/cached
+      // data until a full page reload happened to re-run everything from scratch.
+      resetCart();
+      apiCache.clear();
       toast.success('Logged out successfully');
       navigate('/user/login');
     } catch (error) {

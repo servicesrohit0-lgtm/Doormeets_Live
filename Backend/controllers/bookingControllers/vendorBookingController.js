@@ -1848,16 +1848,13 @@ const startSelfJob = async (req, res) => {
       syncVisitOnJourneyStart
     } = require('../../services/visitLifecycleService');
 
-    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
-    const skipCustomerOtp = isAdminNoOtpBooking(booking);
-
-    // Generate Visit OTP (not shared with customer for admin-created bookings)
-    const otp = Math.floor(1000 + Math.random() * 9000).toString();
-
-    // Update booking
+    // No OTP here — Start Journey just means the vendor is on the way, nothing to verify yet.
+    // This used to generate and send an OTP at this step too, so the customer got the SAME code
+    // twice (once now, unusable until the vendor actually arrives, and again at Reached) — easy
+    // to mix up which one is current. The real verification OTP is generated once, at
+    // vendorReachedLocation below, the moment it's actually needed.
     booking.status = BOOKING_STATUS.JOURNEY_STARTED;
     booking.journeyStartedAt = new Date();
-    booking.visitOtp = otp;
     if (!isWorkerRole) {
       booking.assignedAt = new Date(); // Implicitly assigned to self now
     }
@@ -1865,7 +1862,7 @@ const startSelfJob = async (req, res) => {
     await booking.save();
 
     if (isMultiVisitBooking(booking)) {
-      await syncVisitOnJourneyStart(booking, otp);
+      await syncVisitOnJourneyStart(booking, null);
     }
 
     if (booking.isConsultation) {
@@ -1894,22 +1891,19 @@ const startSelfJob = async (req, res) => {
       });
     }
 
-    // Notify user
+    // Notify user — no OTP at this step (see comment above).
     const { createNotification } = require('../notificationControllers/notificationController');
     createNotification({
       userId: booking.userId,
       type: 'worker_started',
       title: 'Vendor Started Journey',
-      message: skipCustomerOtp
-        ? 'Vendor is on the way!'
-        : `Vendor is on the way! OTP for verification: ${otp}.`,
+      message: 'Vendor is on the way!',
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'journey_started',
         bookingId: booking._id.toString(),
-        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1922,13 +1916,12 @@ const startSelfJob = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.JOURNEY_STARTED,
-        ...(skipCustomerOtp ? {} : { visitOtp: otp })
+        status: BOOKING_STATUS.JOURNEY_STARTED
       });
       // Socket notification removed - createNotification already handles this
     }
 
-    res.status(200).json({ success: true, message: 'Journey started, OTP sent', data: booking });
+    res.status(200).json({ success: true, message: 'Journey started', data: booking });
   } catch (error) {
     console.error('Start self job error:', error);
     res.status(500).json({ success: false, message: 'Failed to start job' });
@@ -1973,7 +1966,11 @@ const vendorReachedLocation = async (req, res) => {
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
-    // Ensure visitOtp is generated if skipCustomerOtp is false and otp is somehow missing
+    // The verification OTP is generated here, the first time it's actually needed — Start
+    // Journey (above) no longer generates or sends one, so this is the only OTP the customer
+    // ever receives for this visit. `booking.visitOtp` is only ever non-empty here already if
+    // this endpoint gets called twice for the same visit (e.g. a retry) — reuse it rather than
+    // rotating the code the customer may have already been told.
     let otp = booking.visitOtp;
     if (!skipCustomerOtp && !otp) {
       otp = Math.floor(1000 + Math.random() * 9000).toString();

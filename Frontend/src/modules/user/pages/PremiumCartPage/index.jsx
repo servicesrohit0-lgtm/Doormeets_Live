@@ -201,7 +201,7 @@ const PremiumCartPage = () => {
               Your cart is empty
             </p>
             <p className="text-xs sm:text-sm font-medium mb-4 sm:mb-5" style={{ color: 'var(--text-secondary)' }}>
-              Add a service from home, category or brand page.
+              Looks like you haven't added anything yet — let's find something for you.
             </p>
             <button
               type="button"
@@ -530,14 +530,21 @@ const PremiumCartPage = () => {
                   Cart summary
                 </h2>
                 <div className="space-y-2 sm:space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-                      Price ({itemCount} {itemCount === 1 ? 'item' : 'items'})
-                    </span>
-                    <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                      ₹{originalTotal}
-                    </span>
-                  </div>
+                  {/* Only worth its own line when it actually differs from what's shown below —
+                      a discount, or a min-cart charge on top of it. With neither (the common
+                      case: one category, one item, no charge), this was just the exact same
+                      number repeated three times over (here, the per-category row, and Cart
+                      total) instead of adding information. */}
+                  {(savings > 0 || Object.values(categoryMinCartCharge).some((c) => c > 0)) && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
+                        Price ({itemCount} {itemCount === 1 ? 'item' : 'items'})
+                      </span>
+                      <span className="text-xs sm:text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                        ₹{originalTotal}
+                      </span>
+                    </div>
+                  )}
                   {savings > 0 && (
                     <div className="flex items-center justify-between">
                       <span className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>

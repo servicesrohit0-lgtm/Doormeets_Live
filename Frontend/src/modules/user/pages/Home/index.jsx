@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, lazy, Suspense, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { themeColors } from '../../../../theme';
@@ -44,6 +44,7 @@ import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { userAuthService } from '../../../../services/authService';
 import { addressHelper } from '../../../../utils/addressHelper';
+import PullToRefresh from '../../components/common/PullToRefresh';
 
 
 
@@ -496,9 +497,10 @@ const Home = () => {
     }
   }, [upcomingCategories.length, currentStackIndex]);
 
-  // Fetch categories and home content on mount (and when city changes)
-  useEffect(() => {
-    const fetchData = async () => {
+  // Fetch categories and home content on mount (and when city changes). Pulled out of the
+  // effect below so the pull-to-refresh handler can call the exact same fetch on demand instead
+  // of duplicating this logic — see handleRefresh.
+  const fetchData = async () => {
       try {
         const zoneId = localStorage.getItem('user_zone_id');
         const cityId = currentCity?._id || currentCity?.id || localStorage.getItem('selectedCityId');
@@ -574,37 +576,38 @@ const Home = () => {
       } catch (error) {
         setLoading(false);
       }
-    };
+  };
 
-    const fetchBanners = async () => {
-      try {
-        const response = await userBannerService.getActiveBanners();
-        if (response.success) {
-          setOfferBanners(response.data);
-        }
-      } catch (error) {
-        console.error('Error fetching banners:', error);
+  const fetchBanners = async () => {
+    try {
+      const response = await userBannerService.getActiveBanners();
+      if (response.success) {
+        setOfferBanners(response.data);
       }
-    };
+    } catch (error) {
+      console.error('Error fetching banners:', error);
+    }
+  };
 
-    const fetchPromos = async () => {
-      try {
-        const response = await promoService.getActivePromos();
-        if (response.success && Array.isArray(response.data)) {
-          setActivePromos(response.data);
-        }
-      } catch (error) {
-        console.error('Error fetching active promos:', error);
+  const fetchPromos = async () => {
+    try {
+      const response = await promoService.getActivePromos();
+      if (response.success && Array.isArray(response.data)) {
+        setActivePromos(response.data);
       }
-    };
+    } catch (error) {
+      console.error('Error fetching active promos:', error);
+    }
+  };
 
+  useEffect(() => {
     fetchData();
     fetchBanners();
     fetchPromos();
   }, [currentCity?._id || currentCity?.id]);
-  // Fetch user bookings for "Order Again" section (highly optimized)
-  useEffect(() => {
-    const fetchPastOrders = async () => {
+  // Fetch user bookings for "Order Again" section (highly optimized). Also pulled out of the
+  // effect so handleRefresh can re-run it directly.
+  const fetchPastOrders = async () => {
       try {
         const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
         if (!token) return;
@@ -622,10 +625,27 @@ const Home = () => {
       } finally {
         setPastServicesLoading(false);
       }
-    };
+  };
 
+  useEffect(() => {
     fetchPastOrders();
   }, []);
+
+  // Pull-to-refresh — re-runs every fetch this screen makes on mount (categories, home content,
+  // brands, banners, promos, past orders, pending painting quotes, active booking). apiCache.clear()
+  // first so fetchData doesn't just re-serve what's already cached (see the `hasCached` check
+  // inside it) — a manual refresh should always hit the network, not silently no-op.
+  const handleRefresh = useCallback(async () => {
+    apiCache.clear();
+    await Promise.all([
+      fetchData(),
+      fetchBanners(),
+      fetchPromos(),
+      fetchPastOrders(),
+      fetchPendingQuotes(),
+      fetchActiveBooking()
+    ]);
+  }, [currentCity?._id, currentCity?.id]);
 
   // Open category modal from navigation state (e.g. from Cart 'Add Services')
   useEffect(() => {
@@ -1016,6 +1036,7 @@ const Home = () => {
         </motion.div>
 
         <main className="pt-[66px] md:pt-[80px] space-y-4 md:space-y-10 max-w-[1600px] mx-auto w-full px-0 md:px-12">
+          <PullToRefresh onRefresh={handleRefresh} disabled={!isLocationSupported}>
           {!isLocationSupported ? (
             <div className="flex flex-col items-center justify-center pt-20 pb-10 px-6 text-center min-h-[60vh]">
               <div className="w-24 h-24 bg-red-50 rounded-full flex items-center justify-center mb-6">
@@ -1536,6 +1557,7 @@ const Home = () => {
               })}
             </>
           )}
+          </PullToRefresh>
         </main>
       </motion.div>
 

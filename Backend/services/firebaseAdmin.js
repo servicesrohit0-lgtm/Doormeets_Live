@@ -119,51 +119,36 @@ async function sendPushNotification(tokens, payload) {
       });
     }
 
+    // DATA-ONLY message — deliberately no top-level `notification` block (and no
+    // android.notification / apns.alert / webpush.notification either, see below). This app has
+    // no native Android/iOS client (no android/ or ios/ folder in the repo) — every token is a
+    // browser (desktop or mobile) running firebase-messaging-sw.js, whose onBackgroundMessage
+    // handler already builds and shows a fully-styled notification itself (sound, vibration,
+    // actions, per-type text — see public/firebase-messaging-sw.js). When an FCM payload also
+    // carries a `notification` payload, the browser's own FCM SDK auto-displays it directly from
+    // the raw push event, *in addition to* onBackgroundMessage firing and calling
+    // showNotification() again — that's two separate system-tray notifications for one event
+    // (this was the cause of "2 push notifications" being reported, e.g. on vendor Reached).
+    // Keeping the message data-only means the service worker is the only thing that ever calls
+    // showNotification(), so exactly one notification shows.
     const message = {
       data: stringData,
       tokens: uniqueTokens,
-      // Add top-level notification for default native mobile tray render (HTTP v1 format uses "image")
-      notification: {
-        title: payload.title || 'App Notification',
-        body: payload.body || 'New Update',
-        image: payload.imageUrl || undefined
-      },
-      // Android specific configuration for high priority
+      // Android/iOS priority still needs to be set outside `notification` for timely delivery.
       android: {
-        priority: 'high',
-        notification: {
-          title: payload.title || 'App Notification',
-          body: payload.body || 'New Update',
-          sound: 'default',
-          clickAction: 'FLUTTER_NOTIFICATION_CLICK',
-          icon: 'stock_ticker_update',
-          color: '#f44336',
-          imageUrl: payload.imageUrl || undefined
-        }
+        priority: 'high'
       },
-      // iOS/APNs specific configuration
       apns: {
         headers: {
           'apns-priority': '10',
-          'apns-push-type': 'alert'
+          'apns-push-type': 'background'
         },
         payload: {
           aps: {
-            alert: {
-              title: payload.title || 'App Notification',
-              body: payload.body || 'New Update'
-            },
-            sound: 'default',
-            badge: 1,
-            'content-available': 1,
-            'mutable-content': 1
+            'content-available': 1
           }
-        },
-        fcmOptions: {
-          imageUrl: payload.imageUrl || undefined
         }
       },
-      // Web push configuration
       webpush: {
         headers: {
           Urgency: 'high',
@@ -190,23 +175,9 @@ async function sendPushNotification(tokens, payload) {
       message.data.url = payload.actionUrl;
     }
 
-    // Force top-level notification.image parameter to be set cleanly
-    if (!message.notification) {
-      message.notification = {};
-    }
-    message.notification.title = payload.title || 'App Notification';
-    message.notification.body = payload.body || 'New Update';
-    message.notification.image = payload.imageUrl || undefined;
-
-    // Explicitly add webpush notification structure if title/body/image are present
-    // Browsers natively require webpush.notification or service worker image options to show rich image payloads
-    message.webpush.notification = {
-      title: payload.title || 'App Notification',
-      body: payload.body || 'New Update',
-      icon: payload.icon || '/vite.svg',
-      badge: '/vite.svg',
-      image: payload.imageUrl || undefined
-    };
+    // Deliberately NOT setting message.notification / message.webpush.notification here — see
+    // the comment on `message` above. All display data (title/body/image/icon/link) is already
+    // in `message.data`, which is what firebase-messaging-sw.js's onBackgroundMessage reads.
 
     // Log intent
     console.log(`[FCM] Sending standard notification to ${uniqueTokens.length} tokens:`, payload.title);

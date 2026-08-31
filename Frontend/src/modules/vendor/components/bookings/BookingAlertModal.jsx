@@ -203,18 +203,28 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     // the card (and its Accept/Decline buttons) could render wider than the screen with no
     // visible way to scroll to them. Sizing directly off the viewport, minus that container's
     // own horizontal padding, is what actually keeps it on-screen.
-    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2rem] overflow-y-auto max-h-[85vh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
+    //
+    // max-h was `85vh` — on mobile, `vh` is measured against the FULL viewport including the
+    // browser's address/nav bar chrome, not the actually-visible area, so this cap could compute
+    // taller than what's really on screen: the buttons rendered just past the visible edge, and
+    // the card's own overflow-y-auto made the whole thing feel like an unwanted scrolling popup
+    // just to reach Accept/Decline. `dvh` (dynamic viewport height) tracks the real visible
+    // viewport instead, and a slightly lower cap plus tighter internal spacing (see below) means
+    // the whole card fits without needing to scroll on a normal phone screen; overflow-y-auto
+    // stays only as a last-resort safety net for a pathological case (e.g. a booking that bundles
+    // many services at once).
+    <div className="bg-white w-[calc(100vw-4rem)] sm:w-[320px] flex-none rounded-[2rem] overflow-y-auto max-h-[80dvh] shadow-[0_20px_40px_-10px_rgba(0,0,0,0.5)] relative scrollbar-hide snap-center">
       {/* Header Section — deliberately has no close/dismiss control. This alert must stay up
           until the vendor explicitly accepts/declines/assigns, or the countdown runs out. */}
-      <div className={`relative pt-5 pb-8 px-5 flex items-center gap-3 transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-700 to-purple-800' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-700 to-indigo-800' : 'bg-gradient-to-br from-slate-800 to-slate-900')}`}>
+      <div className={`relative pt-4 pb-6 px-5 flex items-center gap-3 transition-colors duration-500 ${isWaiting ? 'bg-gradient-to-br from-indigo-700 to-purple-800' : (booking.assignedByAdmin ? 'bg-gradient-to-br from-blue-700 to-indigo-800' : 'bg-gradient-to-br from-slate-800 to-slate-900')}`}>
         <div className="absolute inset-0 opacity-10 pointer-events-none overflow-hidden">
           <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }} transition={{ duration: 4, repeat: Infinity }} className="absolute -top-10 -right-10 w-32 h-32 bg-white rounded-full" />
         </div>
-        <div className="w-11 h-11 bg-emerald-500 rounded-full flex items-center justify-center shadow-md relative z-10 shrink-0">
-          {isWaiting ? <FiClock className="w-5 h-5 text-white animate-pulse" /> : <FiBell className="w-5 h-5 text-white animate-bounce" />}
+        <div className="w-10 h-10 bg-emerald-500 rounded-full flex items-center justify-center shadow-md relative z-10 shrink-0">
+          {isWaiting ? <FiClock className="w-4.5 h-4.5 text-white animate-pulse" /> : <FiBell className="w-4.5 h-4.5 text-white animate-bounce" />}
         </div>
         <div className="relative z-10">
-          <h2 className="text-white text-xl font-black tracking-tight leading-none">
+          <h2 className="text-white text-lg font-black tracking-tight leading-none">
             {isWaiting ? 'User Is Waiting' : (booking.assignedByAdmin ? 'Admin Assigned!' : 'New Order!')}
           </h2>
           <p className="text-[11px] font-semibold text-white/60 mt-1">
@@ -224,9 +234,9 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
       </div>
 
       {/* Body Section */}
-      <div className="px-5 py-4">
-        <div className="flex flex-col items-center -mt-10 mb-4 relative z-20">
-          <div className="relative w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-xl p-1">
+      <div className="px-5 py-3">
+        <div className="flex flex-col items-center -mt-8 mb-3 relative z-20">
+          <div className="relative w-16 h-16 bg-white rounded-full flex items-center justify-center shadow-xl p-1">
             <svg className="absolute inset-0 w-full h-full -rotate-90 transform" viewBox="0 0 60 60">
               <circle cx="30" cy="30" r={radius} fill="none" stroke="#F3F4F6" strokeWidth="4" />
               <motion.circle
@@ -237,16 +247,16 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
               />
             </svg>
             <div className="text-center">
-              <span className={`text-lg font-black block leading-none ${isWaiting ? 'text-indigo-600' : (timeLeft <= 20 ? 'text-red-500' : 'text-emerald-600')}`}>
+              <span className={`text-sm font-black block leading-none ${isWaiting ? 'text-indigo-600' : (timeLeft <= 20 ? 'text-red-500' : 'text-emerald-600')}`}>
                 {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}
               </span>
             </div>
           </div>
-          <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest mt-1.5">Time Left</span>
+          <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest mt-1">Time Left</span>
         </div>
 
         {isWaiting && (
-          <div className="mb-4 bg-indigo-50 border border-indigo-100 p-3 rounded-2xl animate-pulse">
+          <div className="mb-3 bg-indigo-50 border border-indigo-100 p-2.5 rounded-2xl animate-pulse">
             <p className="text-[10px] font-black text-indigo-700 uppercase tracking-widest text-center">
               Customer asked you to wait 5 mins while they review other quotes
             </p>
@@ -254,14 +264,14 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         )}
 
         {booking.assignedByAdmin && (
-          <div className="mb-4 bg-blue-50 border border-blue-100 p-3 rounded-2xl">
+          <div className="mb-3 bg-blue-50 border border-blue-100 p-2.5 rounded-2xl">
             <p className="text-[10px] font-black text-blue-700 uppercase tracking-widest text-center">
               🛡️ Assigned by Admin (1 min to respond)
             </p>
           </div>
         )}
 
-        <div className="mb-4 space-y-2.5">
+        <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 bg-slate-900 px-2.5 py-1.5 rounded-xl min-w-0">
               <span className="w-4 h-4 rounded-full bg-white/15 flex items-center justify-center shrink-0">
@@ -274,7 +284,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
             </div>
           </div>
 
-          <div className="bg-white rounded-[1.2rem] p-4 border border-gray-100 shadow-sm relative overflow-hidden">
+          <div className="bg-white rounded-[1.2rem] p-3.5 border border-gray-100 shadow-sm relative overflow-hidden">
             <div className="absolute top-0 left-0 w-1 h-full bg-indigo-500" />
             <div className="flex items-start gap-2.5">
               <span className="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center shrink-0 overflow-hidden border border-gray-100">
@@ -330,7 +340,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-100">
+            <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-gray-100">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-7 h-7 rounded-full bg-gray-50 flex items-center justify-center shrink-0">
                   <FiUser className="w-3.5 h-3.5 text-gray-400" />
@@ -352,7 +362,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
             </div>
 
             {(booking.deductionAmount > 0 || booking.requiredCredits > 0) && (
-              <div className="flex items-center gap-2 mt-3 bg-red-50 p-2.5 rounded-xl border border-red-100">
+              <div className="flex items-center gap-2 mt-2.5 bg-red-50 p-2.5 rounded-xl border border-red-100">
                 <FaRupeeSign className="w-3.5 h-3.5 text-red-500 shrink-0" />
                 <span className="text-[10px] font-bold text-red-500 flex-1">Deduction on Acceptance</span>
                 <span className="text-[12px] font-black text-red-600">{booking.requiredCredits || booking.deductionAmount} Credits</span>
@@ -386,7 +396,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         )}
 
         {!isProduct && (
-          <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 mb-3 text-xs space-y-2.5">
+          <div className="bg-gray-50 rounded-2xl p-3.5 border border-gray-100 mb-2.5 text-xs space-y-2">
             <div className="flex items-start gap-2 min-w-0">
               <FiMapPin className="text-gray-400 w-4 h-4 shrink-0 mt-0.5" />
               <div className="min-w-0">
@@ -394,7 +404,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                 <p className="font-bold text-gray-800 leading-snug">{booking.location?.address || 'Address N/A'}</p>
               </div>
             </div>
-            <div className="flex items-start justify-between gap-2 pt-2 border-t border-gray-200/60">
+            <div className="flex items-start justify-between gap-2 pt-1.5 border-t border-gray-200/60">
               <div className="flex items-start gap-2 min-w-0">
                 <FiClock className="text-gray-400 w-4 h-4 shrink-0 mt-0.5" />
                 <div className="min-w-0">
@@ -411,21 +421,16 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           </div>
         )}
 
-        <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-100 rounded-2xl p-3 mb-4">
-          <span className="w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
-            <FiShield className="w-3.5 h-3.5 text-emerald-600" />
-          </span>
-          <div>
-            <p className="text-[11px] font-black text-emerald-800 leading-none">Safe. Verified. Trusted.</p>
-            <p className="text-[10px] font-medium text-emerald-600 mt-1 leading-snug">Your safety and satisfaction are our top priority.</p>
-          </div>
+        <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 mb-3">
+          <FiShield className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <p className="text-[10px] font-black text-emerald-800 leading-none">Safe. Verified. Trusted.</p>
         </div>
 
         <div className="flex gap-2">
           <button
             disabled={!!loadingAction}
             onClick={() => setShowRejectConfirm(true)}
-            className="flex-1 py-3.5 rounded-xl bg-white hover:bg-red-50 border-2 border-red-200 text-red-500 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
+            className="flex-1 py-3 rounded-xl bg-white hover:bg-red-50 border-2 border-red-200 text-red-500 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1.5"
           >
             {loadingAction === 'reject' ? '...' : (<><FiX className="w-3.5 h-3.5" /> Decline</>)}
           </button>
@@ -434,7 +439,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
             <button
               disabled={!!loadingAction}
               onClick={() => handleAction(onAssign, 'assign')}
-              className="flex-1 py-3.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1"
+              className="flex-1 py-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-600 font-bold text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-1"
             >
               {loadingAction === 'assign' ? '...' : (
                 <>
@@ -448,7 +453,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           <button
             disabled={!!loadingAction}
             onClick={() => handleAction(onAccept, 'accept')}
-            className={`py-3.5 rounded-xl text-white font-black text-[10px] uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${isProduct ? 'flex-[2] bg-purple-600 shadow-purple-200' : 'flex-1 bg-slate-900 shadow-slate-300'}`}
+            className={`py-3 rounded-xl text-white font-black text-[10px] uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${isProduct ? 'flex-[2] bg-purple-600 shadow-purple-200' : 'flex-1 bg-slate-900 shadow-slate-300'}`}
           >
             {loadingAction === 'accept' ? 'Processing...' : (
               <>

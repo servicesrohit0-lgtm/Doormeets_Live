@@ -1574,6 +1574,19 @@ const getBookingById = async (req, res) => {
     const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
     await attachVisitContextToBooking(bookingData);
 
+    // Other still-active bookings from the SAME multi-category checkout (see
+    // bookingGroupController.js — one booking per category, sharing bookingGroupId). Lets the
+    // booking-details screen offer "Cancel just this / Cancel all N bookings" instead of
+    // cancelling this one with no idea the others exist.
+    if (bookingData.bookingGroupId) {
+      bookingData.groupSiblings = await Booking.find({
+        bookingGroupId: bookingData.bookingGroupId,
+        userId,
+        _id: { $ne: bookingData._id },
+        status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.COMPLETED] }
+      }).select('_id bookingNumber serviceCategory status').lean();
+    }
+
     res.status(200).json({
       success: true,
       data: bookingData
@@ -1603,7 +1616,12 @@ const cancelBooking = async (req, res) => {
 
     const userId = req.user.id;
     const { id } = req.params;
-    const { cancellationReason } = req.body;
+    // cancelGroup: this booking came from a multi-category checkout (bookingGroupId shared with
+    // sibling bookings, one per category — see bookingGroupController.js) and the customer chose
+    // "Cancel all" rather than just this one category. Never sent by invokeCancelSibling below
+    // (it deliberately omits it) so this can't recurse into every sibling cancelling every other
+    // sibling in turn.
+    const { cancellationReason, cancelGroup } = req.body;
 
     const booking = await Booking.findOne({ _id: id, userId });
 
@@ -1924,10 +1942,38 @@ const cancelBooking = async (req, res) => {
       }
     }
 
+    // Cancel every other still-active booking in this group too, if asked. Each sibling goes
+    // through this exact same function (refund, promo/voucher release, socket + push
+    // notifications, vendor stats/availability reset) — nothing about a sibling's own
+    // cancellation is reimplemented here, so it's exactly as correct as cancelling it directly
+    // would have been. Sequential, not parallel, so one sibling's wallet refund can't race
+    // another's read of the same user's balance.
+    let groupCancelResults = [];
+    if (cancelGroup && booking.bookingGroupId) {
+      const siblings = await Booking.find({
+        bookingGroupId: booking.bookingGroupId,
+        userId,
+        _id: { $ne: booking._id },
+        status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.COMPLETED] }
+      }).select('_id bookingNumber serviceCategory').lean();
+
+      for (const sibling of siblings) {
+        const { statusCode, payload } = await invokeCancelSibling(req, sibling._id.toString(), cancellationReason);
+        groupCancelResults.push({
+          bookingId: sibling._id.toString(),
+          bookingNumber: sibling.bookingNumber,
+          serviceCategory: sibling.serviceCategory,
+          success: statusCode < 400 && !!payload?.success,
+          message: payload?.message
+        });
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: refundMessage || 'Booking cancelled successfully',
-      data: booking
+      data: booking,
+      groupCancelResults
     });
   } catch (error) {
     console.error('Cancel booking error:', error);
@@ -1937,6 +1983,36 @@ const cancelBooking = async (req, res) => {
     });
   }
 };
+
+/**
+ * Runs cancelBooking again against a sibling booking in the same group, via an in-memory
+ * response — same "run the real controller" pattern bookingGroupController.js uses for
+ * booking creation. `cancelGroup` is deliberately left out of the sub-request body so a
+ * sibling's own cancellation can never try to cancel the group again in turn.
+ */
+const invokeCancelSibling = (req, siblingBookingId, cancellationReason) => new Promise((resolve, reject) => {
+  const subReq = Object.create(req);
+  subReq.params = { id: siblingBookingId };
+  subReq.body = { cancellationReason };
+
+  let statusCode = 200;
+  let settled = false;
+  const subRes = {
+    status(code) { statusCode = code; return this; },
+    json(payload) {
+      if (settled) return this;
+      settled = true;
+      resolve({ statusCode, payload });
+      return this;
+    }
+  };
+
+  try {
+    cancelBooking(subReq, subRes);
+  } catch (err) {
+    if (!settled) { settled = true; reject(err); }
+  }
+});
 
 /**
  * Reschedule booking

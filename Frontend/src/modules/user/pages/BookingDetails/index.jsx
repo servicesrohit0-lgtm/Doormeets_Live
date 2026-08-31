@@ -69,6 +69,11 @@ const BookingDetails = () => {
     message: '',
     onConfirm: () => { }
   });
+  // Shown instead of confirmDialog when this booking is part of a multi-category checkout
+  // (booking.groupSiblings — see getBookingById) and still has other active siblings, so the
+  // customer explicitly picks "just this one" or "all of them" instead of a single Cancel button
+  // silently cancelling only whichever category they happened to be viewing.
+  const [showGroupCancelChoice, setShowGroupCancelChoice] = useState(false);
 
   const [supportInfo, setSupportInfo] = useState({
     email: 'support@doormeets.com',
@@ -419,36 +424,64 @@ const BookingDetails = () => {
 
   // ... (keep handle methods same) ...
 
-  const handleCancelBooking = async () => {
-    // Check if journey has started to determine if a fee applies
+  // Shared by both the single-booking and "cancel all" paths below — only what's cancelled
+  // (this booking alone, or this booking + every active sibling) differs.
+  const runCancelBooking = async (cancelGroup) => {
+    try {
+      const response = await bookingService.cancel(booking._id || booking.id, 'Cancelled by user', { cancelGroup });
+      if (response.success) {
+        const groupResults = response.data?.groupCancelResults || response.groupCancelResults || [];
+        const failedSiblings = groupResults.filter((g) => !g.success);
+        if (cancelGroup && groupResults.length > 0 && failedSiblings.length === 0) {
+          toast.success(`All ${groupResults.length + 1} bookings cancelled successfully`);
+        } else if (cancelGroup && failedSiblings.length > 0) {
+          toast.success('This booking was cancelled, but some others in the order could not be — please check them individually.');
+        } else {
+          toast.success('Booking cancelled successfully');
+        }
+        apiCache.invalidate(`user:booking:${id}`);
+        loadBooking();
+      } else {
+        toast.error(response.message || 'Failed to cancel booking');
+      }
+    } catch (error) {
+      toast.error('Failed to cancel booking. Please try again.');
+    }
+  };
+
+  // journeyStarted/cancellationFee are read fresh inside openCancelConfirm (not hoisted out of
+  // handleCancelBooking) so both the "just this one" and "all of them" confirmations below use
+  // the exact same fee-warning logic that existed before the group-choice step was added.
+  const openCancelConfirm = (cancelGroup) => {
     const journeyStarted = ['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase());
     const cancellationFee = booking.visitingCharges || 49;
+    const siblingCount = booking.groupSiblings?.length || 0;
 
+    const scopeText = cancelGroup ? `all ${siblingCount + 1} bookings in this order` : 'this booking';
     const modalTitle = journeyStarted ? 'Cancellation Fee Applies' : 'Cancel Booking';
     const modalMessage = journeyStarted
       ? `The service agent has already started their journey. Cancelling now will incur a fee of ₹${cancellationFee}, which will be deducted from your wallet or refund amount. Do you want to proceed?`
-      : 'Are you sure you want to cancel this booking? You will receive a full refund if applicable. This action cannot be undone.';
+      : `Are you sure you want to cancel ${scopeText}? You will receive a full refund if applicable. This action cannot be undone.`;
 
     setConfirmDialog({
       isOpen: true,
       title: modalTitle,
       message: modalMessage,
       type: 'danger',
-      onConfirm: async () => {
-        try {
-          const response = await bookingService.cancel(booking._id || booking.id, 'Cancelled by user');
-          if (response.success) {
-            toast.success('Booking cancelled successfully');
-            apiCache.invalidate(`user:booking:${id}`);
-            loadBooking();
-          } else {
-            toast.error(response.message || 'Failed to cancel booking');
-          }
-        } catch (error) {
-          toast.error('Failed to cancel booking. Please try again.');
-        }
-      }
+      onConfirm: () => runCancelBooking(cancelGroup)
     });
+  };
+
+  const handleCancelBooking = () => {
+    // This booking is part of a multi-category checkout with other still-active bookings —
+    // ask which scope the customer means instead of silently cancelling only whichever one
+    // they happened to be viewing (the reported bug: Electrician + Carpenter booked together,
+    // cancelling from one's own detail page left the other one active with no indication).
+    if (booking.groupSiblings?.length > 0) {
+      setShowGroupCancelChoice(true);
+      return;
+    }
+    openCancelConfirm(false);
   };
 
   const handleOnlinePayment = async () => {
@@ -1901,6 +1934,42 @@ const BookingDetails = () => {
           message={confirmDialog.message}
           type={confirmDialog.type}
         />
+
+        {/* Group Cancel Choice — this order also has other still-active bookings (same
+            bookingGroupId, one per category — see getBookingById's groupSiblings). */}
+        {showGroupCancelChoice && (
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm px-4 pb-4 sm:pb-0">
+            <div className="w-full sm:max-w-sm bg-white rounded-2xl shadow-2xl p-5">
+              <h3 className="text-base font-bold text-gray-900">This order has more than one booking</h3>
+              <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                You booked <span className="font-semibold text-gray-700">{booking.serviceCategory || 'this service'}</span> together with{' '}
+                <span className="font-semibold text-gray-700">
+                  {(booking.groupSiblings || []).map((s) => s.serviceCategory).filter(Boolean).join(', ') || 'other categories'}
+                </span>. What would you like to cancel?
+              </p>
+              <div className="mt-4 space-y-2">
+                <button
+                  onClick={() => { setShowGroupCancelChoice(false); openCancelConfirm(true); }}
+                  className="w-full py-3 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm transition-colors"
+                >
+                  Cancel all {(booking.groupSiblings?.length || 0) + 1} bookings
+                </button>
+                <button
+                  onClick={() => { setShowGroupCancelChoice(false); openCancelConfirm(false); }}
+                  className="w-full py-3 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-sm transition-colors"
+                >
+                  Only cancel {booking.serviceCategory || 'this booking'}
+                </button>
+                <button
+                  onClick={() => setShowGroupCancelChoice(false)}
+                  className="w-full py-2.5 text-gray-400 font-semibold text-xs"
+                >
+                  Keep both
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div >
     </div >
   );

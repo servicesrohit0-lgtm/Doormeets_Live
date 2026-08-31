@@ -112,9 +112,10 @@ export const bookingService = {
     return response.data;
   },
 
-  // Cancel booking
-  cancel: async (id, cancellationReason) => {
-    const response = await api.post(`/users/bookings/${id}/cancel`, { cancellationReason });
+  // Cancel booking. cancelGroup: true also cancels every other still-active booking from the
+  // same multi-category checkout (bookingGroupId) — see the booking-details cancel dialog.
+  cancel: async (id, cancellationReason, { cancelGroup = false } = {}) => {
+    const response = await api.post(`/users/bookings/${id}/cancel`, { cancellationReason, cancelGroup });
     return response.data;
   },
 

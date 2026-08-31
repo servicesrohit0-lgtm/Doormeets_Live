@@ -183,6 +183,17 @@ const BookingAlerts = () => {
     } catch (error) {
       console.error('Accept error:', error);
       toast.error(error.response?.data?.message || 'Failed to accept booking');
+      // Server is the source of truth: if it says this booking is already taken/no longer
+      // available, remove it from the list here too — otherwise the card stays sitting in the
+      // list (looking accept-able) even though every retry will keep failing the same way.
+      if (error.response?.data?.code === 'BOOKING_ALREADY_TAKEN' || error.response?.status === 409) {
+        setAlerts(prev => prev.filter(a => (a._id || a.id) !== bookingId));
+        const pendingJobs = JSON.parse(localStorage.getItem('vendorPendingJobs') || '[]');
+        const updatedPending = pendingJobs.filter(job => (job.id || job._id) !== bookingId);
+        localStorage.setItem('vendorPendingJobs', JSON.stringify(updatedPending));
+        window.dispatchEvent(new Event('vendorStatsUpdated'));
+        window.dispatchEvent(new Event('vendorJobsUpdated'));
+      }
     } finally {
       setLoadingAction({ id: null, type: null });
     }

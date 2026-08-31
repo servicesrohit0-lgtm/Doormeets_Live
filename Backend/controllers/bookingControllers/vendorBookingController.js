@@ -473,6 +473,7 @@ const acceptBooking = async (req, res) => {
     if (booking.vendorId && booking.vendorId.toString() !== vendorId.toString()) {
       return res.status(409).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Sorry, this job has already been accepted by another vendor.'
       });
     }
@@ -482,6 +483,7 @@ const acceptBooking = async (req, res) => {
     if (!allowedStatuses.includes(booking.status)) {
       return res.status(400).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Booking is no longer available.'
       });
     }
@@ -560,6 +562,7 @@ const acceptBooking = async (req, res) => {
     if (!claimResult) {
       return res.status(409).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Sorry, this job has already been accepted by another vendor.'
       });
     }

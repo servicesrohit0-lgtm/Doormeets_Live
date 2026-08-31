@@ -250,9 +250,9 @@ const PremiumCartPage = () => {
                       {(() => {
                         // Groups this category's cart items by their parent service (the part of
                         // the title before " - "), each with a per-item variantTitle (the part
-                        // after) — `groupedByService` was referenced below but never actually
-                        // computed anywhere in this file, so opening the cart with even one item
-                        // threw "groupedByService is not defined" on every render.
+                        // after) — a previous refactor here referenced `groupedByService` without
+                        // ever computing it, and a botched merge on top of that left the JSX with
+                        // mismatched brackets. This rebuilds both cleanly.
                         const groupedByService = Object.values(
                           items.reduce((acc, item) => {
                             const title = item.card?.title || item.title || '';

@@ -203,8 +203,21 @@ const BookingDetails = () => {
         navigate('/user/my-bookings', { replace: true });
       }
     } catch (error) {
-      // Failed to load booking details
-      // toast.error('Failed to load booking details');
+      // A 404 here throws (axios rejects on any non-2xx) rather than resolving with
+      // success:false, so it never reached the sibling branch above — this used to do nothing at
+      // all, leaving `booking` stuck at null and silently falling through to the generic
+      // "Booking not found" screen further down, with no toast and no redirect (unlike a
+      // success:false response, which gets both). Bringing this in line with that branch, AND
+      // dropping the cached bookings list too: clicking a card from My Bookings straight into a
+      // 404 here means that list was showing a booking that no longer resolves (e.g. removed
+      // server-side after the list was cached) — without this, going back to My Bookings kept
+      // showing the exact same dead entry to click again.
+      if (!silent && error?.response?.status === 404) {
+        apiCache.invalidateListKeys('user:bookings:');
+        apiCache.invalidate(`user:booking:${id}`);
+        toast.error('This booking could not be found.');
+        navigate('/user/my-bookings', { replace: true });
+      }
     } finally {
       if (!silent) setLoading(false);
     }

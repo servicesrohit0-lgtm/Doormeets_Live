@@ -144,7 +144,19 @@ const cartItemSchema = new mongoose.Schema({
   workflow: {
     type: mongoose.Schema.Types.Mixed,
     default: null
-  }
+  },
+  // IMAGE_CONSULTANT (serviceType 'image_base') staging — the catalog picks and customer's own
+  // uploaded photos, carried through to Booking.selectedConsultantProducts/customerUploadedImages
+  // by userBookingController.createBooking when this line is checked out. See ConsultantProduct.js.
+  selectedConsultantProducts: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+    name: { type: String, default: '' },
+    price: { type: Number, default: 0 },
+    image: { type: String, default: '' }
+  }],
+  customerUploadedImages: [{
+    type: String
+  }]
 }, { _id: true });
 
 const cartSchema = new mongoose.Schema({

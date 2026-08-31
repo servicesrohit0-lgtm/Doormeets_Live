@@ -5,6 +5,7 @@ const Service = require('../../models/Service');
 const HomeContent = require('../../models/HomeContent');
 const ServiceBrandPricing = require('../../models/ServiceBrandPricing');
 const VendorServiceMapping = require('../../models/VendorServiceMapping');
+const ConsultantProduct = require('../../models/ConsultantProduct');
 const { calculateDistance } = require('../../services/locationService');
 
 /**
@@ -2380,7 +2381,29 @@ const resolveZoneByCoordinates = async (req, res) => {
   }
 };
 
+// IMAGE_CONSULTANT catalog browse — the customer-facing PDP-style listing for an
+// image-consultant category (see admin consultantProductController.js for the CRUD side).
+const getPublicConsultantProducts = async (req, res) => {
+  try {
+    const { categoryId } = req.query;
+    if (!categoryId) {
+      return res.status(400).json({ success: false, message: 'categoryId is required' });
+    }
+    const products = await ConsultantProduct.find({
+      categoryId,
+      isActive: true,
+      isDeleted: false
+    }).sort({ displayOrder: 1, name: 1 });
+
+    res.status(200).json({ success: true, data: products });
+  } catch (error) {
+    console.error('Error fetching public consultant products:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch products', error: error.message });
+  }
+};
+
 module.exports = {
+  getPublicConsultantProducts,
   getPublicCategories,
   getPublicSubCategories,
   getPublicBrands,

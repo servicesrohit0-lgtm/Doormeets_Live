@@ -7,6 +7,7 @@ import { toast } from 'react-hot-toast';
 import Navbar from '../../components/premium/Navbar';
 import BottomCheckoutBar from '../../components/premium/BottomCheckoutBar';
 import { buildCartItemData, toAssetUrl } from '../../components/premium/cartUtils';
+import ConsultantProductPicker from '../../components/premium/ConsultantProductPicker';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
@@ -173,6 +174,11 @@ const PremiumServiceDetailPage = () => {
   const [calculatedPrice, setCalculatedPrice] = useState(0);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [activeCategoryModal, setActiveCategoryModal] = useState(null);
+  // IMAGE_CONSULTANT (serviceType 'image_base') staging — see ConsultantProductPicker.jsx.
+  // Carried into cartData in handleAdd, then through Checkout to Booking.selectedConsultantProducts
+  // / customerUploadedImages.
+  const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
+  const [consultantUploadedImages, setConsultantUploadedImages] = useState([]);
 
   const handleIncreaseSubItem = async (subItem) => {
     // Only add the individual item to cart directly
@@ -994,6 +1000,18 @@ const PremiumServiceDetailPage = () => {
     }
     cartData.dynamicFields = dynamicFieldsPayload;
 
+    if (service?.serviceType === 'image_base') {
+      cartData.selectedConsultantProducts = consultantSelectedProducts;
+      cartData.customerUploadedImages = consultantUploadedImages;
+      if (consultantSelectedProducts.length > 0) {
+        dynamicFieldsPayload.push({
+          name: 'Selected Products',
+          label: 'Selected Products',
+          value: consultantSelectedProducts.map(p => p.name).join(', ')
+        });
+      }
+    }
+
     // Replace an EARLIER, DIFFERENT selection for this same service (e.g. a package picked
     // earlier, now switching to Customized Items) — never touch items belonging to another
     // service, and never clear a matching selection that the backend's own by-title merge (see
@@ -1564,6 +1582,17 @@ const PremiumServiceDetailPage = () => {
             </div>
           )}
         </div>
+
+        {/* IMAGE_CONSULTANT — product picker + own-photo upload (mobile) */}
+        {service?.serviceType === 'image_base' && (
+          <ConsultantProductPicker
+            categoryId={category?._id || service?.categoryId}
+            selectedProducts={consultantSelectedProducts}
+            onChangeSelectedProducts={setConsultantSelectedProducts}
+            uploadedImages={consultantUploadedImages}
+            onChangeUploadedImages={setConsultantUploadedImages}
+          />
+        )}
 
         {/* Service Groups Grid (e.g. Haircut, Massage, Shave etc.) */}
         {service?.serviceType === 'package_base' && service?.serviceGroups?.length > 0 && (
@@ -2303,18 +2332,24 @@ const PremiumServiceDetailPage = () => {
           check cartItems.length first, so once the real cart already held anything from an
           earlier visit, this bar got stuck on that OLD total/"View Cart" forever and the button
           to actually commit a new selection disappeared entirely. */}
-      {(cartItems.length > 0 || finalPrice > 0) && (
+      {/* image_base is intentionally priced at ₹0 (see calculatedPrice above — this is a free
+          consultation booking, not a purchase), so it needs its own bar-visibility condition:
+          finalPrice > 0 never becomes true for it, and it has no cartItems until this Add button
+          is actually pressed once. */}
+      {(cartItems.length > 0 || finalPrice > 0 || service?.serviceType === 'image_base') && (
         <div className="lg:hidden">
-          {finalPrice > 0 ? (
+          {finalPrice > 0 || service?.serviceType === 'image_base' ? (
             <BottomCheckoutBar
               total={finalPrice}
               originalTotal={service.originalPrice}
-              buttonText={service.serviceType === 'image_base' ? 'Add Selected' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
+              buttonText={service.serviceType === 'image_base' ? 'Book Consultation' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
               onClick={handleAdd}
               note={
                 service.serviceType === 'minute_base'
                   ? `${selectedDuration} Mins`
-                  : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
+                  : service.serviceType === 'image_base'
+                    ? (consultantSelectedProducts.length > 0 ? `${consultantSelectedProducts.length} selected` : 'Free consultation booking')
+                    : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
               }
             />
           ) : (
@@ -2502,6 +2537,19 @@ const PremiumServiceDetailPage = () => {
             </div>
           </div>
         </div>
+
+        {/* IMAGE_CONSULTANT — product picker + own-photo upload (desktop) */}
+        {service?.serviceType === 'image_base' && (
+          <div className="py-6 border-y mb-8" style={{ borderColor: 'var(--border)' }}>
+            <ConsultantProductPicker
+              categoryId={category?._id || service?.categoryId}
+              selectedProducts={consultantSelectedProducts}
+              onChangeSelectedProducts={setConsultantSelectedProducts}
+              uploadedImages={consultantUploadedImages}
+              onChangeUploadedImages={setConsultantUploadedImages}
+            />
+          </div>
+        )}
 
         {/* Service Categories Section */}
         {service?.serviceType === 'package_base' && service?.serviceGroups?.length > 0 && (

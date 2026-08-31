@@ -205,7 +205,7 @@ const getAllTransactions = async (req, res) => {
 
     const transactions = await Transaction.find(query)
       .populate('userId', 'name email phone')
-      .populate('vendorId', 'name email phone')
+      .populate('vendorId', 'name email phone businessName')
       .populate('workerId', 'name email phone')
       .populate({
         path: 'bookingId',
@@ -388,6 +388,27 @@ const getTransactionStats = async (req, res) => {
       console.error('Error calculating dynamic tax stats:', taxErr);
     }
 
+    // Lead-acceptance-fee revenue (Transaction.type 'booking_acceptance' — see acceptBooking in
+    // vendorBookingController.js) is deliberately kept out of the standard revenue/refund
+    // aggregate above (its type isn't in matchQuery's $in list), since it isn't a
+    // customer-facing payment at all — it's the credits a vendor spends to accept a lead. Summed
+    // separately here so admin can see it as its own line rather than buried inside/absent from
+    // Total Revenue.
+    let totalDeductions = 0;
+    let deductionCount = 0;
+    try {
+      const deductionMatch = { status: 'completed', type: 'booking_acceptance' };
+      Object.assign(deductionMatch, bookingFilter);
+      const deductionStats = await Transaction.aggregate([
+        { $match: deductionMatch },
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
+      ]);
+      totalDeductions = deductionStats[0]?.total || 0;
+      deductionCount = deductionStats[0]?.count || 0;
+    } catch (deductionErr) {
+      console.error('Error calculating deduction stats:', deductionErr);
+    }
+
     res.status(200).json({
       success: true,
       data: {
@@ -396,7 +417,9 @@ const getTransactionStats = async (req, res) => {
         netRevenue,
         totalGST,
         totalCGST,
-        totalSGST
+        totalSGST,
+        totalDeductions,
+        deductionCount
       }
     });
 

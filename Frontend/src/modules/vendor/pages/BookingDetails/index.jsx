@@ -2558,6 +2558,45 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           )}
                                         </div>
 
+                                        {/* IMAGE_CONSULTANT — what the customer picked from the consultant product catalog
+                                            and any photos of their own space they uploaded, both purely informational
+                                            reference for this visit (see Booking.js's selectedConsultantProducts/
+                                            customerUploadedImages, staged by ConsultantProductPicker.jsx on the user side). */}
+                                        {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
+                                          (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
+                                          <div className="space-y-1.5">
+                                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Customer's Reference</p>
+                                            <div className="bg-purple-50 border border-purple-100 rounded-lg p-2 space-y-2">
+                                              {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
+                                                <div className="space-y-1">
+                                                  {booking.selectedConsultantProducts.map((p, idx) => (
+                                                    <div key={idx} className="flex items-center gap-2 text-xs">
+                                                      {p.image ? (
+                                                        <img src={p.image} alt="" className="w-7 h-7 rounded object-cover border border-purple-200 shrink-0" />
+                                                      ) : null}
+                                                      <span className="font-semibold text-gray-800 truncate flex-1">{p.name}</span>
+                                                      {p.price > 0 && <span className="text-gray-500 shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              )}
+                                              {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
+                                                <div className="grid grid-cols-4 gap-1.5">
+                                                  {booking.customerUploadedImages.map((url, idx) => (
+                                                    <img
+                                                      key={idx}
+                                                      src={url}
+                                                      alt="Customer upload"
+                                                      className="w-full aspect-square object-cover rounded-lg border border-purple-200 cursor-pointer hover:opacity-90"
+                                                      onClick={() => window.open(url, '_blank')}
+                                                    />
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        )}
+
                                         {/* Add-on Services — this booking's own extras (added by this vendor via the Addon
                                             modal, or by admin), same fields the customer's Booking Details screen already
                                             shows. This whole block was missing here, so the vendor had no way to see that

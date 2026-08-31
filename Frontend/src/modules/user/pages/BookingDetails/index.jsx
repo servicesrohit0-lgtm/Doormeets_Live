@@ -1424,6 +1424,42 @@ const BookingDetails = () => {
                       </div>
                     )}
 
+                    {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
+                        uploaded, shown back so it's clear what the vendor will see (see
+                        ConsultantProductPicker.jsx where these are staged before checkout). */}
+                    {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
+                      (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
+                      <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                        <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Your Selections</p>
+                        {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
+                          <div className="space-y-1.5">
+                            {booking.selectedConsultantProducts.map((p, idx) => (
+                              <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
+                                {p.image ? (
+                                  <img src={p.image} alt="" className="w-8 h-8 rounded-lg object-cover border border-border-color shrink-0" />
+                                ) : null}
+                                <span className="text-sm font-semibold text-dark-text truncate flex-1">{p.name}</span>
+                                {p.price > 0 && <span className="text-sm font-bold text-dark-text shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
+                          <div className="grid grid-cols-4 gap-2">
+                            {booking.customerUploadedImages.map((url, idx) => (
+                              <img
+                                key={idx}
+                                src={url}
+                                alt="Your upload"
+                                className="w-full aspect-square object-cover rounded-lg border border-border-color cursor-pointer hover:opacity-90"
+                                onClick={() => window.open(url, '_blank')}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* 4. Detailed Pricing & Billing Info (Always show in dropdown) */}
                     <div className="pt-4 border-t border-dashed border-border-color space-y-2 text-xs">
                       <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Billing Breakdown</p>

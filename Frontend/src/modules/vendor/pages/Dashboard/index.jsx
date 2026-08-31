@@ -299,11 +299,24 @@ const Dashboard = memo(() => {
       let currentVendorData = {};
       try { currentVendorData = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { /* corrupted data */ }
       if (currentVendorData.id || currentVendorData._id) {
+        const resolvedIsOnline = apiStats.isOnline ?? currentVendorData.isOnline;
         localStorage.setItem(storageKey, JSON.stringify({
           ...currentVendorData,
           isSubscriptionActive: apiStats.isSubscriptionActive ?? true,
-          isOnline: apiStats.isOnline ?? currentVendorData.isOnline
+          isOnline: resolvedIsOnline
         }));
+        // The dashboard API auto-corrects isOnline server-side on every load (see
+        // ensureVendorOnlineIfAllowed — brings a vendor back online here the moment no
+        // offline/leave window is active), and localStorage above is updated to match. But
+        // Header.jsx's own toggle only ever reads localStorage once on its own mount and
+        // otherwise only reacts to this 'vendorStatusChanged' event — so without firing it here,
+        // a vendor whose PREVIOUS session ended offline (stale isOnline:false cached at login)
+        // saw the toggle stuck showing Offline even though this page's own banner (driven by
+        // this component's local isOnline state, correctly set two lines above) already said
+        // "You're online" and the vendor was, in fact, online server-side.
+        if (currentVendorData.isOnline !== resolvedIsOnline) {
+          window.dispatchEvent(new CustomEvent('vendorStatusChanged', { detail: { isOnline: resolvedIsOnline } }));
+        }
       }
     } catch (e) {
       console.warn('Failed to sync vendorData in localStorage:', e);

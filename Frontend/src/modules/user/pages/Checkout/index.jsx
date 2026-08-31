@@ -684,6 +684,10 @@ const Checkout = () => {
         scheduledTime: bookingType === 'instant' ? "ASAP" : (getTimeSlots().find(slot => slot.value === finalTime)?.display || finalTime),
         timeSlot: finalTimeSlot,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
         amount: amountToPay,
 
         // Pass Full Breakdown to Backend
@@ -1144,6 +1148,10 @@ const Checkout = () => {
         brandName: firstItem.sectionTitle || firstItem.brand || '',
         brandIcon: firstItem.sectionIcon || null,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
 
         bookedItems: bookedItemsData,
         dynamicFields: dynamicFieldsPayload

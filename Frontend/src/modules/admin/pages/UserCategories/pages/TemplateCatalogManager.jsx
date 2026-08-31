@@ -10,6 +10,7 @@ import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
 import PricingMatrixPage from "./PricingMatrixPage";
+import ConsultantProductsPage from "./ConsultantProductsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -150,6 +151,10 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     tabItems.push({ id: "layout", label: "Page Layout", icon: FiLayout });
   }
 
+  if (template.code === "IMAGE_CONSULTANT") {
+    tabItems.push({ id: "products", label: "Products", icon: FiCamera });
+  }
+
   // Map template keys to SVG icon components
   const templateIcons = {
     MINUTE_BASED: { Icon: FiClock, color: "text-blue-600", bg: "bg-blue-50 border-blue-100" },
@@ -257,6 +262,9 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             filterTemplateId={template._id}
             filterTemplateCode={template.code}
           />
+        )}
+        {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
+          <ConsultantProductsPage filterTemplateId={template._id} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

@@ -76,7 +76,10 @@ const addToCart = async (req, res) => {
       workflow,
       // See Cart.js — recorded so a later add for the SAME service can tell this line apart from
       // a whole-package selection without re-matching titles against the service's current data.
-      isGroupSubItem
+      isGroupSubItem,
+      // IMAGE_CONSULTANT (serviceType 'image_base') only — see Cart.js for the schema.
+      selectedConsultantProducts,
+      customerUploadedImages
     } = req.body;
 
     console.log(`[AddToCart] Request details - Title: ${title}, Section: ${sectionTitle}`);
@@ -169,6 +172,13 @@ const addToCart = async (req, res) => {
         if (Array.isArray(selectedVariants)) {
           cart.items[existingItemIndex].selectedVariants = selectedVariants;
         }
+        // Same resubmit-carries-the-whole-selection logic as selectedVariants above.
+        if (Array.isArray(selectedConsultantProducts)) {
+          cart.items[existingItemIndex].selectedConsultantProducts = selectedConsultantProducts;
+        }
+        if (Array.isArray(customerUploadedImages)) {
+          cart.items[existingItemIndex].customerUploadedImages = customerUploadedImages;
+        }
       } else {
         // Add new item
         const newItem = {
@@ -194,7 +204,9 @@ const addToCart = async (req, res) => {
           selectedVariants: Array.isArray(selectedVariants) ? selectedVariants : [],
           serviceType: serviceType || 'package_base',
           workflow: workflow || null,
-          isGroupSubItem: isGroupSubItem === true
+          isGroupSubItem: isGroupSubItem === true,
+          selectedConsultantProducts: Array.isArray(selectedConsultantProducts) ? selectedConsultantProducts : [],
+          customerUploadedImages: Array.isArray(customerUploadedImages) ? customerUploadedImages : []
         };
 
         // Only add serviceId and categoryId if they are provided

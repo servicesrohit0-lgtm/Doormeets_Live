@@ -62,7 +62,12 @@ const createBooking = async (req, res) => {
       // Internal-only flag set by bookingGroupController for every category booking after the
       // first in a multi-category checkout — see its own comment for why. Never sent by the
       // client directly (the checkout payload has no such field).
-      skipInstantMarkup
+      skipInstantMarkup,
+      // IMAGE_CONSULTANT bookings only: catalog products the customer picked and photos they
+      // uploaded of their own space/item, both informational for the vendor — see
+      // Booking.js's selectedConsultantProducts/customerUploadedImages for the schema.
+      selectedConsultantProducts: reqSelectedConsultantProducts,
+      customerUploadedImages: reqCustomerUploadedImages
     } = req.body;
 
     let visitingCharges = reqVisitingCharges !== undefined ? reqVisitingCharges : (reqVisitationFee || 0);
@@ -89,7 +94,7 @@ const createBooking = async (req, res) => {
 
     // 1. Parallel Fetching: Service and User
     const [service, user] = await Promise.all([
-      Service.findById(serviceId).select('title basePrice discountPrice description images iconUrl categoryId category categoryIds type isConsultation codAdvanceAmount codEnabled packages subCategoryId').lean(),
+      Service.findById(serviceId).select('title basePrice discountPrice description images iconUrl categoryId category categoryIds type serviceType isConsultation codAdvanceAmount codEnabled packages subCategoryId').lean(),
       User.findById(userId).select('name phone wallet plans loyaltyPoints')
     ]);
 
@@ -917,6 +922,24 @@ const createBooking = async (req, res) => {
       }
     }
 
+    // Sanitize the IMAGE_CONSULTANT extras — only ever attach them to a real consultation
+    // booking, and never trust the client for anything beyond a plain array of strings/ids.
+    const isImageConsultantBooking = (isConsultation || service.isConsultation || false) && service.serviceType === 'image_base';
+    const sanitizedSelectedConsultantProducts = isImageConsultantBooking && Array.isArray(reqSelectedConsultantProducts)
+      ? reqSelectedConsultantProducts
+          .filter(p => p && p.productId)
+          .slice(0, 50)
+          .map(p => ({
+            productId: p.productId,
+            name: typeof p.name === 'string' ? p.name.slice(0, 200) : '',
+            price: Number(p.price) || 0,
+            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : ''
+          }))
+      : [];
+    const sanitizedCustomerUploadedImages = isImageConsultantBooking && Array.isArray(reqCustomerUploadedImages)
+      ? reqCustomerUploadedImages.filter(url => typeof url === 'string' && url).slice(0, 20)
+      : [];
+
     const booking = await Booking.create({
       shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
@@ -938,6 +961,8 @@ const createBooking = async (req, res) => {
       brandIcon: reqBrandIcon || brandIcon,
       bookingType: bookingType || 'scheduled',
       isConsultation: isConsultation || service.isConsultation || false,
+      selectedConsultantProducts: sanitizedSelectedConsultantProducts,
+      customerUploadedImages: sanitizedCustomerUploadedImages,
       instantMarkupCharged,
       minCartApplied,
       minCartServiceCharge,

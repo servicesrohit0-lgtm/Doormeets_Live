@@ -44,6 +44,25 @@ if (messaging) {
     const notification = payload.notification || {};
     const notificationType = data.type || 'default';
 
+    // A 'new_booking'/'job_assigned' alert already shown in the OS tray (requireInteraction:
+    // true, so it sits there until the vendor acts) has no way to be taken back once the booking
+    // it was for gets cancelled by the customer, taken by another vendor, or times out — a live
+    // socket 'removeVendorBooking' event only ever reaches the app's own in-memory state, it
+    // can't reach into the notification shade. This is the other half: a real (silent, no new
+    // bubble shown) push carrying the SAME tag (bookingId) as the original alert, whose only job
+    // is to find and close it. See userBookingController.js/vendorBookingController.js/
+    // bookingScheduler.js's own dismissal points for where this gets sent from.
+    if (notificationType === 'booking_removed') {
+      const removeTag = data.bookingId;
+      if (!removeTag) return;
+      // onBackgroundMessage's own return value is what FCM awaits (there is no `event` object
+      // here to call waitUntil on, unlike a raw 'push' listener) — same pattern the normal
+      // showNotification path below already relies on.
+      return self.registration.getNotifications({ tag: removeTag }).then((matches) => {
+        matches.forEach((n) => n.close());
+      }).catch((err) => console.error('[SW] Failed to close stale booking notification:', err));
+    }
+
     // Determine notification style based on type
     // Prioritize data properties for data-only notifications
     let notificationTitle = data.title || notification.title;

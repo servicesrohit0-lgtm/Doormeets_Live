@@ -11,6 +11,7 @@ const { validationResult } = require('express-validator');
 const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { sendNotificationToUser, sendNotificationToVendor, sendNotificationToWorker } = require('../../services/firebaseAdmin');
+const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
 
 /**
  * Create a new booking
@@ -1327,7 +1328,7 @@ const createBooking = async (req, res) => {
             io.to(vendorRoom).emit('new_booking_request', {
               bookingId: booking._id,
               serviceName: service.title,
-              customerName: user.name,
+              customerName: sanitizeCustomerNameForVendor(user.name),
               scheduledDate: scheduledDate,
               scheduledTime: scheduledTime,
               price: finalAmount,
@@ -1357,13 +1358,13 @@ const createBooking = async (req, res) => {
               vendorId: vendor._id,
               type: 'booking_request',
               title: 'New Booking Request',
-              message: `New service request for ${service.title} from ${user.name}`,
+              message: `New service request for ${service.title} from ${sanitizeCustomerNameForVendor(user.name)}`,
               relatedId: booking._id,
               relatedType: 'booking',
               data: {
                 bookingId: booking._id,
                 serviceName: service.title,
-                customerName: user.name,
+                customerName: sanitizeCustomerNameForVendor(user.name),
                 scheduledDate: scheduledDate,
                 scheduledTime: scheduledTime,
                 location: address,
@@ -1860,6 +1861,7 @@ const cancelBooking = async (req, res) => {
 
         // Remove from ALL notified vendors who haven't been assigned
         if (booking.notifiedVendors && booking.notifiedVendors.length > 0) {
+          const { dismissVendorBookingAlert } = require('../../services/firebaseAdmin');
           booking.notifiedVendors.forEach(vId => {
             io.to(`vendor_${vId}`).emit('booking_cancelled', {
               bookingId: booking._id.toString(),
@@ -1869,6 +1871,10 @@ const cancelBooking = async (req, res) => {
             io.to(`vendor_${vId}`).emit('removeVendorBooking', {
               id: booking._id.toString()
             });
+            // Closes the "New Booking Request" push already sitting in the OS tray of any
+            // notified vendor whose app isn't open right now — the socket events above only
+            // ever reach one whose app is.
+            dismissVendorBookingAlert(vId, booking._id).catch(() => {});
           });
         }
 

@@ -750,13 +750,14 @@ const assignVendor = async (req, res) => {
       const io = req.app.get('io');
       if (io) {
         const User = require('../../models/User');
+        const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
         const user = await User.findById(booking.userId).select('name phone').lean();
 
         // Emit new booking request popup to vendor
         io.to(`vendor_${vendor._id.toString()}`).emit('new_booking_request', {
           bookingId: booking._id,
           serviceName: booking.serviceName,
-          customerName: user?.name || 'Customer',
+          customerName: sanitizeCustomerNameForVendor(user?.name),
           // Deliberately not sending the customer's phone here — this is the pre-accept alert
           // popup; see BookingAlertModal.jsx's own comment for why it must stay hidden until the
           // vendor actually accepts the job (getBookingById's phoneRevealedStatuses).

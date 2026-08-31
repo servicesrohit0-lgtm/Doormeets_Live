@@ -614,6 +614,31 @@ async function sendBroadcastToAllWorkers(payload) {
   }
 }
 
+/**
+ * Closes an already-shown "New Booking Request" (or similar) OS push notification for a vendor
+ * whose bookingId this now no longer applies to — the customer cancelled it, another vendor
+ * accepted it first, or the wave timed out. A live 'booking_taken'/'removeVendorBooking' socket
+ * event already handles this instantly for a vendor with the app open, but it can't reach a
+ * notification already sitting in the OS tray from a moment the app was backgrounded/closed —
+ * only another push can do that. See firebase-messaging-sw.js's 'booking_removed' handler, which
+ * closes any notification sharing this same tag (bookingId) instead of showing a new one.
+ */
+async function dismissVendorBookingAlert(vendorId, bookingId) {
+  if (!vendorId || !bookingId) return;
+  try {
+    await sendNotificationToVendor(vendorId, {
+      title: 'Booking Update',
+      body: 'This booking is no longer available.',
+      data: {
+        type: 'booking_removed',
+        bookingId: String(bookingId)
+      }
+    });
+  } catch (error) {
+    console.error(`[FCM] Failed to dismiss stale booking alert for vendor ${vendorId}:`, error);
+  }
+}
+
 module.exports = {
   isFirebaseReady,
   getFirebaseInitError,
@@ -624,5 +649,6 @@ module.exports = {
   sendNotificationToAdmin,
   sendBroadcastToAllUsers,
   sendBroadcastToAllVendors,
-  sendBroadcastToAllWorkers
+  sendBroadcastToAllWorkers,
+  dismissVendorBookingAlert
 };

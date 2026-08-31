@@ -569,7 +569,7 @@ const MyBookings = () => {
                                 <p className="text-[10px] text-slate-400">Partner assigned</p>
                               </div>
                             </div>
-                          ) : (
+                          ) : isLive ? (
                             <div className="flex items-center gap-2">
                               <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center border border-slate-200 dark:border-slate-700">
                                 <FiLoader className="w-4 h-4 text-slate-400 animate-spin" />
@@ -577,6 +577,15 @@ const MyBookings = () => {
                               <div className="text-left">
                                 <p className="text-xs font-semibold text-slate-500">Finding partner...</p>
                               </div>
+                            </div>
+                          ) : (
+                            // No partner ever got assigned AND the booking is no longer live
+                            // (cancelled/completed/rejected) — this used to unconditionally fall
+                            // back to the same spinning "Finding partner..." regardless of status,
+                            // so a cancelled-before-assignment booking looked like search was
+                            // still actively running on a dead booking.
+                            <div className="text-left">
+                              <p className="text-xs font-semibold text-slate-400">No partner was assigned</p>
                             </div>
                           )}
                           <div className="text-right">

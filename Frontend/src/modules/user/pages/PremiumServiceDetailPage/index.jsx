@@ -936,7 +936,14 @@ const PremiumServiceDetailPage = () => {
         }
       });
     };
-    if (service?.serviceType === 'package_base') {
+    // subscription_base uses this exact same selectedPackage state/UI (see the plan cards below,
+    // ~line 1836) but this stamping block used to only run for package_base — so a subscription
+    // booking's cart item never carried which plan was picked (card.title stayed the bare service
+    // title). visitLifecycleService.resolveVisitCountFromBooking matches the booked item's title
+    // against Service.packages[].title to find the plan's visitsCredits/vendorPayout; with no plan
+    // in the title that match always failed, silently defaulting every subscription booking to a
+    // single visit regardless of how many visits/credits the customer actually paid for.
+    if (service?.serviceType === 'package_base' || service?.serviceType === 'subscription_base') {
       if (selectedPackage && !isCustomizing) {
         cartData.card.title = `${service.title} - ${selectedPackage.title}`;
         // The backend's existingItemIndex match (userCartController.addToCart) compares against

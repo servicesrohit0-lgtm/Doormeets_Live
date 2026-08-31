@@ -2333,11 +2333,16 @@ const completeSelfJob = async (req, res) => {
             const bookedTitle = bookedItem.card?.title;
             const qty = Number(bookedItem.quantity) || 1;
             if (bookedTitle) {
-              const matchingPackage = serviceDoc.packages.find(pkg => 
-                pkg.title === bookedTitle || 
-                bookedTitle.includes(pkg.title) || 
-                pkg.title.includes(bookedTitle)
-              );
+              // Exact match first, across every package, before ever falling back to loose
+              // substring containment — a single OR'd predicate let a shorter plan title that
+              // happens to be a substring of a longer one (e.g. "Basic" inside "Basic Plus") win
+              // whenever it came first in the array, regardless of which plan was actually booked.
+              const matchingPackage = serviceDoc.packages.find(pkg => pkg.title === bookedTitle)
+                || serviceDoc.packages.find(pkg => bookedTitle.endsWith(` - ${pkg.title}`))
+                || serviceDoc.packages.find(pkg =>
+                  bookedTitle.includes(pkg.title) ||
+                  pkg.title.includes(bookedTitle)
+                );
               if (matchingPackage && matchingPackage.vendorPayout > 0) {
                 packageVendorPayout += matchingPackage.vendorPayout * qty;
               }

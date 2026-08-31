@@ -2121,17 +2121,23 @@ const getPublicServiceDynamicDetails = async (req, res) => {
 
     let resolvedService = { ...service };
     if (resolvedService.serviceType === 'subscription_base' && resolvedService.packages) {
+      // Zone-first, same precedence every other service type uses above (targetZoneId) — this
+      // used to resolve by cityId only (never zoneId, despite PricingConfig having and indexing
+      // one), so a subscription plan could silently show another zone's price/validity/credits.
       let cityPricings = [];
-      if (cityId) {
+      if (targetZoneId) {
+        cityPricings = await PricingConfig.find({ serviceId, zoneId: targetZoneId }).lean();
+      }
+      if (cityPricings.length === 0 && cityId) {
         cityPricings = await PricingConfig.find({ serviceId, cityId }).lean();
       }
       if (cityPricings.length === 0) {
-        cityPricings = await PricingConfig.find({ serviceId, cityId: null }).lean();
+        cityPricings = await PricingConfig.find({ serviceId, cityId: null, zoneId: null }).lean();
       }
       if (cityPricings.length === 0) {
         cityPricings = await PricingConfig.find({ serviceId }).lean();
       }
-      
+
       const pricingMap = {};
       cityPricings.forEach(p => {
         if (p.packageTitle) {
@@ -2147,7 +2153,13 @@ const getPublicServiceDynamicDetails = async (req, res) => {
             price: pkgPricing.customerPrice,
             originalPrice: pkgPricing.originalPrice || pkg.originalPrice,
             duration: pkgPricing.validityDays ? `${pkgPricing.validityDays} Days` : pkg.duration,
-            visitsCredits: pkgPricing.visitsCredits || pkg.visitsCredits
+            // Service.packages[].visitsCredits (pkg.visitsCredits) is the ONLY value
+            // visitLifecycleService actually reads when creating a subscription booking's visits
+            // — PricingConfig.visitsCredits is a separate admin-entered number that nothing
+            // downstream honours. Preferring pkg.visitsCredits here means what's shown to the
+            // customer always matches what they'll actually be granted; previously a mismatched
+            // Pricing Matrix entry could advertise more visits than the booking would ever create.
+            visitsCredits: pkg.visitsCredits || pkgPricing.visitsCredits
           };
         }
         return pkg;

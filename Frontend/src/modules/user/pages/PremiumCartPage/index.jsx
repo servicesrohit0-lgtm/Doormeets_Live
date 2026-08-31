@@ -247,12 +247,23 @@ const PremiumCartPage = () => {
                       </span>
                     </div>
                     <div className="flex flex-col">
-                      {items.map((item) => {
-                        const title = item.card?.title || item.title || '';
-                        const parts = title.split(' - ');
-                        const parentTitle = parts[0] || 'Service';
-                        const variantTitle = parts.slice(1).join(' - ') || 'Standard Option';
-                        const itemImage = item.icon || item.image || '';
+                      {(() => {
+                        // Groups this category's cart items by their parent service (the part of
+                        // the title before " - "), each with a per-item variantTitle (the part
+                        // after) — `groupedByService` was referenced below but never actually
+                        // computed anywhere in this file, so opening the cart with even one item
+                        // threw "groupedByService is not defined" on every render.
+                        const groupedByService = Object.values(
+                          items.reduce((acc, item) => {
+                            const title = item.card?.title || item.title || '';
+                            const parts = title.split(' - ');
+                            const parentTitle = parts[0] || 'Service';
+                            const variantTitle = parts.slice(1).join(' - ') || 'Standard Option';
+                            if (!acc[parentTitle]) acc[parentTitle] = { parentTitle, variants: [] };
+                            acc[parentTitle].variants.push({ ...item, variantTitle });
+                            return acc;
+                          }, {})
+                        );
 
                         return groupedByService.map((serviceGroup, sIdx) => (
                           <div key={sIdx} className="px-3 py-2 sm:px-4 sm:py-3.5 space-y-2">
@@ -288,11 +299,11 @@ const PremiumCartPage = () => {
                                     {/* Details (Title & Variant) */}
                                     <div className="flex-1 min-w-0 pr-1">
                                       <h4 className="text-xs sm:text-sm font-bold truncate whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
-                                        {parentTitle}
+                                        {serviceGroup.parentTitle}
                                       </h4>
                                       <p className="text-[10px] sm:text-xs font-semibold mt-1 flex items-center gap-1 truncate whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
                                         <span className="text-red-500 shrink-0">•</span>
-                                        <span className="truncate">{variantTitle}</span>
+                                        <span className="truncate">{item.variantTitle}</span>
                                       </p>
                                     </div>
 

@@ -909,6 +909,7 @@ const acceptBooking = async (req, res) => {
     const io = req.app.get('io');
     if (io && booking.notifiedVendors && booking.notifiedVendors.length > 0) {
       console.log(`[AcceptBooking] Notifying ${booking.notifiedVendors.length} other vendors that job ${booking._id} was taken`);
+      const { dismissVendorBookingAlert } = require('../../services/firebaseAdmin');
       booking.notifiedVendors.forEach(otherVendorId => {
         // Skip the current vendor
         if (otherVendorId.toString() !== vendorId.toString()) {
@@ -918,6 +919,9 @@ const acceptBooking = async (req, res) => {
             bookingId: booking._id.toString(), // Ensure string for frontend comparison
             message: 'This job has been accepted by someone else.'
           });
+          // Socket-only reaches a vendor whose app is actually open right now — this also closes
+          // the OS push notification already sitting in a backgrounded/closed vendor's tray.
+          dismissVendorBookingAlert(otherVendorId, booking._id).catch(() => {});
         }
       });
     } else {

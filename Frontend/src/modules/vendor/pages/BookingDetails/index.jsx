@@ -460,11 +460,28 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     }
   };
 
+  // Matches a catalog item (`_id`, real Mongo id or a composite one — see below) against a
+  // selectedAddons entry (`catalogId`). catalogId alone isn't reliable: "Service" tiles in this
+  // modal (item.isCategoryService) come from the category's own service list, not
+  // VendorServiceCatalog, and carry a synthetic composite _id (e.g.
+  // "<serviceId>_<package-or-variant-title>", built in loadAddonData) that isn't a real Mongo
+  // ObjectId. handleSaveAddons strips catalogId for exactly these before sending to the server
+  // (the backend does `VendorServiceCatalog.findById(item.catalogId)`, which throws on a
+  // non-ObjectId string), so a saved bill's service line for one of these has no catalogId at
+  // all on reload — only `name` survives the round trip. Prefer the id match when both sides
+  // actually have one; fall back to name whenever either side doesn't. This is what made a
+  // previously-added "Service" item still show as a bare "Add" button (never "Added", and its
+  // trash icon never actually removed it) the next time this modal was reopened after a save.
+  const isSameAddon = (saved, item) => {
+    if (saved.catalogId && item._id) return saved.catalogId === item._id;
+    return saved.name === item.name;
+  };
+
   const handleToggleAddon = (item) => {
     setSelectedAddons(prev => {
-      const exists = prev.find(a => a.catalogId === item._id);
+      const exists = prev.find(a => isSameAddon(a, item));
       if (exists) {
-        return prev.filter(a => a.catalogId !== item._id);
+        return prev.filter(a => !isSameAddon(a, item));
       }
       return [...prev, {
         catalogId: item._id,
@@ -477,18 +494,18 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     });
   };
 
-  const handleUpdateAddonQty = (catalogId, delta) => {
+  const handleUpdateAddonQty = (item, delta) => {
     setSelectedAddons(prev => prev.map(a => {
-      if (a.catalogId === catalogId) {
+      if (isSameAddon(a, item)) {
         return { ...a, quantity: Math.max(1, a.quantity + delta) };
       }
       return a;
     }));
   };
 
-  const handleUpdateAddonNote = (catalogId, noteText) => {
+  const handleUpdateAddonNote = (item, noteText) => {
     setSelectedAddons(prev => prev.map(a => {
-      if (a.catalogId === catalogId) {
+      if (isSameAddon(a, item)) {
         return { ...a, note: noteText };
       }
       return a;
@@ -3621,7 +3638,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   </div>
                 ) : (
                   filteredListToRender.map(item => {
-                    const selected = selectedAddons.find(a => a.catalogId === item._id);
+                    const selected = selectedAddons.find(a => isSameAddon(a, item));
                     return (
                       <div
                         key={item._id}
@@ -3649,7 +3666,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {selected ? (
                               <div className="flex items-center gap-2 bg-blue-50 p-1 rounded-xl border border-blue-100">
                                 <button
-                                  onClick={() => handleUpdateAddonQty(item._id, -1)}
+                                  onClick={() => handleUpdateAddonQty(item, -1)}
                                   className="w-7 h-7 flex items-center justify-center bg-white rounded-lg text-blue-600 shadow-sm border border-blue-100 font-bold hover:bg-blue-50"
                                 >
                                   -
@@ -3658,7 +3675,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                   {selected.quantity}
                                 </span>
                                 <button
-                                  onClick={() => handleUpdateAddonQty(item._id, 1)}
+                                  onClick={() => handleUpdateAddonQty(item, 1)}
                                   className="w-7 h-7 flex items-center justify-center bg-blue-600 rounded-lg text-white font-bold hover:bg-blue-700"
                                 >
                                   +
@@ -3686,7 +3703,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             <textarea
                               placeholder="Write a note (e.g. Customer request details)..."
                               value={selected.note}
-                              onChange={e => handleUpdateAddonNote(item._id, e.target.value)}
+                              onChange={e => handleUpdateAddonNote(item, e.target.value)}
                               rows={2}
                               className="w-full bg-white border border-blue-100 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 resize-none text-gray-700"
                             />

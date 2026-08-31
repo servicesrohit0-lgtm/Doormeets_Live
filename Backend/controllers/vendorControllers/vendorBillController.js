@@ -513,27 +513,31 @@ const createOrUpdateBill = async (req, res) => {
     booking.userPayableAmount = grandTotal;
     booking.vendorBillId = bill._id;
 
-    // Keep extraCharges in sync so user/admin UIs show added services & pending amounts correctly.
-    if (totalAddonCharge > 0) {
-      booking.extraCharges = [
-        ...processedServices.map((s) => ({
-          name: s.name,
-          price: s.price,
-          quantity: s.quantity || 1,
-          total: s.total,
-          type: 'service'
-        })),
-        ...processedParts.map((p) => ({
-          name: p.name,
-          price: p.price,
-          quantity: p.quantity || 1,
-          total: p.total,
-          type: 'part'
-        }))
-      ];
-      booking.extraChargesTotal = parseFloat(totalAddonCharge.toFixed(2));
-      booking.markModified('extraCharges');
-    }
+    // Keep extraCharges in sync so user/admin/vendor UIs show added services & pending amounts
+    // correctly. This used to be gated behind `totalAddonCharge > 0`, which correctly rebuilt the
+    // array on every add/edit but never ran at all once a vendor removed their last remaining
+    // add-on (totalAddonCharge back to 0) — booking.extraCharges was simply left at its last
+    // non-empty value forever, so a fully-removed add-on kept showing in every UI that reads it.
+    // Always reassign it to whatever processedServices/processedParts actually is right now
+    // (empty when there are none) so removal is reflected the same way addition already was.
+    booking.extraCharges = [
+      ...processedServices.map((s) => ({
+        name: s.name,
+        price: s.price,
+        quantity: s.quantity || 1,
+        total: s.total,
+        type: 'service'
+      })),
+      ...processedParts.map((p) => ({
+        name: p.name,
+        price: p.price,
+        quantity: p.quantity || 1,
+        total: p.total,
+        type: 'part'
+      }))
+    ];
+    booking.extraChargesTotal = parseFloat((totalAddonCharge || 0).toFixed(2));
+    booking.markModified('extraCharges');
 
     // Never bump totalAmount here — it is the settled baseline. When finalAmount > totalAmount
     // after a prior online payment, the payment controller treats the difference as addon due.

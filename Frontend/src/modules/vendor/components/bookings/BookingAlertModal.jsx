@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiPhone, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
+import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
@@ -188,7 +188,6 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     return booking.serviceType || booking.serviceName || 'Service Request';
   };
 
-  const customerPhone = booking.user?.phone || booking.customerPhone;
   const timeDisplay = booking.bookingType === 'instant'
     ? 'ASAP'
     : ([
@@ -350,15 +349,11 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                   <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{booking.customerName}</span>
                 </div>
               </div>
-              {customerPhone && (
-                <a
-                  href={`tel:${customerPhone}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center shrink-0 text-gray-600 hover:bg-gray-100 transition-colors"
-                >
-                  <FiPhone className="w-3.5 h-3.5" />
-                </a>
-              )}
+              {/* Phone number deliberately not shown here — this card is the PRE-ACCEPT alert.
+                  The customer's number should only ever reach the vendor once they've actually
+                  committed to the job (see getBookingById's phoneRevealedStatuses — reveal only
+                  starts at journey_started), never before, or a vendor could call and arrange the
+                  job off-platform without ever accepting it here. */}
             </div>
 
             {(booking.deductionAmount > 0 || booking.requiredCredits > 0) && (

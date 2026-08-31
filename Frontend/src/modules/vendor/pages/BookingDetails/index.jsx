@@ -41,6 +41,7 @@ import { toast } from 'react-hot-toast';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
+import { getWorkers } from '../../services/workerService';
 
 const getStateCode = (stateName) => {
   if (!stateName) return '00';
@@ -193,6 +194,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
   const [isReachedModalOpen, setIsReachedModalOpen] = useState(false);
   const [reachedLoading, setReachedLoading] = useState(false);
+  // Defense-in-depth alongside the backend fix (assignVendor/acceptBooking now pre-set
+  // isSelfJob for a zero-worker vendor) — for any booking that predates that fix, or any other
+  // path that leaves isSelfJob unset, this keeps the "Assign Worker" choice from ever being
+  // offered to a vendor who has literally nobody to assign it to. See GlobalBookingAlert.jsx's
+  // own hasActiveWorkers for the same pattern on the pre-accept popup.
+  const [hasWorkers, setHasWorkers] = useState(true);
 
   // Accordion Expand/Collapse states
   const [isOrderSummaryExpanded, setIsOrderSummaryExpanded] = useState(false);
@@ -257,6 +264,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       if (res?.settings?.supportPhone) setSupportPhone(res.settings.supportPhone);
     }).catch(() => { });
   }, []);
+
+  // See hasWorkers' own comment above.
+  useEffect(() => {
+    if (adminMode || isWorker) return;
+    let cancelled = false;
+    getWorkers().then(res => {
+      if (cancelled) return;
+      const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
+      setHasWorkers(Array.isArray(list) && list.length > 0);
+    }).catch(() => {
+      // Request failed — default to true (show both options) rather than risk hiding a real
+      // "Assign Worker" choice from a vendor who does have workers.
+      if (!cancelled) setHasWorkers(true);
+    });
+    return () => { cancelled = true; };
+  }, [adminMode, isWorker]);
 
   useEffect(() => {
     if (isAddonModalOpen) {
@@ -2734,18 +2757,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           <div className="flex gap-2">
                                             <button
                                               onClick={handleAssignToSelf}
-                                              className="flex-1 py-2 rounded-lg font-semibold text-xs border transition-all active:scale-95 bg-white"
-                                              style={{ borderColor: themeColors.button, color: themeColors.button }}
+                                              className={`py-2 rounded-lg font-semibold text-xs transition-all active:scale-95 ${hasWorkers ? 'flex-1 border bg-white' : 'w-full text-white'}`}
+                                              style={hasWorkers ? { borderColor: themeColors.button, color: themeColors.button } : { background: themeColors.button }}
                                             >
                                               Do it Myself
                                             </button>
-                                            <button
-                                              onClick={handleAssignWorker}
-                                              className="flex-1 py-2 rounded-lg font-semibold text-xs text-white transition-all active:scale-95 px-3"
-                                              style={{ background: themeColors.button }}
-                                            >
-                                              {booking.workerResponse === 'rejected' ? 'Reassign' : 'Assign Worker'}
-                                            </button>
+                                            {/* No workers registered under this vendor means there is nobody else this could ever
+                                                go to — offering "Assign Worker" here would be a dead-end choice, not a real one. */}
+                                            {hasWorkers && (
+                                              <button
+                                                onClick={handleAssignWorker}
+                                                className="flex-1 py-2 rounded-lg font-semibold text-xs text-white transition-all active:scale-95 px-3"
+                                                style={{ background: themeColors.button }}
+                                              >
+                                                {booking.workerResponse === 'rejected' ? 'Reassign' : 'Assign Worker'}
+                                              </button>
+                                            )}
                                           </div>
 
                                           {canCancel && (

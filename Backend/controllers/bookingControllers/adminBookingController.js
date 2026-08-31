@@ -713,6 +713,24 @@ const assignVendor = async (req, res) => {
     booking.assignedAt = new Date();
     booking.adminAssignExpiresAt = new Date(Date.now() + 60 * 1000); // 1 minute expiry
 
+    // isSelfJob stays at its schema default (false) here otherwise, unlike acceptBooking's own
+    // hasWorkers check — an admin-assigned booking never runs that check at all, so a vendor with
+    // zero registered workers still had BookingDetails' "Assignment Details" card offer them a
+    // meaningless "Assign Worker" choice (there is, and can only ever be, one option: themselves)
+    // for the whole window between admin assigning it and the vendor tapping Accept. A vendor
+    // with no workers can only ever do the job themselves, so this is a correctness fix, not just
+    // a UI nicety — pre-committing it here means the vendor never sees a choice that was never
+    // real to begin with.
+    try {
+      const Worker = require('../../models/Worker');
+      const hasWorkers = (await Worker.countDocuments({ vendorId: vendor._id, isDeleted: { $ne: true } })) > 0;
+      if (!hasWorkers) {
+        booking.isSelfJob = true;
+      }
+    } catch (workerCheckErr) {
+      console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+    }
+
     await booking.save();
 
     // Create BookingRequest for vendor
@@ -739,7 +757,9 @@ const assignVendor = async (req, res) => {
           bookingId: booking._id,
           serviceName: booking.serviceName,
           customerName: user?.name || 'Customer',
-          customerPhone: user?.phone || 'Phone hidden',
+          // Deliberately not sending the customer's phone here — this is the pre-accept alert
+          // popup; see BookingAlertModal.jsx's own comment for why it must stay hidden until the
+          // vendor actually accepts the job (getBookingById's phoneRevealedStatuses).
           scheduledDate: booking.scheduledDate,
           scheduledTime: booking.scheduledTime,
           price: booking.finalAmount,

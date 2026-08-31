@@ -32,10 +32,23 @@ void setupJavaScriptHandlers(InAppWebViewController controller) {
   // 1. Camera Handler
   controller.addJavaScriptHandler(handlerName: 'openCamera', callback: (args) async {
     final ImagePicker picker = ImagePicker();
+    // React now optionally sends { facing: 'front' | 'back' } as the first arg (see
+    // flutterBridge.js's openCamera(options) and ReachedPhotoModal.jsx, which requests 'front'
+    // for the vendor's own arrival-verification selfie). This previously ignored `args`
+    // entirely, so image_picker always fell back to its own default — the REAR camera — no
+    // matter what the web side asked for. That's the "Reached photo opens back camera instead
+    // of front" bug: read the hint here and pass it through as preferredCameraDevice.
+    final Map<String, dynamic>? options =
+        (args != null && args.isNotEmpty && args[0] is Map)
+            ? Map<String, dynamic>.from(args[0])
+            : null;
+    final CameraDevice preferredDevice =
+        options?['facing'] == 'front' ? CameraDevice.front : CameraDevice.rear;
     // Capture photo
     final XFile? photo = await picker.pickImage(
       source: ImageSource.camera,
       imageQuality: 80,
+      preferredCameraDevice: preferredDevice,
     );
     if (photo != null) {
       final bytes = await photo.readAsBytes();

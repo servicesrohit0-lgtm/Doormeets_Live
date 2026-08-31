@@ -58,7 +58,11 @@ const createBooking = async (req, res) => {
       applyWallet,
       walletAmountRequested,
       userGstNumber,
-      zoneId
+      zoneId,
+      // Internal-only flag set by bookingGroupController for every category booking after the
+      // first in a multi-category checkout — see its own comment for why. Never sent by the
+      // client directly (the checkout payload has no such field).
+      skipInstantMarkup
     } = req.body;
 
     let visitingCharges = reqVisitingCharges !== undefined ? reqVisitingCharges : (reqVisitationFee || 0);
@@ -674,9 +678,14 @@ const createBooking = async (req, res) => {
       }
     }
 
-    // Calculate Instant Booking Surcharge
+    // Calculate Instant Booking Surcharge — charged ONCE per checkout, never once per category.
+    // A multi-category cart still creates one Booking per category (see bookingGroupController),
+    // but the instant fee is a single flat convenience charge for the whole order, same as the
+    // customer sees on the checkout screen ("+₹99" once, not once per category card) — only the
+    // Minimum Cart Charge is genuinely meant to apply per category. skipInstantMarkup is set by
+    // bookingGroupController on every category booking after the first in the group.
     let instantMarkupCharged = 0;
-    if (bookingType === 'instant' && paymentMethod !== 'plan_benefit') {
+    if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
       const globalSettings = await Settings.findOne({ type: 'global' }).lean();
       if (globalSettings?.isInstantBookingEnabled !== false) {

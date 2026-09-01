@@ -1321,6 +1321,29 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     setIsPricingModalOpen(true);
   };
 
+  // Switching Zone or Variant WHILE EDITING an existing pricing row used to just overwrite that
+  // one field in pricingForm and leave every price figure (customerPrice, vendorPayoutBase,
+  // vendorAcceptanceFee, etc.) exactly as they were for the row the admin opened the modal on —
+  // so picking a different variant showed that OTHER variant's price/payout numbers under its own
+  // name, and hitting Save at that point would have written the wrong variant's row with the
+  // previous variant's figures. This looks up whichever row (if any) already exists for the
+  // newly-picked zone+variant combo and reloads the form from THAT row via the same
+  // handleOpenPricingForm path used to open the modal in the first place; when no such row
+  // exists yet, it resets to the "new" defaults and drops `_id` so Save creates a fresh row
+  // instead of silently overwriting the one that was open before.
+  const handlePricingZoneOrVariantChange = (nextZoneId, nextVariantId) => {
+    const matchIdx = pricingConfigs.findIndex(c => {
+      const cZoneId = String(c.zoneId?._id || c.zoneId || '');
+      const cVariantId = String(c.variantId?._id || c.variantId || '');
+      return cZoneId === String(nextZoneId || '') && cVariantId === String(nextVariantId || '');
+    });
+    if (matchIdx !== -1) {
+      handleOpenPricingForm(pricingConfigs[matchIdx], matchIdx);
+    } else {
+      handleOpenPricingForm({ zoneId: nextZoneId, variantId: nextVariantId, cityId: pricingForm.cityId, subCategoryId: pricingForm.subCategoryId }, null);
+    }
+  };
+
   // ── Live pricing split calculations (mirrors PricingMatrixPage logic)
   const getInlinePricingCalcs = () => {
     const cp = Number(pricingForm.customerPrice) || 0;
@@ -3314,7 +3337,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                     <select
                                       className="w-full p-2 border border-blue-300 bg-blue-50/50 rounded-lg text-xs font-semibold text-blue-900 outline-none"
                                       value={pricingForm.zoneId || ''}
-                                      onChange={e => setPricingForm({ ...pricingForm, zoneId: e.target.value, zoneIds: e.target.value ? [e.target.value] : [] })}
+                                      onChange={e => handlePricingZoneOrVariantChange(e.target.value, pricingForm.variantId)}
                                     >
                                       <option value="">🌐 Global (Default Price for all Unconfigured Zones)</option>
                                       {allowedZones.map(z => <option key={z._id || z.id} value={z._id || z.id}>📍 {z.name}</option>)}
@@ -3364,7 +3387,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                               <select
                                 className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none font-semibold text-violet-700"
                                 value={pricingForm.variantId}
-                                onChange={e => setPricingForm({ ...pricingForm, variantId: e.target.value })}
+                                onChange={e => handlePricingZoneOrVariantChange(pricingForm.zoneId, e.target.value)}
                               >
                                 <option value="">-- Apply to Base Service --</option>
                                 {variants.filter(v => v && v.title && v.title.trim()).map((v, vIdx) => (

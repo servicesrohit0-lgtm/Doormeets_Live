@@ -37,9 +37,16 @@ const syncPlatformEarnings = async () => {
         $in: [
           PAYMENT_STATUS.SUCCESS,
           PAYMENT_STATUS.COLLECTED_BY_VENDOR,
+          // Missing before — 'completed' is PAYMENT_STATUS.COMPLETED, and is the paymentStatus
+          // value the online-paid/no-OTP auto-complete branches in vendorBookingController.js
+          // (completeSelfJob/approveWorkerWork) actually leave a booking at. It's the single most
+          // common value among real completed bookings (20 of 24 in a live check) — without it
+          // this filter silently dropped the large majority of completed bookings from the sync.
+          PAYMENT_STATUS.COMPLETED,
           'success',
           'collected_by_vendor',
           'collected_by_worker',
+          'completed',
           'paid'
         ]
       }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiSearch, FiFilter, FiDownload, FiRefreshCcw, FiTrendingUp, FiPieChart, FiActivity } from 'react-icons/fi';
+import { FiSearch, FiFilter, FiDownload, FiRefreshCcw, FiTrendingUp, FiPieChart, FiActivity, FiExternalLink } from 'react-icons/fi';
 import { adminTransactionService } from '../../../../services/adminTransactionService';
 import toast from 'react-hot-toast';
 import { exportToCSV } from '../../../../utils/csvExport';
@@ -8,6 +9,7 @@ import { formatCurrency } from '../../utils/adminHelpers';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const AdminRevenue = () => {
+  const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -78,6 +80,27 @@ const AdminRevenue = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Every row here is built from a real Booking + VendorBill pair (adminTransactionController.js's
+  // entity==='admin' branch — tx.bookingId is the full populated booking, never just an id
+  // string), so this always opens the exact booking this revenue/commission row was computed
+  // from — no separate lookup or guesswork, no chance of landing on the wrong booking.
+  //
+  // Goes to the PLAIN /admin/bookings/:id page (admin's own dedicated BookingDetails.jsx), not
+  // /admin/bookings/:id/manage — that second route is the vendor's own workflow-timeline UI
+  // (reused for admin via adminMode) and, despite the "Admin Earning" line added to it, is built
+  // around vendor ACTIONS (accept/journey/work-done/etc), not a financial read view. The plain
+  // page already has exactly what this button is for: an "Admin Commission" / "Vendor Earnings"
+  // breakdown front and center, purpose-built for this. Its own "Manage Booking" button still
+  // reaches /manage from there for anyone who actually needs the workflow timeline.
+  const handleViewBooking = (tx) => {
+    const bookingId = tx.bookingId?._id || tx.bookingId;
+    if (!bookingId) {
+      toast.error('This transaction has no linked booking to view.');
+      return;
+    }
+    navigate(`/admin/bookings/${bookingId}`);
   };
 
   const handlePageChange = (newPage) => {
@@ -269,6 +292,7 @@ const AdminRevenue = () => {
                   <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
                   <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
+                  <th className="px-6 py-4 text-xs font-semibold text-gray-500 uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -284,9 +308,16 @@ const AdminRevenue = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col">
-                        <span className="text-sm font-medium text-gray-900">
-                          {tx.bookingId?.bookingNumber || 'Direct Transaction'}
-                        </span>
+                        {tx.bookingId?.bookingNumber ? (
+                          <button
+                            onClick={() => handleViewBooking(tx)}
+                            className="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline text-left w-fit"
+                          >
+                            {tx.bookingId.bookingNumber}
+                          </button>
+                        ) : (
+                          <span className="text-sm font-medium text-gray-900">Direct Transaction</span>
+                        )}
                         <span className="text-xs text-gray-500">
                           {tx.bookingId ? 'Booking Commission' : 'System Adjustments'}
                         </span>
@@ -315,6 +346,16 @@ const AdminRevenue = () => {
                         hour: '2-digit',
                         minute: '2-digit'
                       })}
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      {tx.bookingId?.bookingNumber && (
+                        <button
+                          onClick={() => handleViewBooking(tx)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-gray-600 border border-gray-200 hover:bg-gray-50 hover:text-gray-900 transition-colors"
+                        >
+                          View Details <FiExternalLink className="w-3 h-3" />
+                        </button>
+                      )}
                     </td>
                   </motion.tr>
                 ))}

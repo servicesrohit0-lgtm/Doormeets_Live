@@ -2489,11 +2489,6 @@ const completeSelfJob = async (req, res) => {
       const vendorTotalEarning = parseFloat((vendorServiceEarning + vendorPartsEarning).toFixed(2));
       const companyRevenue = parseFloat((grandTotal - vendorTotalEarning).toFixed(2));
 
-      if (serviceChargeBreakdown) {
-        booking.taxBreakdown = { ...(booking.taxBreakdown || {}), serviceCharge: serviceChargeBreakdown };
-        booking.markModified('taxBreakdown');
-      }
-
       // Admin's own margin — same pattern as processBookingCompletion's price-matrix branch
       // (commissionService.js): customer-facing service+instant gross minus the vendor's GROSS
       // bases, before the vendor-side sgst/cgst/commission deductions above (those are the
@@ -2517,6 +2512,35 @@ const completeSelfJob = async (req, res) => {
       const vendorServiceCgst = parseFloat((vendorTotals.cgst + (serviceChargeBreakdown?.vendorCgst || 0)).toFixed(2));
       const platformCommissionAmount = parseFloat((vendorTotals.platformCommission + (serviceChargeBreakdown?.vendorPlatformCommission || 0)).toFixed(2));
       const levelCommissionAmount = parseFloat((vendorTotals.levelCommission + (serviceChargeBreakdown?.vendorLevelCommission || 0)).toFixed(2));
+
+      // Same rich, admin-facing money trail processBookingCompletion's price-matrix branch
+      // writes (buildTaxBreakdown) — this self-job path computed every one of these figures
+      // above already, but only ever persisted the min-cart `serviceCharge` sub-object, never the
+      // top-level vendor/admin/rates shape. The admin Booking Details page's Tax & Commission
+      // Breakdown panel hard-requires `breakdown.vendor` and `breakdown.admin` to render at all
+      // (`if (!breakdown.vendor || !breakdown.admin) return null`) — so for every booking
+      // completed through THIS function (self-job/worker-completed, the path most real bookings
+      // actually take), that panel silently rendered nothing at all, even though the underlying
+      // math and the real VendorBill payout figures were already correct.
+      const { buildTaxBreakdown } = require('../../services/commissionService');
+      const taxBreakdown = buildTaxBreakdown({
+        source: 'self_job',
+        isInstant: booking.bookingType === 'instant',
+        rates: { ...rates, gstPct: gstPctForMargin, gstIncluded: gstIncludedForMargin },
+        vendorLevel: currentLevel,
+        service: serviceDeductions,
+        instant: instantDeductions,
+        partsPayout: vendorPartsEarning,
+        adminMarginGross: serviceMarginGross,
+        adminMarginGst: serviceMarginGst,
+        adminMarginNet: serviceMarginNet,
+        instantMarkupTotal: instantMarkup
+      });
+      if (serviceChargeBreakdown) {
+        taxBreakdown.serviceCharge = serviceChargeBreakdown;
+      }
+      booking.taxBreakdown = taxBreakdown;
+      booking.markModified('taxBreakdown');
 
       // ═══════════════════════════════════════════
       // STEP 6: PERSIST BILL
@@ -2716,6 +2740,18 @@ const completeSelfJob = async (req, res) => {
     if (skipCustomerOtp || alreadyPaidOnline) {
       booking.status = BOOKING_STATUS.COMPLETED;
       booking.completedAt = new Date();
+      // Unlike the cash-payment branch (collectSelfCash sets bill.status='paid' once the
+      // customer's cash-collection OTP is verified), this branch has no later step that ever
+      // touches the bill again — it was left sitting at 'generated' forever. Admin Revenue's
+      // entity==='admin' view (adminTransactionController.js) only ever looks at
+      // VendorBill.find({..., status: 'paid'}) to build its commission/GST rows, so every
+      // online-paid (or admin no-OTP) booking's revenue was silently invisible there — Admin
+      // Revenue only ever showed cash-collected bookings. There is no cash to collect and
+      // nothing left to verify on this path, so the bill is genuinely settled the moment the
+      // booking completes here — mark it paid now instead of leaving it stuck.
+      bill.status = 'paid';
+      bill.paidAt = new Date();
+      await bill.save();
     } else {
       booking.status = BOOKING_STATUS.WORK_DONE;
     }
@@ -2754,6 +2790,25 @@ const completeSelfJob = async (req, res) => {
         await Vendor.updateWorkStatus(isWorkerRole ? booking.vendorId : vendorId);
       } catch (workStatusErr) {
         console.error('[completeSelfJob] Failed to refresh vendor work status after online-paid completion:', workStatusErr);
+      }
+
+      // Same gap as bill.status above, one level up: the daily PlatformEarning tally (what Admin
+      // Revenue's own stats CARDS — Total Revenue/Commission/Net Income — sum, as opposed to the
+      // per-booking transaction rows below them) is only ever updated by recordBookingEarning,
+      // which cashCollectionController.js/paymentController.js call on their own completion
+      // paths — never this one. Every booking completed here was silently missing from those
+      // cards' totals too, same root cause as the bill fix above.
+      try {
+        const { recordBookingEarning } = require('../../services/earningTrackerService');
+        recordBookingEarning({
+          date: booking.completedAt,
+          totalRevenue: bill.grandTotal || 0,
+          platformCommission: bill.companyRevenue || 0,
+          vendorEarnings: bill.vendorTotalEarning || 0,
+          totalGST: bill.totalGST || 0
+        }).catch(err => console.error('[completeSelfJob] Daily tracker failed:', err));
+      } catch (trackerErr) {
+        console.error('[completeSelfJob] Failed to record daily earning:', trackerErr);
       }
     }
 
@@ -3794,6 +3849,34 @@ const approveWorkerWork = async (req, res) => {
     if (skipCustomerOtp || alreadyPaidOnline) {
       booking.status = BOOKING_STATUS.COMPLETED;
       booking.completedAt = new Date();
+      // Same gap as completeSelfJob's identical branch — this online-paid/no-OTP path never
+      // otherwise touches the bill, leaving it at 'generated' forever and invisible to Admin
+      // Revenue's entity==='admin' view (which only reads status:'paid' bills). Nothing left to
+      // collect or verify here, so mark it settled now.
+      try {
+        const VendorBill = require('../../models/VendorBill');
+        const bill = await VendorBill.findOne({ bookingId: booking._id });
+        if (bill && bill.status !== 'paid') {
+          bill.status = 'paid';
+          bill.paidAt = new Date();
+          await bill.save();
+        }
+        // Same gap as completeSelfJob's identical branch, one level up: the daily
+        // PlatformEarning tally behind Admin Revenue's stats cards (Total Revenue/Commission/Net
+        // Income) is only ever updated by recordBookingEarning, which this path never calls.
+        if (bill) {
+          const { recordBookingEarning } = require('../../services/earningTrackerService');
+          recordBookingEarning({
+            date: booking.completedAt,
+            totalRevenue: bill.grandTotal || 0,
+            platformCommission: bill.companyRevenue || 0,
+            vendorEarnings: bill.vendorTotalEarning || 0,
+            totalGST: bill.totalGST || 0
+          }).catch(err => console.error('[approveWorkerWork] Daily tracker failed:', err));
+        }
+      } catch (billErr) {
+        console.error('[approveWorkerWork] Failed to mark bill paid for online-paid completion:', billErr);
+      }
     } else {
       booking.status = BOOKING_STATUS.WORK_DONE;
     }

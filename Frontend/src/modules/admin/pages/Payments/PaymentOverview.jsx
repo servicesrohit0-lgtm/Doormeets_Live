@@ -626,6 +626,8 @@ const PaymentOverview = () => {
                     { key: 'customerPay', label: 'Customer Pay', type: 'currency' },
                     { key: 'vendorPayoutBase', label: 'Vendor Base', type: 'currency' },
                     { key: 'platformCommissionAmount', label: 'Platform Commission', type: 'currency' },
+                    { key: 'levelCommissionAmount', label: 'Level Commission', type: 'currency' },
+                    { key: 'netVendorPayout', label: 'Vendor Net Payout', type: 'currency' },
                     { key: 'adminGrossShare', label: 'Admin Gross Earning', type: 'currency' },
                     { key: 'adminTaxableEarning', label: 'Admin Net Profit (After GST)', type: 'currency' }
                   ]);
@@ -649,6 +651,15 @@ const PaymentOverview = () => {
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Customer Pay</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor Base</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Platform Comm</th>
+                    {/* Charged on the vendor's base AFTER their own SGST/CGST + platform commission
+                        are already taken out (see applyVendorDeductions in commissionService.js) —
+                        this used to be entirely invisible on this page even though it's routinely
+                        the single largest deduction from the vendor's payout (level commission %
+                        is set per PricingConfig row, e.g. L2/L3 tiers), which is exactly what made
+                        "vendor got less than base minus tax" look like a bug instead of a missing
+                        column. */}
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Level Comm</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor Net Payout</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Admin Gross</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Admin Net Profit</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
@@ -657,7 +668,7 @@ const PaymentOverview = () => {
                 <tbody className="divide-y divide-gray-100">
                   {breakdownLoading ? (
                     <tr>
-                      <td colSpan="8" className="py-8 text-center text-gray-500">
+                      <td colSpan="10" className="py-8 text-center text-gray-500">
                         <div className="flex flex-col items-center justify-center">
                           <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-2"></div>
                           <p className="text-sm">Loading commission details...</p>
@@ -666,7 +677,7 @@ const PaymentOverview = () => {
                     </tr>
                   ) : breakdownData.length === 0 ? (
                     <tr>
-                      <td colSpan="8" className="py-8 text-center text-gray-500">
+                      <td colSpan="10" className="py-8 text-center text-gray-500">
                         <p className="text-sm">No commission records found</p>
                       </td>
                     </tr>
@@ -685,6 +696,8 @@ const PaymentOverview = () => {
                         <td className="py-3 px-4 font-medium text-gray-700">{formatCurrency(row.customerPay)}</td>
                         <td className="py-3 px-4 text-gray-600">{formatCurrency(row.vendorPayoutBase)}</td>
                         <td className="py-3 px-4 text-gray-600">{formatCurrency(row.platformCommissionAmount)}</td>
+                        <td className="py-3 px-4 text-gray-600">{formatCurrency(row.levelCommissionAmount)}</td>
+                        <td className="py-3 px-4 font-bold text-gray-800">{formatCurrency(row.netVendorPayout)}</td>
                         <td className="py-3 px-4 font-bold text-blue-600">{formatCurrency(row.adminGrossShare)}</td>
                         <td className="py-3 px-4 font-bold text-emerald-600">{formatCurrency(row.adminTaxableEarning)}</td>
                         <td className="py-3 px-4 text-gray-500 text-sm">{formatDate(row.createdAt)}</td>
@@ -745,9 +758,9 @@ const PaymentOverview = () => {
                 className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 focus:outline-none focus:border-blue-500"
               >
                 <option value="all">All Taxes</option>
-                <option value="gst">Platform GST (18%)</option>
-                <option value="cgst">Vendor CGST (2.5%)</option>
-                <option value="sgst">Vendor SGST (2.5%)</option>
+                <option value="gst">Platform GST</option>
+                <option value="cgst">Vendor CGST</option>
+                <option value="sgst">Vendor SGST</option>
               </select>
 
               <select
@@ -772,11 +785,11 @@ const PaymentOverview = () => {
                     { key: 'adminGrossShare', label: 'Admin Gross Share', type: 'currency' },
                     // Same platformGstAmount figure as before — shown as its CGST + SGST halves
                     // (9% + 9%) instead of one flat 18% column, per admin's request.
-                    { key: 'platformGstAmount', label: 'Platform CGST (9%)', formatter: (v) => formatCurrencyIndian((Number(v) || 0) / 2) },
-                    { key: 'platformGstAmount', label: 'Platform SGST (9%)', formatter: (v) => formatCurrencyIndian((Number(v) || 0) / 2) },
+                    { key: 'platformGstAmount', label: 'Platform CGST', formatter: (v) => formatCurrencyIndian((Number(v) || 0) / 2) },
+                    { key: 'platformGstAmount', label: 'Platform SGST', formatter: (v) => formatCurrencyIndian((Number(v) || 0) / 2) },
                     { key: 'vendorPayoutBase', label: 'Vendor Base', type: 'currency' },
-                    { key: 'vendorCgstAmount', label: 'Vendor CGST (2.5%)', type: 'currency' },
-                    { key: 'vendorSgstAmount', label: 'Vendor SGST (2.5%)', type: 'currency' },
+                    { key: 'vendorCgstAmount', label: 'Vendor CGST', type: 'currency' },
+                    { key: 'vendorSgstAmount', label: 'Vendor SGST', type: 'currency' },
                     { key: 'totalGstCalculated', label: 'Total Tax', type: 'currency' }
                   ]);
                 }}
@@ -797,12 +810,12 @@ const PaymentOverview = () => {
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Booking Number</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Service Name</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Customer Name</th>
-                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">CGST (2.5%)</th>
-                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">SGST (2.5%)</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor CGST</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor SGST</th>
                     {/* Same platformGstAmount figure as before — shown as its CGST + SGST
                         halves (9% + 9%) instead of one flat 18% column. */}
-                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Platform CGST (9%)</th>
-                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Platform SGST (9%)</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Platform CGST</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Platform SGST</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Tax</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor Details</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
@@ -1024,19 +1037,19 @@ const PaymentOverview = () => {
                   {/* Same platformGstAmount figure as before — shown as its CGST + SGST halves
                       (9% + 9%) instead of one flat 18% line. */}
                   <div className="flex justify-between p-3 text-sm">
-                    <span className="text-gray-500">Platform CGST (9%)</span>
+                    <span className="text-gray-500">Platform CGST</span>
                     <span className="font-semibold text-gray-800">{formatCurrency((selectedTaxDetails.platformGstAmount || 0) / 2)}</span>
                   </div>
                   <div className="flex justify-between p-3 text-sm">
-                    <span className="text-gray-500">Platform SGST (9%)</span>
+                    <span className="text-gray-500">Platform SGST</span>
                     <span className="font-semibold text-gray-800">{formatCurrency((selectedTaxDetails.platformGstAmount || 0) / 2)}</span>
                   </div>
                   <div className="flex justify-between p-3 text-sm">
-                    <span className="text-gray-500">Vendor CGST (2.5%)</span>
+                    <span className="text-gray-500">Vendor CGST</span>
                     <span className="font-semibold text-gray-800">{formatCurrency(selectedTaxDetails.vendorCgstAmount)}</span>
                   </div>
                   <div className="flex justify-between p-3 text-sm">
-                    <span className="text-gray-500">Vendor SGST (2.5%)</span>
+                    <span className="text-gray-500">Vendor SGST</span>
                     <span className="font-semibold text-gray-800">{formatCurrency(selectedTaxDetails.vendorSgstAmount)}</span>
                   </div>
                   <div className="flex justify-between p-3 text-sm bg-blue-50/30 font-bold">

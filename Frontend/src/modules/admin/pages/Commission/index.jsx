@@ -182,24 +182,6 @@ const CommissionSettings = () => {
                 <p className="text-[10px] text-emerald-600 font-medium">Standard TDS as per Section 194-O (usually 1%).</p>
               </div>
 
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Platform Payout Fee</h4>
-                {[1, 2, 3].map(level => (
-                  <div key={level} className="flex items-center justify-between bg-blue-50/30 p-3 rounded-lg border border-blue-100">
-                    <span className="text-xs font-bold text-gray-600">Level {level} Fee</span>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={settings.platformFeeRates[`level${level}`]}
-                        onChange={(e) => handleRateChange('platformFeeRates', `level${level}`, e.target.value)}
-                        className="w-20 pl-3 pr-7 py-1.5 bg-white border border-blue-100 rounded-md font-bold text-blue-700 focus:outline-none text-xs"
-                      />
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-300 font-bold text-[10px]">%</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

@@ -337,7 +337,7 @@ const getTransactionStats = async (req, res) => {
       Object.assign(bookingQuery, bookingFilter);
 
       const bookingsForTaxes = await Booking.find(bookingQuery)
-        .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare')
+        .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
         .populate('vendorId', 'level')
         .lean();
 
@@ -352,7 +352,30 @@ const getTransactionStats = async (req, res) => {
         pricingMap[sId].push(p);
       });
 
+      // A completed booking with a VendorBill already carries the real, per-vendor-type cascade
+      // (SGST/CGST driven by Settings.vendorTaxRatesByType, not a flat 2.5%) — see
+      // completeSelfJob/processBookingCompletion in commissionService.js. Preferring it here,
+      // same as getEarningsBreakdown below already does, keeps these summary cards from
+      // silently disagreeing with the money actually moved and the per-booking breakdown.
+      const VendorBill = require('../../models/VendorBill');
+      const billIds = bookingsForTaxes.map(b => b.vendorBillId).filter(Boolean);
+      const bills = billIds.length > 0 ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst partsGST').lean() : [];
+      const billMap = {};
+      bills.forEach(b => { billMap[b._id.toString()] = b; });
+
       bookingsForTaxes.forEach(booking => {
+        const bill = booking.vendorBillId ? billMap[booking.vendorBillId.toString()] : null;
+        if (bill) {
+          const vendorSgstAmount = bill.vendorServiceSgst || 0;
+          const vendorCgstAmount = bill.vendorServiceCgst || 0;
+          totalGST += (bill.adminMarginGst || 0) + vendorSgstAmount + vendorCgstAmount + (bill.partsGST || 0);
+          totalCGST += vendorCgstAmount;
+          totalSGST += vendorSgstAmount;
+          return;
+        }
+
+        // No bill (e.g. booking still mid-flow, or predates VendorBill tracking) — fall back to
+        // the legacy PricingConfig-based estimate.
         const sId = booking.serviceId ? booking.serviceId.toString() : '';
         const list = pricingMap[sId] || [];
         // Same zone/variant-aware selection the payout engine uses, so this report reflects
@@ -361,7 +384,7 @@ const getTransactionStats = async (req, res) => {
 
         const cp = Number(booking.finalAmount || booking.basePrice || 0);
         let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
-        
+
         const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
         const vSgstPct = pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5;
         const vCgstPct = pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5;

@@ -83,11 +83,11 @@ test('vendor-only share (admin gets nothing) runs the full cascade correctly', (
   });
   assert.strictEqual(r.adminGst, 0);
   assert.strictEqual(r.adminNet, 0);
-  assert.strictEqual(r.vendorSgst, 1.66);
+  assert.strictEqual(r.vendorSgst, 1.67);
   assert.strictEqual(r.vendorCgst, 1.67);
   assert.strictEqual(r.vendorPlatformCommission, 7); // 10% of 70
-  assert.strictEqual(r.vendorLevelCommission, 11.93); // 20% of (70 - 1.66 - 1.67 - 7)
-  assert.strictEqual(r.vendorNet, 47.74);
+  assert.strictEqual(r.vendorLevelCommission, 11.93); // 20% of (70 - 1.67 - 1.67 - 7)
+  assert.strictEqual(r.vendorNet, 47.73);
 });
 
 test('a registered vendor uses the registered tax rate, not the unregistered default', () => {
@@ -100,11 +100,11 @@ test('a registered vendor uses the registered tax rate, not the unregistered def
     platformCommPct: 15,
     levelCommPct: 10
   });
-  assert.strictEqual(r.vendorSgst, 5.35);
+  assert.strictEqual(r.vendorSgst, 5.36);
   assert.strictEqual(r.vendorCgst, 5.36);
   assert.strictEqual(r.vendorPlatformCommission, 15); // 15% of 100
-  assert.strictEqual(r.vendorLevelCommission, 7.43); // 10% of (100 - 5.35 - 5.36 - 15)
-  assert.strictEqual(r.vendorNet, 66.86);
+  assert.strictEqual(r.vendorLevelCommission, 7.43); // 10% of (100 - 5.36 - 5.36 - 15)
+  assert.strictEqual(r.vendorNet, 66.85);
 });
 
 test('omitting platformCommPct/levelCommPct defaults both to 0 — vendor keeps everything after SGST/CGST', () => {

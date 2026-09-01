@@ -158,6 +158,12 @@ export default function GlobalBookingAlert() {
         }
 
         const validJobs = pendingJobs.filter(job => {
+          // This tick's `pendingJobs` was read from localStorage before the `await` above — if a
+          // 'booking_taken'/removeVendorBooking socket event landed and cleared this same booking
+          // out of ignoredBookingIds/state WHILE that await was in flight, this stale snapshot
+          // still has it. Without this check, the unconditional setActiveAlertBookings(validJobs)
+          // below would stomp the just-cleared state and resurrect a dismissed popup + ring.
+          if (ignoredBookingIds.current.has(String(job.id || job._id))) return false;
           if (job.expiresAt) return new Date(job.expiresAt).getTime() > now;
           const started = new Date(job.createdAt || job.assignedAt || now).getTime();
           return (now - started) < (maxSearchTime * 60 * 1000);

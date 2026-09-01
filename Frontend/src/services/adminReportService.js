@@ -11,7 +11,8 @@ const adminReportService = {
     }
   },
 
-  // Get Vendor Report
+  // Get Vendor Report (params can include { trendPeriod: 'month' | 'week' } to control the
+  // Registration Trend chart's bucket size)
   getVendorReport: async (params) => {
     try {
       const response = await api.get('/admin/reports/vendors', { params });

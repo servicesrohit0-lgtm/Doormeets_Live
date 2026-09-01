@@ -356,6 +356,21 @@ const acceptBooking = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
+    // BUG-031 fix: wallet.isBlocked (set when a vendor's cash exposure exceeds their cash limit —
+    // see enforceVendorCashLimit in commissionService.js) was being set in several places but was
+    // never actually checked anywhere in the booking-acceptance flow, so a blocked vendor could
+    // freely accept further cash-payment jobs and grow their exposure even more. Only cash-risk
+    // payment methods are gated — an already-paid-online booking adds no collection risk, so a
+    // blocked vendor can still accept those and keep working while settling their dues. Same
+    // cash-method list already used elsewhere to classify "cash risk" (see commissionService.js).
+    const CASH_RISK_METHODS = ['cash', 'pay_at_home', 'cash collected', 'hand_to_hand'];
+    if (req.user?.wallet?.isBlocked && CASH_RISK_METHODS.includes((bookingCheck.paymentMethod || '').toLowerCase())) {
+      return res.status(403).json({
+        success: false,
+        message: `Your cash collection is currently blocked (${req.user.wallet.blockReason || 'cash limit exceeded'}). Please settle your dues to resume accepting cash-payment jobs.`
+      });
+    }
+
     // ── Handle Bidding/Multi-Quote Flow ──
     if (bookingCheck.isBidding && bookingCheck.status === BOOKING_STATUS.BIDDING) {
       // Check if already bid
@@ -2737,7 +2752,18 @@ const completeSelfJob = async (req, res) => {
     // correctly never shows (canCollectCash() hides it once paymentStatus is 'success') — so the
     // booking just sat there forever with the customer's "Finalizing Bill" spinner spinning and
     // no vendor-side button able to move it forward.
-    if (skipCustomerOtp || alreadyPaidOnline) {
+    //
+    // BUG-015 fix: skipCustomerOtp (admin-created "self" bookings, paymentMethod 'pay_at_home')
+    // used to be lumped in with alreadyPaidOnline here — but skipping the customer OTP prompt is
+    // NOT the same as having actually been paid. That sent admin-created cash bookings straight to
+    // COMPLETED (and triggered processBookingCompletion, which stamps paymentStatus 'completed')
+    // the instant the completion photo was uploaded, with no cash/online payment ever collected —
+    // and once paymentStatus was 'completed', canCollectCash() permanently hid the "Collect Cash"
+    // button, so there was no way back to ever record the payment. Only alreadyPaidOnline should
+    // auto-finalize here; admin-no-otp-but-unpaid bookings must still stop at WORK_DONE so the
+    // existing Collect Cash flow (confirmCashCollection, which already skips the OTP step for
+    // isAdminNoOtpBooking) is what actually finalizes them.
+    if (alreadyPaidOnline) {
       booking.status = BOOKING_STATUS.COMPLETED;
       booking.completedAt = new Date();
       // Unlike the cash-payment branch (collectSelfCash sets bill.status='paid' once the
@@ -2771,7 +2797,7 @@ const completeSelfJob = async (req, res) => {
 
     await booking.save();
 
-    if (skipCustomerOtp || alreadyPaidOnline) {
+    if (alreadyPaidOnline) {
       const { processBookingCompletion } = require('../../services/commissionService');
       processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
 

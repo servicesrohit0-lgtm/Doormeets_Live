@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock } from "react-icons/fi";
+import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle } from "react-icons/fi";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
 import useAdminRole from "../../hooks/useAdminRole";
@@ -34,6 +34,7 @@ const iconMap = {
   "Promo Codes": FiPercent,
   "Gift Vouchers": FiGift,
   Settings: FiSettings,
+  "Dev Settings": FiAlertTriangle,
   Plans: FiPackage,
   Support: FiMessageSquare,
   "Help Categories": FiHelpCircle,

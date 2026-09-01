@@ -163,8 +163,10 @@ const computeVendorProfitFromConfig = (pc) => {
   const vCommPct = pc.platformCommission || 0;
 
   if (vPayoutBase > 0) {
-    const sgstAmount = vPayoutBase * (vSgstPct / 100);
-    const cgstAmount = vPayoutBase * (vCgstPct / 100);
+    const { calculateInclusiveTaxSplit } = require('../../utils/gstCalculator');
+    const vendorTax = calculateInclusiveTaxSplit(vPayoutBase, { cgstPct: vCgstPct, sgstPct: vSgstPct });
+    const sgstAmount = vendorTax.sgst;
+    const cgstAmount = vendorTax.cgst;
     const tdsAmount = vPayoutBase * (vTdsPct / 100);
     const remainingBase = Math.max(0, vPayoutBase - sgstAmount - cgstAmount - tdsAmount);
     const platformCommAmt = remainingBase * (vCommPct / 100);

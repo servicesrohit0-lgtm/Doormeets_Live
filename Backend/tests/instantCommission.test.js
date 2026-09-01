@@ -9,12 +9,12 @@ test('vendor deduction pipeline applies SGST, CGST, platform and level commissio
   const d = applyVendorDeductions(600, RATES);
 
   assert.strictEqual(d.base, 600);
-  assert.strictEqual(d.sgst, 15);                 // 600 * 2.5%
-  assert.strictEqual(d.cgst, 15);                 // 600 * 2.5%
+  assert.strictEqual(d.sgst, 14.28);              // Extracted from Rs.600 inclusive of 5% GST
+  assert.strictEqual(d.cgst, 14.29);
   assert.strictEqual(d.platformCommission, 60);   // 600 * 10%
-  // level basis = 600 - 15 - 15 - 60 = 510, level commission = 510 * 20% = 102
-  assert.strictEqual(d.levelCommission, 102);
-  assert.strictEqual(d.net, 408);
+  // level basis = 600 - 14.28 - 14.29 - 60 = 511.43, then 20% level commission.
+  assert.strictEqual(d.levelCommission, 102.29);
+  assert.strictEqual(d.net, 409.14);
 });
 
 test('CRITICAL: the instant share goes through the identical pipeline as the service base', () => {
@@ -22,12 +22,11 @@ test('CRITICAL: the instant share goes through the identical pipeline as the ser
   // escaped SGST/CGST/commission entirely while the service base paid all four.
   const instant = applyVendorDeductions(50, RATES);
 
-  assert.strictEqual(instant.sgst, 1.25);               // 50 * 2.5%
-  assert.strictEqual(instant.cgst, 1.25);               // 50 * 2.5%
+  assert.strictEqual(instant.sgst, 1.19);               // Extracted from Rs.50 inclusive of 5% GST
+  assert.strictEqual(instant.cgst, 1.19);
   assert.strictEqual(instant.platformCommission, 5);    // 50 * 10%
-  // level basis = 50 - 1.25 - 1.25 - 5 = 42.50, level commission = 42.50 * 20% = 8.50
-  assert.strictEqual(instant.levelCommission, 8.5);
-  assert.strictEqual(instant.net, 34);
+  assert.strictEqual(instant.levelCommission, 8.52);
+  assert.strictEqual(instant.net, 34.1);
 
   assert.notStrictEqual(instant.net, 50, 'instant share must no longer pass through untaxed');
 });
@@ -40,7 +39,7 @@ test('deduction rates are proportional between the two bases', () => {
   const serviceRatio = service.net / service.base;
   const instantRatio = instant.net / instant.base;
   assert.ok(
-    Math.abs(serviceRatio - instantRatio) < 1e-9,
+    Math.abs(serviceRatio - instantRatio) <= 0.0002,
     `service ${serviceRatio} vs instant ${instantRatio} must match`
   );
 });
@@ -49,18 +48,18 @@ test('sumDeductions totals every line', () => {
   const totals = sumDeductions(applyVendorDeductions(600, RATES), applyVendorDeductions(50, RATES));
 
   assert.strictEqual(totals.base, 650);
-  assert.strictEqual(totals.sgst, 16.25);
-  assert.strictEqual(totals.cgst, 16.25);
+  assert.strictEqual(totals.sgst, 15.47);
+  assert.strictEqual(totals.cgst, 15.48);
   assert.strictEqual(totals.platformCommission, 65);
-  assert.strictEqual(totals.levelCommission, 110.5);
-  assert.strictEqual(totals.net, 442);
+  assert.strictEqual(totals.levelCommission, 110.81);
+  assert.strictEqual(totals.net, 443.24);
 });
 
 test('a zero instant share leaves non-instant bookings unchanged', () => {
   const none = applyVendorDeductions(0, RATES);
   assert.deepStrictEqual(
     { ...none },
-    { base: 0, sgst: 0, cgst: 0, platformCommission: 0, levelCommission: 0, net: 0 }
+    { base: 0, taxableBase: 0, sgst: 0, cgst: 0, platformCommission: 0, levelCommission: 0, net: 0 }
   );
 
   const service = applyVendorDeductions(600, RATES);
@@ -78,8 +77,8 @@ test('negative or missing bases are clamped rather than producing negative payou
 
 test('admin still pays GST on its own margin', () => {
   const { gst, net } = splitMarginGst(449, 18, true);
-  assert.strictEqual(gst, 80.82);
-  assert.strictEqual(net, 368.18);
+  assert.strictEqual(gst, 68.49);
+  assert.strictEqual(net, 380.51);
 });
 
 test('whole-booking split: vendor + admin margin + withheld amounts reconcile to the total', () => {

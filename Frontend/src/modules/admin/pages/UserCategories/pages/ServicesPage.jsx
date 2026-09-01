@@ -1364,12 +1364,13 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     //   base − SGST − CGST − platform commission  = level basis
     //   level basis − level commission            = net payout
     //
-    // Both SGST/CGST and platform commission are charged on the BASE; the level commission on
-    // what remains after them. Every deduction is rounded to paise BEFORE being subtracted, so
-    // the figures in this panel add up exactly as displayed (63.00 base -> 1.58 + 1.58 = 3.16
-    // -> 59.84) and match the payout the vendor actually receives.
-    const sgstAmount = r2(vPayoutBase * (vSgstPct / 100));
-    const cgstAmount = r2(vPayoutBase * (vCgstPct / 100));
+    // Vendor GST is already included in the configured vendor payout base. Extract it before
+    // commissions: Rs.800 at 5% becomes Rs.761.90 taxable value + Rs.38.10 tax.
+    const vendorTaxPct = vSgstPct + vCgstPct;
+    const taxableVendorBase = vendorTaxPct > 0 ? r2(vPayoutBase * 100 / (100 + vendorTaxPct)) : vPayoutBase;
+    const vendorTaxTotal = r2(vPayoutBase - taxableVendorBase);
+    const cgstAmount = vendorTaxPct > 0 ? r2(vendorTaxTotal * (vCgstPct / vendorTaxPct)) : 0;
+    const sgstAmount = r2(vendorTaxTotal - cgstAmount);
     const platformCommissionAmount = r2(vPayoutBase * (pCommPct / 100));
 
     // What the "After SGST & CGST" line means, literally.
@@ -1389,8 +1390,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     // commissions withheld above are the vendor's own liabilities, collected by the platform,
     // not part of the margin the platform pays its own GST on.
     const customerShareMargin = Math.max(0, r2(cp - vPayoutBase));
-    const marginGstAmount = r2(customerShareMargin * (gstPct / 100));
-    const marginTaxableBase = Math.max(0, r2(customerShareMargin - marginGstAmount));
+    const marginTaxableBase = gstPct > 0 ? r2(customerShareMargin * 100 / (100 + gstPct)) : customerShareMargin;
+    const marginGstAmount = r2(customerShareMargin - marginTaxableBase);
 
     const adminGrossMargin = r2(customerShareMargin + platformCommissionAmount);
     const adminTaxableBase = r2(marginTaxableBase + platformCommissionAmount);
@@ -1406,7 +1407,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       // Vendor
       vendorSgstAmount: r2(sgstAmount),
       vendorCgstAmount: r2(cgstAmount),
-      vendorTaxTotal: r2(sgstAmount + cgstAmount),
+      vendorTaxTotal,
       remainingBase: r2(afterVendorTaxes),
       levelBasis: r2(levelBasis),
       // What the vendor is left with before their tier's level commission.
@@ -3784,7 +3785,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                         </div>
                                         <div className="text-[11px] flex justify-between text-gray-550 font-bold">
                                           <span>Total SGST &amp; CGST</span>
-                                          <span className="text-gray-700">₹{(((Number(pricingForm.vendorPayoutBase) || 0) * (Number(globalSettings?.vendorCgstPercentage ?? 2.5) + Number(globalSettings?.vendorSgstPercentage ?? 2.5))) / 100).toFixed(2)}</span>
+                                          <span className="text-gray-700">₹{calcs.vendorTaxTotal.toFixed(2)}</span>
                                         </div>
                                       </div>
                                     </div>

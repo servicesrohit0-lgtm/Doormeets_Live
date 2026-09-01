@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin } = require('../../middleware/roleMiddleware');
+const { isAdmin, isSuperAdmin } = require('../../middleware/roleMiddleware');
 const { getSettings, updateSettings, getLoyaltyAnalytics } = require('../../controllers/adminControllers/settingsController');
+const { clearDevelopmentData } = require('../../controllers/adminControllers/developerSettingsController');
 
 const {
   getAllPackagesAdmin,
@@ -19,6 +20,9 @@ router.route('/settings')
   .put(updateSettings);
 
 router.get('/loyalty/analytics', getLoyaltyAnalytics);
+
+// Destructive test-data reset. Kept outside normal settings updates and super-admin-only.
+router.post('/developer/clear-data', isSuperAdmin, clearDevelopmentData);
 
 router.route('/credit-packages')
   .get(getAllPackagesAdmin)

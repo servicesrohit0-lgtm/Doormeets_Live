@@ -56,6 +56,7 @@ const VendorWallets = lazy(() => import('../pages/VendorWallets'));
 const ShopOwners = lazy(() => import('../pages/ShopOwners/index'));
 const WebsiteManagement = lazy(() => import('../pages/WebsiteManagement'));
 const VendorDashboardManager = lazy(() => import('../pages/VendorDashboard'));
+const DeveloperSettings = lazy(() => import('../pages/DeveloperSettings'));
 
 
 
@@ -136,6 +137,7 @@ const AdminRoutes = () => {
           <Route path="commission" element={<Commission />} />
           <Route path="vendor-wallets" element={<VendorWallets />} />
           <Route path="vendor-dashboard" element={<VendorDashboardManager />} />
+          <Route path="dev-settings" element={<SuperAdminRoute><DeveloperSettings /></SuperAdminRoute>} />
            <Route path="website/*" element={<WebsiteManagement />} />
           <Route path="admin-management/*" element={
             <SuperAdminRoute><AdminManagement /></SuperAdminRoute>

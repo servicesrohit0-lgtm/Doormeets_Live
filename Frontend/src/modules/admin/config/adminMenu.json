@@ -421,5 +421,14 @@
       "Zone Admins",
       "Pending Proposals"
     ]
+  },
+  {
+    "title": "Dev Settings",
+    "route": "/admin/dev-settings",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
   }
 ]

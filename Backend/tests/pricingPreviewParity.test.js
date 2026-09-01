@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 const { applyVendorDeductions } = require('../services/commissionService');
+const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../utils/gstCalculator');
 
 /**
  * The admin Pricing Matrix "Live Split Calculation" preview must agree with the payout the
@@ -21,8 +22,9 @@ const { applyVendorDeductions } = require('../services/commissionService');
 const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
 const previewCalcs = ({ cp, vPayoutBase, gstPct, vSgstPct, vCgstPct, pCommPct, l1Pct, l2Pct, l3Pct }) => {
-  const sgstAmount = r2(vPayoutBase * (vSgstPct / 100));
-  const cgstAmount = r2(vPayoutBase * (vCgstPct / 100));
+  const vendorTax = calculateInclusiveTaxSplit(vPayoutBase, { cgstPct: vCgstPct, sgstPct: vSgstPct });
+  const sgstAmount = vendorTax.sgst;
+  const cgstAmount = vendorTax.cgst;
   const platformCommissionAmount = r2(vPayoutBase * (pCommPct / 100));
 
   const afterVendorTaxes = Math.max(0, r2(vPayoutBase - sgstAmount - cgstAmount));
@@ -33,8 +35,9 @@ const previewCalcs = ({ cp, vPayoutBase, gstPct, vSgstPct, vCgstPct, pCommPct, l
   const l3CommAmount = r2(levelBasis * (l3Pct / 100));
 
   const customerShareMargin = Math.max(0, r2(cp - vPayoutBase));
-  const marginGstAmount = r2(customerShareMargin * (gstPct / 100));
-  const marginTaxableBase = Math.max(0, r2(customerShareMargin - marginGstAmount));
+  const marginTax = calculateInclusiveGST(customerShareMargin, gstPct);
+  const marginGstAmount = marginTax.totalGST;
+  const marginTaxableBase = marginTax.baseAmount;
 
   return {
     vendorSgstAmount: sgstAmount,
@@ -60,13 +63,13 @@ const SCENARIO = {
 
 test('THE FIX: the displayed tax components add up to the vendor share', () => {
   const c = previewCalcs(SCENARIO);
-  assert.strictEqual(c.vendorSgstAmount, 1.58);
-  assert.strictEqual(c.vendorCgstAmount, 1.58);
+  assert.strictEqual(c.vendorSgstAmount, 1.5);
+  assert.strictEqual(c.vendorCgstAmount, 1.5);
 
-  // The whole point: 63.00 - (1.58 + 1.58) = 59.84, exactly as the panel shows it.
+  // Rs.63.00 includes 5% GST: Rs.60.00 taxable value + Rs.3.00 tax.
   const shownTax = r2(c.vendorSgstAmount + c.vendorCgstAmount);
-  assert.strictEqual(shownTax, 3.16);
-  assert.strictEqual(c.remainingBase, 59.84);
+  assert.strictEqual(shownTax, 3);
+  assert.strictEqual(c.remainingBase, 60);
   assert.strictEqual(r2(SCENARIO.vPayoutBase - shownTax), c.remainingBase);
 });
 
@@ -82,25 +85,22 @@ test('CRITICAL: every tier preview matches what commissionService actually pays'
   assert.strictEqual(c.payoutL3, real(10), 'L3 preview must equal the real payout');
 });
 
-test('the tier payouts carry paise, not whole rupees', () => {
+test('tier payouts use the configured level percentages after inclusive GST extraction', () => {
   const c = previewCalcs(SCENARIO);
-  assert.strictEqual(c.payoutL1, 59.84);
-  assert.strictEqual(c.payoutL2, 56.85);  // 59.84 - 2.99
-  assert.strictEqual(c.payoutL3, 53.86);  // 59.84 - 5.98
+  assert.strictEqual(c.payoutL1, 60);
+  assert.strictEqual(c.payoutL2, 57);
+  assert.strictEqual(c.payoutL3, 54);
 
-  for (const v of [c.payoutL1, c.payoutL2, c.payoutL3]) {
-    assert.notStrictEqual(v, Math.round(v));
-  }
 });
 
 test('admin figures keep paise too', () => {
   const c = previewCalcs(SCENARIO);
-  // margin = 79 - 63 = 16; GST 18% = 2.88; taxable = 13.12
-  assert.strictEqual(c.adminGstAmount, 2.88);
-  assert.strictEqual(c.adminTaxableBase, 13.12);
-  assert.strictEqual(c.profitL1, 13.12);
-  assert.strictEqual(c.profitL2, 16.11);  // 13.12 + 2.99
-  assert.strictEqual(c.profitL3, 19.10);  // 13.12 + 5.98
+  // margin = Rs.16 inclusive of 18% GST: Rs.13.56 taxable + Rs.2.44 GST.
+  assert.strictEqual(c.adminGstAmount, 2.44);
+  assert.strictEqual(c.adminTaxableBase, 13.56);
+  assert.strictEqual(c.profitL1, 13.56);
+  assert.strictEqual(c.profitL2, 16.56);
+  assert.strictEqual(c.profitL3, 19.56);
 });
 
 test('nothing is created or lost: vendor payout + admin share = customer price', () => {
@@ -108,8 +108,8 @@ test('nothing is created or lost: vendor payout + admin share = customer price',
   const adminHolds = r2(SCENARIO.cp - c.payoutL1);
 
   assert.strictEqual(r2(c.payoutL1 + adminHolds), SCENARIO.cp);
-  // 16.00 gross margin + 3.16 of the vendor's withheld tax.
-  assert.strictEqual(adminHolds, 19.16);
+  // Rs.16.00 gross margin + Rs.3.00 of the vendor's extracted tax.
+  assert.strictEqual(adminHolds, 19);
 });
 
 test('platform commission is charged on the BASE, matching the payout engine', () => {
@@ -129,8 +129,9 @@ test('a bill line settles identically to the commission engine', () => {
   const engine = applyVendorDeductions(63, rates);
 
   // Replica of settleServiceLine's vendor half.
-  const sgst = r2(63 * 0.025);
-  const cgst = r2(63 * 0.025);
+  const vendorTax = calculateInclusiveTaxSplit(63, { cgstPct: 2.5, sgstPct: 2.5 });
+  const sgst = vendorTax.sgst;
+  const cgst = vendorTax.cgst;
   const plat = r2(63 * 0.10);
   const basis = Math.max(0, r2(63 - sgst - cgst - plat));
   const lvl = r2(basis * 0.05);

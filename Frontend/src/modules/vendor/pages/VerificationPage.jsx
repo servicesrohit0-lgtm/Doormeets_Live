@@ -21,34 +21,108 @@ const VerificationPage = () => {
   const [vendor, setVendor] = useState(null);
   const [graceDays, setGraceDays] = useState(7);
 
+  const getInitialDraft = () => {
+    try {
+      const saved = sessionStorage.getItem('vendorVerificationDraft') || localStorage.getItem('vendorVerificationDraft');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const initialDraft = getInitialDraft();
+
   // Step 1: Basic Documents state (Aadhaar & PAN)
-  const [aadharName, setAadharName] = useState('');
-  const [aadharNumber, setAadharNumber] = useState('');
-  const [aadharFront, setAadharFront] = useState('');
-  const [aadharBack, setAadharBack] = useState('');
-  const [panNumber, setPanNumber] = useState('');
-  const [panDoc, setPanDoc] = useState('');
+  const [aadharName, setAadharName] = useState(initialDraft.aadharName || '');
+  const [aadharNumber, setAadharNumber] = useState(initialDraft.aadharNumber || '');
+  const [aadharFront, setAadharFront] = useState(initialDraft.aadharFront || '');
+  const [aadharBack, setAadharBack] = useState(initialDraft.aadharBack || '');
+  const [panNumber, setPanNumber] = useState(initialDraft.panNumber || '');
+  const [panDoc, setPanDoc] = useState(initialDraft.panDoc || '');
   // 4 generic, optional documents — skippable here, fillable later from Edit Profile.
-  const [otherDoc1, setOtherDoc1] = useState('');
-  const [otherDoc2, setOtherDoc2] = useState('');
-  const [otherDoc3, setOtherDoc3] = useState('');
-  const [otherDoc4, setOtherDoc4] = useState('');
+  const [otherDoc1, setOtherDoc1] = useState(initialDraft.otherDoc1 || '');
+  const [otherDoc2, setOtherDoc2] = useState(initialDraft.otherDoc2 || '');
+  const [otherDoc3, setOtherDoc3] = useState(initialDraft.otherDoc3 || '');
+  const [otherDoc4, setOtherDoc4] = useState(initialDraft.otherDoc4 || '');
   // Optional "I am GST Registered" checkbox — only when checked does the certificate upload
   // appear/become required. Drives Vendor.vendorType (unregistered vs registered), which admin
   // can later override from All Vendors.
-  const [isGstRegistered, setIsGstRegistered] = useState(false);
-  const [gstNumber, setGstNumber] = useState('');
-  const [gstCertificate, setGstCertificate] = useState('');
-  const [pvMethod, setPvMethod] = useState('self'); // 'self' or 'admin'
+  const [isGstRegistered, setIsGstRegistered] = useState(initialDraft.isGstRegistered || false);
+  const [gstNumber, setGstNumber] = useState(initialDraft.gstNumber || '');
+  const [gstCertificate, setGstCertificate] = useState(initialDraft.gstCertificate || '');
+  const [pvMethod, setPvMethod] = useState(initialDraft.pvMethod || 'self'); // 'self' or 'admin'
   const [submittingDocs, setSubmittingDocs] = useState(false);
 
   // Step 2: Police Verification document state
-  const [policeDoc, setPoliceDoc] = useState('');
+  const [policeDoc, setPoliceDoc] = useState(initialDraft.policeDoc || '');
   const [submittingPV, setSubmittingPV] = useState(false);
 
   // State for tracking overall step
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(initialDraft.step || 1);
   // 1 = Aadhaar & PAN Upload, 2 = Police Verification upload, then Subscription/Dashboard
+
+  // Auto-save form draft on change so refresh never clears user input
+  useEffect(() => {
+    try {
+      const draftObj = {
+        aadharName,
+        aadharNumber,
+        aadharFront,
+        aadharBack,
+        panNumber,
+        panDoc,
+        otherDoc1,
+        otherDoc2,
+        otherDoc3,
+        otherDoc4,
+        isGstRegistered,
+        gstNumber,
+        gstCertificate,
+        pvMethod,
+        policeDoc,
+        step
+      };
+      sessionStorage.setItem('vendorVerificationDraft', JSON.stringify(draftObj));
+      localStorage.setItem('vendorVerificationDraft', JSON.stringify(draftObj));
+    } catch {
+      try {
+        const textDraftObj = {
+          aadharName,
+          aadharNumber,
+          panNumber,
+          otherDoc1,
+          otherDoc2,
+          otherDoc3,
+          otherDoc4,
+          isGstRegistered,
+          gstNumber,
+          pvMethod,
+          step
+        };
+        sessionStorage.setItem('vendorVerificationDraft', JSON.stringify(textDraftObj));
+        localStorage.setItem('vendorVerificationDraft', JSON.stringify(textDraftObj));
+      } catch (err) {
+        console.error('Failed to save verification draft:', err);
+      }
+    }
+  }, [
+    aadharName,
+    aadharNumber,
+    aadharFront,
+    aadharBack,
+    panNumber,
+    panDoc,
+    otherDoc1,
+    otherDoc2,
+    otherDoc3,
+    otherDoc4,
+    isGstRegistered,
+    gstNumber,
+    gstCertificate,
+    pvMethod,
+    policeDoc,
+    step
+  ]);
 
   // fetchStatus() can be triggered from more than one place — the mount effect and the socket
   // 'police_verification_approved' listener both call it, and if both land while the vendor is
@@ -82,41 +156,35 @@ const VerificationPage = () => {
         setVendor(vendorData);
         localStorage.setItem('vendorData', JSON.stringify(vendorData));
 
-        // Prepopulate basic documents if they exist
+        // Prepopulate basic documents if they exist, preserving any unsaved user draft entries
         if (vendorData.aadhar) {
           const formattedName = (vendorData.aadhar.name || '').replace(/[^a-zA-Z\s]/g, '');
-          setAadharName(formattedName);
-          setAadharNumber(vendorData.aadhar.number || '');
-          setAadharFront(vendorData.aadhar.document || '');
-          setAadharBack(vendorData.aadhar.backDocument || '');
+          if (formattedName) setAadharName(prev => prev || formattedName);
+          if (vendorData.aadhar.number) setAadharNumber(prev => prev || vendorData.aadhar.number);
+          if (vendorData.aadhar.document) setAadharFront(prev => prev || vendorData.aadhar.document);
+          if (vendorData.aadhar.backDocument) setAadharBack(prev => prev || vendorData.aadhar.backDocument);
         } else if (vendorData.name) {
           const formattedVendorName = vendorData.name.replace(/[^a-zA-Z\s]/g, '');
-          setAadharName(formattedVendorName);
+          setAadharName(prev => prev || formattedVendorName);
         }
         if (vendorData.pan) {
-          setPanNumber(vendorData.pan.number || '');
-          setPanDoc(vendorData.pan.document || '');
+          if (vendorData.pan.number) setPanNumber(prev => prev || vendorData.pan.number);
+          if (vendorData.pan.document) setPanDoc(prev => prev || vendorData.pan.document);
         }
         if (vendorData.otherDocuments) {
-          setOtherDoc1(vendorData.otherDocuments.doc1 || '');
-          setOtherDoc2(vendorData.otherDocuments.doc2 || '');
-          setOtherDoc3(vendorData.otherDocuments.doc3 || '');
-          setOtherDoc4(vendorData.otherDocuments.doc4 || '');
+          if (vendorData.otherDocuments.doc1) setOtherDoc1(prev => prev || vendorData.otherDocuments.doc1);
+          if (vendorData.otherDocuments.doc2) setOtherDoc2(prev => prev || vendorData.otherDocuments.doc2);
+          if (vendorData.otherDocuments.doc3) setOtherDoc3(prev => prev || vendorData.otherDocuments.doc3);
+          if (vendorData.otherDocuments.doc4) setOtherDoc4(prev => prev || vendorData.otherDocuments.doc4);
         }
         if (vendorData.vendorType === 'registered') setIsGstRegistered(true);
-        if (vendorData.gstin) setGstNumber(vendorData.gstin);
-        if (vendorData.gstCertificate) setGstCertificate(vendorData.gstCertificate);
-        // currentPvMethod, not the pvMethod state var, drives the routing decision below.
-        // setPvMethod() doesn't take effect until the next render, so on a fresh app open —
-        // where the pvMethod state is still its useState('self') default — reading pvMethod
-        // here read that stale 'self' default instead of this vendor's real 'admin' choice,
-        // sending every admin-process vendor into the Step 2 upload screen (with its "Admin
-        // Processing Active" card) instead of straight through to /vendor/pending-approval,
-        // every single time they reopened the app.
+        if (vendorData.gstin) setGstNumber(prev => prev || vendorData.gstin);
+        if (vendorData.gstCertificate) setGstCertificate(prev => prev || vendorData.gstCertificate);
+
         const currentPvMethod = vendorData.policeVerification?.method || 'self';
         if (vendorData.policeVerification) {
-          setPoliceDoc(vendorData.policeVerification.documentUrl || '');
-          setPvMethod(currentPvMethod);
+          if (vendorData.policeVerification.documentUrl) setPoliceDoc(prev => prev || vendorData.policeVerification.documentUrl);
+          setPvMethod(prev => prev || currentPvMethod);
         }
 
         const pvStatus = vendorData.policeVerification?.status || 'pending';
@@ -197,50 +265,118 @@ const VerificationPage = () => {
     reader.readAsDataURL(file);
   };
 
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    if (fieldErrors[fieldName]) {
+      setFieldErrors(prev => {
+        const copy = { ...prev };
+        delete copy[fieldName];
+        return copy;
+      });
+    }
+  };
+
+  const validateStep1 = () => {
+    const newErrors = {};
+
+    // Aadhaar Name Validation
+    const trimmedName = (aadharName || '').trim();
+    if (!trimmedName) {
+      newErrors.aadharName = 'Name as on Aadhaar Card is required';
+    } else if (trimmedName.length < 2) {
+      newErrors.aadharName = 'Name must be at least 2 characters (letters only)';
+    } else if (!/^[a-zA-Z\s]+$/.test(trimmedName)) {
+      newErrors.aadharName = 'Aadhaar name can only contain letters and spaces';
+    }
+
+    // Aadhaar Number Validation (exactly 12 digits)
+    if (!aadharNumber) {
+      newErrors.aadharNumber = '12-digit Aadhaar Card Number is required';
+    } else if (aadharNumber.length !== 12) {
+      newErrors.aadharNumber = `Aadhaar Number must be exactly 12 digits (currently ${aadharNumber.length} digits)`;
+    } else if (/^(\d)\1{11}$/.test(aadharNumber)) {
+      newErrors.aadharNumber = 'Please enter a valid 12-digit Aadhaar Number';
+    }
+
+    // Aadhaar Front Photo
+    if (!aadharFront) {
+      newErrors.aadharFront = 'Aadhaar Front Photo is required';
+    }
+
+    // Aadhaar Back Photo
+    if (!aadharBack) {
+      newErrors.aadharBack = 'Aadhaar Back Photo is required';
+    }
+
+    // PAN Card Number Validation (10 alphanumeric: 5 letters, 4 digits, 1 letter)
+    const cleanPan = (panNumber || '').trim().toUpperCase();
+    const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+    if (!cleanPan) {
+      newErrors.panNumber = '10-character PAN Card Number is required';
+    } else if (cleanPan.length !== 10 || !panRegex.test(cleanPan)) {
+      newErrors.panNumber = 'PAN Number must be 10 characters in format ABCDE1234F';
+    }
+
+    // PAN Card Document
+    if (!panDoc) {
+      newErrors.panDoc = 'PAN Card Document photo is required';
+    }
+
+    // GST Validation if Registered
+    if (isGstRegistered) {
+      const cleanGst = (gstNumber || '').trim().toUpperCase();
+      const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+      if (!cleanGst) {
+        newErrors.gstNumber = '15-character GSTIN Number is required';
+      } else if (cleanGst.length !== 15) {
+        newErrors.gstNumber = `GSTIN must be 15 characters (currently ${cleanGst.length} chars)`;
+      } else if (!gstRegex.test(cleanGst)) {
+        newErrors.gstNumber = 'Invalid GSTIN format (e.g. 22AAAAA0000A1Z5)';
+      }
+
+      if (!gstCertificate) {
+        newErrors.gstCertificate = 'GST Registration Certificate is required';
+      }
+    }
+
+    setFieldErrors(newErrors);
+
+    if (Object.keys(newErrors).length > 0) {
+      const firstError = Object.values(newErrors)[0];
+      toast.error(firstError);
+      return false;
+    }
+    return true;
+  };
+
+  const validateStep2 = () => {
+    const newErrors = {};
+    if (pvMethod === 'self' && !policeDoc) {
+      newErrors.policeDoc = 'Police Verification Document is required for Self Verification';
+    }
+    setFieldErrors(newErrors);
+
+    if (Object.keys(newErrors).length > 0) {
+      const firstError = Object.values(newErrors)[0];
+      toast.error(firstError);
+      return false;
+    }
+    return true;
+  };
+
   // Submit Step 1: Aadhaar & PAN + PV Method Selection
   const handleSubmitBasicDocs = async (e) => {
     e.preventDefault();
 
-    const trimmedName = (aadharName || '').trim();
-    if (!trimmedName || trimmedName.length < 2) {
-      toast.error('Please enter a valid name as on your Aadhaar card (min 2 letters)');
-      return;
-    }
-    if (!/^[a-zA-Z\s]+$/.test(trimmedName)) {
-      toast.error('Aadhaar name can only contain letters and spaces');
-      return;
-    }
-    if (!aadharNumber || aadharNumber.length !== 12) {
-      toast.error('Please enter a valid 12-digit Aadhaar number');
-      return;
-    }
-    if (!aadharFront || !aadharBack) {
-      toast.error('Please upload both Aadhaar Front & Back images');
-      return;
-    }
+    if (!validateStep1()) return;
+
     const cleanPan = (panNumber || '').trim().toUpperCase();
-    const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
-    if (!cleanPan || !panRegex.test(cleanPan)) {
-      toast.error('Please enter a valid 10-character PAN number (e.g. ABCDE1234F)');
-      return;
-    }
-    if (!panDoc) {
-      toast.error('Please upload your PAN card document');
-      return;
-    }
-    if (isGstRegistered && (!gstNumber || gstNumber.trim().length !== 15)) {
-      toast.error('Please enter a valid 15-character GST number');
-      return;
-    }
-    if (isGstRegistered && !gstCertificate) {
-      toast.error('Please upload your GST Registration Certificate');
-      return;
-    }
 
     setSubmittingDocs(true);
     try {
       const res = await api.put('/vendors/profile', {
-        aadharName,
+        aadharName: (aadharName || '').trim(),
         aadharNumber,
         aadharDocument: aadharFront,
         aadharBackDocument: aadharBack,
@@ -252,12 +388,13 @@ const VerificationPage = () => {
         ...(otherDoc3 ? { otherDocument3: otherDoc3 } : {}),
         ...(otherDoc4 ? { otherDocument4: otherDoc4 } : {}),
         isGstRegistered,
-        ...(isGstRegistered ? { gstin: gstNumber, gstCertificate } : {}),
+        ...(isGstRegistered ? { gstin: gstNumber.trim().toUpperCase(), gstCertificate } : {}),
         policeVerificationMethod: pvMethod
       });
 
       if (res.data.success) {
         toast.success('Basic documents submitted successfully!');
+        setFieldErrors({});
         fetchStatus();
       }
     } catch (err) {
@@ -271,10 +408,7 @@ const VerificationPage = () => {
   const handleSubmitPVDocument = async (e) => {
     e.preventDefault();
 
-    if (pvMethod === 'self' && !policeDoc) {
-      toast.error('Please upload the Police Verification document');
-      return;
-    }
+    if (!validateStep2()) return;
 
     setSubmittingPV(true);
     try {
@@ -285,6 +419,7 @@ const VerificationPage = () => {
       }
 
       toast.success('Police verification documents submitted successfully!');
+      setFieldErrors({});
       if (vendor?._id || vendor?.id) {
         sessionStorage.setItem('pendingVendorId', (vendor._id || vendor.id).toString());
       }
@@ -387,10 +522,11 @@ const VerificationPage = () => {
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Name as on Aadhaar Card</label>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Name as on Aadhaar Card <span className="text-red-500">*</span>
+                    </label>
                     <input
                       type="text"
-                      required
                       value={aadharName}
                       onChange={(e) => {
                         // Allow only letters and single space between words (no leading space, no double space)
@@ -399,6 +535,7 @@ const VerificationPage = () => {
                           .replace(/^\s+/g, '')
                           .replace(/\s{2,}/g, ' ');
                         setAadharName(formatted);
+                        clearFieldError('aadharName');
                       }}
                       onBlur={() => {
                         // Capitalize each word nicely on blur
@@ -414,51 +551,87 @@ const VerificationPage = () => {
                         }
                       }}
                       placeholder="e.g. John Doe (Letters only)"
-                      className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all bg-white"
+                      className={`w-full px-4 py-3 text-sm border rounded-xl focus:outline-none focus:ring-2 transition-all bg-white ${
+                        fieldErrors.aadharName ? 'border-red-400 bg-red-50/20 focus:ring-red-500/20 focus:border-red-500' : 'border-gray-200 focus:ring-[#B33A35]/20 focus:border-[#B33A35]'
+                      }`}
                     />
+                    {fieldErrors.aadharName && (
+                      <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                        <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.aadharName}
+                      </p>
+                    )}
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Aadhaar Card Number</label>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Aadhaar Card Number <span className="text-red-500">*</span>
+                    </label>
                     <input
                       type="tel"
-                      required
                       maxLength={12}
                       value={aadharNumber}
-                      onChange={(e) => setAadharNumber(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                      onChange={(e) => {
+                        setAadharNumber(e.target.value.replace(/\D/g, '').slice(0, 12));
+                        clearFieldError('aadharNumber');
+                      }}
                       placeholder="12-digit Aadhaar Number"
-                      className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all bg-white"
+                      className={`w-full px-4 py-3 text-sm border rounded-xl focus:outline-none focus:ring-2 transition-all bg-white ${
+                        fieldErrors.aadharNumber ? 'border-red-400 bg-red-50/20 focus:ring-red-500/20 focus:border-red-500' : 'border-gray-200 focus:ring-[#B33A35]/20 focus:border-[#B33A35]'
+                      }`}
                     />
+                    {fieldErrors.aadharNumber && (
+                      <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                        <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.aadharNumber}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Aadhaar Front Photo</label>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Aadhaar Front Photo <span className="text-red-500">*</span>
+                    </label>
                     {aadharFront ? (
                       <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-[4/3] bg-gray-50 flex items-center justify-center">
                         <img src={aadharFront} alt="Aadhaar Front" className="w-full h-full object-cover" />
                         <button type="button" onClick={() => setAadharFront('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                       </div>
                     ) : (
-                      <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition aspect-[4/3] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                      <div className={`relative border-2 border-dashed rounded-xl hover:bg-gray-50 transition aspect-[4/3] flex flex-col items-center justify-center p-4 text-center cursor-pointer ${
+                        fieldErrors.aadharFront ? 'border-red-400 bg-red-50/20' : 'border-gray-200'
+                      }`}>
                         <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                         <span className="text-xs text-gray-600 font-bold">Upload Aadhaar Front</span>
-                        <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, aadharFront ? undefined : setAadharFront)} className="absolute inset-0 opacity-0 cursor-pointer" required />
+                        <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setAadharFront(res); clearFieldError('aadharFront'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                       </div>
+                    )}
+                    {fieldErrors.aadharFront && (
+                      <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                        <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.aadharFront}
+                      </p>
                     )}
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">Aadhaar Back Photo</label>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Aadhaar Back Photo <span className="text-red-500">*</span>
+                    </label>
                     {aadharBack ? (
                       <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-[4/3] bg-gray-50 flex items-center justify-center">
                         <img src={aadharBack} alt="Aadhaar Back" className="w-full h-full object-cover" />
                         <button type="button" onClick={() => setAadharBack('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                       </div>
                     ) : (
-                      <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition aspect-[4/3] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                      <div className={`relative border-2 border-dashed rounded-xl hover:bg-gray-50 transition aspect-[4/3] flex flex-col items-center justify-center p-4 text-center cursor-pointer ${
+                        fieldErrors.aadharBack ? 'border-red-400 bg-red-50/20' : 'border-gray-200'
+                      }`}>
                         <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                         <span className="text-xs text-gray-600 font-bold">Upload Aadhaar Back</span>
-                        <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, aadharBack ? undefined : setAadharBack)} className="absolute inset-0 opacity-0 cursor-pointer" required />
+                        <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setAadharBack(res); clearFieldError('aadharBack'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                       </div>
+                    )}
+                    {fieldErrors.aadharBack && (
+                      <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                        <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.aadharBack}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -471,30 +644,50 @@ const VerificationPage = () => {
                   PAN Card Details
                 </h3>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">PAN Card Number</label>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                    PAN Card Number <span className="text-red-500">*</span>
+                  </label>
                   <input
                     type="text"
-                    required
                     maxLength={10}
                     value={panNumber}
-                    onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
-                    placeholder="10-character PAN Number"
-                    className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all bg-white uppercase"
+                    onChange={(e) => {
+                      setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
+                      clearFieldError('panNumber');
+                    }}
+                    placeholder="10-character PAN Number (e.g. ABCDE1234F)"
+                    className={`w-full px-4 py-3 text-sm border rounded-xl focus:outline-none focus:ring-2 transition-all bg-white uppercase ${
+                      fieldErrors.panNumber ? 'border-red-400 bg-red-50/20 focus:ring-red-500/20 focus:border-red-500' : 'border-gray-200 focus:ring-[#B33A35]/20 focus:border-[#B33A35]'
+                    }`}
                   />
+                  {fieldErrors.panNumber && (
+                    <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                      <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.panNumber}
+                    </p>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">PAN Card Document</label>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                    PAN Card Document <span className="text-red-500">*</span>
+                  </label>
                   {panDoc ? (
                     <div className="relative rounded-xl overflow-hidden border border-gray-200 max-w-sm aspect-[16/9] bg-gray-50 flex items-center justify-center">
                       <img src={panDoc} alt="PAN Card" className="w-full h-full object-cover" />
                       <button type="button" onClick={() => setPanDoc('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                     </div>
                   ) : (
-                    <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition max-w-sm aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                    <div className={`relative border-2 border-dashed rounded-xl hover:bg-gray-50 transition max-w-sm aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer ${
+                      fieldErrors.panDoc ? 'border-red-400 bg-red-50/20' : 'border-gray-200'
+                    }`}>
                       <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                       <span className="text-xs text-gray-600 font-bold">Upload PAN Document</span>
-                      <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, panDoc ? undefined : setPanDoc)} className="absolute inset-0 opacity-0 cursor-pointer" required />
+                      <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setPanDoc(res); clearFieldError('panDoc'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                     </div>
+                  )}
+                  {fieldErrors.panDoc && (
+                    <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                      <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.panDoc}
+                    </p>
                   )}
                 </div>
               </div>
@@ -559,27 +752,43 @@ const VerificationPage = () => {
                       <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Number <span className="text-red-500">*</span></label>
                       <input
                         type="text"
-                        required
                         maxLength={15}
                         value={gstNumber}
-                        onChange={(e) => setGstNumber(e.target.value.toUpperCase().slice(0, 15))}
-                        placeholder="15-character GSTIN"
-                        className="w-full px-4 py-3 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all bg-white uppercase"
+                        onChange={(e) => {
+                          setGstNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15));
+                          clearFieldError('gstNumber');
+                        }}
+                        placeholder="15-character GSTIN (e.g. 22AAAAA0000A1Z5)"
+                        className={`w-full px-4 py-3 text-sm border rounded-xl focus:outline-none focus:ring-2 transition-all bg-white uppercase ${
+                          fieldErrors.gstNumber ? 'border-red-400 bg-red-50/20 focus:ring-red-500/20 focus:border-red-500' : 'border-gray-200 focus:ring-[#B33A35]/20 focus:border-[#B33A35]'
+                        }`}
                       />
+                      {fieldErrors.gstNumber && (
+                        <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                          <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.gstNumber}
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Registration Certificate</label>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Registration Certificate <span className="text-red-500">*</span></label>
                       {gstCertificate ? (
                         <div className="relative rounded-xl overflow-hidden border border-gray-200 max-w-sm aspect-[16/9] bg-gray-50 flex items-center justify-center">
                           <img src={gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
                           <button type="button" onClick={() => setGstCertificate('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                         </div>
                       ) : (
-                        <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition max-w-sm aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                        <div className={`relative border-2 border-dashed rounded-xl hover:bg-gray-50 transition max-w-sm aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer ${
+                          fieldErrors.gstCertificate ? 'border-red-400 bg-red-50/20' : 'border-gray-200'
+                        }`}>
                           <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                           <span className="text-xs text-gray-600 font-bold">Upload GST Certificate</span>
-                          <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, gstCertificate ? undefined : setGstCertificate)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                          <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setGstCertificate(res); clearFieldError('gstCertificate'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                         </div>
+                      )}
+                      {fieldErrors.gstCertificate && (
+                        <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                          <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.gstCertificate}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -703,7 +912,7 @@ const VerificationPage = () => {
                 </div>
               ) : (
                 <div className="bg-gray-50/50 p-6 rounded-2xl border border-gray-100 space-y-4">
-                  <h3 className="font-bold text-xs text-gray-700">Upload Police Clearance Certificate</h3>
+                  <h3 className="font-bold text-xs text-gray-700">Upload Police Clearance Certificate <span className="text-red-500">*</span></h3>
                   {policeDoc ? (
                     <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-[16/9] bg-gray-50 flex items-center justify-center">
                       {policeDoc.includes('pdf') || policeDoc.startsWith('data:application/pdf') ? (
@@ -717,11 +926,18 @@ const VerificationPage = () => {
                       <button type="button" onClick={() => setPoliceDoc('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                     </div>
                   ) : (
-                    <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer">
+                    <div className={`relative border-2 border-dashed rounded-xl hover:bg-gray-50 transition aspect-[16/9] flex flex-col items-center justify-center p-4 text-center cursor-pointer ${
+                      fieldErrors.policeDoc ? 'border-red-400 bg-red-50/20' : 'border-gray-200'
+                    }`}>
                       <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                       <span className="text-xs text-gray-600 font-bold">Upload PV Certificate</span>
-                      <input type="file" accept="image/*,.pdf" onChange={(e) => handleFileChange(e, setPoliceDoc)} className="absolute inset-0 opacity-0 cursor-pointer" required />
+                      <input type="file" accept="image/*,.pdf" onChange={(e) => { handleFileChange(e, (res) => { setPoliceDoc(res); clearFieldError('policeDoc'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                     </div>
+                  )}
+                  {fieldErrors.policeDoc && (
+                    <p className="text-red-500 text-xs mt-1 font-semibold flex items-center gap-1">
+                      <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.policeDoc}
+                    </p>
                   )}
                 </div>
               )}

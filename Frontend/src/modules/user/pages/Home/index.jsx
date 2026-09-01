@@ -1051,7 +1051,7 @@ const Home = () => {
                     navigate('/user/my-bookings');
                   }
                 }}
-                className="mx-3 md:mx-5 mb-2 max-w-lg lg:max-w-2xl md:mx-auto rounded-xl p-2.5 px-4 shadow-2xs flex items-center justify-between cursor-pointer transition-all border"
+                className="mx-3 md:mx-5 mt-1.5 md:mt-6 mb-2 max-w-lg lg:max-w-2xl md:mx-auto rounded-xl p-2.5 px-4 shadow-2xs flex items-center justify-between cursor-pointer transition-all border"
                 style={{
                   backgroundColor: 'var(--card-bg)',
                   borderColor: 'var(--border)'

@@ -1,14 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FiPackage, FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiChevronDown,
-  FiChevronUp, FiStar, FiSearch, FiDollarSign, FiPercent, FiCheck,
-  FiClock, FiGrid, FiEye, FiRefreshCw, FiImage, FiLayers, FiList,
-  FiArrowLeft, FiEyeOff, FiFolder, FiPlusCircle, FiChevronRight
-} from 'react-icons/fi';
+import { FiPackage, FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiChevronDown, FiChevronUp, FiStar, FiSearch, FiPercent, FiCheck, FiClock, FiGrid, FiEye, FiRefreshCw, FiImage, FiLayers, FiList, FiArrowLeft, FiEyeOff, FiFolder, FiPlusCircle, FiChevronRight } from 'react-icons/fi';
 import api from '../../../../services/api';
 import toast from 'react-hot-toast';
 import { serviceService } from '../../../../services/catalogService';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Price Matrix Calculator
 const calcPriceMatrix = (pkg) => {
@@ -44,7 +40,7 @@ const PayoutMatrixPreview = ({ vendorPayout, acceptanceFee }) => {
   return (
     <div className="mt-4 p-4 bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-100 rounded-xl shadow-sm col-span-2">
       <h4 className="text-xs font-bold text-indigo-800 uppercase mb-3 flex items-center gap-2">
-        <FiDollarSign className="w-4 h-4" /> Vendor Profit Matrix (India Rules)
+        <FaRupeeSign className="w-4 h-4" /> Vendor Profit Matrix (India Rules)
       </h4>
       <div className="space-y-2 text-sm">
         <div className="flex justify-between items-center text-gray-700">
@@ -1108,6 +1104,7 @@ const PackageBased = () => {
                     onChange={e => e.target.files?.[0] && handleMediaUpload(e.target.files[0], 'main_icon')}
                     className="w-full text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border file:border-gray-200 file:bg-gray-50 file:text-xs file:font-bold hover:file:bg-gray-100"
                   />
+                  <p className="text-[10px] text-gray-400">Recommended size: 256 × 256 px (1:1)</p>
                   {uploadingIcon && <span className="text-[10px] text-blue-500 animate-pulse font-bold block">Uploading image...</span>}
                   {mainCatForm.homeIconUrl && (
                     <div className="flex items-center gap-2 border p-1.5 rounded-xl bg-gray-50">
@@ -1199,6 +1196,7 @@ const PackageBased = () => {
                     onChange={e => e.target.files?.[0] && handleMediaUpload(e.target.files[0], 'icon')}
                     className="w-full text-[10px] file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-gray-100 file:font-semibold"
                   />
+                  <p className="text-[9px] text-gray-400 mt-1">256 × 256 px (1:1)</p>
                   {uploadingIcon && <span className="text-[9px] text-blue-500 animate-pulse">Uploading...</span>}
                   {subCatForm.iconUrl && <span className="text-[9px] text-green-600 block mt-1 truncate">{subCatForm.iconUrl}</span>}
                 </div>
@@ -1210,6 +1208,7 @@ const PackageBased = () => {
                     onChange={e => e.target.files?.[0] && handleMediaUpload(e.target.files[0], 'image')}
                     className="w-full text-[10px] file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:bg-gray-100 file:font-semibold"
                   />
+                  <p className="text-[9px] text-gray-400 mt-1">1000 × 400 px</p>
                   {uploadingImage && <span className="text-[9px] text-blue-500 animate-pulse">Uploading...</span>}
                   {subCatForm.imageUrl && <span className="text-[9px] text-green-600 block mt-1 truncate">{subCatForm.imageUrl}</span>}
                 </div>
@@ -1289,6 +1288,7 @@ const PackageBased = () => {
                       <span className="text-[10px] text-blue-500 animate-pulse font-bold">Uploading...</span>
                     )}
                   </div>
+                  <p className="text-[10px] text-gray-400">Recommended size: 256 × 256 px (1:1)</p>
                   {groupForm.iconUrl && (
                     <div className="flex items-center gap-2 border p-1.5 rounded-xl bg-gray-50">
                       <img src={groupForm.iconUrl} alt="" className="w-8 h-8 object-contain rounded bg-white border" />
@@ -1417,6 +1417,7 @@ const PackageBased = () => {
                             <span className="text-[10px] text-blue-500 animate-pulse font-bold">Uploading...</span>
                           )}
                         </div>
+                        <p className="text-[9px] text-gray-400">256 × 256 px (1:1)</p>
                         {item.imageUrl ? (
                           <div className="flex items-center gap-2 border p-1.5 rounded-lg bg-white">
                             <img src={item.imageUrl} alt="" className="w-8 h-8 object-cover rounded border" />

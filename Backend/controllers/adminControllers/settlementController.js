@@ -730,12 +730,15 @@ module.exports = {
       const levelKey = `level${vendorLevel}`;
       
       const commissionRate = settings.commissionRates?.[levelKey] || 15;
-      platformFeeRate = settings.platformFeeRates?.[levelKey] || 1.0;
+      // Platform Payout Fee removed per admin request — withdrawal now only carries Platform
+      // Commission + TDS, not this separate third cut on top of them. Kept at 0 (not deleted)
+      // so the Withdrawal schema fields / older records stay meaningful.
+      platformFeeRate = 0;
 
       const grossAmount = withdrawal.amount;
       const commissionAmount = Math.round((grossAmount * commissionRate) / 100);
       const tdsAmount = Math.round((grossAmount * tdsRate) / 100);
-      const platformFeeAmount = Math.round((grossAmount * platformFeeRate) / 100);
+      const platformFeeAmount = 0;
       const netAmount = grossAmount - commissionAmount - tdsAmount - platformFeeAmount;
 
       // Deduct full amount from vendor earnings (gross) — same NaN-safety as the availableBalance
@@ -801,22 +804,8 @@ module.exports = {
         }
       });
 
-      // Transaction 3: Platform Fee Deduction
-      await Transaction.create({
-        vendorId: vendor._id,
-        type: 'platform_fee',
-        amount: platformFeeAmount,
-        status: 'completed',
-        paymentMethod: 'system',
-        description: `Platform Charge Fee (${platformFeeRate}%) on withdrawal of ₹${grossAmount}`,
-        referenceId: transactionReference,
-        metadata: {
-          withdrawalId: withdrawal._id,
-          grossAmount,
-          platformFeeRate,
-          netAmountTransferred: netAmount
-        }
-      });
+      // Platform Fee Deduction removed — platformFeeAmount is always 0 now, so no transaction
+      // is logged for it (a zero-amount entry would just be clutter in the admin's transaction list).
 
       res.status(200).json({
         success: true,

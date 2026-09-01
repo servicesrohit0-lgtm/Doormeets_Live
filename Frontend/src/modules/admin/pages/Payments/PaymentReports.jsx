@@ -1,22 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FiFileText,
-  FiDownload,
-  FiCalendar,
-  FiDollarSign,
-  FiTrendingUp,
-  FiAlertTriangle,
-  FiPercent,
-  FiCreditCard,
-  FiUsers,
-  FiRefreshCw,
-  FiChevronDown,
-  FiX,
-  FiCheck
-} from 'react-icons/fi';
+import { FiFileText, FiDownload, FiCalendar, FiTrendingUp, FiAlertTriangle, FiPercent, FiCreditCard, FiUsers, FiRefreshCw, FiChevronDown, FiX, FiCheck } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Report Card Component
 const ReportCard = ({ title, description, icon: Icon, color, status, onGenerate, loading }) => {
@@ -175,11 +162,18 @@ const DataTable = ({ data, columns, loading }) => {
           <tbody className="divide-y divide-gray-100">
             {currentData.map((row, idx) => (
               <tr key={idx} className="hover:bg-gray-50 transition-colors">
-                {columns.map((col, cidx) => (
-                  <td key={cidx} className="px-4 py-3 text-gray-700 whitespace-nowrap">
-                    {col.render ? col.render(row[col.key], row) : row[col.key]}
-                  </td>
-                ))}
+                {columns.map((col, cidx) => {
+                  const rawVal = row[col.key];
+                  return (
+                    <td key={cidx} className="px-4 py-3 text-gray-700 whitespace-nowrap">
+                      {col.render
+                        ? col.render(rawVal, row)
+                        : (typeof rawVal === 'object' && rawVal !== null
+                          ? (rawVal.number || rawVal.name || rawVal.title || 'Not Provided')
+                          : rawVal)}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -430,8 +424,23 @@ const PaymentReports = () => {
         ];
       case 'tds':
         return [
-          { key: 'vendorName', header: 'Vendor Name' },
-          { key: 'panNumber', header: 'PAN Number' },
+          {
+            key: 'vendorName',
+            header: 'Vendor Name',
+            render: (val, row) => (
+              <div>
+                <span className="font-semibold text-gray-900 block">{val || 'Vendor'}</span>
+                {row.vendorPhone && row.vendorPhone !== 'N/A' && !val?.includes(row.vendorPhone) && (
+                  <span className="text-xs text-gray-400 block">{row.vendorPhone}</span>
+                )}
+              </div>
+            )
+          },
+          {
+            key: 'panNumber',
+            header: 'PAN Number',
+            render: (val) => typeof val === 'object' ? (val?.number || 'Not Provided') : (val || 'Not Provided')
+          },
           { key: 'grossSales', header: 'Gross Sales', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
           { key: 'tdsRate', header: 'Rate (%)', render: (val) => `${val}%` },
           { key: 'tdsAmount', header: 'TDS Deducted', render: (val) => `₹${(val || 0).toLocaleString('en-IN')}` },
@@ -483,7 +492,7 @@ const PaymentReports = () => {
           title="Platform Earnings"
           value={`₹${(overview?.revenue?.totalPlatformRevenue || 0).toLocaleString('en-IN')}`}
           subtitle="Commission Earned"
-          icon={FiDollarSign}
+          icon={FaRupeeSign}
           color="green"
         />
         <StatsCard
@@ -504,7 +513,7 @@ const PaymentReports = () => {
           title="Vendor Earnings"
           value={`₹${(overview?.revenue?.totalVendorEarnings || 0).toLocaleString('en-IN')}`}
           subtitle="Total Vendors Gross"
-          icon={FiDollarSign}
+          icon={FaRupeeSign}
           color="teal"
         />
 

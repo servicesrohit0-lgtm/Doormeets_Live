@@ -28,7 +28,7 @@ const PlanSchema = new mongoose.Schema({
   }],
   freeServices: [{
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'UserService'
+    ref: 'Service'
   }],
   bonusServices: [{
     categoryId: {
@@ -37,7 +37,7 @@ const PlanSchema = new mongoose.Schema({
     },
     serviceId: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'UserService'
+      ref: 'Service'
     }
   }],
   isActive: {

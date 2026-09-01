@@ -10,6 +10,8 @@ import { bookingService } from '../../../../services/bookingService';
 import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
+import { useCart } from '../../../../context/CartContext';
+
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -61,6 +63,39 @@ const MyBookings = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const socket = useSocket();
+  const { addToCart } = useCart();
+
+  const handleBookAgain = async (e, booking) => {
+    e.stopPropagation();
+    try {
+      const cartItemData = {
+        serviceId: booking.serviceId?._id || booking.serviceId,
+        categoryId: booking.categoryId?._id || booking.categoryId,
+        title: booking.serviceName || 'Service Request',
+        description: booking.description || '',
+        icon: booking.categoryIcon || (booking.bookedItems?.[0]?.icon) || '',
+        category: booking.serviceCategory || 'Service',
+        price: parseInt(booking.basePrice || booking.finalAmount || booking.totalAmount || 0),
+        unitPrice: parseInt(booking.basePrice || booking.finalAmount || booking.totalAmount || 0),
+        serviceCount: 1,
+        rating: null,
+        reviews: null,
+        vendorId: booking.vendorId?._id || booking.vendorId || null
+      };
+
+      const response = await addToCart(cartItemData);
+      if (response && response.success) {
+        toast.success(`${booking.serviceName || 'Service'} added to cart!`);
+        navigate('/user/cart');
+      } else {
+        toast.error(response?.message || 'Failed to add to cart');
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to add service to cart.');
+    }
+  };
+
   const [bookings, setBookings] = useState(() => {
     const queryParams = new URLSearchParams();
     const cacheKey = `user:bookings:${queryParams.toString()}`;
@@ -301,8 +336,16 @@ const MyBookings = () => {
     }
     return 'Detailed Address';
   };
+  const isCancelledOrCompleted = (status) => {
+    const s = (status || '').toLowerCase();
+    return ['completed', 'cancelled', 'rejected'].includes(s);
+  };
+
+  const activeBookings = bookings.filter(b => !isCancelledOrCompleted(b.status));
+  const pastBookings = bookings.filter(b => isCancelledOrCompleted(b.status));
 
   return (
+
     <div className="min-h-screen pb-24 relative bg-transparent">
       {/* Refined Premium Background */}
       <div className="fixed inset-0 z-0 pointer-events-none">
@@ -324,11 +367,7 @@ const MyBookings = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (location.key !== 'default') {
-                    navigate(-1);
-                  } else {
-                    navigate('/user/home');
-                  }
+                  navigate('/user/home');
                 }}
                 className="w-10 h-10 md:w-11 md:h-11 rounded-xl flex items-center justify-center shadow-sm border cursor-pointer transition-colors"
                 style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
@@ -426,130 +465,295 @@ const MyBookings = () => {
                 hidden: { opacity: 0 },
                 visible: {
                   opacity: 1,
-                  transition: { staggerChildren: 0.1 }
+                  transition: { staggerChildren: 0.05 }
                 }
               }}
-              className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 content-start items-start"
+              className="space-y-6 w-full"
             >
-              {bookings.map((booking) => {
-                const bookingImage = getBookingImage(booking) || getBookingDummyImage(booking.serviceName);
-                const isCompleted = booking.status === 'completed';
-                return (
-                  <motion.div
-                    key={booking._id || booking.id}
-                    variants={{
-                      hidden: { opacity: 0, y: 20 },
-                      visible: {
-                        opacity: 1,
-                        y: 0,
-                        transition: { type: "spring", stiffness: 100, damping: 15 }
-                      }
-                    }}
-                    onClick={() => handleBookingClick(booking)}
-                    onMouseEnter={() => {
-                      // Hover pre-fetch: ensure this booking's data is cached before user clicks
-                      const bId = booking._id || booking.id;
-                      if (bId && !apiCache.getStale(`user:booking:${bId}`)) {
-                        bookingService.getById(bId).catch(() => {});
-                      }
-                    }}
-                    className="group flex gap-3 md:gap-4 rounded-md p-2.5 md:p-4 border shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md hover:border-brand/35 active:scale-[0.99] transition-all duration-300 cursor-pointer w-full relative"
-                    style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
-                  >
-                    {/* Booking Image */}
-                    <div className="w-16 h-16 md:w-24 md:h-24 rounded-md overflow-hidden shrink-0 border flex items-center justify-center" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                      <img 
-                        src={bookingImage} 
-                        alt={booking.serviceName || 'Service'} 
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                    </div>
- 
-                    {/* Middle Section: Booking Details */}
-                    <div className="flex-1 min-w-0 pr-2 flex flex-col justify-between py-0.5">
-                      <div className="space-y-1">
-                        {/* Booking ID & Category */}
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                            #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
-                          </span>
+              {/* Active Bookings (Current Date Bookings) */}
+              {activeBookings.length > 0 && (
+                <div className="space-y-4">
+                  {activeBookings.map((booking) => {
+                    const bookingImage = getBookingImage(booking) || getBookingDummyImage(booking.serviceName);
+                    const partner = booking.workerId || booking.partnerId || booking.vendorId;
+                    // "activeBookings" here just means "scheduled/created today" (see its filter
+                    // above) — it says nothing about whether the booking itself is still live.
+                    // A today-dated booking that already finished or got cancelled landed in this
+                    // same card style, which always showed Track Booking regardless of status —
+                    // there's nothing left to track once it's done. pastBookings' own card
+                    // already gets this right (no Track Booking button at all); this brings the
+                    // "today" card in line with it.
+                    const isLive = !['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
+                    return (
+                      <motion.div
+                        key={booking._id || booking.id}
+                        variants={{
+                          hidden: { opacity: 0, y: 20 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            transition: { type: "spring", stiffness: 100, damping: 15 }
+                          }
+                        }}
+                        onClick={() => handleBookingClick(booking)}
+                        onMouseEnter={() => {
+                          const bId = booking._id || booking.id;
+                          if (bId && !apiCache.getStale(`user:booking:${bId}`)) {
+                            bookingService.getById(bId).catch(() => {});
+                          }
+                        }}
+                        className="group flex flex-col rounded-md p-2.5 md:p-3.5 border shadow-sm transition-all duration-300 cursor-pointer w-full hover:shadow-md"
+                        style={{
+                          backgroundColor: 'var(--card-bg)',
+                          borderColor: 'var(--border)'
+                        }}
+                      >
+                        {/* Header Details */}
+                        <div className="flex justify-between items-start mb-2.5">
+                          <div className="flex gap-2 items-center">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${getStatusColor(booking.status)}`}>
+                              {getStatusLabel(booking.status)}
+                            </span>
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                            </span>
+                          </div>
                           {booking.serviceCategory && (
-                            <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                            <span className="text-[10px] font-bold text-red-600 bg-red-50 dark:bg-red-950/20 px-2 py-0.5 rounded uppercase tracking-wider">
                               {booking.serviceCategory}
                             </span>
                           )}
                         </div>
- 
-                        {/* Booking Title */}
-                        <h3 className="text-sm md:text-base font-semibold leading-tight truncate group-hover:text-brand transition-colors" style={{ color: 'var(--text-primary)' }}>
-                          {booking.serviceName || 'Service Request'}
-                        </h3>
- 
-                        {/* Rating block — real value only, no fabricated placeholder */}
-                        {(booking.rating || booking.bookedItems?.[0]?.rating) && (
-                          <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
-                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
-                            <span>{booking.rating || booking.bookedItems?.[0]?.rating}</span>
-                            {booking.review && <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>(Reviewed)</span>}
+
+                        {/* Mid Row */}
+                        <div className="flex gap-3 mb-2.5">
+                          <div className="w-16 h-16 md:w-20 md:h-20 rounded-md overflow-hidden shrink-0 border flex items-center justify-center" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                            <img 
+                              src={bookingImage} 
+                              alt={booking.serviceName || 'Service'} 
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
                           </div>
-                        )}
-                      </div>
- 
-                      {/* Write a review or Date/Time slot */}
-                      <div className="mt-2">
-                        {isCompleted && !booking.rating ? (
+
+                          <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
+                            <div>
+                              <h3 className="text-sm md:text-base font-bold leading-tight mb-2 truncate" style={{ color: 'var(--text-primary)' }}>
+                                {booking.serviceName || 'Service Request'}
+                              </h3>
+                              <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                                <FiCalendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>{formatDate(booking.scheduledDate)}</span>
+                                <span className="text-slate-300">•</span>
+                                <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Partner Row */}
+                        <div className="flex justify-between items-center border-t pt-2 mt-2" style={{ borderColor: 'var(--border)' }}>
+                          {partner ? (
+                            <div className="flex items-center gap-2">
+                              <img 
+                                src={toAssetUrl(partner.avatar || partner.profilePicture || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=80&auto=format&fit=crop&q=80')} 
+                                alt={partner.name || 'Partner'} 
+                                className="w-8 h-8 rounded-full object-cover border border-slate-100"
+                              />
+                              <div className="text-left">
+                                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{partner.name}</p>
+                                <p className="text-[10px] text-slate-400">Partner assigned</p>
+                              </div>
+                            </div>
+                          ) : isLive ? (
+                            <div className="flex items-center gap-2">
+                              <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center border border-slate-200 dark:border-slate-700">
+                                <FiLoader className="w-4 h-4 text-slate-400 animate-spin" />
+                              </div>
+                              <div className="text-left">
+                                <p className="text-xs font-semibold text-slate-500">Finding partner...</p>
+                              </div>
+                            </div>
+                          ) : (
+                            // No partner ever got assigned AND the booking is no longer live
+                            // (cancelled/completed/rejected) — this used to unconditionally fall
+                            // back to the same spinning "Finding partner..." regardless of status,
+                            // so a cancelled-before-assignment booking looked like search was
+                            // still actively running on a dead booking.
+                            <div className="text-left">
+                              <p className="text-xs font-semibold text-slate-400">No partner was assigned</p>
+                            </div>
+                          )}
+                          <div className="text-right">
+                            <p className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                              ₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="mt-3 flex gap-2 w-full">
+                          {isLive && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/user/booking/${booking._id || booking.id}/track`);
+                              }}
+                              className="flex-1 py-1.5 md:py-2 rounded-md font-semibold text-xs text-center text-white cursor-pointer shadow-xs transition-colors hover:opacity-90"
+                              style={{ backgroundColor: themeColors.button || '#B33A35' }}
+                            >
+                              Track Booking
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              // /user/my-rating is a read-only list of past ratings — it never
-                              // read the `booking` passed via state, so this used to be a dead
-                              // end with no way to actually submit a review for this booking.
-                              // The booking detail page already has a fully working review flow
-                              // (ReviewCard + RatingModal), so send the customer there instead.
-                              navigate(`/user/booking/${booking._id || booking.id}`);
+                              handleBookingClick(booking);
                             }}
-                            className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                            className="flex-1 py-1.5 md:py-2 text-center text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors border border-slate-200 dark:border-slate-700 rounded-md"
                           >
-                            Write a review
+                            View Details
                           </button>
-                        ) : isCompleted && booking.rating ? (
-                          <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                            <FiStar className="text-amber-500 fill-amber-500 w-3 h-3" />
-                            <span>Review submitted</span>
-                          </div>
-                        ) : (
-                          <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                            <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>
-                            <span style={{ color: 'var(--text-muted)' }}>•</span>
-                            <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
- 
-                    {/* Right Section: Status badge, Price & Chevron */}
-                    <div className="flex flex-col justify-between items-end shrink-0 py-0.5">
-                      {/* Status Badge */}
-                      <div className={`px-1.5 md:px-2 py-0.5 rounded text-[8px] md:text-[9px] font-bold uppercase tracking-wider border flex items-center shrink-0 ${getStatusColor(booking.status)}`}>
-                        <span className="leading-none">
-                          {getStatusLabel(booking.status)}
-                        </span>
-                      </div>
- 
-                      {/* Pricing and Arrow */}
-                      <div className="flex items-center gap-2 mt-2">
-                        <div className="text-right">
-                           <p className="text-sm md:text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                            ₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
-                          </p>
                         </div>
-                        <FiChevronRight className="w-5 h-5 group-hover:text-brand transition-colors" style={{ color: 'var(--text-secondary)' }} />
-                      </div>
-                    </div>
-                  </motion.div>
-                );
-              })}
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Past Bookings Section */}
+              {pastBookings.length > 0 && (
+                <div className="space-y-4">
+                  <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 mt-2">Past Bookings</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 content-start items-start">
+                    {pastBookings.map((booking) => {
+                      const bookingImage = getBookingImage(booking) || getBookingDummyImage(booking.serviceName);
+                      const isCompleted = booking.status === 'completed';
+                      return (
+                        <motion.div
+                          key={booking._id || booking.id}
+                          variants={{
+                            hidden: { opacity: 0, y: 20 },
+                            visible: {
+                              opacity: 1,
+                              y: 0,
+                              transition: { type: "spring", stiffness: 100, damping: 15 }
+                            }
+                          }}
+                          onClick={() => handleBookingClick(booking)}
+                          onMouseEnter={() => {
+                            const bId = booking._id || booking.id;
+                            if (bId && !apiCache.getStale(`user:booking:${bId}`)) {
+                              bookingService.getById(bId).catch(() => {});
+                            }
+                          }}
+                          className="group flex gap-3 md:gap-4 rounded-md p-2.5 md:p-4 border shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md hover:border-brand/35 active:scale-[0.99] transition-all duration-300 cursor-pointer w-full relative"
+                          style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
+                        >
+                          {/* Booking Image */}
+                          <div className="w-16 h-16 md:w-24 md:h-24 rounded-md overflow-hidden shrink-0 border flex items-center justify-center" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                            <img 
+                              src={bookingImage} 
+                              alt={booking.serviceName || 'Service'} 
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          </div>
+
+                          {/* Middle Section: Booking Details */}
+                          <div className="flex-1 min-w-0 pr-2 flex flex-col justify-between py-0.5">
+                            <div className="space-y-1">
+                              {/* Booking ID & Category */}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                                  #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                                </span>
+                                {booking.serviceCategory && (
+                                  <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                                    {booking.serviceCategory}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Booking Title */}
+                              <h3 className="text-sm md:text-base font-semibold leading-tight truncate group-hover:text-brand transition-colors" style={{ color: 'var(--text-primary)' }}>
+                                {booking.serviceName || 'Service Request'}
+                              </h3>
+
+                              {/* Rating block */}
+                              {(booking.rating || booking.bookedItems?.[0]?.rating) && (
+                                <div className="flex items-center gap-1 text-[11px] md:text-xs font-medium leading-none" style={{ color: 'var(--text-secondary)' }}>
+                                  <FiStar className="text-amber-500 fill-amber-500 w-3 h-3 md:w-3.5 md:h-3.5" />
+                                  <span>{booking.rating || booking.bookedItems?.[0]?.rating}</span>
+                                  {booking.review && <span className="opacity-70 font-normal" style={{ color: 'var(--text-muted)' }}>(Reviewed)</span>}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Write a review or Date/Time slot */}
+                            <div className="mt-2">
+                              {isCompleted && !booking.rating ? (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    navigate(`/user/booking/${booking._id || booking.id}`);
+                                  }}
+                                  className="text-xs font-semibold text-brand hover:underline cursor-pointer"
+                                >
+                                  Write a review
+                                </button>
+                              ) : isCompleted && booking.rating ? (
+                                <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
+                                  <FiStar className="text-amber-500 fill-amber-500 w-3 h-3" />
+                                  <span>Review submitted</span>
+                                </div>
+                              ) : (
+                                <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
+                                  <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>
+                                  <span style={{ color: 'var(--text-muted)' }}>•</span>
+                                  <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Right Section: Status badge, Price & Chevron / Book Again */}
+                          <div className="flex flex-col justify-between items-end shrink-0 py-0.5">
+                            {/* Status Badge */}
+                            <div className={`px-1.5 md:px-2 py-0.5 rounded text-[8px] md:text-[9px] font-bold uppercase tracking-wider border flex items-center shrink-0 ${getStatusColor(booking.status)}`}>
+                              <span className="leading-none">
+                                {getStatusLabel(booking.status)}
+                              </span>
+                            </div>
+
+                            {/* Pricing and Arrow / Book Again */}
+                            <div className="flex flex-col items-end gap-1 mt-2">
+                              <div className="flex items-center gap-2">
+                                <div className="text-right">
+                                  <p className="text-sm md:text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                                    ₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
+                                  </p>
+                                </div>
+                                <FiChevronRight className="w-5 h-5 group-hover:text-brand transition-colors" style={{ color: 'var(--text-secondary)' }} />
+                              </div>
+                              {isCompleted && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleBookAgain(e, booking)}
+                                  className="text-xs font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer mt-1"
+                                >
+                                  Book Again
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </motion.div>
           )}
         </main>

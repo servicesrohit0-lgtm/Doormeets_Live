@@ -7,6 +7,7 @@ import { toast } from 'react-hot-toast';
 import Navbar from '../../components/premium/Navbar';
 import BottomCheckoutBar from '../../components/premium/BottomCheckoutBar';
 import { buildCartItemData, toAssetUrl } from '../../components/premium/cartUtils';
+import ConsultantProductPicker from '../../components/premium/ConsultantProductPicker';
 import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
@@ -173,6 +174,11 @@ const PremiumServiceDetailPage = () => {
   const [calculatedPrice, setCalculatedPrice] = useState(0);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [activeCategoryModal, setActiveCategoryModal] = useState(null);
+  // IMAGE_CONSULTANT (serviceType 'image_base') staging — see ConsultantProductPicker.jsx.
+  // Carried into cartData in handleAdd, then through Checkout to Booking.selectedConsultantProducts
+  // / customerUploadedImages.
+  const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
+  const [consultantUploadedImages, setConsultantUploadedImages] = useState([]);
 
   const handleIncreaseSubItem = async (subItem) => {
     // Only add the individual item to cart directly
@@ -217,7 +223,7 @@ const PremiumServiceDetailPage = () => {
     // Pricing Matrix row.
     cartData.selectedVariants = (selectedVariants || [])
       .filter(v => v._id || v.id)
-      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1, iconUrl: toAssetUrl(v.iconUrl || v.icon || '') || null }));
       cartData.title = subItem.title;
       cartData.price = subItem.price;
       cartData.unitPrice = subItem.price;
@@ -360,7 +366,7 @@ const PremiumServiceDetailPage = () => {
       cartData.originalPrice = variant.extraPrice || 0;
       cartData.card.price = variant.extraPrice || 0;
       cartData.card.originalPrice = variant.extraPrice || 0;
-      cartData.selectedVariants = [{ variantId: variant._id || variant.id, title: variant.title || '', quantity: 1 }];
+      cartData.selectedVariants = [{ variantId: variant._id || variant.id, title: variant.title || '', quantity: 1, iconUrl: toAssetUrl(variant.iconUrl || variant.icon || '') || null }];
       await addToCart(cartData);
     }
   }, [service, category, brand, cartItems, addToCart, updateItem, removeItem]);
@@ -886,7 +892,7 @@ const PremiumServiceDetailPage = () => {
     // handleAddSubItem already provides them for the inline add-on flow.
     cartData.selectedVariants = (selectedVariants || [])
       .filter(v => v._id || v.id)
-      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1 }));
+      .map(v => ({ variantId: v._id || v.id, title: v.title || '', quantity: Number(v.quantity) || 1, iconUrl: toAssetUrl(v.iconUrl || v.icon || '') || null }));
     // Group-based item picking (service.serviceGroups / customSelectedItems — "pick one item from
     // this group") is a completely separate selection mechanism from the `variants` cards above,
     // and it only ever wrote its picks into dynamicFieldsPayload as a free-text "Group: X" line.
@@ -936,7 +942,14 @@ const PremiumServiceDetailPage = () => {
         }
       });
     };
-    if (service?.serviceType === 'package_base') {
+    // subscription_base uses this exact same selectedPackage state/UI (see the plan cards below,
+    // ~line 1836) but this stamping block used to only run for package_base — so a subscription
+    // booking's cart item never carried which plan was picked (card.title stayed the bare service
+    // title). visitLifecycleService.resolveVisitCountFromBooking matches the booked item's title
+    // against Service.packages[].title to find the plan's visitsCredits/vendorPayout; with no plan
+    // in the title that match always failed, silently defaulting every subscription booking to a
+    // single visit regardless of how many visits/credits the customer actually paid for.
+    if (service?.serviceType === 'package_base' || service?.serviceType === 'subscription_base') {
       if (selectedPackage && !isCustomizing) {
         cartData.card.title = `${service.title} - ${selectedPackage.title}`;
         // The backend's existingItemIndex match (userCartController.addToCart) compares against
@@ -986,6 +999,18 @@ const PremiumServiceDetailPage = () => {
       cartData.card.originalPrice = cartData.originalPrice;
     }
     cartData.dynamicFields = dynamicFieldsPayload;
+
+    if (service?.serviceType === 'image_base') {
+      cartData.selectedConsultantProducts = consultantSelectedProducts;
+      cartData.customerUploadedImages = consultantUploadedImages;
+      if (consultantSelectedProducts.length > 0) {
+        dynamicFieldsPayload.push({
+          name: 'Selected Products',
+          label: 'Selected Products',
+          value: consultantSelectedProducts.map(p => p.name).join(', ')
+        });
+      }
+    }
 
     // Replace an EARLIER, DIFFERENT selection for this same service (e.g. a package picked
     // earlier, now switching to Customized Items) — never touch items belonging to another
@@ -1558,6 +1583,17 @@ const PremiumServiceDetailPage = () => {
           )}
         </div>
 
+        {/* IMAGE_CONSULTANT — product picker + own-photo upload (mobile) */}
+        {service?.serviceType === 'image_base' && (
+          <ConsultantProductPicker
+            categoryId={category?._id || service?.categoryId}
+            selectedProducts={consultantSelectedProducts}
+            onChangeSelectedProducts={setConsultantSelectedProducts}
+            uploadedImages={consultantUploadedImages}
+            onChangeUploadedImages={setConsultantUploadedImages}
+          />
+        )}
+
         {/* Service Groups Grid (e.g. Haircut, Massage, Shave etc.) */}
         {service?.serviceType === 'package_base' && service?.serviceGroups?.length > 0 && (
           <div className="mt-5 md:mt-8 space-y-3 md:space-y-4">
@@ -1839,14 +1875,33 @@ const PremiumServiceDetailPage = () => {
               <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Choose Subscription Plan</h2>
             </div>
             <div className="space-y-3">
-              {service.packages.map((pkg, idx) => (
+              {service.packages.map((pkg, idx) => {
+                // Was: onClick={() => setSelectedPackage(pkg)} — that only ever staged the plan
+                // in local state. The only thing that actually added it to the cart was the
+                // separate sticky bottom bar (which only appears once a plan is staged, further
+                // down the screen) — so tapping this card/"Select Plan" button, the obvious CTA
+                // right here, looked like it did nothing. handleSelectPackage already exists and
+                // does the real add-to-cart (it's used by the disabled package_base section below,
+                // SHOW_PACKAGES_SECTION) — wiring it here makes one tap actually add the plan,
+                // exactly like every other add-on/variant tile on this page already does.
+                const addedCount = getAddedPackageCount(pkg.title);
+                const isPkgSelected = selectedPackage?.title === pkg.title;
+                return (
                 <div
                   key={idx}
-                  onClick={() => setSelectedPackage(pkg)}
-                  className={`p-3.5 sm:p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col gap-2.5 shadow-xs ${selectedPackage?.title === pkg.title ? 'border-[#B33A35]' : 'border-border-color hover:border-[#B33A35]/40'
+                  onClick={() => {
+                    if (addedCount > 0) {
+                      toast.success(`${pkg.title} is already in your cart!`);
+                      return;
+                    }
+                    handleSelectPackage(pkg);
+                  }}
+                  className={`p-3.5 sm:p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col gap-2.5 shadow-xs ${addedCount > 0 ? 'border-emerald-500/40' : isPkgSelected ? 'border-[#B33A35]' : 'border-border-color hover:border-[#B33A35]/40'
                     }`}
                   style={
-                    selectedPackage?.title === pkg.title
+                    addedCount > 0
+                      ? { backgroundColor: 'rgba(16,185,129,0.06)' }
+                      : isPkgSelected
                       ? { backgroundColor: 'rgba(179, 58, 53, 0.08)' }
                       : { backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }
                   }
@@ -1902,16 +1957,27 @@ const PremiumServiceDetailPage = () => {
                   <div className="flex justify-end pt-0.5">
                     <button
                       type="button"
-                      className={`text-[11px] font-bold px-4 py-1.5 rounded-xl border transition-all ${selectedPackage?.title === pkg.title
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (addedCount > 0) {
+                          toast.success(`${pkg.title} is already in your cart!`);
+                        } else {
+                          handleSelectPackage(pkg);
+                        }
+                      }}
+                      className={`text-[11px] font-bold px-4 py-1.5 rounded-xl border transition-all ${addedCount > 0
+                        ? 'text-white bg-emerald-600 border-emerald-600'
+                        : isPkgSelected
                         ? 'text-white bg-[#B33A35] border-[#B33A35]'
                         : 'text-[#B33A35] border-[#B33A35] hover:bg-red-50/50'
                         }`}
                     >
-                      {selectedPackage?.title === pkg.title ? 'Selected' : 'Select Plan'}
+                      {addedCount > 0 ? 'Added ✓' : 'Select Plan'}
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -2266,18 +2332,24 @@ const PremiumServiceDetailPage = () => {
           check cartItems.length first, so once the real cart already held anything from an
           earlier visit, this bar got stuck on that OLD total/"View Cart" forever and the button
           to actually commit a new selection disappeared entirely. */}
-      {(cartItems.length > 0 || finalPrice > 0) && (
+      {/* image_base is intentionally priced at ₹0 (see calculatedPrice above — this is a free
+          consultation booking, not a purchase), so it needs its own bar-visibility condition:
+          finalPrice > 0 never becomes true for it, and it has no cartItems until this Add button
+          is actually pressed once. */}
+      {(cartItems.length > 0 || finalPrice > 0 || service?.serviceType === 'image_base') && (
         <div className="lg:hidden">
-          {finalPrice > 0 ? (
+          {finalPrice > 0 || service?.serviceType === 'image_base' ? (
             <BottomCheckoutBar
               total={finalPrice}
               originalTotal={service.originalPrice}
-              buttonText={service.serviceType === 'image_base' ? 'Add Selected' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
+              buttonText={service.serviceType === 'image_base' ? 'Book Consultation' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
               onClick={handleAdd}
               note={
                 service.serviceType === 'minute_base'
                   ? `${selectedDuration} Mins`
-                  : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
+                  : service.serviceType === 'image_base'
+                    ? (consultantSelectedProducts.length > 0 ? `${consultantSelectedProducts.length} selected` : 'Free consultation booking')
+                    : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
               }
             />
           ) : (
@@ -2403,19 +2475,7 @@ const PremiumServiceDetailPage = () => {
             </div>
 
 
-            {(!service.packages || service.packages.length === 0) && (
-              <div className="pt-4 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={handleAdd}
-                  className="w-full py-4 rounded-2xl font-black text-white text-xs shadow-lg transition-transform hover:scale-[1.01] uppercase tracking-wider cursor-pointer flex items-center justify-between px-6"
-                  style={{ background: 'linear-gradient(to right, var(--primary), var(--primary-dark, #e08a30))' }}
-                >
-                  <span className="text-sm font-black">₹{finalPrice}</span>
-                  <span>{variants.length > 0 ? 'Select & Add to Cart' : 'Add to Cart'}</span>
-                </button>
-              </div>
-            )}
+
 
             {/* CART Sidebar widget */}
             <div className="border rounded-md p-4 md:p-6 shadow-sm space-y-4 md:space-y-6 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
@@ -2477,6 +2537,19 @@ const PremiumServiceDetailPage = () => {
             </div>
           </div>
         </div>
+
+        {/* IMAGE_CONSULTANT — product picker + own-photo upload (desktop) */}
+        {service?.serviceType === 'image_base' && (
+          <div className="py-6 border-y mb-8" style={{ borderColor: 'var(--border)' }}>
+            <ConsultantProductPicker
+              categoryId={category?._id || service?.categoryId}
+              selectedProducts={consultantSelectedProducts}
+              onChangeSelectedProducts={setConsultantSelectedProducts}
+              uploadedImages={consultantUploadedImages}
+              onChangeUploadedImages={setConsultantUploadedImages}
+            />
+          </div>
+        )}
 
         {/* Service Categories Section */}
         {service?.serviceType === 'package_base' && service?.serviceGroups?.length > 0 && (

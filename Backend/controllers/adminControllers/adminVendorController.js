@@ -7,6 +7,7 @@ const { validationResult } = require('express-validator');
 const { VENDOR_STATUS, BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const cloudinaryService = require('../../services/cloudinaryService');
 
 /**
  * Get all vendors with filters and pagination
@@ -854,7 +855,20 @@ const reconcileVendorSubCategories = async (vendor) => {
 const updateVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive, service, subCategories, brands, currentLevel, vendorType, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress } = req.body;
+    const {
+      isActive, service, subCategories, brands, currentLevel, vendorType, zoneId, zoneIds, zoneLocations, gstin, lat, lng, locationAddress,
+      // Basic profile — locked on the vendor's own screen once approved
+      // (vendorProfileController.updateProfile's profileLockedForVendor), so this is the only
+      // place any of it can be corrected from then on.
+      name, phone, businessName, email, profilePhoto,
+      // KYC documents — vendor-submitted once, locked from further vendor edits after approval
+      // (vendorProfileController.updateProfile), so this admin endpoint is the only place they
+      // can be corrected from here on. Unrestricted for admin regardless of approval status.
+      aadharName, aadharNumber, aadharDocument, aadharBackDocument,
+      panNumber, panDocument,
+      otherDocument1, otherDocument2, otherDocument3, otherDocument4,
+      gstCertificate
+    } = req.body;
 
     const vendor = await Vendor.findById(id);
 
@@ -863,6 +877,47 @@ const updateVendor = async (req, res) => {
         success: false,
         message: 'Vendor not found'
       });
+    }
+
+    if (name !== undefined) {
+      const trimmedName = String(name).trim();
+      if (!trimmedName) {
+        return res.status(400).json({ success: false, message: 'Name cannot be empty' });
+      }
+      vendor.name = trimmedName;
+    }
+
+    if (phone !== undefined) {
+      const cleanPhone = String(phone).replace(/\D/g, '');
+      if (cleanPhone.length < 10 || cleanPhone.length > 13) {
+        return res.status(400).json({ success: false, message: 'Please provide a valid phone number' });
+      }
+      if (cleanPhone !== vendor.phone) {
+        const duplicate = await Vendor.findOne({ phone: cleanPhone, isDeleted: { $ne: true }, _id: { $ne: id } });
+        if (duplicate) {
+          return res.status(400).json({ success: false, message: 'Another vendor is already registered with this phone number' });
+        }
+        vendor.phone = cleanPhone;
+        // A changed number hasn't been OTP-verified — vendor's next login re-verifies it.
+        vendor.isPhoneVerified = false;
+      }
+    }
+
+    if (businessName !== undefined) {
+      vendor.businessName = businessName ? String(businessName).trim() : null;
+    }
+
+    if (email !== undefined) {
+      vendor.email = email ? String(email).trim() : null;
+    }
+
+    if (profilePhoto !== undefined && profilePhoto) {
+      if (profilePhoto.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(profilePhoto, { folder: 'vendors/profiles' });
+        vendor.profilePhoto = uploadRes.success ? uploadRes.url : profilePhoto;
+      } else {
+        vendor.profilePhoto = profilePhoto;
+      }
     }
 
     if (zoneLocations !== undefined) {
@@ -968,6 +1023,43 @@ const updateVendor = async (req, res) => {
       } else {
         vendor.level = 3;
       }
+    }
+
+    // KYC documents — admin can always correct these, including after approval (unlike the
+    // vendor's own profile endpoint, which locks them once approved). Values arrive either as a
+    // Cloudinary URL already, or a fresh base64 upload that needs pushing to Cloudinary first.
+    const uploadIfBase64 = async (value) => {
+      if (!value || !value.startsWith('data:')) return value;
+      const uploadRes = await cloudinaryService.uploadFile(value, { folder: 'vendors/documents' });
+      return uploadRes.success ? uploadRes.url : value;
+    };
+
+    if (aadharName !== undefined || aadharNumber !== undefined || aadharDocument !== undefined || aadharBackDocument !== undefined) {
+      vendor.aadhar = vendor.aadhar || {};
+      if (aadharName !== undefined) vendor.aadhar.name = aadharName ? String(aadharName).replace(/[^a-zA-Z\s]/g, '').trim() : '';
+      if (aadharNumber !== undefined) vendor.aadhar.number = aadharNumber || '';
+      if (aadharDocument !== undefined && aadharDocument) vendor.aadhar.document = await uploadIfBase64(aadharDocument);
+      if (aadharBackDocument !== undefined && aadharBackDocument) vendor.aadhar.backDocument = await uploadIfBase64(aadharBackDocument);
+      vendor.markModified('aadhar');
+    }
+
+    if (panNumber !== undefined || panDocument !== undefined) {
+      vendor.pan = vendor.pan || {};
+      if (panNumber !== undefined) vendor.pan.number = panNumber || '';
+      if (panDocument !== undefined && panDocument) vendor.pan.document = await uploadIfBase64(panDocument);
+      vendor.markModified('pan');
+    }
+
+    if (gstCertificate !== undefined && gstCertificate) {
+      vendor.gstCertificate = await uploadIfBase64(gstCertificate);
+    }
+
+    const otherDocsInput = { doc1: otherDocument1, doc2: otherDocument2, doc3: otherDocument3, doc4: otherDocument4 };
+    for (const [slot, value] of Object.entries(otherDocsInput)) {
+      if (value === undefined || !value) continue;
+      vendor.otherDocuments = vendor.otherDocuments && !Array.isArray(vendor.otherDocuments) ? vendor.otherDocuments : {};
+      vendor.otherDocuments[slot] = await uploadIfBase64(value);
+      vendor.markModified('otherDocuments');
     }
 
     // Ensure otherDocuments in DB is an object not an array to avoid Mongo error "Cannot create field 'doc1' in element {otherDocuments: []}"

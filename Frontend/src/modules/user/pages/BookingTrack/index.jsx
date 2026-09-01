@@ -4,7 +4,7 @@ import { ref, onValue, off } from 'firebase/database';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GoogleMap, useJsApiLoader, DirectionsRenderer, OverlayView, PolylineF } from '@react-google-maps/api';
-import { FiArrowLeft, FiNavigation, FiMapPin, FiCrosshair, FiPhone, FiUser, FiStar, FiShield, FiKey, FiCheckCircle, FiLoader, FiDollarSign, FiMaximize, FiMinimize, FiClock, FiChevronDown, FiChevronUp } from 'react-icons/fi';
+import { FiArrowLeft, FiNavigation, FiMapPin, FiCrosshair, FiPhone, FiUser, FiStar, FiShield, FiKey, FiCheckCircle, FiLoader, FiMaximize, FiMinimize, FiClock, FiChevronDown, FiChevronUp } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { configService } from '../../../../services/configService';
@@ -13,6 +13,7 @@ import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import LogoLoader from '../../../../components/common/LogoLoader';
 import PaymentVerificationModal from '../../components/booking/PaymentVerificationModal';
+import { FaRupeeSign } from 'react-icons/fa';
 
 
 const toAssetUrl = (url) => {
@@ -975,7 +976,7 @@ const BookingTrack = () => {
             <div className="relative z-10 flex flex-col items-center">
               <div className="flex items-start gap-3 w-full mb-3">
                 <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center border border-white/30 shrink-0">
-                  <FiDollarSign className="w-5 h-5 text-white" />
+                  <FaRupeeSign className="w-5 h-5 text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[10px] font-bold text-white/80 uppercase tracking-widest">
@@ -1046,7 +1047,7 @@ const BookingTrack = () => {
                 {booking?.paymentStatus === 'success' ? (
                   <FiCheckCircle className="w-3.5 h-3.5 text-white" />
                 ) : (
-                  <FiDollarSign className="w-3.5 h-3.5 text-white" />
+                  <FaRupeeSign className="w-3.5 h-3.5 text-white" />
                 )}
               </div>
               <div>

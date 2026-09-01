@@ -169,9 +169,9 @@ const getPaymentTransactions = async (req, res) => {
 
     const bookings = await Booking.find(query)
       .populate('userId', 'name phone')
-      .populate('vendorId', 'businessName phone')
+      .populate('vendorId', 'name businessName phone')
       .populate('serviceId', 'title')
-      .select('bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId')
+      .select('bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
@@ -187,12 +187,22 @@ const getPaymentTransactions = async (req, res) => {
 
     const reportData = bookings.map(b => {
       const bill = billMap[b._id.toString()];
+      const vendorObj = b.vendorId;
+      const vName = vendorObj ? (vendorObj.name?.trim() || vendorObj.businessName?.trim()) : null;
+      const vPhone = vendorObj?.phone?.trim();
+      let vendorDisplay = 'Unassigned';
+      if (vendorObj) {
+        if (vName) vendorDisplay = vName;
+        else if (vPhone) vendorDisplay = `Vendor ${vPhone}`;
+        else vendorDisplay = 'Vendor';
+      }
+
       return {
         date: b.createdAt,
         bookingNumber: b.bookingNumber,
         service: b.serviceId?.title || 'N/A',
         customer: b.userId?.name || 'Guest',
-        vendor: b.vendorId?.businessName || 'Unassigned',
+        vendor: vendorDisplay,
         amount: bill?.grandTotal || b.finalAmount || 0,
         platformFee: bill?.companyRevenue || (b.finalAmount ? b.finalAmount * 0.2 : 0),
         vendorEarnings: bill?.vendorTotalEarning || (b.finalAmount ? b.finalAmount * 0.8 : 0),
@@ -381,22 +391,39 @@ const getTDSReport = async (req, res) => {
         }
       },
       { $unwind: '$vendor' },
-      {
-        $project: {
-          vendorName: '$vendor.businessName',
-          vendorPhone: '$vendor.phone',
-          panNumber: { $ifNull: ['$vendor.panNumber', 'Not Provided'] },
-          grossSales: 1,
-          tdsRate: { $literal: tdsRate },
-          tdsAmount: { $multiply: ['$grossSales', (tdsRate / 100)] }, // Use Admin Setting Rate
-          bookingCount: 1
-        }
-      },
       { $sort: { grossSales: -1 } }
     ]);
 
+    const reportData = vendorStats.map(v => {
+      const vendorObj = v.vendor || {};
+      const name = (vendorObj.name || vendorObj.businessName || '').trim();
+      const phone = (vendorObj.phone || '').trim();
+      const vendorId = v._id?.toString();
+
+      let displayName = name;
+      if (!displayName) {
+        if (phone) displayName = `Vendor ${phone}`;
+        else if (vendorId) displayName = `Vendor #${vendorId.slice(-6)}`;
+        else displayName = 'Vendor (Unknown)';
+      }
+
+      const rawPan = vendorObj.panNumber || (typeof vendorObj.pan === 'object' ? vendorObj.pan?.number : vendorObj.pan);
+      const panString = (typeof rawPan === 'string' && rawPan.trim()) ? rawPan.trim() : 'Not Provided';
+
+      return {
+        vendorId: vendorId || '',
+        vendorName: displayName,
+        vendorPhone: phone || 'N/A',
+        panNumber: panString,
+        grossSales: v.grossSales || 0,
+        tdsRate: tdsRate,
+        tdsAmount: Number(((v.grossSales || 0) * (tdsRate / 100)).toFixed(2)),
+        bookingCount: v.bookingCount || 0
+      };
+    });
+
     // Summary
-    const summary = vendorStats.reduce((acc, row) => {
+    const summary = reportData.reduce((acc, row) => {
       acc.totalGrossSales += row.grossSales;
       acc.totalTDS += row.tdsAmount;
       acc.vendorCount++;
@@ -404,12 +431,12 @@ const getTDSReport = async (req, res) => {
     }, { totalGrossSales: 0, totalTDS: 0, vendorCount: 0 });
 
     if (format === 'csv') {
-      return sendCSV(res, vendorStats, 'tds_report_admin');
+      return sendCSV(res, reportData, 'tds_report_admin');
     }
 
     res.status(200).json({
       success: true,
-      data: vendorStats,
+      data: reportData,
       summary
     });
 
@@ -441,7 +468,7 @@ const getCODReport = async (req, res) => {
 
     // Get all vendors (even if blocked/unapproved, as they might owe money)
     const vendors = await Vendor.find(vendorQueryFilter)
-      .select('businessName phone walletBalance')
+      .select('name businessName phone walletBalance')
       .lean();
 
     // For each vendor, calculate their cash-related bookings
@@ -491,7 +518,7 @@ const getCODReport = async (req, res) => {
       const riskLevel = outstandingDues > 5000 ? 'HIGH' : (outstandingDues > 1000 ? 'MEDIUM' : 'LOW');
 
       return {
-        vendorName: v.businessName || 'Unknown',
+        vendorName: v.name || v.businessName || 'Unknown',
         phone: v.phone,
         totalCashCollected: cashData.totalCashCollected,
         platformCommissionDue: billData.platformCommission,

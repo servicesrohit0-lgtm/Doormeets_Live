@@ -15,6 +15,17 @@ import api from '../services/api';
  * @returns {Promise<string>} - The secure URL of the uploaded image
  */
 export const uploadToCloudinary = async (file, folder = 'Doormeets', onProgress) => {
+  const result = await uploadToCloudinaryFull(file, folder, onProgress);
+  return result.secure_url;
+};
+
+/**
+ * Same upload as uploadToCloudinary, but returns Cloudinary's full response instead of just the
+ * URL — needed by callers that also want `duration` (video uploads only, seconds, reported by
+ * Cloudinary itself from the real file) or other metadata, without changing what every existing
+ * uploadToCloudinary() caller receives.
+ */
+export const uploadToCloudinaryFull = async (file, folder = 'Doormeets', onProgress) => {
   try {
     // 1. Get signature from our backend
     // Use the generic /upload/sign-signature instead of /admin prefix to ensure User access
@@ -46,8 +57,8 @@ export const uploadToCloudinary = async (file, folder = 'Doormeets', onProgress)
       }
     });
 
-    // 4. Return the secure URL
-    return response.data.secure_url;
+    // 4. Return Cloudinary's full response (secure_url, and for video uploads: duration, format, etc.)
+    return response.data;
   } catch (error) {
     console.error('Cloudinary Direct Upload Error:', error);
     throw error;

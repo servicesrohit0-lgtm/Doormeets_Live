@@ -669,10 +669,13 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
                     <FiImage className="text-gray-400 w-6 h-6" />
                   )}
                 </div>
-                <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg font-medium transition-colors text-sm shadow-sm">
-                  <input type="file" className="hidden" accept="image/*,.svg" onChange={handleFileUpload} />
-                  {uploadingBrandIcon ? "Uploading..." : "Upload New Icon"}
-                </label>
+                <div>
+                  <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg font-medium transition-colors text-sm shadow-sm inline-block">
+                    <input type="file" className="hidden" accept="image/*,.svg" onChange={handleFileUpload} />
+                    {uploadingBrandIcon ? "Uploading..." : "Upload New Icon"}
+                  </label>
+                  <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). PNG, JPG, SVG up to 2MB.</p>
+                </div>
               </div>
             </div>
           </div>

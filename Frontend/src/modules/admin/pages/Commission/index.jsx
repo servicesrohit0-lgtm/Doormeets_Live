@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiDollarSign, FiSave, FiAlertCircle, FiCheckCircle, FiInfo, FiTrendingUp } from 'react-icons/fi';
+import { FiSave, FiAlertCircle, FiCheckCircle, FiInfo, FiTrendingUp } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import adminVendorService from '../../../../services/adminVendorService';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const CommissionSettings = () => {
   const [loading, setLoading] = useState(true);
@@ -100,7 +101,7 @@ const CommissionSettings = () => {
   return (
     <div className="space-y-6 max-w-4xl">
       <CardShell
-        icon={FiDollarSign}
+        icon={FaRupeeSign}
         title="Commission & Fee Management"
         subtitle="Configure level-based commission and platform fees"
       >
@@ -141,7 +142,7 @@ const CommissionSettings = () => {
           {/* Platform Fees & TDS Section */}
           <div className="space-y-6">
             <div className="flex items-center gap-2 pb-2 border-b border-gray-100">
-              <FiDollarSign className="text-emerald-600" />
+              <FaRupeeSign className="text-emerald-600" />
               <h3 className="font-bold text-gray-800">Platform & Tax (%)</h3>
             </div>
             <p className="text-xs text-gray-500 italic">
@@ -181,24 +182,6 @@ const CommissionSettings = () => {
                 <p className="text-[10px] text-emerald-600 font-medium">Standard TDS as per Section 194-O (usually 1%).</p>
               </div>
 
-              <div className="space-y-3">
-                <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Platform Payout Fee</h4>
-                {[1, 2, 3].map(level => (
-                  <div key={level} className="flex items-center justify-between bg-blue-50/30 p-3 rounded-lg border border-blue-100">
-                    <span className="text-xs font-bold text-gray-600">Level {level} Fee</span>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={settings.platformFeeRates[`level${level}`]}
-                        onChange={(e) => handleRateChange('platformFeeRates', `level${level}`, e.target.value)}
-                        className="w-20 pl-3 pr-7 py-1.5 bg-white border border-blue-100 rounded-md font-bold text-blue-700 focus:outline-none text-xs"
-                      />
-                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-blue-300 font-bold text-[10px]">%</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

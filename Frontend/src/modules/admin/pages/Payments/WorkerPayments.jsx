@@ -1,22 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  FiSearch,
-  FiFilter,
-  FiDownload,
-  FiUser,
-  FiDollarSign,
-  FiBriefcase,
-  FiCheckCircle,
-  FiAlertCircle,
-  FiArrowUpRight,
-  FiLoader,
-  FiActivity
-} from 'react-icons/fi';
+import { FiSearch, FiFilter, FiDownload, FiUser, FiBriefcase, FiCheckCircle, FiAlertCircle, FiArrowUpRight, FiLoader, FiActivity } from 'react-icons/fi';
 import adminWorkerService from '../../../../services/adminWorkerService';
 import toast from 'react-hot-toast';
 import { exportToCSV } from '../../../../utils/csvExport';
 import { formatCurrency } from '../../utils/adminHelpers';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const WorkerPayments = () => {
   const [workers, setWorkers] = useState([]);
@@ -133,7 +122,7 @@ const WorkerPayments = () => {
         >
           <div className="flex items-center justify-between mb-4">
             <div className="p-3 bg-green-50 rounded-xl">
-              <FiDollarSign className="w-6 h-6 text-green-600" />
+              <FaRupeeSign className="w-6 h-6 text-green-600" />
             </div>
           </div>
           <p className="text-gray-500 text-sm font-medium">Total Lifetime Earnings</p>

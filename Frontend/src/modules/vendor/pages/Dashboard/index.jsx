@@ -133,10 +133,9 @@ const Dashboard = memo(() => {
       const container = bannerContainerRef.current;
       const child = container.children[currentBannerIndex];
       if (child) {
-        child.scrollIntoView({
-          behavior: 'smooth',
-          block: 'nearest',
-          inline: 'start'
+        container.scrollTo({
+          left: child.offsetLeft,
+          behavior: 'smooth'
         });
       }
     }
@@ -300,11 +299,24 @@ const Dashboard = memo(() => {
       let currentVendorData = {};
       try { currentVendorData = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { /* corrupted data */ }
       if (currentVendorData.id || currentVendorData._id) {
+        const resolvedIsOnline = apiStats.isOnline ?? currentVendorData.isOnline;
         localStorage.setItem(storageKey, JSON.stringify({
           ...currentVendorData,
           isSubscriptionActive: apiStats.isSubscriptionActive ?? true,
-          isOnline: apiStats.isOnline ?? currentVendorData.isOnline
+          isOnline: resolvedIsOnline
         }));
+        // The dashboard API auto-corrects isOnline server-side on every load (see
+        // ensureVendorOnlineIfAllowed — brings a vendor back online here the moment no
+        // offline/leave window is active), and localStorage above is updated to match. But
+        // Header.jsx's own toggle only ever reads localStorage once on its own mount and
+        // otherwise only reacts to this 'vendorStatusChanged' event — so without firing it here,
+        // a vendor whose PREVIOUS session ended offline (stale isOnline:false cached at login)
+        // saw the toggle stuck showing Offline even though this page's own banner (driven by
+        // this component's local isOnline state, correctly set two lines above) already said
+        // "You're online" and the vendor was, in fact, online server-side.
+        if (currentVendorData.isOnline !== resolvedIsOnline) {
+          window.dispatchEvent(new CustomEvent('vendorStatusChanged', { detail: { isOnline: resolvedIsOnline } }));
+        }
       }
     } catch (e) {
       console.warn('Failed to sync vendorData in localStorage:', e);
@@ -345,7 +357,14 @@ const Dashboard = memo(() => {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed.statsRes) processApiResponse(parsed.statsRes);
-        if (parsed.banners) setBanners(parsed.banners);
+        if (parsed.banners) {
+          const sortedCached = [...parsed.banners].sort((a, b) => {
+            const orderA = a.order !== undefined && a.order !== null ? Number(a.order) : 999;
+            const orderB = b.order !== undefined && b.order !== null ? Number(b.order) : 999;
+            return orderA - orderB;
+          });
+          setBanners(sortedCached);
+        }
         setLoading(false);
       }
     } catch (e) {}
@@ -364,14 +383,20 @@ const Dashboard = memo(() => {
       ]);
 
       processApiResponse(statsRes);
-      if (bannersRes.success) {
-        setBanners(bannersRes.data || []);
+      let sortedBanners = [];
+      if (bannersRes.success && Array.isArray(bannersRes.data)) {
+        sortedBanners = [...bannersRes.data].sort((a, b) => {
+          const orderA = a.order !== undefined && a.order !== null ? Number(a.order) : 999;
+          const orderB = b.order !== undefined && b.order !== null ? Number(b.order) : 999;
+          return orderA - orderB;
+        });
       }
+      setBanners(sortedBanners);
 
       // Save to cache for instant 0ms subsequent loads
       sessionStorage.setItem('vendor_dashboard_cache', JSON.stringify({
         statsRes,
-        banners: bannersRes.data || []
+        banners: sortedBanners
       }));
     } catch (err) {
       console.error('Error loading dashboard data:', err);
@@ -825,7 +850,7 @@ const Dashboard = memo(() => {
         {(!vendorProfile.service || vendorProfile.service.length === 0) && (
           <div className="px-4 pt-2 -mb-2">
             <div
-              onClick={() => navigate('/vendor/profile')}
+              onClick={() => navigate(isWorker ? '/worker/profile' : '/vendor/profile')}
               className="p-4 rounded-2xl shadow-lg shadow-purple-500/10 cursor-pointer hover:opacity-95 transition-all duration-300 border border-white/50"
               style={{ background: 'linear-gradient(90deg, rgba(213, 181, 235, 1) 0%, rgba(240, 203, 242, 1) 90%)' }}
             >
@@ -851,60 +876,105 @@ const Dashboard = memo(() => {
           </div>
         )}
 
+        {/* Online Status Banner */}
+        <div className="px-4 pt-4">
+          <div
+            onClick={() => navigate('/vendor/jobs')}
+            className="p-4 rounded-xl relative overflow-hidden cursor-pointer shadow-sm transition-all duration-300 hover:shadow-md border border-white/10"
+            style={{
+              background: '#041f44', // Sharp deep navy blue matching screenshot
+            }}
+          >
+            {/* Detailed Background Briefcase & Tools SVG */}
+            <svg className="absolute right-0 bottom-0 top-0 h-full w-[55%] pointer-events-none select-none overflow-visible" viewBox="0 0 200 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+              {/* Dotted paths in background */}
+              <path d="M30,95 C55,85 75,100 95,95" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" strokeWidth="1" />
+              <path d="M120,25 C135,38 145,55 145,72" stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" strokeWidth="1" />
 
+              {/* Background Wrench (Left) */}
+              <g transform="translate(15, 60) rotate(-65)" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2">
+                <path d="M2,15 L6,15 L6,40 L2,40 Z" />
+                <path d="M4,15 C1.5,12 1.5,8 4,5 C6.5,2 10.5,2 13,5 C15.5,8 15.5,12 13,15" />
+                <path d="M4,40 C1.5,43 1.5,47 4,50 C6.5,53 10.5,53 13,50 C15.5,47 15.5,43 13,40" />
+              </g>
 
-        {/* Banners Media Carousel */}
-        {banners.length > 0 && (
-          <div className="px-4 pt-4">
-            <div
-              ref={bannerContainerRef}
-              className="flex gap-3 overflow-x-auto scrollbar-none snap-x snap-mandatory py-1"
-            >
-              {banners.map((b) => (
-                <div
-                  key={b._id}
-                  onClick={b.mediaType === 'video' ? undefined : () => handleBannerClick(b)}
-                  className="w-full flex-shrink-0 h-36 md:h-64 rounded-2xl overflow-hidden shadow-sm snap-start cursor-pointer border border-gray-100 hover:shadow-md transition-shadow relative"
-                  style={{ backgroundColor: b.bgColor || '#1e293b' }}
-                >
-                  {b.mediaType === 'video' ? (
-                    <div className="w-full h-full relative bg-black" onClick={(e) => e.stopPropagation()}>
-                      {b.videoSource === 'youtube' ? (
-                        <iframe
-                          className="w-full h-full border-0 pointer-events-none"
-                          src={`https://www.youtube.com/embed/${b.videoUrl.replace('https://www.youtube.com/watch?v=', '').replace('https://youtu.be/', '').split('?')[0]}?autoplay=1&mute=1&loop=1&playlist=${b.videoUrl.replace('https://www.youtube.com/watch?v=', '').replace('https://youtu.be/', '').split('?')[0]}&controls=0&showinfo=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          title={b.title}
-                        />
-                      ) : (
-                        <video
-                          src={b.videoUrl}
-                          className="w-full h-full object-cover"
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <div className="w-full h-full relative">
-                      {b.imageUrl ? (
-                        <img src={b.imageUrl} alt={b.title} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-white/50 text-xs">Banner Image</div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-4">
-                        <p className="font-bold text-sm text-white leading-tight">{b.title}</p>
-                        <p className="text-[10px] text-gray-300 leading-tight mt-0.5">{b.subtitle}</p>
-                      </div>
-                    </div>
-                  )}
+              {/* Background Wrench 2 (Top Left) */}
+              <g transform="translate(68, 10) rotate(25)" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2">
+                <path d="M2,10 L5,10 L5,30 L2,30 Z" />
+                <path d="M3.5,10 C1.5,8 1.5,5 3.5,3 C5.5,1 8.5,1 10.5,3 C12.5,5 12.5,8 10.5,10" />
+              </g>
+
+              {/* Background Screwdriver (Top Left-Center) */}
+              <g transform="translate(100, 10) rotate(45)" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2">
+                <path d="M2,5 L5,5 L5,25 L2,25 Z" />
+                <path d="M0,25 L7,25 L5,35 L2,35 Z" fill="rgba(255,255,255,0.02)" />
+              </g>
+
+              {/* Background Gear (Top Right) */}
+              <g transform="translate(132, 12)" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2" fill="none">
+                <circle cx="10" cy="10" r="6" />
+                <path d="M10,1 L10,3 M10,17 L10,19 M1,10 L3,10 M17,10 L19,10 M3.5,3.5 L5,5 M15,15 L16.5,16.5 M3.5,16.5 L5,15 M15,3.5 L16.5,5" />
+              </g>
+
+              {/* Background Gear 2 (Far Right) */}
+              <g transform="translate(162, 32)" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2" fill="none">
+                <circle cx="8" cy="8" r="5" />
+                <path d="M8,1 L8,3 M8,13 L8,15 M1,8 L3,8 M13,8 L15,8" />
+              </g>
+
+              {/* Briefcase (Foreground, centered in the right container portion) */}
+              <g transform="translate(95, 48)">
+                {/* Shadow behind briefcase */}
+                <rect x="-2" y="8" width="94" height="60" rx="10" fill="rgba(0,0,0,0.35)" filter="blur(4px)" />
+
+                {/* Briefcase Main Body */}
+                <rect x="0" y="10" width="90" height="56" rx="8" fill="#031f44" stroke="#dc2626" strokeWidth="2.2" />
+
+                {/* Flap/Top opening cover */}
+                <path d="M0,10 L0,24 C0,24 18,36 45,36 C72,36 90,24 90,24 L90,10 Z" fill="#042654" stroke="#dc2626" strokeWidth="2.2" />
+
+                {/* Handle at the top */}
+                <path d="M28,10 L28,3 C28,1.5 29.5,0 31,0 L59,0 C60.5,0 62,1.5 62,3 L62,10" stroke="#dc2626" strokeWidth="2.2" strokeLinecap="round" />
+
+                {/* Left Strap Lock */}
+                <rect x="20" y="22" width="10" height="18" rx="2" fill="#031f44" stroke="#dc2626" strokeWidth="2" />
+                
+                {/* Right Strap Lock */}
+                <rect x="60" y="22" width="10" height="18" rx="2" fill="#031f44" stroke="#dc2626" strokeWidth="2" />
+              </g>
+            </svg>
+
+            <div className="relative z-10 flex flex-col justify-between h-full">
+              <div>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-[#22c55e]' : 'bg-red-500'} shadow-sm`} />
+                  <h3 className="text-sm font-bold text-white tracking-wide">
+                    {isOnline ? "You're online" : "You're offline"}
+                  </h3>
                 </div>
-              ))}
+                <p className="text-[10px] text-blue-100/90 font-semibold">
+                  {isOnline ? "Ready to receive new jobs" : "Go online to start receiving new jobs"}
+                </p>
+              </div>
+
+              <div className="mt-3.5">
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate('/vendor/jobs');
+                  }}
+                  className="px-3.5 py-1.5 rounded-full text-[10px] font-bold text-white flex items-center gap-1.5 active:scale-95 transition-all duration-200"
+                  style={{
+                    background: '#dc2626', // Sharp red matching request
+                  }}
+                >
+                  View Available Jobs
+                  <FiChevronRight className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
-        )}
+        </div>
 
         {/* Stats Cards - Optimized Component */}
         <Suspense fallback={<div className="h-32 bg-white/10 rounded-2xl mx-4 animate-pulse"></div>}>
@@ -975,6 +1045,59 @@ const Dashboard = memo(() => {
               </div>
             </div>
 
+            {/* Banners Media Carousel */}
+            {banners.length > 0 && (
+              <div className="mb-4">
+                <div
+                  ref={bannerContainerRef}
+                  className="flex gap-3 overflow-x-auto scrollbar-none snap-x snap-mandatory py-1"
+                >
+                  {banners.map((b) => (
+                    <div
+                      key={b._id}
+                      onClick={b.mediaType === 'video' ? undefined : () => handleBannerClick(b)}
+                      className="w-full flex-shrink-0 h-36 md:h-64 rounded-2xl overflow-hidden shadow-sm snap-start cursor-pointer border border-gray-100 hover:shadow-md transition-shadow relative"
+                      style={{ backgroundColor: b.bgColor || '#1e293b' }}
+                    >
+                      {b.mediaType === 'video' ? (
+                        <div className="w-full h-full relative bg-black" onClick={(e) => e.stopPropagation()}>
+                          {b.videoSource === 'youtube' ? (
+                            <iframe
+                              className="w-full h-full border-0 pointer-events-none"
+                              src={`https://www.youtube.com/embed/${b.videoUrl.replace('https://www.youtube.com/watch?v=', '').replace('https://youtu.be/', '').split('?')[0]}?autoplay=1&mute=1&loop=1&playlist=${b.videoUrl.replace('https://www.youtube.com/watch?v=', '').replace('https://youtu.be/', '').split('?')[0]}&controls=0&showinfo=0&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`}
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              title={b.title}
+                            />
+                          ) : (
+                            <video
+                              src={b.videoUrl}
+                              className="w-full h-full object-cover"
+                              autoPlay
+                              loop
+                              muted
+                              playsInline
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <div className="w-full h-full relative">
+                          {b.imageUrl ? (
+                            <img src={b.imageUrl} alt={b.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-white/50 text-xs">Banner Image</div>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-4">
+                            <p className="font-bold text-sm text-white leading-tight">{b.title}</p>
+                            <p className="text-[10px] text-gray-300 leading-tight mt-0.5">{b.subtitle}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Monthly Target Progress */}
             <div className="bg-white border border-gray-100 rounded-lg p-4 shadow-sm">
               <div className="flex items-center justify-between mb-3">
@@ -1001,10 +1124,9 @@ const Dashboard = memo(() => {
                     backgroundColor: '#01245d'
                   }}
                 />
-              </div>
             </div>
           </div>
-
+        </div>
 
         </div>
           </>

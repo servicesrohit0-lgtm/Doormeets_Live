@@ -60,6 +60,10 @@ const EditProfile = () => {
   const [otherDocFiles, setOtherDocFiles] = useState({ 1: null, 2: null, 3: null, 4: null });
   const [gstCertFile, setGstCertFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+  // Once admin has approved the vendor, KYC documents (Aadhar, other docs, GST certificate) are
+  // locked from further edits here — matches the backend guard in vendorProfileController
+  // (profileLockedForVendor). Only an admin can correct them after that, from All Vendors.
+  const [profileLocked, setProfileLocked] = useState(false);
 
   // Load service categories from admin config (dynamic)
   const [categories, setCategories] = useState([]);
@@ -139,6 +143,7 @@ const EditProfile = () => {
 
         if (response.success && response.vendor) {
           const v = response.vendor;
+          setProfileLocked(v.approvalStatus === 'approved');
 
           setFormData({
             name: v.name || '',
@@ -167,6 +172,7 @@ const EditProfile = () => {
           const vendorProfile = JSON.parse(localStorage.getItem('vendorProfile') || '{}');
           const vendorData = JSON.parse(localStorage.getItem('vendorData') || '{}');
           const storedData = { ...vendorProfile, ...vendorData };
+          setProfileLocked(storedData.approvalStatus === 'approved');
 
           if (Object.keys(storedData).length > 0) {
             // ... existing fallback logic ...
@@ -355,7 +361,14 @@ const EditProfile = () => {
         }
       }
 
-      // Upload the GST certificate if a new one was selected
+      // GST number and certificate are both required once "I am GST Registered" is checked —
+      // a vendor could previously tick the box, upload only the certificate, and leave the
+      // number blank, which is exactly why some registered vendors show no GSTIN on admin side.
+      if (formData.isGstRegistered && (!formData.gstin || formData.gstin.trim().length !== 15)) {
+        alert('Please enter a valid 15-character GST number');
+        setUploading(false);
+        return;
+      }
       if (formData.isGstRegistered && !gstCertFile && !formData.gstCertificate) {
         alert('Please upload your GST Registration Certificate');
         setUploading(false);
@@ -424,13 +437,19 @@ const EditProfile = () => {
 
       <main className="px-4 py-6">
         <div className="space-y-6">
+          {profileLocked && (
+            <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-100 text-xs text-amber-700 font-semibold text-center">
+              Your profile is approved and locked. Contact admin to update any details below.
+            </div>
+          )}
+
           {/* Profile Photo - Integrated */}
           <div className="flex flex-col items-center justify-center mb-4">
             <div className="relative group">
               <div
-                className="w-20 h-20 rounded-full overflow-hidden border-2 border-white shadow-md cursor-pointer"
-                style={{ background: '#f0f0f0' }}
-                onClick={() => handleImageClick('photo')}
+                className="w-20 h-20 rounded-full overflow-hidden border-2 border-white shadow-md"
+                style={{ background: '#f0f0f0', cursor: profileLocked ? 'default' : 'pointer' }}
+                onClick={profileLocked ? undefined : () => handleImageClick('photo')}
               >
                 {photoPreview || formData.profilePhoto ? (
                   <img
@@ -445,22 +464,24 @@ const EditProfile = () => {
                 )}
               </div>
 
-              <div
-                onClick={() => handleImageClick('photo')}
-                className="absolute bottom-0 right-0 p-1.5 rounded-full cursor-pointer shadow-md transition-transform active:scale-95 hover:scale-105"
-                style={{ background: themeColors.button }}
-              >
-                <FiCamera className="w-4 h-4 text-white" />
-                <input
-                  id="photo-upload"
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handlePhotoChange}
-                />
-              </div>
+              {!profileLocked && (
+                <div
+                  onClick={() => handleImageClick('photo')}
+                  className="absolute bottom-0 right-0 p-1.5 rounded-full cursor-pointer shadow-md transition-transform active:scale-95 hover:scale-105"
+                  style={{ background: themeColors.button }}
+                >
+                  <FiCamera className="w-4 h-4 text-white" />
+                  <input
+                    id="photo-upload"
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePhotoChange}
+                  />
+                </div>
+              )}
             </div>
-            <p className="text-gray-400 text-[10.5px] mt-1.5 font-medium">Tap icon to change photo</p>
+            {!profileLocked && <p className="text-gray-400 text-[10.5px] mt-1.5 font-medium">Tap icon to change photo</p>}
           </div>
 
           {/* Name */}
@@ -478,10 +499,11 @@ const EditProfile = () => {
             </label>
             <input
               type="text"
+              disabled={profileLocked}
               value={formData.name}
               onChange={(e) => handleInputChange('name', e.target.value)}
               placeholder="Enter your name"
-              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 ${errors.name ? 'border-red-500' : 'border-gray-200'
+              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 disabled:bg-gray-100 disabled:text-gray-500 ${errors.name ? 'border-red-500' : 'border-gray-200'
                 }`}
               style={{ focusRingColor: themeColors.button }}
             />
@@ -503,10 +525,11 @@ const EditProfile = () => {
             </label>
             <input
               type="text"
+              disabled={profileLocked}
               value={formData.businessName}
               onChange={(e) => handleInputChange('businessName', e.target.value)}
               placeholder="Enter business name"
-              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 ${errors.businessName ? 'border-red-500' : 'border-gray-200'
+              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 disabled:bg-gray-100 disabled:text-gray-500 ${errors.businessName ? 'border-red-500' : 'border-gray-200'
                 }`}
               style={{ focusRingColor: themeColors.button }}
             />
@@ -528,14 +551,12 @@ const EditProfile = () => {
             </label>
             <input
               type="tel"
+              disabled
               value={formData.phone}
-              onChange={(e) => handleInputChange('phone', e.target.value)}
               placeholder="Enter phone number"
-              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 ${errors.phone ? 'border-red-500' : 'border-gray-200'
-                }`}
-              style={{ focusRingColor: themeColors.button }}
+              className="w-full px-3.5 py-2.5 bg-gray-100 text-gray-500 text-xs font-medium rounded-lg border border-gray-200 cursor-not-allowed"
             />
-            {errors.phone && <p className="text-red-500 text-[11px] mt-1">{errors.phone}</p>}
+            <p className="text-[10px] text-gray-400 mt-1">Registered login number — contact admin to change it.</p>
           </div>
 
           {/* Email */}
@@ -553,10 +574,11 @@ const EditProfile = () => {
             </label>
             <input
               type="email"
+              disabled={profileLocked}
               value={formData.email}
               onChange={(e) => handleInputChange('email', e.target.value)}
               placeholder="Enter email address"
-              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 ${errors.email ? 'border-red-500' : 'border-gray-200'
+              className={`w-full px-3.5 py-2.5 bg-white text-xs font-medium rounded-lg border focus:outline-none focus:ring-2 disabled:bg-gray-100 disabled:text-gray-500 ${errors.email ? 'border-red-500' : 'border-gray-200'
                 }`}
               style={{ focusRingColor: themeColors.button }}
             />
@@ -580,7 +602,7 @@ const EditProfile = () => {
 
             <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-100 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-lg">📍</span>
+                <span className="text-lg">ðŸ“</span>
                 <div>
                   <p className="text-xs font-bold text-purple-900">
                     Assigned Operating Zone: {formData.zoneName ? formData.zoneName : 'All Zones (Global)'}
@@ -609,8 +631,9 @@ const EditProfile = () => {
             <div className="relative">
               <button
                 type="button"
+                disabled={profileLocked}
                 onClick={() => setIsCategoryOpen(!isCategoryOpen)}
-                className="w-full px-4 py-3 bg-white rounded-xl border border-gray-200 flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-blue-100"
+                className="w-full px-4 py-3 bg-white rounded-xl border border-gray-200 flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100 disabled:cursor-not-allowed"
               >
                 <div className="flex flex-wrap gap-2 overflow-hidden">
                   {formData.serviceCategories.length > 0 ? (
@@ -623,10 +646,10 @@ const EditProfile = () => {
                     <span className="text-gray-400">Select Categories</span>
                   )}
                 </div>
-                <FiChevronDown className={`w-5 h-5 text-gray-500 transition-transform ${isCategoryOpen ? 'rotate-180' : ''}`} />
+                {!profileLocked && <FiChevronDown className={`w-5 h-5 text-gray-500 transition-transform ${isCategoryOpen ? 'rotate-180' : ''}`} />}
               </button>
 
-              {isCategoryOpen && (
+              {!profileLocked && isCategoryOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-10 bg-transparent"
@@ -648,7 +671,7 @@ const EditProfile = () => {
                           >
                             {cat.title}
                             <div className={`w-5 h-5 rounded border flex items-center justify-center ${isSelected ? 'bg-blue-500 border-blue-500' : 'border-gray-300'}`}>
-                              {isSelected && <span className="text-white text-xs">✓</span>}
+                              {isSelected && <span className="text-white text-xs">âœ“</span>}
                             </div>
                           </button>
                         );
@@ -680,17 +703,19 @@ const EditProfile = () => {
             </label>
 
             <div
-              className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center transition-colors hover:border-blue-300 bg-gray-50 cursor-pointer"
-              onClick={() => handleImageClick('aadhar')}
+              className={`border-2 border-dashed border-gray-200 rounded-xl p-6 text-center transition-colors bg-gray-50 ${profileLocked ? '' : 'hover:border-blue-300 cursor-pointer'}`}
+              onClick={profileLocked ? undefined : () => handleImageClick('aadhar')}
             >
-              <input
-                id="aadhar-upload"
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleAadharChange}
-              />
-              <div className="cursor-pointer flex flex-col items-center">
+              {!profileLocked && (
+                <input
+                  id="aadhar-upload"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleAadharChange}
+                />
+              )}
+              <div className="flex flex-col items-center">
                 {aadharFile ? (
                   <div className="flex items-center gap-2 text-green-600 font-medium">
                     <FiUpload className="w-5 h-5" />
@@ -707,7 +732,11 @@ const EditProfile = () => {
                     </div>
                     <div className="flex flex-col items-center">
                       <p className="text-green-600 font-medium text-sm">Document Uploaded</p>
-                      <span className="text-xs text-blue-500 underline mt-1">Click to replace</span>
+                      {profileLocked ? (
+                        <span className="text-xs text-gray-400 mt-1">Approved — contact admin to update</span>
+                      ) : (
+                        <span className="text-xs text-blue-500 underline mt-1">Click to replace</span>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -740,13 +769,15 @@ const EditProfile = () => {
                 const file = otherDocFiles[slot];
                 const url = formData[`otherDocument${slot}`];
                 return (
-                  <div key={slot} className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                      onChange={(e) => handleOtherDocChange(slot, e)}
-                    />
+                  <div key={slot} className={`relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors bg-gray-50 ${profileLocked ? '' : 'hover:border-blue-300'}`}>
+                    {!profileLocked && (
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                        onChange={(e) => handleOtherDocChange(slot, e)}
+                      />
+                    )}
                     <div className="flex flex-col items-center pointer-events-none">
                       {file ? (
                         <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
@@ -758,12 +789,17 @@ const EditProfile = () => {
                           <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
                             <img src={url} alt={`Other Document ${slot}`} className="w-full h-full object-cover" />
                           </div>
-                          <span className="text-xs text-blue-500 underline">Replace</span>
+                          {profileLocked ? (
+                            <span className="text-[10px] text-gray-400">Locked</span>
+                          ) : (
+                            <span className="text-xs text-blue-500 underline">Replace</span>
+                          )}
                         </div>
                       ) : (
                         <>
                           <FiUpload className="w-5 h-5 text-gray-400 mb-1" />
                           <span className="text-xs text-gray-500 font-medium">Document {slot}</span>
+                          {profileLocked && <span className="text-[9px] text-gray-400 mt-0.5">Ask admin to add</span>}
                         </>
                       )}
                     </div>
@@ -775,9 +811,10 @@ const EditProfile = () => {
 
           {/* GST Registration — editable here if left unchecked/skipped at signup */}
           <div>
-            <label className="flex items-center gap-2.5 mb-2 cursor-pointer select-none">
+            <label className={`flex items-center gap-2.5 mb-2 select-none ${profileLocked ? '' : 'cursor-pointer'}`}>
               <input
                 type="checkbox"
+                disabled={profileLocked}
                 checked={formData.isGstRegistered}
                 onChange={(e) => handleInputChange('isGstRegistered', e.target.checked)}
                 className="w-4 h-4 rounded border-gray-300"
@@ -789,19 +826,23 @@ const EditProfile = () => {
               <div className="space-y-3">
                 <input
                   type="text"
+                  required
                   maxLength={15}
+                  disabled={profileLocked}
                   value={formData.gstin}
                   onChange={(e) => handleInputChange('gstin', e.target.value.toUpperCase().slice(0, 15))}
-                  placeholder="GST Number (Optional)"
-                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 uppercase"
+                  placeholder="15-character GSTIN"
+                  className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 uppercase disabled:bg-gray-100 disabled:text-gray-500"
                 />
-                <div className="relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors hover:border-blue-300 bg-gray-50 max-w-[200px]">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="absolute inset-0 opacity-0 cursor-pointer"
-                    onChange={handleGstCertChange}
-                  />
+                <div className={`relative border-2 border-dashed border-gray-200 rounded-xl p-3 text-center transition-colors bg-gray-50 max-w-[200px] ${profileLocked ? '' : 'hover:border-blue-300'}`}>
+                  {!profileLocked && (
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                      onChange={handleGstCertChange}
+                    />
+                  )}
                   <div className="flex flex-col items-center pointer-events-none">
                     {gstCertFile ? (
                       <div className="flex items-center gap-1.5 text-green-600 font-medium text-xs">
@@ -813,7 +854,11 @@ const EditProfile = () => {
                         <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
                           <img src={formData.gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
                         </div>
-                        <span className="text-xs text-blue-500 underline">Replace</span>
+                        {profileLocked ? (
+                          <span className="text-[10px] text-gray-400">Locked</span>
+                        ) : (
+                          <span className="text-xs text-blue-500 underline">Replace</span>
+                        )}
                       </div>
                     ) : (
                       <>
@@ -833,23 +878,25 @@ const EditProfile = () => {
         <div className="mt-5 flex gap-2.5">
           <button
             onClick={() => navigate('/vendor/profile')}
-            className="flex-1 py-2.5 rounded-lg font-bold text-xs text-gray-700 bg-white border border-gray-200 transition-all active:scale-95 cursor-pointer"
+            className={`${profileLocked ? 'w-full' : 'flex-1'} py-2.5 rounded-lg font-bold text-xs text-gray-700 bg-white border border-gray-200 transition-all active:scale-95 cursor-pointer`}
             style={{
               boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',
             }}
           >
-            Cancel
+            {profileLocked ? 'Back' : 'Cancel'}
           </button>
-          <button
-            onClick={handleSubmit}
-            className="flex-1 py-2.5 rounded-lg font-bold text-xs text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-            style={{
-              background: themeColors.button,
-              boxShadow: `0 3px 10px ${themeColors.button}35`,
-            }}
-          >
-            {uploading ? 'Saving...' : 'Save Changes'}
-          </button>
+          {!profileLocked && (
+            <button
+              onClick={handleSubmit}
+              className="flex-1 py-2.5 rounded-lg font-bold text-xs text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+              style={{
+                background: themeColors.button,
+                boxShadow: `0 3px 10px ${themeColors.button}35`,
+              }}
+            >
+              {uploading ? 'Saving...' : 'Save Changes'}
+            </button>
+          )}
         </div>
       </main>
 

@@ -684,6 +684,10 @@ const Checkout = () => {
         scheduledTime: bookingType === 'instant' ? "ASAP" : (getTimeSlots().find(slot => slot.value === finalTime)?.display || finalTime),
         timeSlot: finalTimeSlot,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
         amount: amountToPay,
 
         // Pass Full Breakdown to Backend
@@ -1144,6 +1148,10 @@ const Checkout = () => {
         brandName: firstItem.sectionTitle || firstItem.brand || '',
         brandIcon: firstItem.sectionIcon || null,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
 
         bookedItems: bookedItemsData,
         dynamicFields: dynamicFieldsPayload
@@ -1889,13 +1897,12 @@ const Checkout = () => {
   const finalVisitedFee = 0;
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
-  // Instant markup is charged per booking, and bookingGroupController.js creates one Booking per
-  // category — a 2-category instant order is really charged instantBookingMarkup × 2 server-side.
-  // This was previously shown as a flat single markup regardless of category count, undercounting
-  // the preview for multi-category carts; multiplying by categorySummaries.length here makes the
-  // displayed Total Payable match what was already being charged (no new charge introduced).
-  const instantFeePerCategory = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
-  const instantSurcharge = instantFeePerCategory * Math.max(1, categorySummaries.length);
+  // Instant markup is a single flat convenience fee for the WHOLE checkout, never per category —
+  // unlike Minimum Cart Charge, which genuinely is per category. bookingGroupController.js still
+  // creates one Booking per category for a multi-category cart, but only charges this fee on the
+  // first one (skipInstantMarkup on every booking after it) specifically so this stays a single
+  // charge — this display must match that, not multiply it by category count.
+  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
   const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
   const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
   // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
@@ -2208,7 +2215,7 @@ const Checkout = () => {
   return (
     <div className="min-h-screen pb-40" style={{ backgroundColor: 'var(--background)' }}>
       {/* Header */}
-      <header className="border-b" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+      <header className="sticky top-0 z-40 backdrop-blur-xl border-b" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
         <div className="max-w-7xl mx-auto px-4 py-4 flex items-center gap-3">
           <button
             onClick={handleBack}
@@ -2304,100 +2311,90 @@ const Checkout = () => {
                   </span>
                 </div>
 
-                <div className="divide-y" style={{ borderColor: 'var(--divider)' }}>
-                  {groupedByService.map((serviceGroup, sIdx) => (
-                    <div key={sIdx} className="px-3 py-2 sm:px-4 sm:py-3.5 space-y-2">
-                      <p
-                        className="text-xs sm:text-sm font-medium leading-none"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        {serviceGroup.parentTitle}
-                      </p>
+                <div className="flex flex-col">
+                  {items.map((item) => {
+                    const title = item.card?.title || item.title || '';
+                    const parts = title.split(' - ');
+                    const parentTitle = parts[0] || 'Service';
+                    const variantTitle = parts.slice(1).join(' - ') || 'Standard Option';
+                    const itemImage = item.icon || item.image || '';
 
-                      <div className="space-y-1.5 pl-2 sm:pl-3 border-l border-dashed" style={{ borderColor: 'var(--border)' }}>
-                        {serviceGroup.variants.map((item) => (
-                          <div key={item._id || item.id} className="py-1">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="flex-1 min-w-0">
-                                {item.variantTitle ? (
-                                  <p
-                                    className="text-xs font-semibold leading-snug"
-                                    style={{ color: 'var(--text-secondary)' }}
-                                  >
-                                    • {item.variantTitle}
-                                  </p>
-                                ) : (
-                                  <p
-                                    className="text-xs font-semibold leading-snug"
-                                    style={{ color: 'var(--text-secondary)' }}
-                                  >
-                                    • Standard Option
-                                  </p>
-                                )}
-                              </div>
+                    return (
+                      <div key={item._id || item.id} className="px-2 py-3 sm:px-4 sm:py-4 flex items-center gap-2 sm:gap-3 bg-transparent border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
+                        {/* Image */}
+                        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg overflow-hidden shrink-0 border flex items-center justify-center bg-gray-50 dark:bg-gray-800" style={{ borderColor: 'var(--border)' }}>
+                          {itemImage ? (
+                            <img 
+                              src={itemImage.startsWith('http') ? itemImage : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${itemImage.startsWith('/') ? '' : '/'}${itemImage}`} 
+                              alt={parentTitle} 
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <FiPackage className="w-5 h-5 text-gray-300" />
+                          )}
+                        </div>
 
-                              <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-                                {/* Quantity control */}
-                                {!item.isPlan && (
-                                  <div
-                                    className="flex items-center rounded-md border overflow-hidden"
-                                    style={{
-                                      borderColor: 'var(--primary)',
-                                    }}
-                                  >
-                                    <button
-                                      type="button"
-                                      onClick={() => handleQuantityChange(item._id, -1)}
-                                      className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
-                                      style={{ color: 'var(--primary)' }}
-                                    >
-                                      <FiMinus className="w-2.5 h-2.5" />
-                                    </button>
-                                    <span
-                                      className="w-5 text-center text-xs font-bold"
-                                      style={{ color: 'var(--text-primary)' }}
-                                    >
-                                      {item.serviceCount || 1}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleQuantityChange(item._id, 1)}
-                                      className="w-5 h-5 flex items-center justify-center transition-all active:scale-90"
-                                      style={{ color: 'var(--primary)' }}
-                                    >
-                                      <FiPlus className="w-2.5 h-2.5" />
-                                    </button>
-                                  </div>
-                                )}
+                        {/* Details (Title & Variant) */}
+                        <div className="flex-1 min-w-0 pr-1">
+                          <h4 className="text-xs sm:text-sm font-bold truncate whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
+                            {parentTitle}
+                          </h4>
+                          <p className="text-[10px] sm:text-xs font-semibold mt-1 flex items-center gap-1 truncate whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+                            <span className="text-red-500 shrink-0">•</span> 
+                            <span className="truncate">{variantTitle}</span>
+                          </p>
+                        </div>
 
-                                <span
-                                  className="text-xs font-bold w-12 text-right"
-                                  style={{ color: 'var(--text-primary)' }}
-                                >
-                                  {item.isPriceDisclosed === false ? (
-                                    <span className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
-                                  ) : calculateItemPrice(item) === 0 ? (
-                                    <span className="text-green-600 font-semibold">Free</span>
-                                  ) : (
-                                    `₹${((item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)).toLocaleString('en-IN')}`
-                                  )}
-                                </span>
-                                {!item.isPlan && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveItem(item._id)}
-                                    className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
-                                  >
-                                    <FiTrash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                        {/* Right Controls */}
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
+                          {/* Quantity Counter */}
+                          {!item.isPlan && (
+                            <div className="flex items-center rounded-md border border-[#B33A35] overflow-hidden" style={{ backgroundColor: 'var(--card-bg)' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleQuantityChange(item._id || item.id, -1)}
+                                className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                              >
+                                <FiMinus className="w-2.5 h-2.5" />
+                              </button>
+                              <span className="w-4 text-center text-[10px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                                {item.serviceCount || 1}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleQuantityChange(item._id || item.id, 1)}
+                                className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                              >
+                                <FiPlus className="w-2.5 h-2.5" />
+                              </button>
                             </div>
-                          </div>
-                        ))}
+                          )}
+
+                          {/* Price */}
+                          <span className="text-xs sm:text-sm font-bold w-12 text-right" style={{ color: 'var(--text-primary)' }}>
+                            {item.isPriceDisclosed === false ? (
+                              <span className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
+                            ) : calculateItemPrice(item) === 0 ? (
+                              <span className="text-green-600 font-semibold">Free</span>
+                            ) : (
+                              `₹${((item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)).toLocaleString('en-IN')}`
+                            )}
+                          </span>
+
+                          {/* Trash Icon */}
+                          {!item.isPlan && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(item._id || item.id)}
+                              className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                            >
+                              <FiTrash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -2681,7 +2678,7 @@ const Checkout = () => {
                 maxLength={15}
                 autoFocus
                 className="w-full px-3 py-2 rounded-md border text-sm"
-                style={{ backgroundColor: 'var(--input-bg, #f9fafb)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+                style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               />
               {userGstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(userGstNumber) && (
                 <p className="text-xs mt-1" style={{ color: '#f59e0b' }}>Please enter a valid 15-character GSTIN</p>
@@ -3360,7 +3357,11 @@ const Checkout = () => {
             ? appliedPromo.code
             : ''
         }
-        instantFee={instantFeePerCategory}
+        // Instant fee is one flat charge for the whole checkout (see instantSurcharge above),
+        // charged server-side only on the FIRST category's booking — attribute it to that same
+        // first category here too, rather than showing it on every category's own breakdown
+        // (which would make it look like it was charged once per category all over again).
+        instantFee={categorySummaries[0]?.categoryTitle === activeCategoryBreakdown?.categoryTitle ? instantSurcharge : 0}
         minCartCharge={
           minCartByCategory.find((c) => c.categoryTitle === activeCategoryBreakdown?.categoryTitle)?.totalCharge || 0
         }

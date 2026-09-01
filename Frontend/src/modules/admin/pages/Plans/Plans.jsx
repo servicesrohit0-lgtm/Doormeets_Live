@@ -228,18 +228,18 @@ const Plans = () => {
       name: plan.name,
       tagline: plan.tagline || '',
       description: plan.description || '',
-        price: plan.price,
-        status: plan.status || (plan.isActive ? 'active' : 'hide'),
-        validityMonths: plan.validityMonths || plan.validityDays || 1,
-        freeCategories: (plan.freeCategories || []).map(c => c._id || c),
-        freeServices: (plan.freeServices || []).map(s => s._id || s),
-        bonusServices: (plan.bonusServices || []).map(bs => ({
-          categoryId: bs.categoryId?._id || bs.categoryId,
-          serviceId: bs.serviceId?._id || bs.serviceId
-        }))
-      });
-      setIsModalOpen(true);
-    
+      price: plan.price,
+      status: plan.status || (plan.isActive ? 'active' : 'hide'),
+      validityMonths: plan.validityMonths || plan.validityDays || 1,
+      freeCategories: (plan.freeCategories || []).map(c => c._id || c),
+      freeServices: (plan.freeServices || []).map(s => s._id || s),
+      bonusServices: (plan.bonusServices || []).map(bs => ({
+        categoryId: bs.categoryId?._id || bs.categoryId,
+        serviceId: bs.serviceId?._id || bs.serviceId
+      }))
+    });
+    setIsModalOpen(true);
+
     // Auto-select first category/brand for easier editing
     if (plan.freeCategories?.length > 0) {
       const firstCatId = plan.freeCategories[0]?._id || plan.freeCategories[0];
@@ -260,7 +260,6 @@ const Plans = () => {
       setSelectedBrand('');
     }
     setSelectedService('');
-    setFieldErrors({});
   };
 
   const handleDelete = async (id) => {
@@ -290,14 +289,14 @@ const Plans = () => {
 
   const openCreateModal = () => {
     setCurrentPlan(null);
-    setFormData({ 
-      name: 'Silver', 
+    setFormData({
+      name: 'Silver',
       tagline: '',
       description: '',
-      price: '', 
+      price: '',
       validityMonths: 1,
-      freeCategories: [], 
-      freeServices: [], 
+      freeCategories: [],
+      freeServices: [],
       bonusServices: [],
       status: 'active',
       duration: 'Monthly'
@@ -305,7 +304,6 @@ const Plans = () => {
     setIsModalOpen(true);
     setSelectedCategory('');
     setSelectedService('');
-    setFieldErrors({});
   };
 
   return (
@@ -315,17 +313,15 @@ const Plans = () => {
         <div className="flex gap-4">
           <button
             onClick={() => setActiveTab('plans')}
-            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${
-              activeTab === 'plans' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${activeTab === 'plans' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+              }`}
           >
             Manage Plans
           </button>
           <button
             onClick={() => setActiveTab('config')}
-            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${
-              activeTab === 'config' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${activeTab === 'config' ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
+              }`}
           >
             Plans Page Management
           </button>
@@ -391,7 +387,7 @@ const Plans = () => {
                                   const svcId = String(svcRef?._id || svcRef);
                                   const svc = servicesList.find(s => String(s.id || s._id) === svcId) || svcRef;
                                   if (!svc || !svc.title) return;
-                                  
+
                                   const cid = String(svc.categoryId?._id || svc.categoryId || 'unknown');
                                   const tkey = svc.title.trim().toLowerCase();
                                   const key = `${cid}_${tkey}`;

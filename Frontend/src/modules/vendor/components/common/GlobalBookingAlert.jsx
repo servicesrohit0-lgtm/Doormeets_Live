@@ -158,6 +158,12 @@ export default function GlobalBookingAlert() {
         }
 
         const validJobs = pendingJobs.filter(job => {
+          // This tick's `pendingJobs` was read from localStorage before the `await` above — if a
+          // 'booking_taken'/removeVendorBooking socket event landed and cleared this same booking
+          // out of ignoredBookingIds/state WHILE that await was in flight, this stale snapshot
+          // still has it. Without this check, the unconditional setActiveAlertBookings(validJobs)
+          // below would stomp the just-cleared state and resurrect a dismissed popup + ring.
+          if (ignoredBookingIds.current.has(String(job.id || job._id))) return false;
           if (job.expiresAt) return new Date(job.expiresAt).getTime() > now;
           const started = new Date(job.createdAt || job.assignedAt || now).getTime();
           return (now - started) < (maxSearchTime * 60 * 1000);
@@ -336,6 +342,24 @@ export default function GlobalBookingAlert() {
   // this component) was already playing and activeWorkerAlerts was correctly populated below.
   if (activeAlertBookings.length === 0 && activeConsultationAlerts.length === 0 && activeWorkerAlerts.length === 0 && activeRescheduleAlerts.length === 0) return null;
 
+  // A vendor whose popup for a booking someone else just accepted didn't get removed in time
+  // (the live 'booking_taken' socket event was missed — brief disconnect, backgrounded app,
+  // reconnect gap — or simply lost the race with this tap by a fraction of a second) hits the
+  // acceptBooking/assignWorker call below and gets this 409/400 back from the server, which
+  // — being the actual source of truth — now KNOWS for certain the job is gone. Previously this
+  // just showed an error toast and left the popup sitting there, so the vendor could tap Accept
+  // again and again on a job they could never get, with no visible way to make it go away. This
+  // treats that specific rejection exactly like the real-time 'booking_taken' event: dismiss it.
+  const dismissTakenBooking = (id) => {
+    const pendingJobs = JSON.parse(localStorage.getItem('vendorPendingJobs') || '[]');
+    const updated = pendingJobs.filter(b => String(b.id || b._id) !== String(id));
+    localStorage.setItem('vendorPendingJobs', JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent('removeVendorBooking', { detail: { id } }));
+    setActiveAlertBookings(prev => prev.filter(b => String(b.id || b._id) !== String(id)));
+    window.dispatchEvent(new Event('vendorJobsUpdated'));
+    window.dispatchEvent(new Event('vendorStatsUpdated'));
+  };
+
   return (
     <>
       {activeAlertBookings.length > 0 && (
@@ -369,6 +393,9 @@ export default function GlobalBookingAlert() {
             } catch (e) {
               if (e.response?.data?.code === 'WALLET_RECHARGE_REQUIRED') {
                 showWalletRechargeToast(e.response.data, navigate);
+              } else if (e.response?.data?.code === 'BOOKING_ALREADY_TAKEN' || e.response?.status === 409) {
+                toast.error(e.response?.data?.message || 'This job was just taken by another vendor.', { icon: '⚡' });
+                dismissTakenBooking(id);
               } else {
                 toast.error(e.response?.data?.message || 'Failed to claim job');
               }
@@ -397,6 +424,9 @@ export default function GlobalBookingAlert() {
             } catch (e) {
               if (e.response?.data?.code === 'WALLET_RECHARGE_REQUIRED') {
                 showWalletRechargeToast(e.response.data, navigate);
+              } else if (e.response?.data?.code === 'BOOKING_ALREADY_TAKEN' || e.response?.status === 409) {
+                toast.error(e.response?.data?.message || 'This job was just taken by another vendor.', { icon: '⚡' });
+                dismissTakenBooking(id);
               } else {
                 toast.error(e.response?.data?.message || 'Failed to claim job');
               }

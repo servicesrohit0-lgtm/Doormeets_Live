@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { FiArrowLeft, FiGrid, FiList, FiSliders, FiDollarSign, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle } from "react-icons/fi";
+import { FiArrowLeft, FiGrid, FiList, FiSliders, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle } from "react-icons/fi";
+import { FaRupeeSign } from 'react-icons/fa';
 import { toast } from "react-hot-toast";
 import api from "../../../../../services/api";
 import CategoriesPage from "./CategoriesPage";
@@ -9,6 +10,7 @@ import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
 import PricingMatrixPage from "./PricingMatrixPage";
+import ConsultantProductsPage from "./ConsultantProductsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -16,6 +18,11 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   const navigate = useNavigate();
   const [template, setTemplate] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Distinct from "template genuinely doesn't exist" — any network/auth/server failure was
+  // previously swallowed into the same generic "not found or disabled" screen (see the catch
+  // block below), which made a real production issue (expired token, backend down, CORS, a
+  // route missing on an older deployed build) indistinguishable from actual missing data.
+  const [fetchError, setFetchError] = useState(null);
   const [activeTab, setActiveTab] = useState("categories"); // categories, subcategories, brands, services, pricing, layout
   console.log("TemplateCatalogManager state - template:", template, "loading:", loading, "activeTab:", activeTab);
   const [saving, setSaving] = useState(false);
@@ -73,12 +80,25 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     const fetchTemplate = async () => {
       try {
         setLoading(true);
+        setFetchError(null);
         const res = await api.get(`/admin/category-templates/${code}`);
         if (res.data.success) {
           setTemplate(res.data.template);
+        } else {
+          setFetchError(res.data.message || 'Server returned success:false with no message.');
         }
       } catch (err) {
         console.error("Error fetching template details:", err);
+        if (err.response) {
+          // The server actually answered — show what it said instead of guessing.
+          setFetchError(`${err.response.status}: ${err.response.data?.message || err.message}`);
+        } else if (err.request) {
+          // Request left the browser but no response ever came back — the real backend
+          // couldn't be reached at all (wrong API base URL, backend down, CORS block).
+          setFetchError(`Could not reach the server (${err.message}). Check that the backend is deployed/running and VITE_API_BASE_URL points to it.`);
+        } else {
+          setFetchError(err.message);
+        }
       } finally {
         setLoading(false);
       }
@@ -97,7 +117,14 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   if (!template) {
     return (
       <div className="p-8 text-center bg-white rounded-2xl border border-red-100 shadow-sm space-y-4">
-        <p className="text-gray-500 font-semibold">Template not found or has been disabled.</p>
+        <p className="text-gray-500 font-semibold">
+          {fetchError ? 'Failed to load this template.' : 'Template not found or has been disabled.'}
+        </p>
+        {fetchError && (
+          <p className="text-red-500 text-sm font-mono bg-red-50 border border-red-100 rounded-lg px-3 py-2 inline-block max-w-full break-words">
+            {fetchError}
+          </p>
+        )}
         <button
           onClick={() => navigate("/admin/user-categories/home")}
           className="px-4 py-2 bg-blue-600 text-white rounded-xl font-bold flex items-center gap-2 mx-auto"
@@ -122,6 +149,10 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
 
   if (template.code === "SERVICE_PAGE") {
     tabItems.push({ id: "layout", label: "Page Layout", icon: FiLayout });
+  }
+
+  if (template.code === "IMAGE_CONSULTANT") {
+    tabItems.push({ id: "products", label: "Products", icon: FiCamera });
   }
 
   // Map template keys to SVG icon components
@@ -231,6 +262,9 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             filterTemplateId={template._id}
             filterTemplateCode={template.code}
           />
+        )}
+        {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
+          <ConsultantProductsPage filterTemplateId={template._id} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

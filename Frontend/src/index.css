@@ -602,3 +602,9 @@ svg {
   -moz-user-select: none !important;
   -ms-user-select: none !important;
 }
+
+/* Disable Microsoft Edge/IE native password reveal button and clear button */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none !important;
+}

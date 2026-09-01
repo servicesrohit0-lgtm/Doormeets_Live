@@ -64,7 +64,29 @@ const AssignWorker = ({ adminMode = false }) => {
             const status = (w.status || w.availability || '').toUpperCase();
             return status === 'ONLINE' && !w.currentJob;
           });
-        setWorkers(available);
+
+        // Further filter by booking category so only workers skilled for this service appear.
+        // Workers whose serviceCategories don't include the booking's category are excluded —
+        // e.g. a Carpenter worker won't appear in an Electrician booking's assign list.
+        const bookingData = bookingRes.booking || bookingRes.data;
+        const bookingCatId = bookingData?.categoryId?._id || bookingData?.categoryId;
+        const bookingCatName = (bookingData?.serviceCategory || '').toLowerCase().trim();
+
+        const categoryMatched = available.filter(w => {
+          const cats = w.serviceCategories || [];
+          // No category info on booking — fall back to showing all available workers.
+          if (!bookingCatId && !bookingCatName) return true;
+          // If worker has no categories recorded, exclude (can't confirm skill match).
+          if (cats.length === 0) return false;
+          // Primary: ObjectId match
+          if (bookingCatId) {
+            return cats.some(c => String(c._id || c) === String(bookingCatId));
+          }
+          // Fallback: name match
+          return cats.some(c => (c.title || '').toLowerCase().trim() === bookingCatName);
+        });
+
+        setWorkers(categoryMatched);
       } catch (error) {
         console.error('Error loading data:', error);
         toast.error('Failed to load booking or workers');
@@ -215,8 +237,11 @@ const AssignWorker = ({ adminMode = false }) => {
               }}
             >
               <FiUser className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-              <p className="text-gray-600 mb-2">No available workers</p>
-              <p className="text-sm text-gray-500 mb-4">All workers are currently assigned or offline</p>
+              <p className="text-gray-600 mb-2">No available workers for this service</p>
+              <p className="text-sm text-gray-500 mb-4">
+                No workers with a matching service category are currently online.
+                Make sure your workers have the correct category assigned.
+              </p>
               <button
                 onClick={() => navigate('/vendor/workers/add')}
                 className="px-4 py-2 rounded-lg font-semibold text-white text-sm"

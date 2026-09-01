@@ -1,8 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiChevronRight, FiSend } from 'react-icons/fi';
+import { FiArrowLeft, FiChevronRight, FiChevronDown, FiSend } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
+
+// Keep in sync with Backend/models/Ticket.js's category enum — this list is what actually
+// routes a ticket to the right team, so a value here that isn't in that enum would fail to save.
+const TICKET_CATEGORIES = [
+  { value: 'service_issue', label: 'Service Issue' },
+  { value: 'booking_issue', label: 'Booking Issue' },
+  { value: 'refund_issue', label: 'Refund Issue' },
+  { value: 'payment_issue', label: 'Payment Issue' },
+  { value: 'complaint', label: 'Complaint' },
+  { value: 'worker_vendor_issue', label: 'Worker/Vendor Issue' },
+  { value: 'cancellation_issue', label: 'Cancellation Issue' },
+  { value: 'technical_issue', label: 'Technical Issue' },
+  { value: 'account_profile_issue', label: 'Account & Profile Issue' },
+  { value: 'wallet_issue', label: 'Wallet Issue' },
+  { value: 'pricing_charges', label: 'Pricing & Charges' },
+  { value: 'feedback_suggestion', label: 'Feedback & Suggestion' },
+  { value: 'other', label: 'Other' }
+];
+
+const categoryLabel = (value) => TICKET_CATEGORIES.find(c => c.value === value)?.label || 'General';
 
 const SupportTickets = () => {
   const navigate = useNavigate();
@@ -14,12 +34,26 @@ const SupportTickets = () => {
   // Form modal states
   const [showContactForm, setShowContactForm] = useState(false);
   const [isSubmitLoading, setIsSubmitLoading] = useState(false);
+  const [isCategoryOpen, setIsCategoryOpen] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
+    category: '',
     subject: '',
     message: ''
   });
+
+  // Close the category dropdown on an outside click — same pattern as the profession
+  // dropdown on vendor signup.
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (!event.target.closest('#ticket-category-dropdown')) {
+        setIsCategoryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const fetchMyTickets = async () => {
     try {
@@ -82,7 +116,7 @@ const SupportTickets = () => {
   const handleContactSubmit = async (e) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.email || !formData.subject || !formData.message) {
+    if (!formData.name || !formData.email || !formData.category || !formData.subject || !formData.message) {
       toast.error('Please fill all fields');
       return;
     }
@@ -92,14 +126,14 @@ const SupportTickets = () => {
       const res = await api.post('/user/support/tickets', {
         subject: formData.subject,
         message: formData.message,
-        category: 'general',
+        category: formData.category,
         priority: 'medium'
       });
 
       if (res.data?.success) {
         toast.success('Your support ticket has been raised successfully!');
         setShowContactForm(false);
-        setFormData({ name: '', email: '', subject: '', message: '' });
+        setFormData({ name: '', email: '', category: '', subject: '', message: '' });
         fetchMyTickets(); // Refresh tickets list
       }
     } catch (err) {
@@ -157,7 +191,9 @@ const SupportTickets = () => {
                     </span>
                   </div>
                   <h3 className="font-bold text-dark-text text-sm">{ticket.subject}</h3>
-                  <p className="text-[10px] text-secondary-text mt-1">Updated: {new Date(ticket.updatedAt).toLocaleDateString()}</p>
+                  <p className="text-[10px] text-secondary-text mt-1">
+                    {categoryLabel(ticket.category)} • Updated: {new Date(ticket.updatedAt).toLocaleDateString()}
+                  </p>
                 </div>
                 <FiChevronRight className="w-4 h-4 text-secondary-text shrink-0" />
               </div>
@@ -187,7 +223,12 @@ const SupportTickets = () => {
             {/* Header */}
             <div className="bg-card-bg border-b border-border-color px-6 py-4 rounded-t-md flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-gray-400">#{selectedTicket.ticketNumber}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-gray-400">#{selectedTicket.ticketNumber}</span>
+                  <span className="text-[9px] font-bold px-2 py-0.5 rounded-full uppercase bg-[#B33A35]/10 text-[#B33A35]">
+                    {categoryLabel(selectedTicket.category)}
+                  </span>
+                </div>
                 <h2 className="text-lg font-bold text-dark-text truncate max-w-[280px]">{selectedTicket.subject}</h2>
               </div>
               <button
@@ -295,6 +336,49 @@ const SupportTickets = () => {
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-border-color bg-card-bg text-dark-text text-xs sm:text-sm focus:border-[#B33A35] focus:ring-2 focus:ring-[#B33A35]/15 outline-none transition-all"
                   placeholder="your.email@example.com"
                 />
+              </div>
+
+              <div id="ticket-category-dropdown" className="relative">
+                <label className="block text-xs sm:text-sm font-semibold text-dark-text mb-1 sm:mb-2">Category</label>
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryOpen(prev => !prev)}
+                  className={`w-full flex items-center justify-between px-3 sm:px-4 py-2 sm:py-3 rounded-xl border bg-card-bg text-xs sm:text-sm text-left transition-all ${
+                    isCategoryOpen ? 'border-[#B33A35] ring-2 ring-[#B33A35]/15' : 'border-border-color'
+                  }`}
+                >
+                  <span className={formData.category ? 'text-dark-text font-medium' : 'text-gray-400'}>
+                    {formData.category ? categoryLabel(formData.category) : 'Select a category'}
+                  </span>
+                  <FiChevronDown className={`w-4 h-4 text-secondary-text shrink-0 transition-transform ${isCategoryOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {/* Capped height + its own scrollbar — this list used to render every option
+                    inline and push the whole modal (and page) past the viewport on short/mobile
+                    screens instead of scrolling within its own bounded panel. */}
+                {isCategoryOpen && (
+                  <div className="absolute z-20 left-0 right-0 mt-1.5 bg-card-bg border border-border-color rounded-xl shadow-xl max-h-48 overflow-y-auto">
+                    {TICKET_CATEGORIES.map(cat => (
+                      <button
+                        key={cat.value}
+                        type="button"
+                        onClick={() => {
+                          setFormData(prev => ({ ...prev, category: cat.value }));
+                          setIsCategoryOpen(false);
+                        }}
+                        className={`w-full text-left px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-medium border-b border-border-color last:border-0 transition-colors ${
+                          formData.category === cat.value
+                            ? 'bg-[#B33A35]/10 text-[#B33A35]'
+                            : 'text-dark-text hover:bg-gray-500/5'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <p className="text-[10px] sm:text-xs text-secondary-text mt-1">Choosing the right category helps our team route and resolve your issue faster.</p>
               </div>
 
               <div>

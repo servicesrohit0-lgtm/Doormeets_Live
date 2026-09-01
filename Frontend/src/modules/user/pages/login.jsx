@@ -9,6 +9,8 @@ import LogoLoader from '../../../components/common/LogoLoader';
 import loginIllustration from '../../../assets/images/loginpage.png';
 import loginIllustrationDark from '../../../assets/images/pages/Home/loginpageDark.png';
 import { useTheme } from '../../../context/ThemeContext';
+import { useCart } from '../../../context/CartContext';
+import { apiCache } from '../../../utils/apiCache';
 
 import { z } from "zod";
 
@@ -20,6 +22,7 @@ const phoneSchema = z.object({
 const Login = () => {
   const navigate = useNavigate();
   const { isDark } = useTheme();
+  const { fetchCart } = useCart();
   const [step, setStep] = useState('phone'); // 'phone' or 'otp'
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
@@ -173,6 +176,14 @@ const Login = () => {
           });
         } else {
           toast.success('Welcome back!');
+          // CartProvider only ever fetches the cart once, on the app's first mount — this is a
+          // client-side SPA navigation (no page reload), so without this the cart/cache shown
+          // right after login was whatever was already in memory: another account's cart/cached
+          // profile-wallet-bookings data if one had been browsing on this same device/tab
+          // before (e.g. logged out and a different person logged in, or the token just expired
+          // and they re-logged in as someone else), not this account's own.
+          apiCache.clear();
+          fetchCart();
           navigate('/user/home', { replace: true });
         }
       } else {
@@ -259,9 +270,9 @@ const Login = () => {
                         onChange={(e) => {
                           let raw = e.target.value;
                           let digits = raw.replace(/\D/g, '');
-                          if (digits.length > 10 && digits.startsWith('91')) {
+                          if (digits.length === 12 && digits.startsWith('91')) {
                             digits = digits.slice(2);
-                          } else if (digits.length > 10 && digits.startsWith('0')) {
+                          } else if (digits.length === 11 && digits.startsWith('0')) {
                             digits = digits.slice(1);
                           }
                           digits = digits.slice(0, 10);

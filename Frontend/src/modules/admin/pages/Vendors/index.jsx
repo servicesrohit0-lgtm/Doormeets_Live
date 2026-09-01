@@ -1,15 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import {
-  FiUsers,
-  FiBriefcase,
-  FiActivity,
-  FiDollarSign,
-  FiChevronRight,
-  FiMapPin,
-  FiAlertTriangle
-} from 'react-icons/fi';
+import { FiUsers, FiBriefcase, FiActivity, FiChevronRight, FiMapPin, FiAlertTriangle } from 'react-icons/fi';
 
 // Import sub-components
 import AllVendors from './AllVendors';

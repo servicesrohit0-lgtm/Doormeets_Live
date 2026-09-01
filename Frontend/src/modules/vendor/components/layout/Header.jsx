@@ -19,6 +19,11 @@ const Header = memo(({
   showOnlineToggle = true
 }) => {
   const navigate = useNavigate();
+  // This Header is shared by both the vendor and worker apps. Several nav actions below used to
+  // hardcode the vendor path regardless of who was logged in — a worker tapping the notification
+  // bell (or the logo) landed on a /vendor/* route their token has no access to, which
+  // ProtectedRoute then bounced to the vendor login screen instead of the worker's own page.
+  const isWorkerAccount = localStorage.getItem('role') === 'worker' || window.location.pathname.startsWith('/worker');
   const [count, setCount] = useState(notificationCount);
 
   // Sync prop changes
@@ -132,11 +137,11 @@ const Header = memo(({
   };
 
   const handleNotifications = () => {
-    navigate('/vendor/notifications');
+    navigate(isWorkerAccount ? '/worker/notifications' : '/vendor/notifications');
   };
 
   const handleLogoClick = () => {
-    navigate('/vendor/dashboard');
+    navigate(isWorkerAccount ? '/worker/dashboard' : '/vendor/dashboard');
   };
 
   return (
@@ -192,7 +197,7 @@ const Header = memo(({
             {showSearch && (
               <button
                 className="p-1.5 rounded-full hover:bg-gray-100 transition-colors active:scale-95"
-                onClick={() => navigate('/vendor/jobs')}
+                onClick={() => navigate(isWorkerAccount ? '/worker/jobs' : '/vendor/jobs')}
               >
                 <FiSearch className="w-5 h-5" style={{ color: '#01245d' }} />
               </button>
@@ -227,7 +232,7 @@ const Header = memo(({
               <div className="relative cursor-pointer shrink-0">
                 <NotificationBell
                   notificationCount={count}
-                  userType="vendor"
+                  userType={isWorkerAccount ? 'worker' : 'vendor'}
                   onClick={handleNotifications}
                 />
               </div>

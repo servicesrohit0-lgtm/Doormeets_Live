@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import {
-  FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase,
-  FiMapPin, FiCreditCard, FiDollarSign, FiTrash2, FiActivity, FiCpu,
-  FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX
-} from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
 import { toast } from 'react-hot-toast';
 import { formatCurrency } from '../../utils/adminHelpers';
+import { configService } from '../../../../services/configService';
+// Generic (booking + companyDetails in, PDF out) — lives under the user module only because
+// that's where it was first built, but nothing about it is user-specific. Reused here rather
+// than duplicated so the customer's and admin's invoices can never drift into two different
+// documents for the same booking.
+import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
@@ -85,6 +87,25 @@ const TaxBreakdownPanel = ({ breakdown }) => {
         </div>
       </div>
 
+      {/* Total, then who got what before any tax/commission is taken out — the number the rest
+          of this panel breaks down. tot.base (vendor's gross service+instant base) + marginGross
+          (admin's gross margin) always reconstructs the grand total paid, since every rupee is
+          either the vendor's base or the platform's margin on top of it. */}
+      <div className="bg-gradient-to-r from-slate-50 to-slate-100 border border-slate-200 rounded-lg p-2.5">
+        <div className="flex justify-between items-center text-[11px]">
+          <span className="text-slate-500 font-semibold">Total (Service{isInstant ? ' + Instant Fee' : ''})</span>
+          <span className="font-bold text-slate-900 tabular-nums">{money(round2((tot.base || 0) + (admin.marginGross || 0)))}</span>
+        </div>
+        <div className="flex justify-between items-center text-[11px] mt-1 pt-1 border-t border-slate-200">
+          <span className="text-slate-500">↳ Vendor got (gross)</span>
+          <span className="font-semibold text-gray-800 tabular-nums">{money(tot.base)}</span>
+        </div>
+        <div className="flex justify-between items-center text-[11px]">
+          <span className="text-slate-500">↳ Admin got (gross)</span>
+          <span className="font-semibold text-gray-800 tabular-nums">{money(admin.marginGross)}</span>
+        </div>
+      </div>
+
       {/* Who paid what — the headline answer */}
       <div className="grid grid-cols-3 gap-2">
         <div className="bg-red-50 border border-red-100 rounded-lg p-2">
@@ -150,8 +171,17 @@ const TaxBreakdownPanel = ({ breakdown }) => {
       <div className="bg-white border border-gray-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
         <p className="text-[9px] uppercase font-bold text-gray-400 tracking-wide">Admin Side</p>
 
-        <div className="flex justify-between items-center">
-          <span className="text-gray-600 font-medium">Platform margin (gross)</span>
+        {isInstant && instantMarkup && instantMarkup.total > 0 && (
+          <div className="flex justify-between items-center">
+            <span className="text-gray-600 font-medium">
+              Instant fee share
+              <span className="ml-1 text-[9px] font-bold text-amber-700 bg-amber-100 px-1 rounded">TAXED</span>
+            </span>
+            <span className="font-bold text-gray-900 tabular-nums">{money(instantMarkup.adminGross)}</span>
+          </div>
+        )}
+        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+          <span className="text-gray-700 font-semibold">Platform margin (gross)</span>
           <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginGross)}</span>
         </div>
         <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5">
@@ -178,40 +208,6 @@ const TaxBreakdownPanel = ({ breakdown }) => {
         </div>
       </div>
 
-      {/* Instant markup, isolated */}
-      {isInstant && instantMarkup && instantMarkup.total > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 space-y-1.5 text-[11px]">
-          <div className="flex justify-between items-center">
-            <p className="text-[9px] uppercase font-bold text-amber-600 tracking-wide">
-              ⚡ Instant Fee Split
-            </p>
-            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.total)}</span>
-          </div>
-
-          <div className="flex justify-between items-center pt-0.5">
-            <span className="text-amber-800 font-medium">Vendor share (gross)</span>
-            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.vendorGross)}</span>
-          </div>
-          <div className="pl-2 space-y-1 border-l-2 border-amber-200 ml-0.5">
-            <DeductionRow label="SGST" rate={rates.sgstPercentage} amount={instantMarkup.vendorSgst} />
-            <DeductionRow label="CGST" rate={rates.cgstPercentage} amount={instantMarkup.vendorCgst} />
-            <DeductionRow label="Platform commission" rate={rates.platformCommissionPercentage} amount={instantMarkup.vendorPlatformCommission} />
-            <DeductionRow label="Level commission" rate={rates.levelCommissionPercentage} amount={instantMarkup.vendorLevelCommission} />
-          </div>
-          <div className="flex justify-between items-center border-t border-amber-200 pt-1.5">
-            <span className="font-bold text-amber-900">Vendor keeps</span>
-            <span className="font-bold text-green-700 tabular-nums">{money(instantMarkup.vendorNet)}</span>
-          </div>
-
-          <div className="flex justify-between items-center border-t border-dashed border-amber-200 pt-1.5">
-            <span className="text-amber-800 font-medium">Admin share (gross)</span>
-            <span className="font-bold text-amber-900 tabular-nums">{money(instantMarkup.adminGross)}</span>
-          </div>
-          <p className="text-[9px] text-amber-600 leading-snug">
-            Admin&apos;s share sits inside the platform margin above and carries GST {pct(rates.gstPercentage)} there.
-          </p>
-        </div>
-      )}
     </div>
   );
 };
@@ -225,6 +221,48 @@ const BookingDetails = () => {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [lightboxImg, setLightboxImg] = useState(null);
+  // Same company/tax config the customer's own invoice download reads (Admin → Settings →
+  // Financial Configuration) — see the fetch effect below and downloadInvoice's own comments for
+  // why every field here has a fallback (an invoice must still render something sane even before
+  // an admin has ever filled these in).
+  const [companyDetails, setCompanyDetails] = useState({});
+
+  useEffect(() => {
+    configService.getSettings().then((result) => {
+      const settings = result?.settings;
+      if (!settings) return;
+      setCompanyDetails({
+        companyName: settings.companyName || 'Doormeeets',
+        companyGSTIN: settings.companyGSTIN || '',
+        companyPAN: settings.companyPAN || '',
+        companyAddress: settings.companyAddress || '',
+        companyCity: settings.companyCity || '',
+        companyState: settings.companyState || '',
+        companyPincode: settings.companyPincode || '',
+        companyPhone: settings.companyPhone || '',
+        companyEmail: settings.companyEmail || '',
+        companyCIN: settings.companyCIN || '',
+        companyWebsite: settings.companyWebsite || '',
+        vendorCgstPercentage: settings.vendorCgstPercentage || 2.5,
+        vendorSgstPercentage: settings.vendorSgstPercentage || 2.5,
+        platformGstPercentage: settings.serviceGstPercentage ?? 18,
+        sacCode: (settings.sacCode !== undefined && settings.sacCode !== null) ? settings.sacCode : '998599',
+        platformSacCode: settings.platformSacCode || '999799',
+        invoicePrefix: settings.invoicePrefix || 'INV',
+        partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PIM',
+        invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
+        partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
+        companyLogo: settings.companyLogo || ''
+      });
+    }).catch(() => { });
+  }, []);
+
+  // downloadInvoice reads `booking.bill` — this page's own fetch instead populates
+  // `booking.vendorBill` (see the "Vendor Bill & Extra Services" card above), so it's aliased
+  // here rather than duplicating the whole generator's field-reading logic under a second name.
+  const handleDownloadInvoice = () => {
+    downloadInvoice({ ...booking, bill: booking.vendorBill || booking.bill }, companyDetails);
+  };
 
   // Assign Vendor States
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -487,12 +525,22 @@ const BookingDetails = () => {
           >
             <FiActivity className="w-3.5 h-3.5" /> Track Booking
           </button>
+          {/* Same tax invoice the customer can already download for this booking (Download Tax
+              Invoice on their own Booking Details) — admin had no way to see it at all before. */}
+          {['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
+            <button
+              onClick={handleDownloadInvoice}
+              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiFileText className="w-3.5 h-3.5" /> Download Invoice
+            </button>
+          )}
           {booking.status === 'pending_admin' && (
             <button
               onClick={handleOpenAssignModal}
               className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected')
-                  ? 'bg-amber-500 hover:bg-amber-650'
-                  : 'bg-green-600 hover:bg-green-700'
+                ? 'bg-amber-500 hover:bg-amber-650'
+                : 'bg-green-600 hover:bg-green-700'
                 }`}
             >
               <FiUser className="w-3.5 h-3.5" />
@@ -580,10 +628,10 @@ const BookingDetails = () => {
               const renderItems = hasBookedItems
                 ? booking.bookedItems
                 : [{
-                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
-                    price: booking.basePrice || 0,
-                    quantity: 1
-                  }];
+                  name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
+                  price: booking.basePrice || 0,
+                  quantity: 1
+                }];
 
               // Bookings made before selectedVariants started surviving the save (see
               // userBookingController.createBooking) have no structured breakdown at all — the
@@ -641,15 +689,6 @@ const BookingDetails = () => {
             <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <h3 className="text-sm font-bold text-gray-800">Vendor Bill &amp; Extra Services</h3>
-                {booking.vendorId && (
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
-                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800"
-                  >
-                    {['cancelled', 'completed'].includes((booking.status || '').toLowerCase()) ? 'Open Manage →' : 'Edit in Manage →'}
-                  </button>
-                )}
               </div>
 
               {(booking.vendorBill.services || []).filter((s) => !s.isOriginal).length > 0 && (
@@ -662,7 +701,10 @@ const BookingDetails = () => {
                           <p className="font-bold text-gray-700">{service.name}</p>
                           <p className="text-gray-400">Qty: {service.quantity || 1}</p>
                         </div>
-                        <span className="font-bold text-gray-800">{formatCurrency((service.price || 0) * (service.quantity || 1))}</span>
+                        {/* service.price is already the LINE base (price × qty, minus GST) — see
+                            createOrUpdateBill in vendorBillController.js. Don't re-multiply by
+                            quantity or a 2+ qty add-on's shown price doubles/triples. */}
+                        <span className="font-bold text-gray-800">{formatCurrency(service.price || 0)}</span>
                       </div>
                     ))}
                   </div>
@@ -816,19 +858,31 @@ const BookingDetails = () => {
               )}
             </div>
 
-            {/* Worker Details */}
+            {/* Worker / Self Details — "Worker Assigned" only ever really applies when a worker
+                is genuinely doing the job. A self-job vendor (booking.isSelfJob, no workerId) was
+                previously lumped into the same vague "Vendor doing self or worker not assigned."
+                fallback as a booking with NEITHER assigned yet — no way to tell the two apart at
+                a glance. Now shown explicitly as the vendor themselves, same as the vendor-side
+                and Add Booking Services pages already label it ("You (Self)" / "Vendor (Self)"). */}
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-gray-400 uppercase">
-                <FiUser className="text-indigo-600" /> Worker Assigned
+                <FiUser className="text-indigo-600" /> {booking.isSelfJob ? 'Assigned To' : 'Worker Assigned'}
               </div>
               {booking.workerId ? (
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <p className="text-sm font-bold text-gray-800">{booking.workerId.name || 'Worker'}</p>
                   <p className="text-xs text-gray-600">{booking.workerId.phone || 'Phone hidden'}</p>
                 </div>
+              ) : booking.isSelfJob && booking.vendorId ? (
+                <div className="bg-indigo-50 p-3 rounded-lg border border-indigo-100 flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-gray-800">{booking.vendorId.name || 'Vendor'}</p>
+                  <span className="text-[9px] font-bold uppercase text-indigo-700 bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 rounded flex-shrink-0">
+                    Self Assigned
+                  </span>
+                </div>
               ) : (
                 <p className="text-xs text-gray-500 italic px-2">
-                  {booking.vendorId ? 'Vendor doing self or worker not assigned.' : 'Pending vendor acceptance.'}
+                  {booking.vendorId ? 'Worker not assigned yet.' : 'Pending vendor acceptance.'}
                 </p>
               )}
             </div>
@@ -845,28 +899,27 @@ const BookingDetails = () => {
                 <span>Base Service Price:</span>
                 <span className="font-semibold text-gray-700">{formatCurrency(booking.basePrice || 0)}</span>
               </div>
-              <div className="flex justify-between text-xs text-gray-500">
-                <span>GST Tax (18%):</span>
-                <span className="font-semibold text-gray-700">
-                  {formatCurrency(booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0))}
-                </span>
-              </div>
-              {(() => {
-                const gstAmt = booking.tax || (booking.basePrice ? Math.round(booking.basePrice * 0.18) : 0);
-                if (!gstAmt) return null;
-                const half = Math.round((gstAmt / 2) * 100) / 100;
-                return (
-                  <div className="flex justify-between text-[10px] text-gray-400 pl-3">
-                    <span>↳ CGST (9%) + SGST (9%):</span>
-                    <span className="font-medium text-gray-500">{formatCurrency(half)} + {formatCurrency(half)}</span>
-                  </div>
-                );
-              })()}
+              {booking.tax > 0 && (
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>GST Tax:</span>
+                  <span className="font-semibold text-gray-700">
+                    {formatCurrency(booking.tax)}
+                  </span>
+                </div>
+              )}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Visiting/Visitation Charges:</span>
                   <span className="font-semibold text-gray-700">
                     {formatCurrency(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0)}
+                  </span>
+                </div>
+              )}
+              {booking.minCartApplied && booking.minCartServiceCharge > 0 && (
+                <div className="flex justify-between text-xs text-gray-500">
+                  <span>Minimum Cart Charge:</span>
+                  <span className="font-semibold text-gray-700">
+                    {formatCurrency(booking.minCartServiceCharge || 0)}
                   </span>
                 </div>
               )}
@@ -895,39 +948,10 @@ const BookingDetails = () => {
                 </div>
               )}
               {booking.instantMarkupCharged > 0 && (
-                <>
-                  <div className="flex justify-between text-xs text-amber-700 font-medium">
-                    <span>⚡ Instant Booking Fee:</span>
-                    <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
-                  </div>
-                  {(() => {
-                    // The instant fee isn't wholly admin's — it's split with the vendor, same as
-                    // commissionService.buildTaxBreakdown's instantMarkup (vendorGross/adminGross)
-                    // computes for real once the job completes: the vendor gets a fixed ₹ share
-                    // (Settings.instantBookingVendorShare, default 50 — not available to this
-                    // admin page, so the default is used as the estimate), taxed at the vendor's
-                    // own 5% GST rate; admin keeps the remainder, taxed at the platform's 18%.
-                    const total = booking.instantMarkupCharged;
-                    const vendorShare = Math.min(total, 50);
-                    const adminShare = Math.max(0, round2(total - vendorShare));
-                    const vendorGst = round2(vendorShare * 5 / 100);
-                    const vendorHalf = round2(vendorGst / 2);
-                    const adminGst = round2(adminShare * 18 / 118); // GST-inclusive carve-out
-                    const adminHalf = round2(adminGst / 2);
-                    return (
-                      <div className="pl-3 space-y-0.5">
-                        <div className="flex justify-between text-[10px] text-amber-600">
-                          <span>↳ Vendor share (Est. {formatCurrency(vendorShare)}) — CGST 2.5% + SGST 2.5%:</span>
-                          <span className="font-medium">{formatCurrency(vendorHalf)} + {formatCurrency(vendorHalf)}</span>
-                        </div>
-                        <div className="flex justify-between text-[10px] text-amber-500">
-                          <span>↳ Admin share (Est. {formatCurrency(adminShare)}) — CGST 9% + SGST 9% incl.:</span>
-                          <span className="font-medium">{formatCurrency(adminHalf)} + {formatCurrency(adminHalf)}</span>
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </>
+                <div className="flex justify-between text-xs text-amber-700 font-medium">
+                  <span>⚡ Instant Booking Fee:</span>
+                  <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
+                </div>
               )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
@@ -935,8 +959,11 @@ const BookingDetails = () => {
               </div>
             </div>
 
-            {/* Split Details */}
-            {(() => {
+            {/* Split Details — a rough pre-completion estimate (flat 20/80%). Once the job is
+                actually completed, booking.taxBreakdown holds the real, tax-cascaded split
+                (TaxBreakdownPanel below), so this estimate is skipped entirely rather than
+                shown alongside it disagreeing with the real numbers. */}
+            {!booking.taxBreakdown?.vendor && (() => {
               const hasDiscount = booking.promoApplied || booking.voucherApplied || booking.loyaltyDiscountAmount > 0;
               return (
                 <div className="border-t border-dashed border-gray-200 pt-3 space-y-2 bg-gray-50/70 p-3 rounded-xl text-xs">
@@ -1085,7 +1112,7 @@ const BookingDetails = () => {
 
             {/* Split layout columns */}
             <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-[300px] overflow-hidden">
-              
+
               {/* Column 1: Nearby Vendors */}
               <div className="flex flex-col h-full border border-gray-100 rounded-xl p-3 bg-gray-50/50">
                 <div className="flex items-center justify-between pb-2 border-b border-gray-200 mb-2">

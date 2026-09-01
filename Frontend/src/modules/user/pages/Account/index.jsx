@@ -11,6 +11,7 @@ import { walletService } from '../../../../services/walletService';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { motion } from 'framer-motion';
 import { useTheme } from '../../../../context/ThemeContext';
+import { useCart } from '../../../../context/CartContext';
 import {
   FiArrowLeft,
   FiUser,
@@ -44,6 +45,7 @@ const PROFILE_CACHE_KEY = 'user:profile';
 
 const Account = () => {
   const navigate = useNavigate();
+  const { resetCart } = useCart();
   const { themeMode, setThemeMode, isDark } = useTheme();
   const [showAppearanceModal, setShowAppearanceModal] = useState(false);
 
@@ -171,6 +173,12 @@ const Account = () => {
   const handleLogout = async () => {
     try {
       await userAuthService.logout();
+      // CartContext's cartItems are only ever fetched once, on the app's first mount — without
+      // clearing them (and the shared apiCache, which isn't scoped per account either) here, the
+      // NEXT account to log in on this same device/tab kept seeing this account's cart/cached
+      // data until a full page reload happened to re-run everything from scratch.
+      resetCart();
+      apiCache.clear();
       toast.success('Logged out successfully');
       navigate('/user/login');
     } catch (error) {
@@ -271,7 +279,7 @@ const Account = () => {
   // Never block render with full-screen spinner — data available from cache/localStorage
 
   return (
-    <div className="min-h-screen pb-32 relative bg-transparent">
+    <div className="pb-20 relative bg-transparent">
       {/* Clean Theme Background */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div className="absolute inset-0"
@@ -312,7 +320,7 @@ const Account = () => {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="px-4 md:px-8 lg:px-12 pt-[72px] max-w-[1360px] mx-auto w-full pb-12"
+          className="px-4 md:px-8 lg:px-12 pt-[72px] max-w-[1360px] mx-auto w-full pb-4"
         >
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-8 lg:gap-10 items-start">
             {/* Left Column: Profile Card, Active Plan, Quick Actions */}

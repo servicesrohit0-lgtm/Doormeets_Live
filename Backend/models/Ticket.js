@@ -67,7 +67,12 @@ const ticketSchema = new mongoose.Schema({
   },
   category: {
     type: String,
-    enum: ['general', 'payout', 'booking', 'account', 'technical', 'other'],
+    enum: [
+      'general', 'payout', 'booking', 'account', 'technical', 'other', // legacy values, kept so old tickets still validate
+      'service_issue', 'booking_issue', 'refund_issue', 'payment_issue', 'complaint',
+      'worker_vendor_issue', 'cancellation_issue', 'technical_issue', 'account_profile_issue',
+      'wallet_issue', 'pricing_charges', 'feedback_suggestion'
+    ],
     default: 'general'
   },
   priority: {

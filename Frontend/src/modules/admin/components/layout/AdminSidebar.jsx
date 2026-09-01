@@ -1,48 +1,11 @@
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  FiHome,
-  FiUsers,
-  FiBriefcase,
-  FiUser,
-  FiShoppingBag,
-  FiGrid,
-  FiDollarSign,
-  FiFileText,
-  FiBell,
-  FiSettings,
-  FiChevronDown,
-  FiChevronLeft,
-  FiChevronRight,
-  FiMenu,
-  FiSearch,
-  FiX,
-  FiPackage,
-  FiTrash2,
-  FiStar,
-  FiMessageSquare,
-  FiPlayCircle,
-  FiShield,
-  FiPercent,
-  FiBox,
-  FiInbox,
-  FiGift,
-  FiSliders,
-  FiZap,
-  FiImage,
-  FiInfo,
-  FiLayers,
-  FiHelpCircle,
-  FiMail,
-  FiBookOpen,
-  FiMonitor,
-  FiMap,
-  FiClock,
-} from "react-icons/fi";
+import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock } from "react-icons/fi";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
 import useAdminRole from "../../hooks/useAdminRole";
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Icon mapping for menu items
 const iconMap = {
@@ -61,12 +24,12 @@ const iconMap = {
   "Vendor Services": FiGrid,
   "Vendor Parts": FiPackage,
   "Add-on Library": FiSliders,
-  Payments: FiDollarSign,
+  Payments: FaRupeeSign,
   Reports: FiFileText,
   Notifications: FiBell,
   "Scrap Items": FiTrash2,
   Reviews: FiStar,
-  Settlements: FiDollarSign,
+  Settlements: FaRupeeSign,
   Commission: FiPercent,
   "Promo Codes": FiPercent,
   "Gift Vouchers": FiGift,
@@ -78,7 +41,7 @@ const iconMap = {
   "Police Verification": FiShield,
   "Offer Banners": FiShoppingBag,
   "Stock Management": FiBox,
-  "Vendor Subscriptions": FiDollarSign,
+  "Vendor Subscriptions": FaRupeeSign,
   "Vendor Requests": FiInbox,
   "Vendor Offline Requests": FiClock,
   "Vendor Dashboard": FiMonitor,

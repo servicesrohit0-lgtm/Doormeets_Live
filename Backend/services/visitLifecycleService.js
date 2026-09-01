@@ -10,6 +10,22 @@ const { uploadBookingPhotos } = require('../utils/bookingPhotoUpload');
 const VISIT_ACTIVE_STATUSES = ['pending', 'assigned', 'on_the_way', 'in_progress'];
 
 /**
+ * Matches a booked cart item's title (e.g. "AC Annual Care - Basic Plus") against a service's
+ * package/plan titles. Tries exact title, then "... - Plan Title" suffix, across EVERY package
+ * before ever falling back to loose substring containment — a single-pass predicate that OR'd all
+ * three together let a shorter plan title that happens to be a substring of a longer one (e.g.
+ * "Basic" inside "Basic Plus") win the match whenever it came first in the array, regardless of
+ * which plan was actually booked.
+ */
+const matchPackageByTitle = (packages, bookedTitle) => {
+  if (!Array.isArray(packages) || !bookedTitle) return null;
+  return packages.find(pkg => pkg.title === bookedTitle)
+    || packages.find(pkg => pkg.title && bookedTitle.endsWith(` - ${pkg.title}`))
+    || packages.find(pkg => pkg.title && bookedTitle.includes(pkg.title))
+    || null;
+};
+
+/**
  * Multi-visit bookings carry more than one scheduled visit. Single-visit bookings are unchanged.
  */
 const isMultiVisitBooking = (booking) => {
@@ -109,11 +125,7 @@ const resolveVisitCountFromBooking = async (booking) => {
 
   if (service.serviceType === 'subscription_base' && Array.isArray(service.packages)) {
     const bookedTitle = booking.bookedItems?.[0]?.card?.title || booking.bookedItems?.[0]?.title;
-    const matchedPkg = service.packages.find(pkg =>
-      pkg.title === bookedTitle
-      || (bookedTitle && bookedTitle.includes(pkg.title))
-      || (bookedTitle && pkg.title && bookedTitle.endsWith(` - ${pkg.title}`))
-    );
+    const matchedPkg = matchPackageByTitle(service.packages, bookedTitle);
     const credits = Number(matchedPkg?.visitsCredits) || 0;
     if (credits > 1) {
       return {
@@ -151,9 +163,7 @@ const estimateVendorShare = async (booking) => {
   const bookedTitle = booking.bookedItems?.[0]?.card?.title || booking.bookedItems?.[0]?.title;
 
   if (serviceDoc && bookedTitle) {
-    const matchedPkg = (serviceDoc.packages || []).find(pkg =>
-      pkg.title === bookedTitle || bookedTitle.includes(pkg.title)
-    );
+    const matchedPkg = matchPackageByTitle(serviceDoc.packages, bookedTitle);
     if (matchedPkg?.vendorPayout) {
       payout = Number(matchedPkg.vendorPayout);
     }
@@ -168,7 +178,33 @@ const estimateVendorShare = async (booking) => {
     payout = parseFloat((amount * 0.7).toFixed(2));
   }
 
-  return payout;
+  // Run the gross payout base through the SAME sgst/cgst → platform commission → level commission
+  // cascade every other payout path in this codebase uses (commissionService.applyVendorDeductions),
+  // instead of handing it out raw. Previously each intermediate visit released this untaxed gross
+  // figure directly, so by the time the final visit's REAL net vendorShare was computed (with the
+  // real cascade, via processBookingCompletion), it was often already smaller than what had already
+  // been paid out across the earlier visits — clipping the last visit's release to ₹0 (and crediting
+  // no earnings transaction for it at all) via the max(0, vendorShare - alreadyReleased) guard in
+  // commissionService, while the vendor had been net over-paid on the visits before it.
+  try {
+    const Settings = require('../models/Settings');
+    const { getVendorTaxPercents, applyVendorDeductions } = require('./commissionService');
+    const settings = await Settings.findOne({ type: 'global' });
+    const vendor = booking.vendorId ? await Vendor.findById(booking.vendorId).select('vendorType currentLevel').lean() : null;
+    const { sgstPct, cgstPct } = getVendorTaxPercents(vendor?.vendorType, settings);
+    const platformCommPct = pricing ? (pricing.platformCommission ?? 0) : 0;
+    const currentLevel = String(vendor?.currentLevel || '').toUpperCase();
+    let levelCommPct = 20; // default L3
+    if (currentLevel === 'L1') levelCommPct = pricing ? (pricing.l1Commission ?? 10) : 10;
+    else if (currentLevel === 'L2') levelCommPct = pricing ? (pricing.l2Commission ?? 15) : 15;
+    else if (currentLevel === 'L3') levelCommPct = pricing ? (pricing.l3Commission ?? 20) : 20;
+
+    const { net } = applyVendorDeductions(payout, { sgstPct, cgstPct, platformCommPct, levelCommPct });
+    return net;
+  } catch (err) {
+    console.error('[visitLifecycleService] estimateVendorShare: tax cascade failed, falling back to gross payout:', err.message);
+    return payout;
+  }
 };
 
 const computeVisitReleaseAmount = (totalVendorShare, totalVisits, visitNumber) => {
@@ -389,6 +425,49 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
   };
 };
 
+/**
+ * Closes out the FINAL visit of a multi-visit booking once the whole booking has just been
+ * settled/completed by the normal single-visit-shaped completion path (cashCollectionController,
+ * the online-payment webhook). Every OTHER visit is closed by settleIntermediateVisitPayment
+ * above; the last one used to never go through any visit-specific write at all — the booking
+ * closed, but its BookingVisit stayed 'in_progress' forever and booking.completedVisitCount never
+ * reached totalVisits, so buildVisitSummary kept reporting a phantom "still owes ₹X, N of M
+ * visits done" on a fully-paid, fully-closed job. No-ops for a single-visit booking.
+ *
+ * @param {Object} booking - mongoose Booking doc, already marked completed by the caller.
+ * @param {number} totalVendorEarning - the WHOLE booking's vendor earning (e.g. VendorBill.vendorTotalEarning).
+ * @param {string} paymentMethod - 'cash' | 'online', however this settlement happened.
+ */
+const finalizeLastVisitIfMultiVisit = async (booking, totalVendorEarning, paymentMethod) => {
+  if (!isMultiVisitBooking(booking)) return;
+
+  const finalVisit = await getCurrentVisit(booking);
+  if (!finalVisit || finalVisit.status === 'completed') return;
+
+  const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
+  // This visit's share is whatever's left of the total after every earlier visit's release —
+  // same "remainder absorbs the residual" rule computeVisitReleaseAmount uses for a mid-flow last
+  // visit, just computed against the actual final vendor earning instead of an estimate.
+  const thisVisitShare = Math.max(0, parseFloat((Number(totalVendorEarning) - alreadyReleased).toFixed(2)));
+
+  await BookingVisit.updateOne(
+    { _id: finalVisit._id },
+    {
+      $set: {
+        status: 'completed',
+        completedAt: new Date(),
+        earningsReleasedAmount: thisVisitShare,
+        earningsReleasedAt: new Date(),
+        paymentMethod,
+        cashCollected: paymentMethod === 'cash'
+      }
+    }
+  );
+
+  booking.completedVisitCount = resolveTotalVisits(booking);
+  booking.multiVisitReleasedAmount = parseFloat((alreadyReleased + thisVisitShare).toFixed(2));
+};
+
 const attachVisitContextToBooking = async (bookingData) => {
   if (!bookingData?._id) return bookingData;
 
@@ -453,6 +532,7 @@ module.exports = {
   computeVisitGrossAmount,
   markIntermediateVisitWorkDone,
   settleIntermediateVisitPayment,
+  finalizeLastVisitIfMultiVisit,
   attachVisitContextToBooking,
   syncVisitOnJourneyStart,
   syncVisitOnVerified,

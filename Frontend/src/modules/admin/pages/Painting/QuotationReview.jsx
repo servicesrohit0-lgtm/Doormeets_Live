@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import {
-  FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity,
-  FiPlus, FiTrash2, FiPercent, FiDollarSign, FiEdit2, FiCheckSquare,
-  FiAlertCircle, FiClock, FiCheck, FiX, FiLayers
-} from 'react-icons/fi';
+import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiPercent, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
 import * as paintingService from '../../services/paintingService';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const REPAIR_LABELS = { NONE: 'Repaint only', PUTTY: 'Putty prep', PRIMER: 'Primer prep' };
 const WATERPROOFING_LABELS = {
@@ -908,7 +905,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex justify-between items-center">
               <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-                <FiDollarSign className="text-pink-500" /> Additional Charges
+                <FaRupeeSign className="text-pink-500" /> Additional Charges
               </h3>
               {!isReadOnly && (
                 <button
@@ -1039,7 +1036,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
             <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4 flex flex-col justify-between">
               <div>
                 <h3 className="text-md font-extrabold text-gray-850 flex items-center gap-2 mb-3">
-                  <FiDollarSign className="text-cyan-500" /> GST Percentage
+                  <FaRupeeSign className="text-cyan-500" /> GST Percentage
                 </h3>
                 <p className="text-xs text-gray-400 font-semibold mb-3">Adjust the tax rate percentage applied to the final subtotal amount.</p>
               </div>

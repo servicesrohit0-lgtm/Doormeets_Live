@@ -392,8 +392,8 @@ const CategoryPage = () => {
                         <span className="flex items-center gap-1 text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">
                           <FiStar className="fill-amber-400 text-amber-400 w-3 h-3" />
                           {Number(svc.rating).toFixed(1)}
-                          {(svc.reviewsCount || svc.ratingCount) && (
-                            <span className="text-gray-400 text-[10px] font-normal">({svc.reviewsCount || svc.ratingCount})</span>
+                          {(svc.reviewCount || svc.reviewsCount || svc.ratingCount) && (
+                            <span className="text-gray-400 text-[10px] font-normal">({svc.reviewCount || svc.reviewsCount || svc.ratingCount})</span>
                           )}
                         </span>
                       )}

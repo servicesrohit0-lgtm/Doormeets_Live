@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiUsers, FiUser, FiTruck, FiSmile, FiSearch, FiCalendar, FiClock, FiDollarSign, FiEye, FiX, FiActivity, FiTag, FiTrendingUp, FiTrash2 } from 'react-icons/fi';
+import { FiUsers, FiUser, FiTruck, FiSmile, FiSearch, FiCalendar, FiClock, FiEye, FiX, FiActivity, FiTag, FiTrendingUp, FiTrash2 } from 'react-icons/fi';
+import { FaRupeeSign } from 'react-icons/fa';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 

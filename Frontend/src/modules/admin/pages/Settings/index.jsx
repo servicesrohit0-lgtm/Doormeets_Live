@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSettings, FiGrid, FiDollarSign, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers } from 'react-icons/fi';
+import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
@@ -10,6 +10,7 @@ import CreateUserTicketModal from '../../components/support/CreateUserTicketModa
 import DeletedAccountsDashboard from '../DeletedAccounts';
 import CreditPackages from './CreditPackages';
 import { toast } from 'react-hot-toast';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const AdminSettings = () => {
   const navigate = useNavigate();
@@ -716,7 +717,7 @@ const AdminSettings = () => {
         <div onClick={() => setActiveView('financial')}
           className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
           <div className="w-12 h-12 bg-green-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-green-100 transition-colors">
-            <FiDollarSign className="w-6 h-6 text-green-600" />
+            <FaRupeeSign className="w-6 h-6 text-green-600" />
           </div>
           <h3 className="text-lg font-bold text-gray-800 mb-2">Financial Info</h3>
           <p className="text-sm text-gray-500">Configure charges, commissions, and billing details</p>
@@ -802,7 +803,7 @@ const AdminSettings = () => {
         <div onClick={() => setActiveView('credits')}
           className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
           <div className="w-12 h-12 bg-blue-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-blue-100 transition-colors">
-            <FiDollarSign className="w-6 h-6 text-blue-600" />
+            <FaRupeeSign className="w-6 h-6 text-blue-600" />
           </div>
           <h3 className="text-lg font-bold text-gray-800 mb-2">Credit Packages</h3>
           <p className="text-sm text-gray-500">Manage vendor credit packages for buying leads</p>
@@ -982,7 +983,7 @@ const AdminSettings = () => {
               <div className="bg-white rounded-xl p-6 shadow-sm border border-gray-100 h-fit">
                 <div className="flex items-center gap-3 mb-6">
                   <div className="p-2 bg-green-100 rounded-lg">
-                    <FiDollarSign className="w-5 h-5 text-green-600" />
+                    <FaRupeeSign className="w-5 h-5 text-green-600" />
                   </div>
                   <h2 className="text-lg font-bold text-gray-800">Financial Configuration</h2>
                 </div>
@@ -995,6 +996,14 @@ const AdminSettings = () => {
                         min="0" max="100"
                         className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
                       <p className="text-[10px] text-gray-400 mt-1">GST applied to Platform Commission</p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Vendor Cash Collection Limit (₹)</label>
+                      <input type="number" name="vendorCashLimit" value={financialSettings.vendorCashLimit} onChange={handleFinancialChange}
+                        min="0"
+                        className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                      <p className="text-[10px] text-gray-400 mt-1">Applies to every vendor on Save — a vendor is auto-suspended from new bookings once their uncollected cash exceeds this. Override per-vendor from Settlements.</p>
                     </div>
 
                     <div className="md:col-span-2 pt-2 border-t border-gray-100">

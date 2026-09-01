@@ -156,8 +156,24 @@ const getBookingById = async (req, res) => {
     if (!bObj.visitingCharges && bObj.serviceId?.visitingCharges) {
       bObj.visitingCharges = bObj.serviceId.visitingCharges;
     }
-    if (!bObj.tax && bObj.basePrice) {
-      bObj.tax = Math.round(bObj.basePrice * 0.18);
+    // Only estimate tax as 18% of base when the booking's own numbers don't already add up to
+    // finalAmount without it — a genuinely tax-free booking (e.g. one entirely covered by
+    // basePrice + minCartServiceCharge + instantMarkupCharged, as most current bookings are)
+    // has tax correctly stored as 0, and blindly fabricating an 18% line on top of that made the
+    // admin breakdown's line items never sum to the Grand Total. This only kicks in for older
+    // bookings where tax genuinely wasn't recorded and finalAmount reflects it was charged.
+    if (!bObj.tax && bObj.basePrice && bObj.finalAmount) {
+      const knownComponents = (bObj.basePrice || 0)
+        + (bObj.visitingCharges || 0)
+        + (bObj.minCartServiceCharge || 0)
+        + (bObj.instantMarkupCharged || 0)
+        - (bObj.discount || 0)
+        - (bObj.promoDiscountAmount || 0)
+        - (bObj.voucherDiscountAmount || 0)
+        - (bObj.loyaltyDiscountAmount || 0);
+      if (Math.round(knownComponents) !== Math.round(bObj.finalAmount)) {
+        bObj.tax = Math.round(bObj.basePrice * 0.18);
+      }
     }
 
     // 2. Fetch VendorBill if available for single source of truth
@@ -697,6 +713,24 @@ const assignVendor = async (req, res) => {
     booking.assignedAt = new Date();
     booking.adminAssignExpiresAt = new Date(Date.now() + 60 * 1000); // 1 minute expiry
 
+    // isSelfJob stays at its schema default (false) here otherwise, unlike acceptBooking's own
+    // hasWorkers check — an admin-assigned booking never runs that check at all, so a vendor with
+    // zero registered workers still had BookingDetails' "Assignment Details" card offer them a
+    // meaningless "Assign Worker" choice (there is, and can only ever be, one option: themselves)
+    // for the whole window between admin assigning it and the vendor tapping Accept. A vendor
+    // with no workers can only ever do the job themselves, so this is a correctness fix, not just
+    // a UI nicety — pre-committing it here means the vendor never sees a choice that was never
+    // real to begin with.
+    try {
+      const Worker = require('../../models/Worker');
+      const hasWorkers = (await Worker.countDocuments({ vendorId: vendor._id, isDeleted: { $ne: true } })) > 0;
+      if (!hasWorkers) {
+        booking.isSelfJob = true;
+      }
+    } catch (workerCheckErr) {
+      console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+    }
+
     await booking.save();
 
     // Create BookingRequest for vendor
@@ -716,14 +750,17 @@ const assignVendor = async (req, res) => {
       const io = req.app.get('io');
       if (io) {
         const User = require('../../models/User');
+        const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
         const user = await User.findById(booking.userId).select('name phone').lean();
 
         // Emit new booking request popup to vendor
         io.to(`vendor_${vendor._id.toString()}`).emit('new_booking_request', {
           bookingId: booking._id,
           serviceName: booking.serviceName,
-          customerName: user?.name || 'Customer',
-          customerPhone: user?.phone || 'Phone hidden',
+          customerName: sanitizeCustomerNameForVendor(user?.name),
+          // Deliberately not sending the customer's phone here — this is the pre-accept alert
+          // popup; see BookingAlertModal.jsx's own comment for why it must stay hidden until the
+          // vendor actually accepts the job (getBookingById's phoneRevealedStatuses).
           scheduledDate: booking.scheduledDate,
           scheduledTime: booking.scheduledTime,
           price: booking.finalAmount,

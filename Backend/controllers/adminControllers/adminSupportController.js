@@ -7,7 +7,12 @@ const Booking = require('../../models/Booking');
 const { sendPushNotification } = require('../../services/firebaseAdmin');
 const { getZoneMatchFilter, getCityOnlyFilter } = require('../../utils/adminFilterHelper');
 
-const TICKET_CATEGORIES = ['general', 'payout', 'booking', 'account', 'technical', 'other'];
+const TICKET_CATEGORIES = [
+  'general', 'payout', 'booking', 'account', 'technical', 'other', // legacy values, kept so old tickets still validate
+  'service_issue', 'booking_issue', 'refund_issue', 'payment_issue', 'complaint',
+  'worker_vendor_issue', 'cancellation_issue', 'technical_issue', 'account_profile_issue',
+  'wallet_issue', 'pricing_charges', 'feedback_suggestion'
+];
 const TICKET_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
 // An admin-opened ticket is an outreach, so it starts waiting on the recipient. Letting an admin
 // open something already `resolved` or `closed` would be a ticket nobody can reply to.

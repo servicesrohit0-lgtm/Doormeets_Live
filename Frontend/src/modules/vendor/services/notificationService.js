@@ -8,20 +8,31 @@ import { apiCache } from '../../../utils/apiCache';
 
 const BASE_URL = '/notifications';
 
+// This service is shared by the vendor and worker apps (same Notifications page component), but
+// every call here was hardcoded to the vendor-scoped endpoint. A worker's token isn't a vendor,
+// so /notifications/vendor either 403'd or simply returned nothing for them — the notification
+// bell's badge count was fixed separately to call /notifications/worker with the worker's own
+// token, but this list page still always queried the wrong endpoint, showing "No notifications"
+// even when the badge correctly showed unread ones.
+const isWorkerAccount = () => localStorage.getItem('role') === 'worker' || window.location.pathname.startsWith('/worker');
+const roleSegment = () => (isWorkerAccount() ? 'worker' : 'vendor');
+const cachePrefix = () => (isWorkerAccount() ? 'worker' : 'vendor');
+const cachedNotifsKey = () => (isWorkerAccount() ? 'worker_cached_notifications' : 'vendor_cached_notifications');
+
 /**
  * Get all notifications
  * @param {Object} filters - Filter options (type, read status, etc.)
  * @returns {Promise<Array>} List of notifications
  */
 export const getNotifications = async (filters = {}) => {
-  const cacheKey = `vendor:notifications:${JSON.stringify(filters)}`;
+  const cacheKey = `${cachePrefix()}:notifications:${JSON.stringify(filters)}`;
   try {
     const params = new URLSearchParams();
     if (filters.isRead !== undefined) params.append('isRead', filters.isRead);
     if (filters.page) params.append('page', filters.page);
     if (filters.limit) params.append('limit', filters.limit);
 
-    const response = await api.get(`${BASE_URL}/vendor?${params.toString()}`);
+    const response = await api.get(`${BASE_URL}/${roleSegment()}?${params.toString()}`);
 
     if (response.data.success) {
       const items = (response.data.data || []).map(n => ({
@@ -32,7 +43,7 @@ export const getNotifications = async (filters = {}) => {
       }));
       apiCache.set(cacheKey, items, 60);
       try {
-        localStorage.setItem('vendor_cached_notifications', JSON.stringify(items));
+        localStorage.setItem(cachedNotifsKey(), JSON.stringify(items));
       } catch {}
       return items;
     }
@@ -42,7 +53,7 @@ export const getNotifications = async (filters = {}) => {
     const stale = apiCache.getStale(cacheKey);
     if (stale && Array.isArray(stale) && stale.length > 0) return stale;
     try {
-      const local = localStorage.getItem('vendor_cached_notifications');
+      const local = localStorage.getItem(cachedNotifsKey());
       if (local) return JSON.parse(local);
     } catch {}
     return [];
@@ -57,7 +68,7 @@ export const getNotifications = async (filters = {}) => {
 export const markAsRead = async (notificationId) => {
   try {
     const response = await api.put(`${BASE_URL}/${notificationId}/read`);
-    apiCache.invalidatePrefix('vendor:notifications');
+    apiCache.invalidatePrefix(`${cachePrefix()}:notifications`);
     if (response.data.success) {
       const n = response.data.data;
       return {
@@ -81,7 +92,7 @@ export const markAsRead = async (notificationId) => {
 export const markAllAsRead = async () => {
   try {
     const response = await api.put(`${BASE_URL}/read-all`);
-    apiCache.invalidatePrefix('vendor:notifications');
+    apiCache.invalidatePrefix(`${cachePrefix()}:notifications`);
     return response.data.success;
   } catch (error) {
     console.error('Error marking all notifications as read:', error);
@@ -97,7 +108,7 @@ export const markAllAsRead = async () => {
 export const deleteNotification = async (notificationId) => {
   try {
     const response = await api.delete(`${BASE_URL}/${notificationId}`);
-    apiCache.invalidatePrefix('vendor:notifications');
+    apiCache.invalidatePrefix(`${cachePrefix()}:notifications`);
     return response.data.success;
   } catch (error) {
     console.error('Error deleting notification:', error);
@@ -112,9 +123,9 @@ export const deleteNotification = async (notificationId) => {
 export const deleteAllNotifications = async () => {
   try {
     const response = await api.delete(`${BASE_URL}/delete-all`);
-    apiCache.invalidatePrefix('vendor:notifications');
+    apiCache.invalidatePrefix(`${cachePrefix()}:notifications`);
     try {
-      localStorage.removeItem('vendor_cached_notifications');
+      localStorage.removeItem(cachedNotifsKey());
     } catch {}
     return response.data.success;
   } catch (error) {
@@ -129,7 +140,7 @@ export const deleteAllNotifications = async () => {
  */
 export const getUnreadCount = async () => {
   try {
-    const response = await api.get(`${BASE_URL}/vendor?isRead=false&limit=1`);
+    const response = await api.get(`${BASE_URL}/${roleSegment()}?isRead=false&limit=1`);
     if (response.data.success) {
       return response.data.unreadCount;
     }

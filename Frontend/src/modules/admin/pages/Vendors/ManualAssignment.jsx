@@ -76,6 +76,18 @@ const ManualAssignment = () => {
     };
   }, []);
 
+  // Prevent background scrolling when modal is open
+  useEffect(() => {
+    if (showAssignModal) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+    return () => {
+      document.body.style.overflow = 'unset';
+    };
+  }, [showAssignModal]);
+
   const handleOpenAssignModal = (bookingId) => {
     setSelectedBookingId(bookingId);
     const booking = bookings.find(b => b._id === bookingId);

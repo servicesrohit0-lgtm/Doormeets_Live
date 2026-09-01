@@ -241,12 +241,30 @@ const findNearbyVendors = async (centerLocation, radiusKm = 10, filters = {}) =>
         }
       }
 
-      if (vLat === null || vLng === null) {
-        vLat = vendor.location?.lat || vendor.address?.lat || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[1] : null);
-        vLng = vendor.location?.lng || vendor.address?.lng || (vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[0] : null);
+      if (vLat === null || vLng === null || vLat === 0 || vLng === 0) {
+        const locLat = vendor.location?.lat;
+        const locLng = vendor.location?.lng;
+        const addrLat = vendor.address?.lat;
+        const addrLng = vendor.address?.lng;
+        const geoLat = vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[1] : null;
+        const geoLng = vendor.geoLocation?.coordinates ? vendor.geoLocation.coordinates[0] : null;
+
+        if (locLat && locLng && locLat !== 0 && locLng !== 0) {
+          vLat = locLat;
+          vLng = locLng;
+        } else if (addrLat && addrLng && addrLat !== 0 && addrLng !== 0) {
+          vLat = addrLat;
+          vLng = addrLng;
+        } else if (geoLat && geoLng && geoLat !== 0 && geoLng !== 0) {
+          vLat = geoLat;
+          vLng = geoLng;
+        } else {
+          vLat = null;
+          vLng = null;
+        }
       }
 
-      if (vLat && vLng) {
+      if (vLat && vLng && vLat !== 0 && vLng !== 0 && Math.abs(vLat) > 0.1 && Math.abs(vLng) > 0.1) {
         distance = calculateDistance(centerLocation, { lat: vLat, lng: vLng });
       }
       return {

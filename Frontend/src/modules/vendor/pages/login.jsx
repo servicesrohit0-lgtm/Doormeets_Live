@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FiPhone, FiArrowRight, FiChevronLeft } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { sendOTP, verifyLogin } from '../services/authService';
@@ -14,19 +14,47 @@ const phoneSchema = z.object({
   phone: z.string().regex(/^[6-9]\d{9}$/, "Please enter a valid 10-digit Indian phone number"),
 });
 
+// This login page is shared by both vendors and workers (WorkerRoutes redirects /worker/login
+// here). Neither role's login ever cleared the OTHER role's tokens on success, so a device that
+// had logged in as a worker (or vendor) at some earlier point kept that role's tokens sitting in
+// storage forever. The next time this page mounted — a token refresh failure bouncing back here,
+// a manual revisit, another number's login — its own auto-restore check (below, in the mount
+// effect) found the stale token and silently redirected to that OLD role's dashboard instead of
+// the one just logged into, e.g. a vendor login landing on /worker/dashboard. Called right before
+// writing the CURRENT role's tokens, so there is never more than one role's session in storage.
+const clearOtherRoleTokens = (otherRole) => {
+  const keys = otherRole === 'worker'
+    ? ['workerAccessToken', 'workerRefreshToken', 'workerData']
+    : ['vendorAccessToken', 'vendorRefreshToken', 'vendorData'];
+  keys.forEach((key) => {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+  });
+};
+
 const VendorLogin = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [isCheckingAuth, setIsCheckingAuth] = useState(() => {
     const workerToken = localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken');
     const vendorToken = localStorage.getItem('vendorAccessToken') || sessionStorage.getItem('vendorAccessToken');
     return !!(workerToken || vendorToken);
   });
   const [step, setStep] = useState('phone'); // 'phone' or 'otp'
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState(location.state?.phone || '');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [otpToken, setOtpToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const toastShownRef = useRef(false);
+
+  // Show prefill toast
+  useEffect(() => {
+    if (location.state?.phone && !toastShownRef.current) {
+      toast.success('Phone number prefilled. Please login.');
+      toastShownRef.current = true;
+    }
+  }, [location.state]);
 
   // Timer countdown effect
   useEffect(() => {
@@ -178,6 +206,14 @@ const VendorLogin = () => {
           toast.success('Phone verified! Please complete registration.');
         } else {
           if (response.isWorker) {
+            // Clear any leftover vendor session on this device — otherwise the NEXT time this
+            // shared login page mounts (token refresh bounce, manual revisit, etc.), its
+            // auto-restore check below finds a stale vendorAccessToken from a previous vendor
+            // login and silently redirects to /vendor/dashboard instead of this worker's own,
+            // even though the worker is the one who just actually logged in. Same bug the other
+            // way round is what was reported: a vendor login leaving this worker branch's tokens
+            // in storage.
+            clearOtherRoleTokens('vendor');
             localStorage.setItem('workerAccessToken', response.accessToken);
             localStorage.setItem('workerRefreshToken', response.refreshToken);
             localStorage.setItem('workerData', JSON.stringify(response.worker));
@@ -198,19 +234,33 @@ const VendorLogin = () => {
           // Check for pending approval status
           const isApproved = response.vendor?.approvalStatus?.toLowerCase() === 'approved';
           if (!isApproved) {
+            clearOtherRoleTokens('worker');
             localStorage.setItem('vendorAccessToken', response.accessToken);
             localStorage.setItem('vendorRefreshToken', response.refreshToken);
             localStorage.setItem('vendorData', JSON.stringify(response.vendor));
+            localStorage.setItem('role', 'vendor');
             if (response.vendor?._id || response.vendor?.id) {
               sessionStorage.setItem('pendingVendorId', (response.vendor._id || response.vendor.id).toString());
             }
-            navigate('/vendor/pending-approval');
+            navigate('/vendor/verification');
             return;
           }
 
+          // Same reasoning as the isWorker branch above, in reverse — a leftover worker session
+          // on this device must not survive a fresh vendor login, or the shared login page's
+          // auto-restore check will keep bouncing back to /worker/dashboard on this vendor.
+          clearOtherRoleTokens('worker');
           localStorage.setItem('vendorAccessToken', response.accessToken);
           localStorage.setItem('vendorRefreshToken', response.refreshToken);
           localStorage.setItem('vendorData', JSON.stringify(response.vendor));
+          // Dashboard/index.jsx (shared by both vendor and worker routes) decides isWorker purely
+          // from this flag — it was only ever set to 'worker' on the worker branch above and
+          // never set to 'vendor' here, so a device that had EVER logged in as a worker kept
+          // role='worker' forever. The vendor dashboard would then render correctly (auth/routes
+          // are token-based, not role-based) but think it was a worker's — e.g. the Profile
+          // button navigating to /worker/profile, which this vendor has no session for, so it
+          // just silently bounced back to the dashboard on click.
+          localStorage.setItem('role', 'vendor');
 
           // Training and subscription are no longer hard gates on login — both show as locked
           // tiles on the dashboard itself (StatsCards.jsx) instead of redirecting away from it,
@@ -409,7 +459,7 @@ const VendorLogin = () => {
             {step === 'phone' && (
               <p className="text-center text-xs text-gray-500 font-medium">
                 Don't have a vendor account?{' '}
-                <Link to="/vendor/signup" className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">
+                <Link to="/vendor/signup" state={{ phone: phoneNumber }} className="text-[#B33A35] hover:text-[#9E2E2A] font-semibold transition-colors">
                   Register Now
                 </Link>
               </p>

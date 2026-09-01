@@ -13,7 +13,11 @@ const ReachedPhotoModal = ({ isOpen, onClose, onComplete, loading }) => {
   const handleNativeCamera = async () => {
     try {
       setIsUploading(true);
-      const file = await flutterBridge.openCamera();
+      // This is a selfie of the vendor themselves (wearing safety gear at the customer's
+      // location — see the instructions above), not a photo of the site, so it should default to
+      // the front camera. See flutterBridge.openCamera's own comment — the native app must read
+      // this `facing` hint for it to actually take effect.
+      const file = await flutterBridge.openCamera({ facing: 'front' });
       if (file) {
         const dataUrl = await compressImageToDataUrl(file);
         setPhotos(prev => [...prev, dataUrl]);
@@ -146,6 +150,12 @@ const ReachedPhotoModal = ({ isOpen, onClose, onComplete, loading }) => {
                   <input
                     type="file"
                     accept="image/*"
+                    // A selfie of the vendor, not a photo of the site (see the instructions
+                    // above) — capture="user" defaults the phone's native camera UI to the front
+                    // lens instead of the back one. Only reached when flutterBridge.isFlutter is
+                    // false (see the button's onClick above); the Flutter native path uses its
+                    // own openCamera({ facing: 'front' }) call instead.
+                    capture="user"
                     ref={cameraInputRef}
                     onChange={handlePhotoUpload}
                     className="hidden"

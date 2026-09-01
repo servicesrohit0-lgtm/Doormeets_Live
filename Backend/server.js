@@ -304,6 +304,7 @@ app.use('/api/vendor/painting', checkSubscription, require('./routes/vendor-rout
 
 // Worker routes
 app.use('/api/workers', require('./routes/worker-routes/workerWallet.routes'));
+app.use('/api/workers', require('./routes/worker-routes/sos.routes'));
 
 
 
@@ -337,6 +338,7 @@ app.use('/api/admin', require('./routes/admin-routes/planManagement.routes'));
 app.use('/api/admin/vendor-subscriptions', require('./routes/admin-routes/vendorSubscriptionPlan.routes'));
 app.use('/api/admin', require('./routes/admin-routes/settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/painting.routes'));
+app.use('/api/admin', require('./routes/admin-routes/consultantProduct.routes'));
 app.use('/api/admin/painting', require('./routes/admin-routes/property-template.routes'));
 app.use('/api/admin/painting', require('./routes/admin-routes/painting-settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/sosAdmin.routes'));

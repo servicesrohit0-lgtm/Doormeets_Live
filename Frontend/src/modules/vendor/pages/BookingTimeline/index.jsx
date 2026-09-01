@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { FiCheck, FiClock, FiUser, FiMapPin, FiTool, FiDollarSign, FiFileText, FiCheckCircle, FiX, FiChevronDown, FiChevronUp, FiPhone, FiMail, FiCalendar, FiPackage, FiCreditCard, FiAlertCircle } from 'react-icons/fi';
+import { FiCheck, FiClock, FiUser, FiMapPin, FiTool, FiFileText, FiCheckCircle, FiX, FiChevronDown, FiChevronUp, FiPhone, FiMail, FiCalendar, FiPackage, FiCreditCard, FiAlertCircle } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -9,6 +9,7 @@ import { CashCollectionModal, ConfirmDialog } from '../../components/common';
 import WorkCompletionModal from '../../components/common/WorkCompletionModal';
 import vendorWalletService from '../../../../services/vendorWalletService';
 import { toast } from 'react-hot-toast';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const BookingTimeline = () => {
   const { id } = useParams();
@@ -365,10 +366,12 @@ const BookingTimeline = () => {
     },
     {
       id: 4,
-      title: 'Journey Started',
+      title: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4) ? 'Journey Started' : 'Start Journey',
       icon: FiMapPin,
       action: (currentStage === 3 && booking?.isSelfJob) ? handleStartSelfJob : null,
-      description: booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Waiting for journey start'),
+      description: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4)
+        ? (booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Journey started'))
+        : 'Waiting for journey start',
     },
     {
       id: 5,
@@ -432,7 +435,7 @@ const BookingTimeline = () => {
     {
       id: 8,
       title: 'Pay Worker',
-      icon: FiDollarSign,
+      icon: FaRupeeSign,
       action: (currentStage === 8 && !['paid', 'success', 'completed'].includes(booking?.workerPaymentStatus?.toLowerCase() || '')) ? handleWorkerPayment : null,
       description: ['paid', 'success', 'completed'].includes(booking?.workerPaymentStatus?.toLowerCase() || '') ? 'Worker Paid' : 'Settle payment with worker',
     },

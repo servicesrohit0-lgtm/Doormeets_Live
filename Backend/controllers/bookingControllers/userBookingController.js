@@ -11,6 +11,7 @@ const { validationResult } = require('express-validator');
 const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { sendNotificationToUser, sendNotificationToVendor, sendNotificationToWorker } = require('../../services/firebaseAdmin');
+const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
 
 /**
  * Create a new booking
@@ -58,7 +59,16 @@ const createBooking = async (req, res) => {
       applyWallet,
       walletAmountRequested,
       userGstNumber,
-      zoneId
+      zoneId,
+      // Internal-only flag set by bookingGroupController for every category booking after the
+      // first in a multi-category checkout — see its own comment for why. Never sent by the
+      // client directly (the checkout payload has no such field).
+      skipInstantMarkup,
+      // IMAGE_CONSULTANT bookings only: catalog products the customer picked and photos they
+      // uploaded of their own space/item, both informational for the vendor — see
+      // Booking.js's selectedConsultantProducts/customerUploadedImages for the schema.
+      selectedConsultantProducts: reqSelectedConsultantProducts,
+      customerUploadedImages: reqCustomerUploadedImages
     } = req.body;
 
     let visitingCharges = reqVisitingCharges !== undefined ? reqVisitingCharges : (reqVisitationFee || 0);
@@ -85,7 +95,7 @@ const createBooking = async (req, res) => {
 
     // 1. Parallel Fetching: Service and User
     const [service, user] = await Promise.all([
-      Service.findById(serviceId).select('title basePrice discountPrice description images iconUrl categoryId category categoryIds type isConsultation codAdvanceAmount codEnabled packages subCategoryId').lean(),
+      Service.findById(serviceId).select('title basePrice discountPrice description images iconUrl categoryId category categoryIds type serviceType isConsultation codAdvanceAmount codEnabled packages subCategoryId').lean(),
       User.findById(userId).select('name phone wallet plans loyaltyPoints')
     ]);
 
@@ -674,9 +684,14 @@ const createBooking = async (req, res) => {
       }
     }
 
-    // Calculate Instant Booking Surcharge
+    // Calculate Instant Booking Surcharge — charged ONCE per checkout, never once per category.
+    // A multi-category cart still creates one Booking per category (see bookingGroupController),
+    // but the instant fee is a single flat convenience charge for the whole order, same as the
+    // customer sees on the checkout screen ("+₹99" once, not once per category card) — only the
+    // Minimum Cart Charge is genuinely meant to apply per category. skipInstantMarkup is set by
+    // bookingGroupController on every category booking after the first in the group.
     let instantMarkupCharged = 0;
-    if (bookingType === 'instant' && paymentMethod !== 'plan_benefit') {
+    if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
       const globalSettings = await Settings.findOne({ type: 'global' }).lean();
       if (globalSettings?.isInstantBookingEnabled !== false) {
@@ -908,6 +923,24 @@ const createBooking = async (req, res) => {
       }
     }
 
+    // Sanitize the IMAGE_CONSULTANT extras — only ever attach them to a real consultation
+    // booking, and never trust the client for anything beyond a plain array of strings/ids.
+    const isImageConsultantBooking = (isConsultation || service.isConsultation || false) && service.serviceType === 'image_base';
+    const sanitizedSelectedConsultantProducts = isImageConsultantBooking && Array.isArray(reqSelectedConsultantProducts)
+      ? reqSelectedConsultantProducts
+          .filter(p => p && p.productId)
+          .slice(0, 50)
+          .map(p => ({
+            productId: p.productId,
+            name: typeof p.name === 'string' ? p.name.slice(0, 200) : '',
+            price: Number(p.price) || 0,
+            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : ''
+          }))
+      : [];
+    const sanitizedCustomerUploadedImages = isImageConsultantBooking && Array.isArray(reqCustomerUploadedImages)
+      ? reqCustomerUploadedImages.filter(url => typeof url === 'string' && url).slice(0, 20)
+      : [];
+
     const booking = await Booking.create({
       shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
@@ -929,6 +962,8 @@ const createBooking = async (req, res) => {
       brandIcon: reqBrandIcon || brandIcon,
       bookingType: bookingType || 'scheduled',
       isConsultation: isConsultation || service.isConsultation || false,
+      selectedConsultantProducts: sanitizedSelectedConsultantProducts,
+      customerUploadedImages: sanitizedCustomerUploadedImages,
       instantMarkupCharged,
       minCartApplied,
       minCartServiceCharge,
@@ -1293,7 +1328,7 @@ const createBooking = async (req, res) => {
             io.to(vendorRoom).emit('new_booking_request', {
               bookingId: booking._id,
               serviceName: service.title,
-              customerName: user.name,
+              customerName: sanitizeCustomerNameForVendor(user.name),
               scheduledDate: scheduledDate,
               scheduledTime: scheduledTime,
               price: finalAmount,
@@ -1323,13 +1358,13 @@ const createBooking = async (req, res) => {
               vendorId: vendor._id,
               type: 'booking_request',
               title: 'New Booking Request',
-              message: `New service request for ${service.title} from ${user.name}`,
+              message: `New service request for ${service.title} from ${sanitizeCustomerNameForVendor(user.name)}`,
               relatedId: booking._id,
               relatedType: 'booking',
               data: {
                 bookingId: booking._id,
                 serviceName: service.title,
-                customerName: user.name,
+                customerName: sanitizeCustomerNameForVendor(user.name),
                 scheduledDate: scheduledDate,
                 scheduledTime: scheduledTime,
                 location: address,
@@ -1565,6 +1600,19 @@ const getBookingById = async (req, res) => {
     const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
     await attachVisitContextToBooking(bookingData);
 
+    // Other still-active bookings from the SAME multi-category checkout (see
+    // bookingGroupController.js — one booking per category, sharing bookingGroupId). Lets the
+    // booking-details screen offer "Cancel just this / Cancel all N bookings" instead of
+    // cancelling this one with no idea the others exist.
+    if (bookingData.bookingGroupId) {
+      bookingData.groupSiblings = await Booking.find({
+        bookingGroupId: bookingData.bookingGroupId,
+        userId,
+        _id: { $ne: bookingData._id },
+        status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.COMPLETED] }
+      }).select('_id bookingNumber serviceCategory status').lean();
+    }
+
     res.status(200).json({
       success: true,
       data: bookingData
@@ -1594,7 +1642,12 @@ const cancelBooking = async (req, res) => {
 
     const userId = req.user.id;
     const { id } = req.params;
-    const { cancellationReason } = req.body;
+    // cancelGroup: this booking came from a multi-category checkout (bookingGroupId shared with
+    // sibling bookings, one per category — see bookingGroupController.js) and the customer chose
+    // "Cancel all" rather than just this one category. Never sent by invokeCancelSibling below
+    // (it deliberately omits it) so this can't recurse into every sibling cancelling every other
+    // sibling in turn.
+    const { cancellationReason, cancelGroup } = req.body;
 
     const booking = await Booking.findOne({ _id: id, userId });
 
@@ -1808,6 +1861,7 @@ const cancelBooking = async (req, res) => {
 
         // Remove from ALL notified vendors who haven't been assigned
         if (booking.notifiedVendors && booking.notifiedVendors.length > 0) {
+          const { dismissVendorBookingAlert } = require('../../services/firebaseAdmin');
           booking.notifiedVendors.forEach(vId => {
             io.to(`vendor_${vId}`).emit('booking_cancelled', {
               bookingId: booking._id.toString(),
@@ -1817,6 +1871,10 @@ const cancelBooking = async (req, res) => {
             io.to(`vendor_${vId}`).emit('removeVendorBooking', {
               id: booking._id.toString()
             });
+            // Closes the "New Booking Request" push already sitting in the OS tray of any
+            // notified vendor whose app isn't open right now — the socket events above only
+            // ever reach one whose app is.
+            dismissVendorBookingAlert(vId, booking._id).catch(() => {});
           });
         }
 
@@ -1915,10 +1973,38 @@ const cancelBooking = async (req, res) => {
       }
     }
 
+    // Cancel every other still-active booking in this group too, if asked. Each sibling goes
+    // through this exact same function (refund, promo/voucher release, socket + push
+    // notifications, vendor stats/availability reset) — nothing about a sibling's own
+    // cancellation is reimplemented here, so it's exactly as correct as cancelling it directly
+    // would have been. Sequential, not parallel, so one sibling's wallet refund can't race
+    // another's read of the same user's balance.
+    let groupCancelResults = [];
+    if (cancelGroup && booking.bookingGroupId) {
+      const siblings = await Booking.find({
+        bookingGroupId: booking.bookingGroupId,
+        userId,
+        _id: { $ne: booking._id },
+        status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.COMPLETED] }
+      }).select('_id bookingNumber serviceCategory').lean();
+
+      for (const sibling of siblings) {
+        const { statusCode, payload } = await invokeCancelSibling(req, sibling._id.toString(), cancellationReason);
+        groupCancelResults.push({
+          bookingId: sibling._id.toString(),
+          bookingNumber: sibling.bookingNumber,
+          serviceCategory: sibling.serviceCategory,
+          success: statusCode < 400 && !!payload?.success,
+          message: payload?.message
+        });
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: refundMessage || 'Booking cancelled successfully',
-      data: booking
+      data: booking,
+      groupCancelResults
     });
   } catch (error) {
     console.error('Cancel booking error:', error);
@@ -1928,6 +2014,36 @@ const cancelBooking = async (req, res) => {
     });
   }
 };
+
+/**
+ * Runs cancelBooking again against a sibling booking in the same group, via an in-memory
+ * response — same "run the real controller" pattern bookingGroupController.js uses for
+ * booking creation. `cancelGroup` is deliberately left out of the sub-request body so a
+ * sibling's own cancellation can never try to cancel the group again in turn.
+ */
+const invokeCancelSibling = (req, siblingBookingId, cancellationReason) => new Promise((resolve, reject) => {
+  const subReq = Object.create(req);
+  subReq.params = { id: siblingBookingId };
+  subReq.body = { cancellationReason };
+
+  let statusCode = 200;
+  let settled = false;
+  const subRes = {
+    status(code) { statusCode = code; return this; },
+    json(payload) {
+      if (settled) return this;
+      settled = true;
+      resolve({ statusCode, payload });
+      return this;
+    }
+  };
+
+  try {
+    cancelBooking(subReq, subRes);
+  } catch (err) {
+    if (!settled) { settled = true; reject(err); }
+  }
+});
 
 /**
  * Reschedule booking

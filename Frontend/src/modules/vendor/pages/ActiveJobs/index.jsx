@@ -13,8 +13,8 @@ import { ConfirmDialog } from '../../components/common';
 const ActiveJobs = memo(() => {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState([]);
-  const [loading, setLoading] = useState(() => !sessionStorage.getItem('vendor_active_jobs_in_progress_'));
-  const [filter, setFilter] = useState('in_progress'); // Default to showing active jobs
+  const [filter, setFilter] = useState(() => sessionStorage.getItem('vendor_jobs_filter') || 'in_progress');
+  const [loading, setLoading] = useState(() => !sessionStorage.getItem(`vendor_active_jobs_${filter}_`));
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDialog, setConfirmDialog] = useState({
     isOpen: false,
@@ -22,6 +22,11 @@ const ActiveJobs = memo(() => {
     message: '',
     onConfirm: () => { }
   });
+
+  // Persist selected filter across page refresh
+  useEffect(() => {
+    sessionStorage.setItem('vendor_jobs_filter', filter);
+  }, [filter]);
 
   useLayoutEffect(() => {
     const html = document.documentElement;

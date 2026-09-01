@@ -25,13 +25,12 @@ const NotificationBell = ({ notificationCount = 0, onClick, targetUrl, userType 
   useEffect(() => {
     const fetchUnreadCount = async () => {
       try {
-        const isVendor = userType === 'vendor';
-        const tokenKey = isVendor ? 'vendorAccessToken' : 'accessToken';
+        const tokenKey = userType === 'vendor' ? 'vendorAccessToken' : userType === 'worker' ? 'workerAccessToken' : 'accessToken';
         const token = localStorage.getItem(tokenKey) || sessionStorage.getItem(tokenKey);
         if (!token) return;
 
-        const notifCacheKey = isVendor ? 'vendor:notifications:unread' : NOTIF_CACHE_KEY;
-        const notifApiUrl = isVendor ? '/notifications/vendor' : '/notifications/user';
+        const notifCacheKey = userType === 'vendor' ? 'vendor:notifications:unread' : userType === 'worker' ? 'worker:notifications:unread' : NOTIF_CACHE_KEY;
+        const notifApiUrl = userType === 'vendor' ? '/notifications/vendor' : userType === 'worker' ? '/notifications/worker' : '/notifications/user';
 
         // SWR: show stale count immediately
         const stale = apiCache.getStale(notifCacheKey);
@@ -73,6 +72,8 @@ const NotificationBell = ({ notificationCount = 0, onClick, targetUrl, userType 
       navigate(targetUrl);
     } else if (userType === 'vendor') {
       navigate('/vendor/notifications');
+    } else if (userType === 'worker') {
+      navigate('/worker/notifications');
     } else {
       navigate('/user/notifications');
     }

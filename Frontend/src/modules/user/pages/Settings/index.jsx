@@ -7,10 +7,13 @@ import { themeColors } from '../../../../theme';
 import { userAuthService } from '../../../../services/authService';
 import { registerFCMToken, removeFCMToken } from '../../../../services/pushNotificationService';
 import { useTheme } from '../../../../context/ThemeContext';
+import { useCart } from '../../../../context/CartContext';
+import { apiCache } from '../../../../utils/apiCache';
 import BottomNav from '../../components/layout/BottomNav';
 
 const Settings = () => {
   const navigate = useNavigate();
+  const { resetCart } = useCart();
   const { themeMode, setThemeMode, isDark } = useTheme();
 
   // State for notification toggles
@@ -164,6 +167,11 @@ const Settings = () => {
                 const confirmed = window.confirm('Are you sure you want to log out?');
                 if (confirmed) {
                   await userAuthService.logout();
+                  // See Account/index.jsx's handleLogout for why this pair is needed — without
+                  // it the next account logging in on this same device/tab kept seeing this
+                  // account's cart/cached data until a full page reload.
+                  resetCart();
+                  apiCache.clear();
                   navigate('/user/login');
                   toast.success('Logged out successfully');
                 }

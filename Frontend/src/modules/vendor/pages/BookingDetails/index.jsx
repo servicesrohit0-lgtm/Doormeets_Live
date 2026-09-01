@@ -306,14 +306,24 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
               : Promise.resolve({ success: true, services: [] })
           ]);
 
+          // VendorServiceCatalog/VendorPartsCatalog both default customerPrice to 0 (not
+          // undefined) for any entry that never had it explicitly set — `!== undefined` is
+          // therefore ALWAYS true, so this always preferred customerPrice even when it was a
+          // never-set 0, silently showing ₹0 instead of falling back to the real `price`. Every
+          // add-on created via the admin's own form happens to mirror `price` into
+          // `customerPrice` (see VendorServicesPage.jsx), which is what kept this from showing
+          // up with today's catalog — but nothing enforces that on every path an entry could be
+          // created through, so this is fixed to only trust customerPrice when it's a real,
+          // positive value, and fall back to `price` (never to vendorPayoutBase — that's the
+          // vendor's own cut of this, never the customer-facing amount) otherwise.
           const services = (servicesRes?.services || []).map(s => ({
             ...s,
-            price: s.customerPrice !== undefined ? s.customerPrice : s.price,
+            price: s.customerPrice > 0 ? s.customerPrice : s.price,
             isPart: false
           }));
           const parts = (partsRes?.parts || []).map(p => ({
             ...p,
-            price: p.customerPrice !== undefined ? p.customerPrice : p.price,
+            price: p.customerPrice > 0 ? p.customerPrice : p.price,
             isPart: true
           }));
           setAddonCatalog([...services, ...parts]);
@@ -3118,6 +3128,19 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                              ₹{parseFloat(booking.finalAmount || booking.totalAmount || booking.basePrice || 0).toFixed(2)}
                                            </span>
                                          </div>
+
+                                         {/* Admin-only: what the platform actually earned from this booking (commission +
+                                             GST — same figures Admin Revenue's "View Details" totals up), read straight off
+                                             the already-loaded VendorBill (booking.bill) — no extra fetch. Never shown to a
+                                             vendor viewing their own booking; this is the platform's internal cut. */}
+                                         {adminMode && booking.bill && (booking.bill.companyRevenue > 0 || booking.bill.totalGST > 0) && (
+                                           <div className="flex items-center justify-between pt-2 border-t border-dashed border-green-200 bg-green-50/50 -mx-3.5 px-3.5 py-2">
+                                             <span className="text-xs font-bold text-green-700">Admin Earning (this booking)</span>
+                                             <span className="text-sm font-black text-green-700">
+                                               ₹{(parseFloat(booking.bill.companyRevenue || 0) + parseFloat(booking.bill.totalGST || 0)).toFixed(2)}
+                                             </span>
+                                           </div>
+                                         )}
                                          {booking.codAdvanceAmount > 0 && (
                                            <div className="flex items-center gap-1.5 pt-1">
                                              <FiAlertCircle className="w-3 h-3 text-amber-500" />

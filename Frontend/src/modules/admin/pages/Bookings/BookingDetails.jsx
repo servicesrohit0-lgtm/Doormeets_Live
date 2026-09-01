@@ -1,11 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX } from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
 import { toast } from 'react-hot-toast';
 import { formatCurrency } from '../../utils/adminHelpers';
+import { configService } from '../../../../services/configService';
+// Generic (booking + companyDetails in, PDF out) — lives under the user module only because
+// that's where it was first built, but nothing about it is user-specific. Reused here rather
+// than duplicated so the customer's and admin's invoices can never drift into two different
+// documents for the same booking.
+import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
@@ -221,6 +227,48 @@ const BookingDetails = () => {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [lightboxImg, setLightboxImg] = useState(null);
+  // Same company/tax config the customer's own invoice download reads (Admin → Settings →
+  // Financial Configuration) — see the fetch effect below and downloadInvoice's own comments for
+  // why every field here has a fallback (an invoice must still render something sane even before
+  // an admin has ever filled these in).
+  const [companyDetails, setCompanyDetails] = useState({});
+
+  useEffect(() => {
+    configService.getSettings().then((result) => {
+      const settings = result?.settings;
+      if (!settings) return;
+      setCompanyDetails({
+        companyName: settings.companyName || 'Doormeeets',
+        companyGSTIN: settings.companyGSTIN || '',
+        companyPAN: settings.companyPAN || '',
+        companyAddress: settings.companyAddress || '',
+        companyCity: settings.companyCity || '',
+        companyState: settings.companyState || '',
+        companyPincode: settings.companyPincode || '',
+        companyPhone: settings.companyPhone || '',
+        companyEmail: settings.companyEmail || '',
+        companyCIN: settings.companyCIN || '',
+        companyWebsite: settings.companyWebsite || '',
+        vendorCgstPercentage: settings.vendorCgstPercentage || 2.5,
+        vendorSgstPercentage: settings.vendorSgstPercentage || 2.5,
+        platformGstPercentage: settings.serviceGstPercentage ?? 18,
+        sacCode: (settings.sacCode !== undefined && settings.sacCode !== null) ? settings.sacCode : '998599',
+        platformSacCode: settings.platformSacCode || '999799',
+        invoicePrefix: settings.invoicePrefix || 'INV',
+        partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PIM',
+        invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
+        partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
+        companyLogo: settings.companyLogo || ''
+      });
+    }).catch(() => {});
+  }, []);
+
+  // downloadInvoice reads `booking.bill` — this page's own fetch instead populates
+  // `booking.vendorBill` (see the "Vendor Bill & Extra Services" card above), so it's aliased
+  // here rather than duplicating the whole generator's field-reading logic under a second name.
+  const handleDownloadInvoice = () => {
+    downloadInvoice({ ...booking, bill: booking.vendorBill || booking.bill }, companyDetails);
+  };
 
   // Assign Vendor States
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -483,6 +531,16 @@ const BookingDetails = () => {
           >
             <FiActivity className="w-3.5 h-3.5" /> Track Booking
           </button>
+          {/* Same tax invoice the customer can already download for this booking (Download Tax
+              Invoice on their own Booking Details) — admin had no way to see it at all before. */}
+          {['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
+            <button
+              onClick={handleDownloadInvoice}
+              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiFileText className="w-3.5 h-3.5" /> Download Invoice
+            </button>
+          )}
           {booking.status === 'pending_admin' && (
             <button
               onClick={handleOpenAssignModal}
@@ -812,19 +870,31 @@ const BookingDetails = () => {
               )}
             </div>
 
-            {/* Worker Details */}
+            {/* Worker / Self Details — "Worker Assigned" only ever really applies when a worker
+                is genuinely doing the job. A self-job vendor (booking.isSelfJob, no workerId) was
+                previously lumped into the same vague "Vendor doing self or worker not assigned."
+                fallback as a booking with NEITHER assigned yet — no way to tell the two apart at
+                a glance. Now shown explicitly as the vendor themselves, same as the vendor-side
+                and Add Booking Services pages already label it ("You (Self)" / "Vendor (Self)"). */}
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-gray-400 uppercase">
-                <FiUser className="text-indigo-600" /> Worker Assigned
+                <FiUser className="text-indigo-600" /> {booking.isSelfJob ? 'Assigned To' : 'Worker Assigned'}
               </div>
               {booking.workerId ? (
                 <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
                   <p className="text-sm font-bold text-gray-800">{booking.workerId.name || 'Worker'}</p>
                   <p className="text-xs text-gray-600">{booking.workerId.phone || 'Phone hidden'}</p>
                 </div>
+              ) : booking.isSelfJob && booking.vendorId ? (
+                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
+                  <p className="text-sm font-bold text-gray-800">
+                    {booking.vendorId.name || 'Vendor'} <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-full uppercase align-middle">Self</span>
+                  </p>
+                  <p className="text-xs text-gray-600">{booking.vendorId.phone || 'Phone hidden'}</p>
+                </div>
               ) : (
                 <p className="text-xs text-gray-500 italic px-2">
-                  {booking.vendorId ? 'Vendor doing self or worker not assigned.' : 'Pending vendor acceptance.'}
+                  {booking.vendorId ? 'Not yet assigned to a worker.' : 'Pending vendor acceptance.'}
                 </p>
               )}
             </div>

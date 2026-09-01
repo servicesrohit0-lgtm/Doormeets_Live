@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { FiDollarSign, FiCheck, FiX, FiEye, FiClock, FiUsers, FiTrendingUp, FiAlertCircle, FiDownload } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import Modal from '../../components/Modal';
@@ -9,7 +9,6 @@ import { getSettings } from '../../services/settingsService';
 import { exportToCSV } from '../../../../utils/csvExport';
 
 const SettlementManagement = () => {
-  const navigate = useNavigate();
   const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('pending');
@@ -20,6 +19,15 @@ const SettlementManagement = () => {
   const [withdrawals, setWithdrawals] = useState([]);
   const [actionLoading, setActionLoading] = useState(false);
   const [settings, setSettings] = useState(null);
+
+  // BUG-018 fix: "View Ledger" used to navigate to /admin/settlements/vendor/:id (singular
+  // "vendor"), a URL the tab-detection effect above doesn't recognize, so it silently fell back
+  // to the "pending" tab and the ledger was never actually shown — getVendorLedger() (which
+  // already exists and works on the backend) was never even called. A modal on this same page
+  // avoids touching the route/tab-detection logic at all.
+  const [ledgerVendor, setLedgerVendor] = useState(null);
+  const [ledgerData, setLedgerData] = useState(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   // Modal State
   const [activeModal, setActiveModal] = useState(null);
@@ -105,6 +113,25 @@ const SettlementManagement = () => {
     setActiveModal('update_limit');
   };
 
+  const openVendorLedger = async (vendor) => {
+    setLedgerVendor(vendor);
+    setLedgerData(null);
+    setLedgerLoading(true);
+    setActiveModal('vendor_ledger');
+    try {
+      const res = await adminSettlementService.getVendorLedger(vendor._id);
+      if (res.success) {
+        setLedgerData(res);
+      } else {
+        toast.error(res.message || 'Failed to load ledger');
+      }
+    } catch (error) {
+      toast.error('Failed to load vendor ledger');
+    } finally {
+      setLedgerLoading(false);
+    }
+  };
+
   const openApproveWithdrawal = (item) => {
     setSelectedItem(item);
     setModalInput('');
@@ -122,6 +149,8 @@ const SettlementManagement = () => {
     setSelectedItem(null);
     setModalInput('');
     setModalInput2('');
+    setLedgerVendor(null);
+    setLedgerData(null);
   };
 
   // --- Action Handlers ---
@@ -183,7 +212,15 @@ const SettlementManagement = () => {
       setActionLoading(true);
       const res = await adminSettlementService.updateCashLimit(selectedItem._id, parseInt(modalInput));
       if (res.success) {
-        toast.success('Limit updated');
+        // BUG-031: surface the backend's exceeded-state warning (vendor auto-blocked because the
+        // new limit is below their current exposure) instead of a generic success toast that
+        // would silently hide it — this is the "alert" half of the fix, the block itself already
+        // happened server-side.
+        if (res.isOverLimit) {
+          toast.error(res.message, { duration: 6000 });
+        } else {
+          toast.success(res.message || 'Limit updated');
+        }
         loadData();
         closeModals();
       }
@@ -429,7 +466,15 @@ const SettlementManagement = () => {
       if (!dashboard) return null;
       cards = [
         {
+          // BUG-029 fix (terminology only, no logic change): this figure and "Settlement
+          // Requests Pending" below are two genuinely different, both-correct numbers — this one
+          // is every vendor's outstanding wallet.dues (accrues automatically from cash jobs,
+          // whether or not the vendor has asked to pay it back yet). The old, near-identical
+          // "Pending Settlements" label next to it read as if they measured the same thing, which
+          // is what made "0 pending but ₹8,392.5 due" look like a bug rather than two distinct,
+          // simultaneously-true facts.
           title: 'Total Due to Admin',
+          subtitle: 'All outstanding vendor dues',
           value: `₹${dashboard.totalDueToAdmin?.toLocaleString() || 0}`,
           icon: FiDollarSign,
           color: 'text-red-600',
@@ -437,7 +482,12 @@ const SettlementManagement = () => {
           border: 'border-red-100'
         },
         {
-          title: 'Pending Settlements',
+          // Counts Settlement documents (status: 'pending') — formal, vendor-submitted payment
+          // claims awaiting admin approval on the "Pending" tab's list below. A vendor can owe
+          // money (counted above) without ever having submitted one of these, so this can
+          // correctly read 0 even while "Total Due to Admin" is nonzero.
+          title: 'Settlement Requests Pending',
+          subtitle: 'Vendor-submitted, awaiting your approval',
           value: dashboard.pendingSettlements?.count || 0,
           icon: FiClock,
           color: 'text-orange-600',
@@ -471,6 +521,7 @@ const SettlementManagement = () => {
               <div>
                 <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">{card.title}</p>
                 <h3 className="text-2xl font-black text-gray-800 tracking-tight">{card.value}</h3>
+                {card.subtitle && <p className="text-[10px] text-gray-400 mt-1">{card.subtitle}</p>}
               </div>
               <div className={`p-3 rounded-xl ${card.bg} ${card.color}`}>
                 <card.icon className="w-5 h-5" />
@@ -611,7 +662,7 @@ const SettlementManagement = () => {
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end gap-2">
                     <button
-                      onClick={() => navigate(`/admin/settlements/vendor/${vendor._id}`)}
+                      onClick={() => openVendorLedger(vendor)}
                       className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                       title="View Ledger"
                     >
@@ -704,66 +755,90 @@ const SettlementManagement = () => {
       </div>
     ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {withdrawals.map(request => (
-          <div key={request._id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-200 hover:border-green-200 transition-all group">
-            <div className="flex justify-between items-start mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-green-50 text-green-600 flex items-center justify-center font-bold text-lg">
-                  {request.vendorId?.name?.charAt(0)}
-                </div>
-                <div>
-                  <h3 className="font-bold text-gray-900">{request.vendorId?.name}</h3>
-                  <p className="text-xs text-gray-500">{request.vendorId?.businessName}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-3xl font-bold text-green-600">₹{request.amount?.toLocaleString()}</p>
-                <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mt-1">Requested Amount</p>
-              </div>
-            </div>
+        {withdrawals.map(request => {
+          // BUG-028 fix: this card used to display request.vendorId?.wallet?.earnings, a field
+          // that (a) wasn't even being populated by the backend query and (b) is architecturally
+          // a separate, drift-prone field from what approveWithdrawal actually validates against
+          // (wallet.credits * 10) — so admin could see "Available Earnings: ₹0" and still have
+          // "Approve & Pay" succeed for a vendor who genuinely had a balance. Showing the same
+          // number the backend checks, and disabling the button when it's short, keeps the UI
+          // honest and prevents an accidental approve attempt on a vendor who is truly short.
+          // Worker-type requests have no vendorId populated at all, so this check only applies to
+          // vendor requests — workers are left exactly as before (no display/guard here).
+          const isVendorRequest = !!request.vendorId;
+          const availableEarnings = isVendorRequest ? ((request.vendorId?.wallet?.credits || 0) * 10) : null;
+          const isInsufficient = isVendorRequest && availableEarnings < request.amount;
 
-            <div className="bg-gray-50 rounded-lg p-3 mb-4 space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-gray-500">Available Earnings</span>
-                <span className="font-bold text-gray-700">₹{request.vendorId?.wallet?.earnings?.toLocaleString() || 0}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-gray-500">Requested Date</span>
-                <span className="font-medium text-gray-700">{formatDate(request.requestDate)}</span>
-              </div>
-              {request.bankDetails && (
-                <div className="pt-2 border-t border-gray-200 mt-2">
-                  <p className="text-xs font-bold text-gray-400 uppercase mb-1">Bank Details</p>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-                    {Object.entries(request.bankDetails).map(([key, val]) => (
-                      <div key={key}>
-                        <span className="text-gray-500 capitalize">{key}:</span> <span className="text-gray-800 font-medium">{val}</span>
-                      </div>
-                    ))}
+          return (
+            <div key={request._id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-200 hover:border-green-200 transition-all group">
+              <div className="flex justify-between items-start mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-full bg-green-50 text-green-600 flex items-center justify-center font-bold text-lg">
+                    {request.vendorId?.name?.charAt(0)}
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-gray-900">{request.vendorId?.name}</h3>
+                    <p className="text-xs text-gray-500">{request.vendorId?.businessName}</p>
                   </div>
                 </div>
+                <div className="text-right">
+                  <p className="text-3xl font-bold text-green-600">₹{request.amount?.toLocaleString()}</p>
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mt-1">Requested Amount</p>
+                </div>
+              </div>
+
+              <div className="bg-gray-50 rounded-lg p-3 mb-4 space-y-2">
+                {isVendorRequest && (
+                  <div className="flex justify-between text-xs items-center">
+                    <span className="text-gray-500">Available Earnings</span>
+                    <span className={`font-bold ${isInsufficient ? 'text-red-600' : 'text-gray-700'}`}>₹{availableEarnings.toLocaleString()}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-xs">
+                  <span className="text-gray-500">Requested Date</span>
+                  <span className="font-medium text-gray-700">{formatDate(request.requestDate)}</span>
+                </div>
+                {request.bankDetails && (
+                  <div className="pt-2 border-t border-gray-200 mt-2">
+                    <p className="text-xs font-bold text-gray-400 uppercase mb-1">Bank Details</p>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                      {Object.entries(request.bankDetails).map(([key, val]) => (
+                        <div key={key}>
+                          <span className="text-gray-500 capitalize">{key}:</span> <span className="text-gray-800 font-medium">{val}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {isInsufficient && (
+                  <p className="text-[10px] text-red-600 font-bold pt-1 border-t border-red-100 mt-1">
+                    ⚠ Requested amount exceeds available earnings — approval will be rejected by the server.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  onClick={() => openApproveWithdrawal(request)}
+                  disabled={isInsufficient}
+                  title={isInsufficient ? 'Vendor does not have enough available earnings for this amount' : undefined}
+                  className="flex-1 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm shadow-sm hover:bg-green-700 hover:shadow transform active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-green-600 disabled:active:scale-100"
+                >
+                  Approve & Pay
+                </button>
+                <button
+                  onClick={() => openRejectWithdrawal(request)}
+                  className="flex-1 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg font-bold text-sm hover:bg-red-50 active:scale-95 transition-all"
+                >
+                  Reject
+                </button>
+              </div>
+              {request.adminNotes && (
+                <p className="mt-3 text-xs text-gray-500 italic text-center">"{request.adminNotes}"</p>
               )}
             </div>
-
-            <div className="flex gap-2">
-              <button
-                onClick={() => openApproveWithdrawal(request)}
-                className="flex-1 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm shadow-sm hover:bg-green-700 hover:shadow transform active:scale-95 transition-all"
-              >
-                Approve & Pay
-              </button>
-              <button
-                onClick={() => openRejectWithdrawal(request)}
-                className="flex-1 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg font-bold text-sm hover:bg-red-50 active:scale-95 transition-all"
-              >
-                Reject
-              </button>
-            </div>
-            {request.adminNotes && (
-              <p className="mt-3 text-xs text-gray-500 italic text-center">"{request.adminNotes}"</p>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
     )
   );
@@ -927,6 +1002,11 @@ const SettlementManagement = () => {
       >
         <div className="space-y-4">
           <p className="text-gray-600">Set a new cash collection limit for {selectedItem?.name}.</p>
+          {/* BUG-031: show current exposure alongside the input so admin sees the consequence
+              before saving, not just after — the "validation" half of the fix. */}
+          <p className="text-xs text-gray-500 -mt-2">
+            Current exposure (dues − earnings): <span className="font-bold text-gray-700">₹{Math.max(0, (selectedItem?.dues || 0) - (selectedItem?.earnings || 0)).toLocaleString()}</span>
+          </p>
           <div className="relative">
             <span className="absolute left-3 top-3 text-gray-500 font-bold">₹</span>
             <input
@@ -936,6 +1016,11 @@ const SettlementManagement = () => {
               className="w-full p-3 pl-8 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
+          {modalInput !== '' && !isNaN(modalInput) && Number(modalInput) < Math.max(0, (selectedItem?.dues || 0) - (selectedItem?.earnings || 0)) && (
+            <p className="text-xs text-red-600 font-semibold bg-red-50 border border-red-100 rounded-lg p-2">
+              ⚠ This limit is below the vendor's current exposure — saving will block them from accepting new cash-payment jobs until dues are settled.
+            </p>
+          )}
           <div className="flex justify-end gap-3 mt-4">
             <Button variant="ghost" onClick={closeModals}>Cancel</Button>
             <Button
@@ -1051,6 +1136,75 @@ const SettlementManagement = () => {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Vendor Ledger Modal — BUG-018 fix: line-item traceability for the "Amount Due" shown on
+          the Vendors with Due tab, using the existing (previously unreachable) getVendorLedger API */}
+      <Modal
+        isOpen={activeModal === 'vendor_ledger'}
+        onClose={closeModals}
+        title={`Ledger — ${ledgerVendor?.name || ''}`}
+        size="lg"
+      >
+        {ledgerLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-red-50 border border-red-100 rounded-xl p-3">
+                <p className="text-[10px] font-bold text-red-500 uppercase tracking-wider">Amount Due (owed to admin)</p>
+                <p className="text-xl font-black text-red-600">₹{(ledgerData?.vendor?.dues ?? ledgerVendor?.amountDue ?? 0).toLocaleString()}</p>
+              </div>
+              <div className="bg-green-50 border border-green-100 rounded-xl p-3">
+                <p className="text-[10px] font-bold text-green-600 uppercase tracking-wider">Earnings (owed by admin)</p>
+                <p className="text-xl font-black text-green-700">₹{(ledgerData?.vendor?.earnings ?? 0).toLocaleString()}</p>
+              </div>
+            </div>
+
+            <div className="border border-gray-100 rounded-xl overflow-hidden">
+              <div className="max-h-[50vh] overflow-y-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="sticky top-0 bg-gray-50">
+                    <tr className="border-b border-gray-200">
+                      <th className="px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Date</th>
+                      <th className="px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Type</th>
+                      <th className="px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Description</th>
+                      <th className="px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider text-right">Amount</th>
+                      <th className="px-4 py-2.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider text-right">Balance After</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {(ledgerData?.data || []).map(txn => (
+                      <tr key={txn._id} className="hover:bg-gray-50/50">
+                        <td className="px-4 py-2.5 text-xs text-gray-600 whitespace-nowrap">{formatDate(txn.createdAt)}</td>
+                        <td className="px-4 py-2.5 text-xs">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-semibold capitalize">{txn.type?.replace(/_/g, ' ')}</span>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-gray-600 max-w-[240px] truncate" title={txn.description}>{txn.description}</td>
+                        <td className={`px-4 py-2.5 text-xs font-bold text-right whitespace-nowrap ${['debit', 'withdrawal', 'tds_deduction', 'platform_fee'].includes(txn.type) ? 'text-red-600' : 'text-green-600'}`}>
+                          ₹{txn.amount?.toLocaleString()}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-gray-500 text-right whitespace-nowrap">₹{txn.balanceAfter?.toLocaleString() ?? '—'}</td>
+                      </tr>
+                    ))}
+                    {(!ledgerData?.data || ledgerData.data.length === 0) && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-10 text-center text-sm text-gray-400">No transactions recorded for this vendor yet.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {ledgerData?.pagination?.total > (ledgerData?.data?.length || 0) && (
+              <p className="text-[11px] text-gray-400 text-center">
+                Showing latest {ledgerData.data.length} of {ledgerData.pagination.total} transactions.
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
 
     </div>

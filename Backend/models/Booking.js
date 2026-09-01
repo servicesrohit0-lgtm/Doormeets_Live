@@ -137,6 +137,20 @@ const bookingSchema = new mongoose.Schema({
     ref: 'PaintingConsultation',
     default: null
   },
+  // IMAGE_CONSULTANT bookings only (service.serviceType === 'image_base'): the ConsultantProduct
+  // catalog entries the customer picked while browsing, and photos the customer uploaded of their
+  // own space/item — both purely informational for the vendor doing the consultation, not billed
+  // line items. Snapshotting name/price alongside the id (like bookedItems below) so this still
+  // renders correctly if the product is later edited or deleted from the catalog.
+  selectedConsultantProducts: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+    name: { type: String, default: '' },
+    price: { type: Number, default: 0 },
+    image: { type: String, default: '' }
+  }],
+  customerUploadedImages: [{
+    type: String
+  }],
   // Every distinct SubCategory across bookedItems. A booking is dispatched only to vendors who
   // are assigned ALL of these — a customer who put four Electrician sub-services in one card
   // must get a vendor who does all four, not one who happens to cover the first line item.

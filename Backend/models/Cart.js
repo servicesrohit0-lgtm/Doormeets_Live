@@ -117,7 +117,12 @@ const cartItemSchema = new mongoose.Schema({
   selectedVariants: [{
     variantId: { type: mongoose.Schema.Types.ObjectId },
     title: { type: String, default: '' },
-    quantity: { type: Number, default: 1 }
+    quantity: { type: Number, default: 1 },
+    // The variant's own Service.variants[].iconUrl — distinct from this cart line's own `icon`
+    // (the parent service's icon). Without this, every UI showing a variant had nothing but the
+    // service's shared image to fall back to, so a variant selection always looked identical to
+    // its service instead of showing its own picture (e.g. "Regular switch" vs "Power switch").
+    iconUrl: { type: String, default: null }
   }],
   serviceType: {
     type: String,
@@ -139,7 +144,19 @@ const cartItemSchema = new mongoose.Schema({
   workflow: {
     type: mongoose.Schema.Types.Mixed,
     default: null
-  }
+  },
+  // IMAGE_CONSULTANT (serviceType 'image_base') staging — the catalog picks and customer's own
+  // uploaded photos, carried through to Booking.selectedConsultantProducts/customerUploadedImages
+  // by userBookingController.createBooking when this line is checked out. See ConsultantProduct.js.
+  selectedConsultantProducts: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+    name: { type: String, default: '' },
+    price: { type: Number, default: 0 },
+    image: { type: String, default: '' }
+  }],
+  customerUploadedImages: [{
+    type: String
+  }]
 }, { _id: true });
 
 const cartSchema = new mongoose.Schema({

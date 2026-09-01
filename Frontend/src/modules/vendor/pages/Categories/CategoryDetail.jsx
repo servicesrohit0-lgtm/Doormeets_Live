@@ -163,7 +163,7 @@ const CategoryDetail = () => {
                       </div>
                       {formatVendorPayout(service.priceDetails) && (
                         <div className="mt-1.5 inline-flex items-center gap-1 bg-green-50 border border-green-100 px-2 py-1 rounded-md">
-                          <span className="text-[9px] font-bold text-green-700 uppercase tracking-wide">Vendor Payout</span>
+                          <span className="text-[9px] font-bold text-green-700 uppercase tracking-wide">Partner Payout</span>
                           <span className="text-xs font-black text-green-700">{formatVendorPayout(service.priceDetails)}</span>
                         </div>
                       )}
@@ -295,7 +295,7 @@ const CategoryDetail = () => {
                         </div>
                         {formatVendorPayout(service.priceDetails) && (
                           <div className="mt-1.5 inline-flex items-center gap-1 bg-green-50 border border-green-100 px-2 py-1 rounded-md">
-                            <span className="text-[9px] font-bold text-green-700 uppercase tracking-wide">Vendor Payout</span>
+                            <span className="text-[9px] font-bold text-green-700 uppercase tracking-wide">Partner Payout</span>
                             <span className="text-xs font-black text-green-700">{formatVendorPayout(service.priceDetails)}</span>
                           </div>
                         )}

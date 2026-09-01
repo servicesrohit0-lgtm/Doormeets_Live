@@ -109,7 +109,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         const profRes = await professionService.getAll();
         const tempRes = await categoryTemplateService.getAll();
         const zoneRes = await zoneService.getAll();
-        
+
         if (profRes.success) {
           setProfessions(profRes.data || []);
         }
@@ -302,7 +302,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       setLoadingInterested(true);
       setInterestedModalOpen(true);
       setInterestedUsers([]);
-      
+
       const response = await categoryService.getInterestedUsers(categoryId);
       if (response.success) {
         setInterestedUsers(response.interestedUsers || []);
@@ -521,8 +521,8 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         if (prof) {
           const catIds = prof.categories ? prof.categories.map(c => c._id || c) : [];
           if (!catIds.includes(savedCategory.id)) {
-            await professionService.update(prof.id || prof._id, { 
-              categories: [...catIds, savedCategory.id] 
+            await professionService.update(prof.id || prof._id, {
+              categories: [...catIds, savedCategory.id]
             });
             setProfessions(professions.map(p => (p.id || p._id) === form.professionId ? { ...p, categories: [...catIds, savedCategory.id] } : p));
           }
@@ -656,7 +656,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
 
       if (response.success) {
         const next = ensureIds(catalog);
-        next.categories = next.categories.map(c => 
+        next.categories = next.categories.map(c =>
           c.id === categoryId ? { ...c, status: newStatus } : c
         );
         setCatalog(next);
@@ -905,13 +905,13 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                     <td className="py-4 px-4 text-sm font-semibold text-gray-600">{idx + 1}</td>
                     <td className="py-4 px-4">
                       <div className="flex justify-center">
-                      {c.homeIconUrl ? (
-                        <DynamicIcon icon={c.homeIconUrl} alt={c.title} className="h-10 w-10 object-contain rounded bg-gray-50 border border-gray-100" />
-                      ) : (
-                        <div className="h-10 w-10 rounded bg-gray-50 border border-gray-100 flex items-center justify-center">
-                          <span className="text-xs text-gray-400">No icon</span>
-                        </div>
-                      )}
+                        {c.homeIconUrl ? (
+                          <DynamicIcon icon={c.homeIconUrl} alt={c.title} className="h-10 w-10 object-contain rounded bg-gray-50 border border-gray-100" />
+                        ) : (
+                          <div className="h-10 w-10 rounded bg-gray-50 border border-gray-100 flex items-center justify-center">
+                            <span className="text-xs text-gray-400">No icon</span>
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="py-4 px-4">
@@ -925,7 +925,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                           )}
                           {c.isGroupCategory && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-orange-500 text-white shadow-sm">
-                              <svg className="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20"><path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z"/></svg>
+                              <svg className="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20"><path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM14 11a1 1 0 011 1v1h1a1 1 0 110 2h-1v1a1 1 0 11-2 0v-1h-1a1 1 0 110-2h1v-1a1 1 0 011-1z" /></svg>
                               Group ({(c.mappedCategories || []).length})
                             </span>
                           )}
@@ -939,15 +939,15 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                         {(!c.zoneIds || c.zoneIds.length === 0)
                           ? <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-700 border border-green-200">Global (All Zones)</span>
                           : c.zoneIds.filter(Boolean).map(zid => {
-                              const idStr = typeof zid === 'object' ? (zid._id || zid.id || String(zid)) : String(zid);
-                              const availableZones = zones.length > 0 ? zones : propZones;
-                              const zoneObj = availableZones.find(z => String(z._id || z.id) === idStr) || (typeof zid === 'object' ? zid : null);
-                              return (
-                                <span key={idStr} className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-                                  {zoneObj?.name || `Zone (${idStr.slice(-4)})`}
-                                </span>
-                              );
-                            })
+                            const idStr = typeof zid === 'object' ? (zid._id || zid.id || String(zid)) : String(zid);
+                            const availableZones = zones.length > 0 ? zones : propZones;
+                            const zoneObj = availableZones.find(z => String(z._id || z.id) === idStr) || (typeof zid === 'object' ? zid : null);
+                            return (
+                              <span key={idStr} className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                                {zoneObj?.name || `Zone (${idStr.slice(-4)})`}
+                              </span>
+                            );
+                          })
                         }
                       </div>
                     </td>
@@ -997,11 +997,10 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                       <select
                         value={c.status || "active"}
                         onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                        className={`px-2 py-1 text-xs font-bold rounded border border-transparent cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 ${
-                          c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
-                          c.status === "coming_soon" ? "bg-amber-500 text-white focus:ring-amber-500" :
-                          "bg-gray-300 text-gray-700 focus:ring-gray-400"
-                        }`}
+                        className={`px-2 py-1 text-xs font-bold rounded border border-transparent cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 ${c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
+                            c.status === "coming_soon" ? "bg-amber-500 text-white focus:ring-amber-500" :
+                              "bg-gray-300 text-gray-700 focus:ring-gray-400"
+                          }`}
                       >
                         <option value="active" className="bg-white text-gray-800">ACTIVE</option>
                         <option value="inactive" className="bg-white text-gray-800">DEACTIVE</option>
@@ -1114,7 +1113,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   }}
                   className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                 />
-                <p className="text-[10px] text-gray-400 mt-1">PNG, JPG, SVG up to 2MB</p>
+                <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). PNG, JPG, SVG up to 2MB.</p>
               </div>
             </div>
             {errors.homeIconUrl && (
@@ -1247,11 +1246,10 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                               };
                             });
                           }}
-                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${
-                            isSelected
+                          className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${isSelected
                               ? 'bg-purple-600 text-white border-purple-600 shadow-md'
                               : 'bg-white text-gray-600 border-gray-300 hover:border-purple-400'
-                          }`}
+                            }`}
                         >
                           {isSelected ? '✓ ' : ''}{zone.name}
                         </button>
@@ -1350,7 +1348,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   min="0"
                   value={form.minCartServiceChargeAdminShare === 0 ? '' : (form.minCartServiceChargeAdminShare ?? '')}
                   onChange={(e) => {
-                    const v = e.target.value.replace(/^0+/, '');
+                    const v = e.target.value;
                     setForm((p) => ({ ...p, minCartServiceChargeAdminShare: v === '' ? '' : Number(v) }));
                   }}
                   placeholder="e.g. 40"
@@ -1367,7 +1365,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   min="0"
                   value={form.minCartServiceChargeVendorShare === 0 ? '' : (form.minCartServiceChargeVendorShare ?? '')}
                   onChange={(e) => {
-                    const v = e.target.value.replace(/^0+/, '');
+                    const v = e.target.value;
                     setForm((p) => ({ ...p, minCartServiceChargeVendorShare: v === '' ? '' : Number(v) }));
                   }}
                   placeholder="e.g. 60"

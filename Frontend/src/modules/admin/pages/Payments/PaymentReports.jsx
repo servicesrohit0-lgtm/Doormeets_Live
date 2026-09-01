@@ -1,22 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FiFileText,
-  FiDownload,
-  FiCalendar,
-  FiDollarSign,
-  FiTrendingUp,
-  FiAlertTriangle,
-  FiPercent,
-  FiCreditCard,
-  FiUsers,
-  FiRefreshCw,
-  FiChevronDown,
-  FiX,
-  FiCheck
-} from 'react-icons/fi';
+import { FiFileText, FiDownload, FiCalendar, FiTrendingUp, FiAlertTriangle, FiPercent, FiCreditCard, FiUsers, FiRefreshCw, FiChevronDown, FiX, FiCheck } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // Report Card Component
 const ReportCard = ({ title, description, icon: Icon, color, status, onGenerate, loading }) => {
@@ -483,7 +470,7 @@ const PaymentReports = () => {
           title="Platform Earnings"
           value={`₹${(overview?.revenue?.totalPlatformRevenue || 0).toLocaleString('en-IN')}`}
           subtitle="Commission Earned"
-          icon={FiDollarSign}
+          icon={FaRupeeSign}
           color="green"
         />
         <StatsCard
@@ -504,7 +491,7 @@ const PaymentReports = () => {
           title="Vendor Earnings"
           value={`₹${(overview?.revenue?.totalVendorEarnings || 0).toLocaleString('en-IN')}`}
           subtitle="Total Vendors Gross"
-          icon={FiDollarSign}
+          icon={FaRupeeSign}
           color="teal"
         />
 

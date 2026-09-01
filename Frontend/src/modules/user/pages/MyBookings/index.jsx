@@ -481,6 +481,14 @@ const MyBookings = () => {
                   {activeBookings.map((booking) => {
                     const bookingImage = getBookingImage(booking) || getBookingDummyImage(booking.serviceName);
                     const partner = booking.workerId || booking.partnerId || booking.vendorId;
+                    // "activeBookings" here just means "scheduled/created today" (see its filter
+                    // above) — it says nothing about whether the booking itself is still live.
+                    // A today-dated booking that already finished or got cancelled landed in this
+                    // same card style, which always showed Track Booking regardless of status —
+                    // there's nothing left to track once it's done. pastBookings' own card
+                    // already gets this right (no Track Booking button at all); this brings the
+                    // "today" card in line with it.
+                    const isLive = !['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
                     return (
                       <motion.div
                         key={booking._id || booking.id}
@@ -561,7 +569,7 @@ const MyBookings = () => {
                                 <p className="text-[10px] text-slate-400">Partner assigned</p>
                               </div>
                             </div>
-                          ) : (
+                          ) : isLive ? (
                             <div className="flex items-center gap-2">
                               <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center border border-slate-200 dark:border-slate-700">
                                 <FiLoader className="w-4 h-4 text-slate-400 animate-spin" />
@@ -569,6 +577,15 @@ const MyBookings = () => {
                               <div className="text-left">
                                 <p className="text-xs font-semibold text-slate-500">Finding partner...</p>
                               </div>
+                            </div>
+                          ) : (
+                            // No partner ever got assigned AND the booking is no longer live
+                            // (cancelled/completed/rejected) — this used to unconditionally fall
+                            // back to the same spinning "Finding partner..." regardless of status,
+                            // so a cancelled-before-assignment booking looked like search was
+                            // still actively running on a dead booking.
+                            <div className="text-left">
+                              <p className="text-xs font-semibold text-slate-400">No partner was assigned</p>
                             </div>
                           )}
                           <div className="text-right">
@@ -580,17 +597,19 @@ const MyBookings = () => {
 
                         {/* Actions */}
                         <div className="mt-3 flex gap-2 w-full">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              navigate(`/user/booking/${booking._id || booking.id}/track`);
-                            }}
-                            className="flex-1 py-1.5 md:py-2 rounded-md font-semibold text-xs text-center text-white cursor-pointer shadow-xs transition-colors hover:opacity-90"
-                            style={{ backgroundColor: themeColors.button || '#B33A35' }}
-                          >
-                            Track Booking
-                          </button>
+                          {isLive && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/user/booking/${booking._id || booking.id}/track`);
+                              }}
+                              className="flex-1 py-1.5 md:py-2 rounded-md font-semibold text-xs text-center text-white cursor-pointer shadow-xs transition-colors hover:opacity-90"
+                              style={{ backgroundColor: themeColors.button || '#B33A35' }}
+                            >
+                              Track Booking
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {

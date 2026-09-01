@@ -6,32 +6,7 @@ import useAppNotifications from '../../../../hooks/useAppNotifications';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { themeColors } from '../../../../theme';
 import { MdQrCode } from 'react-icons/md';
-import {
-  FiArrowLeft,
-  FiMapPin,
-  FiClock,
-  FiCheckCircle,
-  FiXCircle,
-  FiLoader,
-  FiCalendar,
-  FiDollarSign,
-  FiPackage,
-  FiEdit2,
-  FiPhone,
-  FiMail,
-  FiKey,
-  FiStar,
-  FiAward,
-  FiX,
-  FiUser,
-  FiChevronRight,
-  FiChevronDown,
-  FiChevronUp,
-  FiSearch,
-  FiHome,
-  FiAlertCircle,
-  FiFileText
-} from 'react-icons/fi';
+import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
@@ -45,6 +20,7 @@ import { apiCache } from '../../../../utils/apiCache';
 import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
 import { getCancelCountdownSeconds } from '../../../../utils/timeSlotUtils';
+import { FaRupeeSign } from 'react-icons/fa';
 
 
 const toAssetUrl = (url) => {
@@ -93,6 +69,11 @@ const BookingDetails = () => {
     message: '',
     onConfirm: () => { }
   });
+  // Shown instead of confirmDialog when this booking is part of a multi-category checkout
+  // (booking.groupSiblings — see getBookingById) and still has other active siblings, so the
+  // customer explicitly picks "just this one" or "all of them" instead of a single Cancel button
+  // silently cancelling only whichever category they happened to be viewing.
+  const [showGroupCancelChoice, setShowGroupCancelChoice] = useState(false);
 
   const [supportInfo, setSupportInfo] = useState({
     email: 'support@doormeets.com',
@@ -222,8 +203,21 @@ const BookingDetails = () => {
         navigate('/user/my-bookings', { replace: true });
       }
     } catch (error) {
-      // Failed to load booking details
-      // toast.error('Failed to load booking details');
+      // A 404 here throws (axios rejects on any non-2xx) rather than resolving with
+      // success:false, so it never reached the sibling branch above — this used to do nothing at
+      // all, leaving `booking` stuck at null and silently falling through to the generic
+      // "Booking not found" screen further down, with no toast and no redirect (unlike a
+      // success:false response, which gets both). Bringing this in line with that branch, AND
+      // dropping the cached bookings list too: clicking a card from My Bookings straight into a
+      // 404 here means that list was showing a booking that no longer resolves (e.g. removed
+      // server-side after the list was cached) — without this, going back to My Bookings kept
+      // showing the exact same dead entry to click again.
+      if (!silent && error?.response?.status === 404) {
+        apiCache.invalidateListKeys('user:bookings:');
+        apiCache.invalidate(`user:booking:${id}`);
+        toast.error('This booking could not be found.');
+        navigate('/user/my-bookings', { replace: true });
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -390,7 +384,7 @@ const BookingDetails = () => {
       case 'searching':
         return <FiSearch className="w-5 h-5 text-amber-500 animate-pulse" />;
       case 'bidding':
-        return <FiDollarSign className="w-5 h-5 text-purple-500 animate-bounce" />;
+        return <FaRupeeSign className="w-5 h-5 text-purple-500 animate-bounce" />;
       default:
         return <FiClock className="w-5 h-5 text-gray-500" />;
     }
@@ -443,36 +437,64 @@ const BookingDetails = () => {
 
   // ... (keep handle methods same) ...
 
-  const handleCancelBooking = async () => {
-    // Check if journey has started to determine if a fee applies
+  // Shared by both the single-booking and "cancel all" paths below — only what's cancelled
+  // (this booking alone, or this booking + every active sibling) differs.
+  const runCancelBooking = async (cancelGroup) => {
+    try {
+      const response = await bookingService.cancel(booking._id || booking.id, 'Cancelled by user', { cancelGroup });
+      if (response.success) {
+        const groupResults = response.data?.groupCancelResults || response.groupCancelResults || [];
+        const failedSiblings = groupResults.filter((g) => !g.success);
+        if (cancelGroup && groupResults.length > 0 && failedSiblings.length === 0) {
+          toast.success(`All ${groupResults.length + 1} bookings cancelled successfully`);
+        } else if (cancelGroup && failedSiblings.length > 0) {
+          toast.success('This booking was cancelled, but some others in the order could not be — please check them individually.');
+        } else {
+          toast.success('Booking cancelled successfully');
+        }
+        apiCache.invalidate(`user:booking:${id}`);
+        loadBooking();
+      } else {
+        toast.error(response.message || 'Failed to cancel booking');
+      }
+    } catch (error) {
+      toast.error('Failed to cancel booking. Please try again.');
+    }
+  };
+
+  // journeyStarted/cancellationFee are read fresh inside openCancelConfirm (not hoisted out of
+  // handleCancelBooking) so both the "just this one" and "all of them" confirmations below use
+  // the exact same fee-warning logic that existed before the group-choice step was added.
+  const openCancelConfirm = (cancelGroup) => {
     const journeyStarted = ['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase());
     const cancellationFee = booking.visitingCharges || 49;
+    const siblingCount = booking.groupSiblings?.length || 0;
 
+    const scopeText = cancelGroup ? `all ${siblingCount + 1} bookings in this order` : 'this booking';
     const modalTitle = journeyStarted ? 'Cancellation Fee Applies' : 'Cancel Booking';
     const modalMessage = journeyStarted
       ? `The service agent has already started their journey. Cancelling now will incur a fee of ₹${cancellationFee}, which will be deducted from your wallet or refund amount. Do you want to proceed?`
-      : 'Are you sure you want to cancel this booking? You will receive a full refund if applicable. This action cannot be undone.';
+      : `Are you sure you want to cancel ${scopeText}? You will receive a full refund if applicable. This action cannot be undone.`;
 
     setConfirmDialog({
       isOpen: true,
       title: modalTitle,
       message: modalMessage,
       type: 'danger',
-      onConfirm: async () => {
-        try {
-          const response = await bookingService.cancel(booking._id || booking.id, 'Cancelled by user');
-          if (response.success) {
-            toast.success('Booking cancelled successfully');
-            apiCache.invalidate(`user:booking:${id}`);
-            loadBooking();
-          } else {
-            toast.error(response.message || 'Failed to cancel booking');
-          }
-        } catch (error) {
-          toast.error('Failed to cancel booking. Please try again.');
-        }
-      }
+      onConfirm: () => runCancelBooking(cancelGroup)
     });
+  };
+
+  const handleCancelBooking = () => {
+    // This booking is part of a multi-category checkout with other still-active bookings —
+    // ask which scope the customer means instead of silently cancelling only whichever one
+    // they happened to be viewing (the reported bug: Electrician + Carpenter booked together,
+    // cancelling from one's own detail page left the other one active with no indication).
+    if (booking.groupSiblings?.length > 0) {
+      setShowGroupCancelChoice(true);
+      return;
+    }
+    openCancelConfirm(false);
   };
 
   const handleOnlinePayment = async () => {
@@ -1154,7 +1176,7 @@ const BookingDetails = () => {
                     {booking.paymentStatus === 'success' ? (
                       <FiCheckCircle className="w-4 h-4" />
                     ) : (
-                      <FiDollarSign className="w-4 h-4" />
+                      <FaRupeeSign className="w-4 h-4" />
                     )}
                   </div>
                   <div>
@@ -1174,7 +1196,7 @@ const BookingDetails = () => {
                       onClick={handleOnlinePayment}
                       className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
                     >
-                      <FiDollarSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
+                      <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
                       Pay Online Now
                       <FiChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -1402,6 +1424,42 @@ const BookingDetails = () => {
                       </div>
                     )}
 
+                    {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
+                        uploaded, shown back so it's clear what the vendor will see (see
+                        ConsultantProductPicker.jsx where these are staged before checkout). */}
+                    {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
+                      (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
+                      <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                        <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Your Selections</p>
+                        {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
+                          <div className="space-y-1.5">
+                            {booking.selectedConsultantProducts.map((p, idx) => (
+                              <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
+                                {p.image ? (
+                                  <img src={p.image} alt="" className="w-8 h-8 rounded-lg object-cover border border-border-color shrink-0" />
+                                ) : null}
+                                <span className="text-sm font-semibold text-dark-text truncate flex-1">{p.name}</span>
+                                {p.price > 0 && <span className="text-sm font-bold text-dark-text shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
+                          <div className="grid grid-cols-4 gap-2">
+                            {booking.customerUploadedImages.map((url, idx) => (
+                              <img
+                                key={idx}
+                                src={url}
+                                alt="Your upload"
+                                className="w-full aspect-square object-cover rounded-lg border border-border-color cursor-pointer hover:opacity-90"
+                                onClick={() => window.open(url, '_blank')}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* 4. Detailed Pricing & Billing Info (Always show in dropdown) */}
                     <div className="pt-4 border-t border-dashed border-border-color space-y-2 text-xs">
                       <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Billing Breakdown</p>
@@ -1496,7 +1554,7 @@ const BookingDetails = () => {
                       {booking.paymentMethod === 'plan_benefit' ? (
                         <FiAward className="w-4 h-4" />
                       ) : (
-                        <FiDollarSign className="w-4 h-4" />
+                        <FaRupeeSign className="w-4 h-4" />
                       )}
                     </div>
                     <h3 className="font-semibold text-xs md:text-sm text-dark-text">
@@ -1623,7 +1681,7 @@ const BookingDetails = () => {
                               <div className="mt-1.5 pt-1.5 border-t border-border-color">
                                 <div className="flex justify-between text-xs font-bold text-secondary-text">
                                   <span className="flex items-center gap-2 uppercase tracking-wide">
-                                    {booking.paymentMethod === 'cash collected' ? <FiDollarSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
+                                    {booking.paymentMethod === 'cash collected' ? <FaRupeeSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
                                     Payment Method
                                   </span>
                                   <span className={`${booking.paymentMethod === 'cash collected' ? 'text-emerald-500' : 'text-blue-500'} uppercase`}>
@@ -1766,7 +1824,7 @@ const BookingDetails = () => {
               <div className="bg-card-bg rounded-md shadow-sm border border-border-color p-6 space-y-4">
                 <div className="text-center mb-4">
                   <div className="w-16 h-16 bg-brand/10 rounded-full flex items-center justify-center mx-auto mb-3 border border-brand/20">
-                    <FiDollarSign className="w-8 h-8 text-brand" />
+                    <FaRupeeSign className="w-8 h-8 text-brand" />
                   </div>
                   <h3 className="text-lg font-bold text-dark-text">
                     {isAddonPending ? 'Addon Payment Pending' : (['online', 'razorpay'].includes(booking.paymentMethod) ? 'Payment Required to Confirm' : 'Payment Required')}
@@ -1785,7 +1843,7 @@ const BookingDetails = () => {
                     onClick={handleOnlinePayment}
                     className="w-full py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
                   >
-                    <FiDollarSign className="w-5 h-5" />
+                    <FaRupeeSign className="w-5 h-5" />
                     {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
                   </button>
 
@@ -1925,6 +1983,42 @@ const BookingDetails = () => {
           message={confirmDialog.message}
           type={confirmDialog.type}
         />
+
+        {/* Group Cancel Choice — this order also has other still-active bookings (same
+            bookingGroupId, one per category — see getBookingById's groupSiblings). */}
+        {showGroupCancelChoice && (
+          <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm px-4 pb-4 sm:pb-0">
+            <div className="w-full sm:max-w-sm bg-white rounded-2xl shadow-2xl p-5">
+              <h3 className="text-base font-bold text-gray-900">This order has more than one booking</h3>
+              <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+                You booked <span className="font-semibold text-gray-700">{booking.serviceCategory || 'this service'}</span> together with{' '}
+                <span className="font-semibold text-gray-700">
+                  {(booking.groupSiblings || []).map((s) => s.serviceCategory).filter(Boolean).join(', ') || 'other categories'}
+                </span>. What would you like to cancel?
+              </p>
+              <div className="mt-4 space-y-2">
+                <button
+                  onClick={() => { setShowGroupCancelChoice(false); openCancelConfirm(true); }}
+                  className="w-full py-3 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold text-sm transition-colors"
+                >
+                  Cancel all {(booking.groupSiblings?.length || 0) + 1} bookings
+                </button>
+                <button
+                  onClick={() => { setShowGroupCancelChoice(false); openCancelConfirm(false); }}
+                  className="w-full py-3 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-sm transition-colors"
+                >
+                  Only cancel {booking.serviceCategory || 'this booking'}
+                </button>
+                <button
+                  onClick={() => setShowGroupCancelChoice(false)}
+                  className="w-full py-2.5 text-gray-400 font-semibold text-xs"
+                >
+                  Keep both
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div >
     </div >
   );

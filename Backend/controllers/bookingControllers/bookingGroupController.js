@@ -14,10 +14,12 @@ const { createBooking } = require('./userBookingController');
  * of them (see paymentController.createPaymentOrder).
  *
  * Every booking is produced by the REAL createBooking controller, unchanged — see
- * invokeCreateBooking below. That is deliberate: pricing (min-cart charge, instant markup,
- * promo/voucher, wallet, loyalty), zone resolution, slot availability, the single-category guard,
- * vendor matching, cart-line removal, notifications and emails all stay byte-identical to the
- * single-category flow instead of being re-implemented (and drifting) here.
+ * invokeCreateBooking below. That is deliberate: pricing (min-cart charge, promo/voucher, wallet,
+ * loyalty), zone resolution, slot availability, the single-category guard, vendor matching,
+ * cart-line removal, notifications and emails all stay byte-identical to the single-category flow
+ * instead of being re-implemented (and drifting) here. The one deliberate exception is the
+ * instant booking fee: it's a single flat charge for the whole checkout (not per category, unlike
+ * Minimum Cart Charge, which genuinely is per category) — see skipInstantMarkup below.
  */
 
 /**
@@ -239,7 +241,14 @@ const createBookingGroup = async (req, res) => {
         voucherCode: i === promoTargetIndex ? req.body.voucherCode : null,
         applyWallet: walletShares[i] > 0,
         walletAmountRequested: walletShares[i],
-        discount: r2(Math.max(0, group.originalSubtotal - group.subtotal))
+        discount: r2(Math.max(0, group.originalSubtotal - group.subtotal)),
+        // Instant booking fee is one flat charge for the whole checkout, not per category — the
+        // customer sees a single "+₹99" on the checkout screen regardless of how many category
+        // cards are in the cart. Every category booking still gets bookingType: 'instant' (from
+        // req.body, unchanged below) so each one still dispatches/searches with the same instant
+        // priority treatment — only the MONEY is charged once, on the first booking in the group.
+        // (Minimum Cart Charge is the one figure that genuinely IS per category, left untouched.)
+        skipInstantMarkup: i > 0
       };
 
       const { statusCode, payload } = await invokeCreateBooking(req, perCategoryBody);

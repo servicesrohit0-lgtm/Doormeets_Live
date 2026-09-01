@@ -353,7 +353,7 @@ const BlockDataEditor = ({ block, onChange }) => {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="p-3 border border-gray-200 rounded-xl bg-white shadow-sm space-y-2">
-              <span className="text-xs font-bold text-gray-700 block">Before Image</span>
+              <span className="text-xs font-bold text-gray-700 block">Before Image <span className="font-normal text-gray-400">(800 × 450 px, 16:9)</span></span>
               {data.beforeImage && data.beforeImage.startsWith('http') ? (
                 <div className="relative aspect-video rounded-lg overflow-hidden border">
                   <img src={data.beforeImage} alt="Before" className="w-full h-full object-cover" />
@@ -383,7 +383,7 @@ const BlockDataEditor = ({ block, onChange }) => {
             </div>
 
             <div className="p-3 border border-gray-200 rounded-xl bg-white shadow-sm space-y-2">
-              <span className="text-xs font-bold text-gray-700 block">After Image</span>
+              <span className="text-xs font-bold text-gray-700 block">After Image <span className="font-normal text-gray-400">(800 × 450 px, 16:9)</span></span>
               {data.afterImage && data.afterImage.startsWith('http') ? (
                 <div className="relative aspect-video rounded-lg overflow-hidden border">
                   <img src={data.afterImage} alt="After" className="w-full h-full object-cover" />
@@ -543,6 +543,7 @@ const BlockDataEditor = ({ block, onChange }) => {
                       <img src={step.imageUrl} alt="" className="w-full h-full object-cover" />
                     </div>
                   )}
+                  <p className="text-[10px] text-gray-400">Recommended size: 400 × 300 px (4:3)</p>
                 </div>
               )}
             </div>
@@ -616,6 +617,7 @@ const BlockDataEditor = ({ block, onChange }) => {
                 />
               </label>
             </div>
+            <p className="text-[10px] text-gray-400 mt-1">Recommended size: 1000 × 400 px</p>
             {data.imageUrl && (
               <div className="mt-2 max-w-[200px] max-h-36 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 p-1">
                 <img src={data.imageUrl} alt="Preview" className="w-full h-full object-contain rounded-md" />
@@ -1606,24 +1608,46 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       })
     : services;
 
+  // Template code -> the serviceType every service under that tab is supposed to have. Same
+  // mapping the edit-form already uses to derive serviceType from a category's template (see
+  // "Derive serviceType from category template" above) — kept in sync with it rather than
+  // introducing a second, possibly-divergent mapping.
+  const templateCodeToServiceType = {
+    MINUTE_BASED: 'minute_base',
+    SUBSCRIPTION_BASED: 'subscription_base',
+    PACKAGE_BASED: 'package_base',
+    SERVICE_PAGE: 'package_base',
+    NORMAL_SERVICE: 'package_base',
+    IMAGE_CONSULTANT: 'image_base',
+    MULTI_VISIT: 'multi_visit'
+  };
+
   const finalFilteredServices = filterTemplateId
     ? filteredServices.filter(srv => {
         if (!srv) return false;
         const catId = srv.categoryId?._id || srv.categoryId;
-        if (!catId) return true; // Show services even if uncategorized
-        const category = categories.find(c => String(c.id || c._id) === String(catId));
-        if (!category) return true; // Show services if category exists in DB
+        const category = catId ? categories.find(c => String(c.id || c._id) === String(catId)) : null;
 
-        const rawCatTemplateId = category.templateId || category.template;
-        const catTemplateId = typeof rawCatTemplateId === 'object' ? (rawCatTemplateId?._id || rawCatTemplateId?.id || String(rawCatTemplateId)) : String(rawCatTemplateId || '');
         const filterStr = String(filterTemplateId?._id || filterTemplateId?.id || filterTemplateId);
-
         const currentFilterTemplate = templates.find(t => String(t._id || t.id) === filterStr || t.code === filterStr);
         const filterTemplateObjId = currentFilterTemplate ? String(currentFilterTemplate._id || currentFilterTemplate.id) : filterStr;
 
-        // Return true if template matches OR if no specific category template mismatch blocks it
-        if (!catTemplateId) return true;
-        return catTemplateId === filterStr || catTemplateId === filterTemplateObjId || true;
+        // 1. Category must actually belong to this tab's template — this is what was silently
+        // disabled before (the trailing `|| true` made this whole filter a no-op, so every tab
+        // showed every service regardless of type).
+        if (category) {
+          const rawCatTemplateId = category.templateId || category.template;
+          const catTemplateId = typeof rawCatTemplateId === 'object' ? (rawCatTemplateId?._id || rawCatTemplateId?.id || String(rawCatTemplateId)) : String(rawCatTemplateId || '');
+          if (catTemplateId && catTemplateId !== filterStr && catTemplateId !== filterTemplateObjId) return false;
+        }
+
+        // 2. Belt-and-braces: also check the service's own serviceType against what this
+        // template's code implies, so a service whose category link is stale/missing (or a
+        // category that was later re-templated) still lands on the right tab.
+        const expectedType = currentFilterTemplate ? templateCodeToServiceType[currentFilterTemplate.code] : null;
+        if (expectedType && srv.serviceType && srv.serviceType !== expectedType) return false;
+
+        return true;
       })
     : filteredServices;
 
@@ -1778,7 +1802,12 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
               }}
               className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
             >
-              <option value="all">All Categories ({categories.length})</option>
+              {/* Count must match the options actually listed below (filteredCategoriesForForm,
+                  already scoped to this template) — this used the unscoped `categories.length`
+                  (e.g. 44, every category platform-wide) instead, so "All Categories" showed a
+                  bigger number than the template's own Categories tab (e.g. 29) even though the
+                  dropdown itself only ever listed the scoped 29. */}
+              <option value="all">All Categories ({filteredCategoriesForForm.length})</option>
               {filteredCategoriesForForm.map(cat => {
                 const catId = String(cat._id || cat.id);
                 const srvCount = services.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
@@ -2587,6 +2616,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                             Choose
                                           </label>
                                         </div>
+                                        <p className="text-[9px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
                                       </div>
                                     </div>
                                   </div>
@@ -2893,6 +2923,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                     Choose
                                   </label>
                                 </div>
+                                <p className="text-[9px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
                               </div>
                             </div>
                           </div>

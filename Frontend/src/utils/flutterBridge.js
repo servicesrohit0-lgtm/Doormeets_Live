@@ -52,9 +52,14 @@ class FlutterBridge {
   /* ================================
         CAMERA (NATIVE)
   ================================== */
-  async openCamera() {
+  // `options.facing` ('front' | 'back') is an optional hint for which lens the native camera
+  // screen should default to — e.g. a vendor's own arrival-verification selfie wants 'front',
+  // while a work-done/completion photo of the actual job wants the default (back). Omitted
+  // entirely (existing callers) preserves whatever the native "openCamera" handler already
+  // defaults to, so this doesn't change behavior anywhere it isn't explicitly requested.
+  async openCamera(options = {}) {
     try {
-      const result = await this.callHandler("openCamera");
+      const result = await this.callHandler("openCamera", options);
 
       if (result && result.success) {
         // Convert base64 to blob without using fetch to avoid any CSP connect-src issues

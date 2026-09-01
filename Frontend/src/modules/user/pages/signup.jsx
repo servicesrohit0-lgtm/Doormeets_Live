@@ -9,6 +9,8 @@ import LogoLoader from '../../../components/common/LogoLoader';
 import loginIllustration from '../../../assets/images/loginpage.png';
 import loginIllustrationDark from '../../../assets/images/pages/Home/loginpageDark.png';
 import { useTheme } from '../../../context/ThemeContext';
+import { useCart } from '../../../context/CartContext';
+import { apiCache } from '../../../utils/apiCache';
 
 import { z } from "zod";
 
@@ -23,6 +25,7 @@ const Signup = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { isDark } = useTheme();
+  const { fetchCart } = useCart();
   const [step, setStep] = useState('details'); // 'details' or 'otp'
   const [formData, setFormData] = useState({
     name: '',
@@ -223,6 +226,12 @@ const Signup = () => {
             </div>,
             { icon: <FiCheckCircle className="text-green-500" /> }
           );
+          // CartProvider only fetches the cart once, on the app's first mount — this is a
+          // client-side SPA navigation (no page reload), so without this the brand-new account
+          // would land on Home still showing whatever cart/cached data was already in memory:
+          // another account's, if one had been browsing on this same device/tab before.
+          apiCache.clear();
+          fetchCart();
           navigate('/user/home');
         } else {
           toast.error(response.message || 'Registration failed');
@@ -315,6 +324,10 @@ const Signup = () => {
           </div>,
           { icon: <FiCheckCircle className="text-green-500" /> }
         );
+        // Same as the verificationToken branch above — force a fresh cart pull and drop any
+        // cached data for this brand-new account instead of leaving whatever was in memory.
+        apiCache.clear();
+        fetchCart();
         navigate('/user/home');
       } else {
         setIsLoading(false);

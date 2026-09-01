@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import {
-  FiSettings, FiSliders, FiDollarSign, FiPlusCircle, FiActivity,
-  FiClock, FiSave, FiAlertCircle, FiTrendingUp, FiLayers, FiList,
-  FiUserCheck, FiCopy, FiRepeat, FiX, FiTrash2, FiPlus
-} from 'react-icons/fi';
+import { FiSettings, FiSliders, FiPlusCircle, FiActivity, FiClock, FiSave, FiAlertCircle, FiTrendingUp, FiLayers, FiList, FiUserCheck, FiCopy, FiRepeat, FiX, FiTrash2, FiPlus } from 'react-icons/fi';
 import api from '../../../../services/api';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const SURFACES = ['Concrete', 'POP', 'Gypsum', 'Brick', 'Cement Plaster', 'Wood', 'Metal'];
 const CATEGORIES = ['Economy', 'Premium', 'Luxury', 'Texture', 'Waterproof'];
@@ -359,7 +356,7 @@ const PaintingSettingsPage = () => {
           {[
             { id: 'general', label: 'General Settings', icon: FiSettings },
             { id: 'materials', label: 'Material Rules', icon: FiSliders },
-            { id: 'labour', label: 'Labour costing', icon: FiDollarSign },
+            { id: 'labour', label: 'Labour costing', icon: FaRupeeSign },
             { id: 'coats', label: 'Coat rules', icon: FiList },
             { id: 'booking', label: 'Booking Rules', icon: FiTrendingUp },
             { id: 'vendor', label: 'Vendor Validation', icon: FiUserCheck },

@@ -221,8 +221,10 @@ class BookingScheduler {
 
                 // Remove from all notified vendors
                 if (booking.notifiedVendors && booking.notifiedVendors.length > 0) {
+                  const { dismissVendorBookingAlert } = require('./firebaseAdmin');
                   booking.notifiedVendors.forEach(vId => {
                     this.io.to(`vendor_${vId}`).emit('removeVendorBooking', { id: booking._id });
+                    dismissVendorBookingAlert(vId, booking._id).catch(() => {});
                   });
                 }
               }
@@ -270,8 +272,10 @@ class BookingScheduler {
                   });
                   // Remove from all notified vendors
                   if (booking.notifiedVendors?.length > 0) {
+                    const { dismissVendorBookingAlert } = require('./firebaseAdmin');
                     booking.notifiedVendors.forEach(vId => {
                       this.io.to(`vendor_${vId}`).emit('removeVendorBooking', { id: booking._id });
+                      dismissVendorBookingAlert(vId, booking._id).catch(() => {});
                     });
                   }
                 }
@@ -296,8 +300,9 @@ class BookingScheduler {
   }
 
   _buildNewBookingPayload(populatedBooking, vendorMeta, requiredCredits) {
+    const { sanitizeCustomerNameForVendor } = require('../utils/customerPrivacy');
     const serviceName = populatedBooking.serviceId?.title || populatedBooking.serviceName;
-    const customerName = populatedBooking.userId?.name || 'Customer';
+    const customerName = sanitizeCustomerNameForVendor(populatedBooking.userId?.name);
     const expiresAt = populatedBooking.expiresAt
       ? new Date(populatedBooking.expiresAt).toISOString()
       : new Date(Date.now() + (WAVE_CONFIG[populatedBooking.currentWave]?.duration || 60000)).toISOString();
@@ -337,8 +342,9 @@ class BookingScheduler {
 
       if (!populatedBooking) return;
 
+      const { sanitizeCustomerNameForVendor } = require('../utils/customerPrivacy');
       const serviceName = populatedBooking.serviceId?.title || populatedBooking.serviceName;
-      const customerName = populatedBooking.userId?.name || 'Customer';
+      const customerName = sanitizeCustomerNameForVendor(populatedBooking.userId?.name);
       const requiredCredits = await this._getRequiredCredits(populatedBooking);
 
       await Promise.all(

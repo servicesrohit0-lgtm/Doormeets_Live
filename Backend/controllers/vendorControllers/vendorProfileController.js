@@ -160,7 +160,7 @@ const updateProfile = async (req, res) => {
     }
 
     const vendorId = req.user.id;
-    const { name, businessName, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4, isGstRegistered, gstCertificate } = req.body;
+    const { name, businessName, email, address, profilePhoto, serviceCategory, skills, aadharNumber, aadharDocument, aadharBackDocument, panNumber, panDocument, serviceRange, policeVerificationMethod, gstin, otherDocument1, otherDocument2, otherDocument3, otherDocument4, isGstRegistered, gstCertificate } = req.body;
 
     console.log('Update Vendor Profile Body:', JSON.stringify(req.body, null, 2));
 
@@ -210,9 +210,17 @@ const updateProfile = async (req, res) => {
       vendor.approvalStatus = 'pending';
     }
 
+    // Once admin has approved the vendor, their whole profile — name, business name, email,
+    // photo, service categories, GST info, and the KYC documents below — is locked from further
+    // vendor-side edits. From here on only an admin can correct any of it
+    // (adminVendorController.updateVendor); the vendor's own screen becomes view-only. Still
+    // editable while pending/rejected so the normal signup and reject-then-resubmit flows work.
+    const profileLockedForVendor = vendor.approvalStatus === 'approved';
+
     // Update fields
-    if (name) vendor.name = name.trim();
-    if (businessName !== undefined) vendor.businessName = businessName ? businessName.trim() : null;
+    if (name && !profileLockedForVendor) vendor.name = name.trim();
+    if (businessName !== undefined && !profileLockedForVendor) vendor.businessName = businessName ? businessName.trim() : null;
+    if (email !== undefined && !profileLockedForVendor) vendor.email = email ? String(email).trim() : null;
     if (address) {
       if (typeof address === 'string') {
         // If address is coming as string from simple form
@@ -256,7 +264,7 @@ const updateProfile = async (req, res) => {
     }
 
     // Update profile photo - upload to Cloudinary if it's a base64 string
-    if (profilePhoto !== undefined) {
+    if (profilePhoto !== undefined && !profileLockedForVendor) {
       if (profilePhoto && profilePhoto.startsWith('data:')) {
         const uploadRes = await cloudinaryService.uploadFile(profilePhoto, { folder: 'vendors/profiles' });
         if (uploadRes.success) {
@@ -268,7 +276,7 @@ const updateProfile = async (req, res) => {
     }
 
     // Handle multiple service categories
-    if (serviceCategory !== undefined) {
+    if (serviceCategory !== undefined && !profileLockedForVendor) {
       if (Array.isArray(serviceCategory)) {
         vendor.service = serviceCategory;
         vendor.categories = serviceCategory; // Sync categories field too
@@ -292,7 +300,7 @@ const updateProfile = async (req, res) => {
 
     // GSTIN is optional — partners below the registration threshold have none, and an empty
     // string must clear it rather than store "" so the invoice omits the line entirely.
-    if (gstin !== undefined) {
+    if (gstin !== undefined && !profileLockedForVendor) {
       vendor.gstin = gstin ? String(gstin).trim().toUpperCase() : null;
     }
 
@@ -300,14 +308,15 @@ const updateProfile = async (req, res) => {
     // (commissionService.getVendorTaxPercents) and, when checked, requires+stores the
     // certificate. Unchecking never happens from this screen once submitted, but is handled
     // defensively anyway (clears vendorType back to 'unregistered').
-    if (isGstRegistered !== undefined) {
+    if (isGstRegistered !== undefined && !profileLockedForVendor) {
       const registered = isGstRegistered === true || isGstRegistered === 'true';
       vendor.vendorType = registered ? 'registered' : 'unregistered';
       if (!registered) {
         vendor.gstCertificate = null;
       }
     }
-    if (gstCertificate) {
+
+    if (gstCertificate && !profileLockedForVendor) {
       let certUrl = gstCertificate;
       if (certUrl.startsWith('data:')) {
         const uploadRes = await cloudinaryService.uploadFile(certUrl, { folder: 'vendors/documents' });
@@ -316,7 +325,7 @@ const updateProfile = async (req, res) => {
       vendor.gstCertificate = certUrl;
     }
     // If aadharDocument/aadharBackDocument exists and is not empty, update it
-    if (aadharDocument || aadharBackDocument || aadharNumber || req.body.aadharName) {
+    if ((aadharDocument || aadharBackDocument || aadharNumber || req.body.aadharName) && !profileLockedForVendor) {
       let aadharUrl = aadharDocument || vendor.aadhar?.document;
       if (aadharUrl && aadharUrl.startsWith('data:')) {
         const uploadRes = await cloudinaryService.uploadFile(aadharUrl, { folder: 'vendors/documents' });
@@ -349,7 +358,7 @@ const updateProfile = async (req, res) => {
     }
 
     // If panDocument exists and is not empty, update it
-    if (panDocument || panNumber) {
+    if ((panDocument || panNumber) && !profileLockedForVendor) {
       let panUrl = panDocument || vendor.pan?.document;
       if (panUrl && panUrl.startsWith('data:')) {
         const uploadRes = await cloudinaryService.uploadFile(panUrl, { folder: 'vendors/documents' });
@@ -372,7 +381,7 @@ const updateProfile = async (req, res) => {
     // from EditProfile, so each slot is only touched when actually provided.
     const otherDocsInput = { doc1: otherDocument1, doc2: otherDocument2, doc3: otherDocument3, doc4: otherDocument4 };
     for (const [slot, value] of Object.entries(otherDocsInput)) {
-      if (!value) continue;
+      if (!value || profileLockedForVendor) continue;
       let docUrl = value;
       if (docUrl.startsWith('data:')) {
         const uploadRes = await cloudinaryService.uploadFile(docUrl, { folder: 'vendors/documents' });

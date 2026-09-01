@@ -188,8 +188,15 @@ exports.initiateOnlineCollection = async (req, res) => {
       const totalVisits = visitLifecycleForOnline.resolveTotalVisits(booking);
       netAmountToCollect = visitLifecycleForOnline.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisitForOnline.visitNumber);
     } else {
-      // Optional: Update final total and extra items if provided during initiation
-      if (totalAmount !== undefined && !isNaN(parseFloat(totalAmount))) {
+      // A booking that WAS multi-visit reaches this branch on its LAST visit — booking.finalAmount
+      // is already the correct WHOLE-package price (set once at booking creation), and must stay
+      // that way. The vendor app's "Collect Payment" card shows THIS visit's own slice as the
+      // amount due and used to send that same slice back as `totalAmount`, which silently shrank
+      // finalAmount from the real package price down to one visit's share — so earlier visits'
+      // already-collected money then got billed again on top of it. Only a genuinely single-visit
+      // booking may have its total adjusted here.
+      const wasMultiVisit = visitLifecycleForOnline.isMultiVisitBooking(booking);
+      if (!wasMultiVisit && totalAmount !== undefined && !isNaN(parseFloat(totalAmount))) {
         booking.finalAmount = parseFloat(totalAmount);
         booking.userPayableAmount = parseFloat(totalAmount);
       }
@@ -204,11 +211,14 @@ exports.initiateOnlineCollection = async (req, res) => {
       // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
       // due. The only case where an amount has genuinely already changed hands before this screen
       // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
-      // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
-      // full finalAmount.
-      const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
+      // 'partially_paid' when that happens — see verifyPaymentWebhook), OR a multi-visit booking
+      // whose earlier visits were already collected (booking.multiVisitCollectedAmount, written by
+      // settleIntermediateVisitPayment) — everything else owes the full finalAmount.
+      const codAdvancePaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
         ? (booking.codAdvanceAmount || 0)
         : 0;
+      const priorVisitsPaid = Number(booking.multiVisitCollectedAmount) || 0;
+      const amountAlreadyPaid = codAdvancePaid + priorVisitsPaid;
       netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
     }
 
@@ -352,7 +362,11 @@ exports.initiateCashCollection = async (req, res) => {
 
     // Optional: Update final total and extra items if provided during initiation
     const { totalAmount, extraItems } = req.body;
-    if (totalAmount !== undefined) {
+    // A booking that WAS multi-visit reaches here on its LAST visit — see the identical guard and
+    // reasoning in initiateOnlineCollection above. booking.finalAmount must stay the whole-package
+    // price; only a genuinely single-visit booking may have it overwritten here.
+    const wasMultiVisitForCash = visitLifecycle.isMultiVisitBooking(booking);
+    if (!wasMultiVisitForCash && totalAmount !== undefined) {
       booking.finalAmount = Number(totalAmount);
       // Assuming no partial payment has been made yet (as status is pending/work_done)
       booking.userPayableAmount = Number(totalAmount);
@@ -364,11 +378,14 @@ exports.initiateCashCollection = async (req, res) => {
     // "Remaining: ₹99" (finalAmount minus the untouched base+tax) instead of the real ₹248 total
     // due. The only case where an amount has genuinely already changed hands before this screen
     // is a pay_at_home booking whose COD advance was confirmed paid (paymentStatus flips to
-    // 'partially_paid' when that happens — see verifyPaymentWebhook) — everything else owes the
-    // full finalAmount.
-    const amountAlreadyPaid = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
+    // 'partially_paid' when that happens — see verifyPaymentWebhook), OR a multi-visit booking
+    // whose earlier visits were already collected (booking.multiVisitCollectedAmount) — everything
+    // else owes the full finalAmount.
+    const codAdvancePaidForCash = (booking.paymentMethod === 'pay_at_home' && booking.paymentStatus === 'partially_paid')
       ? (booking.codAdvanceAmount || 0)
       : 0;
+    const priorVisitsPaidForCash = Number(booking.multiVisitCollectedAmount) || 0;
+    const amountAlreadyPaid = codAdvancePaidForCash + priorVisitsPaidForCash;
     const netAmountToCollect = Math.max(0, booking.finalAmount - amountAlreadyPaid);
 
     // Store extra items for proper commission calculation
@@ -597,9 +614,15 @@ exports.confirmCashCollection = async (req, res) => {
       await bill.save();
     }
 
-    // Update Booking
-    booking.finalAmount = collectionAmount;
-    booking.userPayableAmount = collectionAmount;
+    // Update Booking — grandTotal (bill.grandTotal when a bill exists, set above) is the correct
+    // whole-booking total; collectionAmount is whatever the request sent, which for the final
+    // visit of a multi-visit booking is only that visit's own slice. This used to overwrite the
+    // correct grandTotal already synced onto booking.finalAmount a few lines above with that
+    // partial slice, so the booking's own record — and the "Payment received" push notification
+    // below, which reads finalAmount straight off the booking — showed only the last visit's
+    // amount instead of the real total the customer paid across every visit.
+    booking.finalAmount = grandTotal;
+    booking.userPayableAmount = grandTotal;
     booking.cashCollected = true;
     booking.cashCollectedAt = new Date();
     booking.cashCollectedBy = userRole === 'vendor' ? 'vendor' : 'worker';
@@ -620,6 +643,11 @@ exports.confirmCashCollection = async (req, res) => {
     // Clear OTPs on completion
     booking.paymentOtp = undefined;
     booking.customerConfirmationOTP = undefined;
+
+    // Multi-visit: intermediate visits are diverted to confirmIntermediateVisitCollection above,
+    // so reaching here means this was the FINAL visit — close its own BookingVisit record out too
+    // (see finalizeLastVisitIfMultiVisit's doc comment for why this was missing before).
+    await visitLifecycleForConfirm.finalizeLastVisitIfMultiVisit(booking, vendorEarning, 'cash');
 
     await booking.save();
 

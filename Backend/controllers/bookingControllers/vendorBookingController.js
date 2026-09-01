@@ -404,10 +404,19 @@ const acceptBooking = async (req, res) => {
     }
 
     // ── Original Direct Acceptance Flow (For non-bidding or already assigned) ──
+    // Excludes this booking's own group siblings (same bookingGroupId) — a multi-category
+    // checkout (e.g. Electrician + Carpenter booked together) creates one independent booking
+    // per category, and a vendor covering more than one of those categories must be able to
+    // accept each sibling on its own. Without this exclusion, accepting the first sibling as a
+    // self-job made the vendor's own "active self-job, no free worker" guard immediately block
+    // them from accepting the second — the self-job restriction is meant to stop a solo vendor
+    // double-booking themselves across unrelated jobs, not to block them from the very same
+    // customer's order they're already committed to.
     const activeSelfJob = await Booking.findOne({
       vendorId: vendorId,
       isSelfJob: true,
-      status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+      status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
 
     if (activeSelfJob) {
@@ -464,6 +473,7 @@ const acceptBooking = async (req, res) => {
     if (booking.vendorId && booking.vendorId.toString() !== vendorId.toString()) {
       return res.status(409).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Sorry, this job has already been accepted by another vendor.'
       });
     }
@@ -473,6 +483,7 @@ const acceptBooking = async (req, res) => {
     if (!allowedStatuses.includes(booking.status)) {
       return res.status(400).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Booking is no longer available.'
       });
     }
@@ -551,6 +562,7 @@ const acceptBooking = async (req, res) => {
     if (!claimResult) {
       return res.status(409).json({
         success: false,
+        code: 'BOOKING_ALREADY_TAKEN',
         message: 'Sorry, this job has already been accepted by another vendor.'
       });
     }
@@ -897,6 +909,7 @@ const acceptBooking = async (req, res) => {
     const io = req.app.get('io');
     if (io && booking.notifiedVendors && booking.notifiedVendors.length > 0) {
       console.log(`[AcceptBooking] Notifying ${booking.notifiedVendors.length} other vendors that job ${booking._id} was taken`);
+      const { dismissVendorBookingAlert } = require('../../services/firebaseAdmin');
       booking.notifiedVendors.forEach(otherVendorId => {
         // Skip the current vendor
         if (otherVendorId.toString() !== vendorId.toString()) {
@@ -906,6 +919,9 @@ const acceptBooking = async (req, res) => {
             bookingId: booking._id.toString(), // Ensure string for frontend comparison
             message: 'This job has been accepted by someone else.'
           });
+          // Socket-only reaches a vendor whose app is actually open right now — this also closes
+          // the OS push notification already sitting in a backgrounded/closed vendor's tray.
+          dismissVendorBookingAlert(otherVendorId, booking._id).catch(() => {});
         }
       });
     } else {
@@ -1390,10 +1406,13 @@ const assignWorker = async (req, res) => {
     // Handle "Assign to Self"
     if (workerId === 'SELF') {
       if (!booking.isSelfJob) {
+        // Same group-sibling exclusion as acceptBooking — a booking from the same multi-category
+        // order (bookingGroupId) shouldn't count against the vendor's "one active self-job" limit.
         const activeSelfJob = await Booking.findOne({
           vendorId: vendorId,
           isSelfJob: true,
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] }
+          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] },
+          ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
         });
 
         if (activeSelfJob) {
@@ -1836,16 +1855,13 @@ const startSelfJob = async (req, res) => {
       syncVisitOnJourneyStart
     } = require('../../services/visitLifecycleService');
 
-    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
-    const skipCustomerOtp = isAdminNoOtpBooking(booking);
-
-    // Generate Visit OTP (not shared with customer for admin-created bookings)
-    const otp = Math.floor(1000 + Math.random() * 9000).toString();
-
-    // Update booking
+    // No OTP here — Start Journey just means the vendor is on the way, nothing to verify yet.
+    // This used to generate and send an OTP at this step too, so the customer got the SAME code
+    // twice (once now, unusable until the vendor actually arrives, and again at Reached) — easy
+    // to mix up which one is current. The real verification OTP is generated once, at
+    // vendorReachedLocation below, the moment it's actually needed.
     booking.status = BOOKING_STATUS.JOURNEY_STARTED;
     booking.journeyStartedAt = new Date();
-    booking.visitOtp = otp;
     if (!isWorkerRole) {
       booking.assignedAt = new Date(); // Implicitly assigned to self now
     }
@@ -1853,7 +1869,7 @@ const startSelfJob = async (req, res) => {
     await booking.save();
 
     if (isMultiVisitBooking(booking)) {
-      await syncVisitOnJourneyStart(booking, otp);
+      await syncVisitOnJourneyStart(booking, null);
     }
 
     if (booking.isConsultation) {
@@ -1882,22 +1898,19 @@ const startSelfJob = async (req, res) => {
       });
     }
 
-    // Notify user
+    // Notify user — no OTP at this step (see comment above).
     const { createNotification } = require('../notificationControllers/notificationController');
     createNotification({
       userId: booking.userId,
       type: 'worker_started',
       title: 'Vendor Started Journey',
-      message: skipCustomerOtp
-        ? 'Vendor is on the way!'
-        : `Vendor is on the way! OTP for verification: ${otp}.`,
+      message: 'Vendor is on the way!',
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
       pushData: {
         type: 'journey_started',
         bookingId: booking._id.toString(),
-        ...(skipCustomerOtp ? {} : { visitOtp: otp }),
         link: `/user/booking/${booking._id}`
       }
     });
@@ -1910,13 +1923,12 @@ const startSelfJob = async (req, res) => {
     if (io) {
       io.to(`user_${booking.userId}`).emit('booking_updated', {
         bookingId: booking._id,
-        status: BOOKING_STATUS.JOURNEY_STARTED,
-        ...(skipCustomerOtp ? {} : { visitOtp: otp })
+        status: BOOKING_STATUS.JOURNEY_STARTED
       });
       // Socket notification removed - createNotification already handles this
     }
 
-    res.status(200).json({ success: true, message: 'Journey started, OTP sent', data: booking });
+    res.status(200).json({ success: true, message: 'Journey started', data: booking });
   } catch (error) {
     console.error('Start self job error:', error);
     res.status(500).json({ success: false, message: 'Failed to start job' });
@@ -1961,7 +1973,11 @@ const vendorReachedLocation = async (req, res) => {
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
 
-    // Ensure visitOtp is generated if skipCustomerOtp is false and otp is somehow missing
+    // The verification OTP is generated here, the first time it's actually needed — Start
+    // Journey (above) no longer generates or sends one, so this is the only OTP the customer
+    // ever receives for this visit. `booking.visitOtp` is only ever non-empty here already if
+    // this endpoint gets called twice for the same visit (e.g. a retry) — reuse it rather than
+    // rotating the code the customer may have already been told.
     let otp = booking.visitOtp;
     if (!skipCustomerOtp && !otp) {
       otp = Math.floor(1000 + Math.random() * 9000).toString();
@@ -2321,11 +2337,16 @@ const completeSelfJob = async (req, res) => {
             const bookedTitle = bookedItem.card?.title;
             const qty = Number(bookedItem.quantity) || 1;
             if (bookedTitle) {
-              const matchingPackage = serviceDoc.packages.find(pkg => 
-                pkg.title === bookedTitle || 
-                bookedTitle.includes(pkg.title) || 
-                pkg.title.includes(bookedTitle)
-              );
+              // Exact match first, across every package, before ever falling back to loose
+              // substring containment — a single OR'd predicate let a shorter plan title that
+              // happens to be a substring of a longer one (e.g. "Basic" inside "Basic Plus") win
+              // whenever it came first in the array, regardless of which plan was actually booked.
+              const matchingPackage = serviceDoc.packages.find(pkg => pkg.title === bookedTitle)
+                || serviceDoc.packages.find(pkg => bookedTitle.endsWith(` - ${pkg.title}`))
+                || serviceDoc.packages.find(pkg =>
+                  bookedTitle.includes(pkg.title) ||
+                  pkg.title.includes(bookedTitle)
+                );
               if (matchingPackage && matchingPackage.vendorPayout > 0) {
                 packageVendorPayout += matchingPackage.vendorPayout * qty;
               }
@@ -2717,6 +2738,23 @@ const completeSelfJob = async (req, res) => {
     if (skipCustomerOtp || alreadyPaidOnline) {
       const { processBookingCompletion } = require('../../services/commissionService');
       processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+
+      // This branch marks the booking COMPLETED right here — unlike the cash-payment branch
+      // above, there is no later collectSelfCash call to release the vendor's ON_JOB/BUSY state
+      // (see that function's own `Vendor.updateWorkStatus` call). Without this, a vendor whose
+      // job finished through this exact path (paid online, or an admin no-OTP booking) stayed
+      // permanently marked `availability: 'ON_JOB'` / `availabilityStatus: 'BUSY'` even with zero
+      // actually-active bookings — silently excluded from every future zone/category broadcast
+      // (`_buildVendorQuery` in locationService.js hard-requires `availability: 'AVAILABLE'`)
+      // until something else happened to touch their record. For a self-job vendor this is their
+      // own account; for a worker-completed job it's the worker's vendor account that was ever
+      // marked busy in the first place.
+      try {
+        const Vendor = require('../../models/Vendor');
+        await Vendor.updateWorkStatus(isWorkerRole ? booking.vendorId : vendorId);
+      } catch (workStatusErr) {
+        console.error('[completeSelfJob] Failed to refresh vendor work status after online-paid completion:', workStatusErr);
+      }
     }
 
     // ── Notify user ──

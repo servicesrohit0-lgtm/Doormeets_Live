@@ -2012,7 +2012,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             </div>
           </div>
           <div>
-            <label className="block text-sm font-bold text-gray-700 mb-1.5">Background Image</label>
+            <div className="flex flex-wrap items-center justify-between mb-1.5 gap-1">
+              <label className="block text-sm font-bold text-gray-700">Background Image</label>
+              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
+                Recommended Size: 1000 × 400 px
+              </span>
+            </div>
             <div className="space-y-3">
               <input
                 type="file"
@@ -2497,7 +2502,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-base font-bold text-gray-900 mb-2">Image</label>
+            <div className="flex flex-wrap items-center justify-between mb-2 gap-1">
+              <label className="block text-base font-bold text-gray-900">Image</label>
+              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
+                Recommended Size: 800 × 450 px (16:9)
+              </span>
+            </div>
             <div className="space-y-3">
               <input
                 type="file"
@@ -2655,7 +2665,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             />
           </div>
           <div>
-            <label className="block text-base font-bold text-gray-900 mb-2">GIF/Video</label>
+            <div className="flex flex-wrap items-center justify-between mb-2 gap-1">
+              <label className="block text-base font-bold text-gray-900">GIF/Video</label>
+              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
+                Recommended Size: 400 × 600 px (2:3)
+              </span>
+            </div>
             <div className="space-y-3">
               <input
                 type="file"
@@ -2771,7 +2786,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             />
           </div>
           <div>
-            <label className="block text-base font-bold text-gray-900 mb-2">Image</label>
+            <div className="flex flex-wrap items-center justify-between mb-2 gap-1">
+              <label className="block text-base font-bold text-gray-900">Image</label>
+              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
+                Recommended Size: 500 × 500 px (1:1)
+              </span>
+            </div>
             <div className="space-y-3">
               <input
                 type="file"
@@ -3229,7 +3249,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           </div>
 
           <div>
-            <label className="block text-base font-bold text-gray-900 mb-2">Image</label>
+            <div className="flex flex-wrap items-center justify-between mb-2 gap-1">
+              <label className="block text-base font-bold text-gray-900">Image</label>
+              <span className="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
+                Recommended Size: 600 × 450 px (4:3)
+              </span>
+            </div>
             <div className="space-y-3">
               <input
                 type="file"

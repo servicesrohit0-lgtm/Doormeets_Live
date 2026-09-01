@@ -244,7 +244,7 @@ const VendorSearchModal = ({
           <div className="flex flex-col">
             <div className="h-44 bg-gradient-to-br from-[#7C3AED] to-[#5B21B6] flex flex-col items-center justify-center p-6 text-white relative">
               <div className="w-16 h-16 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center mb-4 border border-white/30 shadow-xl">
-                <span className="text-3xl font-normal text-white">$</span>
+                <span className="text-3xl font-normal text-white">₹</span>
               </div>
               <h3 className="text-2xl font-normal italic tracking-tight">New Quote Received!</h3>
               <p className="text-[10px] font-normal uppercase tracking-widest text-white/77 mt-1">Vendor is ready to work</p>

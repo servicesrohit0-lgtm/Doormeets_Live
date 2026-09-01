@@ -684,6 +684,10 @@ const Checkout = () => {
         scheduledTime: bookingType === 'instant' ? "ASAP" : (getTimeSlots().find(slot => slot.value === finalTime)?.display || finalTime),
         timeSlot: finalTimeSlot,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
         amount: amountToPay,
 
         // Pass Full Breakdown to Backend
@@ -1144,6 +1148,10 @@ const Checkout = () => {
         brandName: firstItem.sectionTitle || firstItem.brand || '',
         brandIcon: firstItem.sectionIcon || null,
         isConsultation: firstItem.isConsultation || false,
+        // IMAGE_CONSULTANT only — staged on the cart item by PremiumServiceDetailPage's product
+        // selector/uploader (see Booking.js's selectedConsultantProducts/customerUploadedImages).
+        selectedConsultantProducts: firstItem.selectedConsultantProducts || [],
+        customerUploadedImages: firstItem.customerUploadedImages || [],
 
         bookedItems: bookedItemsData,
         dynamicFields: dynamicFieldsPayload
@@ -1889,13 +1897,12 @@ const Checkout = () => {
   const finalVisitedFee = 0;
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
-  // Instant markup is charged per booking, and bookingGroupController.js creates one Booking per
-  // category — a 2-category instant order is really charged instantBookingMarkup × 2 server-side.
-  // This was previously shown as a flat single markup regardless of category count, undercounting
-  // the preview for multi-category carts; multiplying by categorySummaries.length here makes the
-  // displayed Total Payable match what was already being charged (no new charge introduced).
-  const instantFeePerCategory = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
-  const instantSurcharge = instantFeePerCategory * Math.max(1, categorySummaries.length);
+  // Instant markup is a single flat convenience fee for the WHOLE checkout, never per category —
+  // unlike Minimum Cart Charge, which genuinely is per category. bookingGroupController.js still
+  // creates one Booking per category for a multi-category cart, but only charges this fee on the
+  // first one (skipInstantMarkup on every booking after it) specifically so this stays a single
+  // charge — this display must match that, not multiply it by category count.
+  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
   const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
   const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
   // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
@@ -3350,7 +3357,11 @@ const Checkout = () => {
             ? appliedPromo.code
             : ''
         }
-        instantFee={instantFeePerCategory}
+        // Instant fee is one flat charge for the whole checkout (see instantSurcharge above),
+        // charged server-side only on the FIRST category's booking — attribute it to that same
+        // first category here too, rather than showing it on every category's own breakdown
+        // (which would make it look like it was charged once per category all over again).
+        instantFee={categorySummaries[0]?.categoryTitle === activeCategoryBreakdown?.categoryTitle ? instantSurcharge : 0}
         minCartCharge={
           minCartByCategory.find((c) => c.categoryTitle === activeCategoryBreakdown?.categoryTitle)?.totalCharge || 0
         }

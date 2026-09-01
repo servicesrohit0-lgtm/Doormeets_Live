@@ -1,0 +1,341 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'react-hot-toast';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSearch } from 'react-icons/fi';
+import api from '../../../../../services/api';
+import { uploadToCloudinaryFull } from '../../../../../utils/cloudinaryUpload';
+
+const emptyForm = { name: '', description: '', price: '', images: [] };
+
+// Admin catalog manager for an IMAGE_CONSULTANT category's products (e.g. sofa models a customer
+// browses before booking a consultant visit). Modeled on PaintProductsPage.jsx's image-gallery
+// grid, stripped of the paint-domain fields — this catalog is generic name+price+images[].
+// Own category picker (scoped to this template) since a template can hold several categories,
+// same pattern CategoriesPage.jsx uses to scope by filterTemplateId.
+const ConsultantProductsPage = ({ filterTemplateId }) => {
+  const [categories, setCategories] = useState([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [formValues, setFormValues] = useState(emptyForm);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const res = await api.get('/admin/categories');
+        const all = res.data.categories || res.data.data || [];
+        const scoped = filterTemplateId
+          ? all.filter(c => String(c.templateId || c.template || '') === String(filterTemplateId))
+          : all;
+        setCategories(scoped);
+        setSelectedCategoryId(prev => prev || scoped[0]?._id || '');
+      } catch (error) {
+        console.error('Error fetching categories:', error);
+      }
+    };
+    fetchCategories();
+  }, [filterTemplateId]);
+
+  const fetchProducts = useCallback(async () => {
+    if (!selectedCategoryId) { setProducts([]); setLoading(false); return; }
+    try {
+      setLoading(true);
+      const res = await api.get('/admin/consultant-products', {
+        params: { categoryId: selectedCategoryId, search: search.trim() || undefined, limit: 100 }
+      });
+      if (res.data.success) setProducts(res.data.data || []);
+    } catch (error) {
+      console.error('Error fetching consultant products:', error);
+      toast.error('Failed to load products');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCategoryId, search]);
+
+  useEffect(() => { fetchProducts(); }, [fetchProducts]);
+
+  const openCreateModal = () => {
+    setEditingProduct(null);
+    setFormValues(emptyForm);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (product) => {
+    setEditingProduct(product);
+    setFormValues({
+      name: product.name || '',
+      description: product.description || '',
+      price: product.price ?? '',
+      images: product.images || []
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setUploadingImage(true);
+      const result = await uploadToCloudinaryFull(file, 'consultant_products');
+      setFormValues(prev => ({
+        ...prev,
+        images: [...prev.images, { url: result.secure_url, publicId: result.public_id }]
+      }));
+    } catch (error) {
+      console.error('Image upload error:', error);
+      toast.error('Image upload failed');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteImage = (index) => {
+    setFormValues(prev => ({ ...prev, images: prev.images.filter((_, i) => i !== index) }));
+  };
+
+  const handleSave = async () => {
+    if (!formValues.name.trim()) return toast.error('Product name is required');
+    if (formValues.price !== '' && parseFloat(formValues.price) < 0) return toast.error('Price cannot be negative');
+
+    try {
+      setSaving(true);
+      const payload = {
+        categoryId: selectedCategoryId,
+        name: formValues.name.trim(),
+        description: formValues.description.trim(),
+        price: formValues.price === '' ? 0 : parseFloat(formValues.price),
+        images: formValues.images
+      };
+      const res = editingProduct
+        ? await api.put(`/admin/consultant-products/${editingProduct._id}`, payload)
+        : await api.post('/admin/consultant-products', payload);
+
+      if (res.data.success) {
+        toast.success(editingProduct ? 'Product updated' : 'Product created');
+        setIsModalOpen(false);
+        fetchProducts();
+      } else {
+        toast.error(res.data.message || 'Save failed');
+      }
+    } catch (error) {
+      console.error('Save consultant product error:', error);
+      toast.error(error.response?.data?.message || 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (product) => {
+    if (!window.confirm(`Delete "${product.name}"? This cannot be undone.`)) return;
+    try {
+      const res = await api.delete(`/admin/consultant-products/${product._id}`);
+      if (res.data.success) {
+        toast.success('Product deleted');
+        fetchProducts();
+      }
+    } catch (error) {
+      console.error('Delete consultant product error:', error);
+      toast.error('Failed to delete product');
+    }
+  };
+
+  if (categories.length === 0) {
+    return (
+      <div className="p-8 text-center bg-white rounded-2xl border border-gray-100 shadow-sm text-sm text-gray-500">
+        No categories found for this template yet. Create a category first, then come back here to manage its product catalog.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row gap-3 flex-1">
+          <select
+            value={selectedCategoryId}
+            onChange={(e) => setSelectedCategoryId(e.target.value)}
+            className="px-3 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {categories.map(c => (
+              <option key={c._id} value={c._id}>{c.title}</option>
+            ))}
+          </select>
+          <div className="relative flex-1 max-w-sm">
+            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search products..."
+              className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        </div>
+        <button
+          onClick={openCreateModal}
+          className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold flex items-center gap-2 justify-center"
+        >
+          <FiPlus /> Add Product
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-16">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+        </div>
+      ) : products.length === 0 ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-gray-100 shadow-sm text-sm text-gray-500">
+          No products yet. Add the first one for this category.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {products.map((product) => (
+            <div key={product._id} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden group">
+              <div className="aspect-square bg-gray-50 flex items-center justify-center overflow-hidden">
+                {product.images?.[0]?.url ? (
+                  <img src={product.images[0].url} alt={product.name} className="w-full h-full object-cover" />
+                ) : (
+                  <FiImage className="w-8 h-8 text-gray-300" />
+                )}
+              </div>
+              <div className="p-3">
+                <p className="text-sm font-bold text-gray-800 truncate">{product.name}</p>
+                <p className="text-xs text-gray-500 mt-0.5">₹{product.price?.toLocaleString() || 0}</p>
+                <div className="flex items-center gap-2 mt-2">
+                  <button
+                    onClick={() => openEditModal(product)}
+                    className="flex-1 px-2 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <FiEdit2 className="w-3 h-3" /> Edit
+                  </button>
+                  <button
+                    onClick={() => handleDelete(product)}
+                    className="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs"
+                  >
+                    <FiTrash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <AnimatePresence>
+        {isModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+            onClick={() => setIsModalOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between p-4 border-b border-gray-100 sticky top-0 bg-white">
+                <h3 className="text-base font-bold text-gray-900">
+                  {editingProduct ? 'Edit Product' : 'Add Product'}
+                </h3>
+                <button onClick={() => setIsModalOpen(false)} className="p-1.5 hover:bg-gray-100 rounded-lg">
+                  <FiX />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-gray-600">Product Name</label>
+                  <input
+                    type="text"
+                    value={formValues.name}
+                    onChange={(e) => setFormValues(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="e.g. 3-Seater Recliner Sofa"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-600">Description</label>
+                  <textarea
+                    value={formValues.description}
+                    onChange={(e) => setFormValues(prev => ({ ...prev, description: e.target.value }))}
+                    rows={3}
+                    className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-600">Indicative Price (₹)</label>
+                  <input
+                    type="number"
+                    value={formValues.price}
+                    onChange={(e) => setFormValues(prev => ({ ...prev, price: e.target.value }))}
+                    className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    placeholder="0"
+                    min="0"
+                  />
+                  <p className="text-[10px] text-gray-400 mt-1">Shown to the customer for reference only — not charged directly.</p>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-600">Images</label>
+                  <div className="grid grid-cols-4 gap-2 mt-1">
+                    {formValues.images.map((img, idx) => (
+                      <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-gray-200 group">
+                        <img src={img.url} alt="" className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteImage(idx)}
+                          className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
+                        >
+                          <FiTrash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                    <label className="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50">
+                      {uploadingImage ? (
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-600"></div>
+                      ) : (
+                        <FiPlus className="w-5 h-5 text-gray-400" />
+                      )}
+                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={uploadingImage} />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 border-t border-gray-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold disabled:opacity-50"
+                >
+                  {saving ? 'Saving...' : 'Save Product'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default ConsultantProductsPage;

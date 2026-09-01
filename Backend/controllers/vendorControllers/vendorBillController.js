@@ -419,7 +419,15 @@ const createOrUpdateBill = async (req, res) => {
 
     // Clean admin-facing totals: what was originally booked vs what got added on site.
     const totalServiceCharge = originalServiceBaseForBill;
-    const totalAddonCharge = parseFloat((vendorServiceBase + totalPartsBase).toFixed(2));
+    // GST-INCLUSIVE — this is the customer-facing "extra services added" figure: it feeds
+    // booking.extraChargesTotal (which the user's booking-details screen shows and adds straight
+    // into what the customer owes) and the "Extra services worth ₹X" push notification below. It
+    // used to be base-only (vendorServiceBase + totalPartsBase, excluding vendorServiceGST/
+    // partsGST), so the amount shown was always short by the GST portion — e.g. an addon whose
+    // real price is ₹118 (₹100 + 18% GST) showed as "₹100 added", then the very same
+    // notification's "Please pay ₹Y" (pendingAddonAmount, always GST-inclusive) said ₹118 —
+    // two different amounts for the one addon, on every single addon notification.
+    const totalAddonCharge = parseFloat((vendorServiceBase + vendorServiceGST + totalPartsBase + partsGST).toFixed(2));
 
     // ═══════════════════════════════════════
     // 6. ALL SERVICES (original + vendor-added)
@@ -505,27 +513,31 @@ const createOrUpdateBill = async (req, res) => {
     booking.userPayableAmount = grandTotal;
     booking.vendorBillId = bill._id;
 
-    // Keep extraCharges in sync so user/admin UIs show added services & pending amounts correctly.
-    if (totalAddonCharge > 0) {
-      booking.extraCharges = [
-        ...processedServices.map((s) => ({
-          name: s.name,
-          price: s.price,
-          quantity: s.quantity || 1,
-          total: s.total,
-          type: 'service'
-        })),
-        ...processedParts.map((p) => ({
-          name: p.name,
-          price: p.price,
-          quantity: p.quantity || 1,
-          total: p.total,
-          type: 'part'
-        }))
-      ];
-      booking.extraChargesTotal = parseFloat(totalAddonCharge.toFixed(2));
-      booking.markModified('extraCharges');
-    }
+    // Keep extraCharges in sync so user/admin/vendor UIs show added services & pending amounts
+    // correctly. This used to be gated behind `totalAddonCharge > 0`, which correctly rebuilt the
+    // array on every add/edit but never ran at all once a vendor removed their last remaining
+    // add-on (totalAddonCharge back to 0) — booking.extraCharges was simply left at its last
+    // non-empty value forever, so a fully-removed add-on kept showing in every UI that reads it.
+    // Always reassign it to whatever processedServices/processedParts actually is right now
+    // (empty when there are none) so removal is reflected the same way addition already was.
+    booking.extraCharges = [
+      ...processedServices.map((s) => ({
+        name: s.name,
+        price: s.price,
+        quantity: s.quantity || 1,
+        total: s.total,
+        type: 'service'
+      })),
+      ...processedParts.map((p) => ({
+        name: p.name,
+        price: p.price,
+        quantity: p.quantity || 1,
+        total: p.total,
+        type: 'part'
+      }))
+    ];
+    booking.extraChargesTotal = parseFloat((totalAddonCharge || 0).toFixed(2));
+    booking.markModified('extraCharges');
 
     // Never bump totalAmount here — it is the settled baseline. When finalAmount > totalAmount
     // after a prior online payment, the payment controller treats the difference as addon due.

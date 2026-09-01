@@ -112,6 +112,15 @@ const BookingAlert = () => {
     } catch (error) {
       console.error('Error accepting:', error);
       toast.error(error.response?.data?.message || 'Failed to process request.');
+      // Server confirms someone else already got it — this page's Accept/Assign buttons can
+      // never succeed for it now, so leave rather than sit on a dead-end screen.
+      if (error.response?.data?.code === 'BOOKING_ALREADY_TAKEN' || error.response?.status === 409) {
+        const pendingJobs = JSON.parse(localStorage.getItem('vendorPendingJobs') || '[]');
+        const updatedPending = pendingJobs.filter(job => String(job.id || job._id) !== String(id));
+        localStorage.setItem('vendorPendingJobs', JSON.stringify(updatedPending));
+        window.dispatchEvent(new Event('vendorJobsUpdated'));
+        navigate('/vendor/dashboard', { replace: true });
+      }
     }
   };
 

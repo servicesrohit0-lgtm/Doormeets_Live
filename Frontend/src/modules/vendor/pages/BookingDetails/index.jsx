@@ -2,12 +2,13 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import api from '../../../../services/api';
 import { useNavigate, useParams } from 'react-router-dom';
 import html2pdf from 'html2pdf.js';
-import { FiMapPin, FiClock, FiDollarSign, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, FiArrowRight, FiEdit, FiCheckCircle, FiCreditCard, FiX, FiCheck, FiTool, FiXCircle, FiAward, FiPackage, FiAlertCircle, FiPlus, FiTrash2, FiFileText, FiChevronUp, FiChevronDown } from 'react-icons/fi';
+import { FiMapPin, FiClock, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, FiArrowRight, FiEdit, FiCheckCircle, FiCreditCard, FiX, FiCheck, FiTool, FiXCircle, FiAward, FiPackage, FiAlertCircle, FiPlus, FiTrash2, FiFileText, FiChevronUp, FiChevronDown } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
+import { FaRupeeSign } from 'react-icons/fa';
 import {
   getBookingById as vendorGetBookingById,
   updateBookingStatus as vendorUpdateBookingStatus,
@@ -40,6 +41,7 @@ import { toast } from 'react-hot-toast';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
+import { getWorkers } from '../../services/workerService';
 
 const getStateCode = (stateName) => {
   if (!stateName) return '00';
@@ -192,6 +194,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
   const [isReachedModalOpen, setIsReachedModalOpen] = useState(false);
   const [reachedLoading, setReachedLoading] = useState(false);
+  // Defense-in-depth alongside the backend fix (assignVendor/acceptBooking now pre-set
+  // isSelfJob for a zero-worker vendor) — for any booking that predates that fix, or any other
+  // path that leaves isSelfJob unset, this keeps the "Assign Worker" choice from ever being
+  // offered to a vendor who has literally nobody to assign it to. See GlobalBookingAlert.jsx's
+  // own hasActiveWorkers for the same pattern on the pre-accept popup.
+  const [hasWorkers, setHasWorkers] = useState(true);
 
   // Accordion Expand/Collapse states
   const [isOrderSummaryExpanded, setIsOrderSummaryExpanded] = useState(false);
@@ -256,6 +264,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       if (res?.settings?.supportPhone) setSupportPhone(res.settings.supportPhone);
     }).catch(() => { });
   }, []);
+
+  // See hasWorkers' own comment above.
+  useEffect(() => {
+    if (adminMode || isWorker) return;
+    let cancelled = false;
+    getWorkers().then(res => {
+      if (cancelled) return;
+      const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
+      setHasWorkers(Array.isArray(list) && list.length > 0);
+    }).catch(() => {
+      // Request failed — default to true (show both options) rather than risk hiding a real
+      // "Assign Worker" choice from a vendor who does have workers.
+      if (!cancelled) setHasWorkers(true);
+    });
+    return () => { cancelled = true; };
+  }, [adminMode, isWorker]);
 
   useEffect(() => {
     if (isAddonModalOpen) {
@@ -459,11 +483,28 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     }
   };
 
+  // Matches a catalog item (`_id`, real Mongo id or a composite one — see below) against a
+  // selectedAddons entry (`catalogId`). catalogId alone isn't reliable: "Service" tiles in this
+  // modal (item.isCategoryService) come from the category's own service list, not
+  // VendorServiceCatalog, and carry a synthetic composite _id (e.g.
+  // "<serviceId>_<package-or-variant-title>", built in loadAddonData) that isn't a real Mongo
+  // ObjectId. handleSaveAddons strips catalogId for exactly these before sending to the server
+  // (the backend does `VendorServiceCatalog.findById(item.catalogId)`, which throws on a
+  // non-ObjectId string), so a saved bill's service line for one of these has no catalogId at
+  // all on reload — only `name` survives the round trip. Prefer the id match when both sides
+  // actually have one; fall back to name whenever either side doesn't. This is what made a
+  // previously-added "Service" item still show as a bare "Add" button (never "Added", and its
+  // trash icon never actually removed it) the next time this modal was reopened after a save.
+  const isSameAddon = (saved, item) => {
+    if (saved.catalogId && item._id) return saved.catalogId === item._id;
+    return saved.name === item.name;
+  };
+
   const handleToggleAddon = (item) => {
     setSelectedAddons(prev => {
-      const exists = prev.find(a => a.catalogId === item._id);
+      const exists = prev.find(a => isSameAddon(a, item));
       if (exists) {
-        return prev.filter(a => a.catalogId !== item._id);
+        return prev.filter(a => !isSameAddon(a, item));
       }
       return [...prev, {
         catalogId: item._id,
@@ -476,18 +517,18 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     });
   };
 
-  const handleUpdateAddonQty = (catalogId, delta) => {
+  const handleUpdateAddonQty = (item, delta) => {
     setSelectedAddons(prev => prev.map(a => {
-      if (a.catalogId === catalogId) {
+      if (isSameAddon(a, item)) {
         return { ...a, quantity: Math.max(1, a.quantity + delta) };
       }
       return a;
     }));
   };
 
-  const handleUpdateAddonNote = (catalogId, noteText) => {
+  const handleUpdateAddonNote = (item, noteText) => {
     setSelectedAddons(prev => prev.map(a => {
-      if (a.catalogId === catalogId) {
+      if (isSameAddon(a, item)) {
         return { ...a, note: noteText };
       }
       return a;
@@ -2155,7 +2196,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   <div>
                     <label className="block text-[10px] font-bold uppercase tracking-widest text-purple-200 mb-1">Your Price (₹)</label>
                     <div className="relative">
-                      <FiDollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-300" />
+                      <FaRupeeSign className="absolute left-4 top-1/2 -translate-y-1/2 text-purple-300" />
                       <input
                         type="number"
                         placeholder="Enter total price"
@@ -2540,10 +2581,76 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           )}
                                         </div>
 
+                                        {/* IMAGE_CONSULTANT — what the customer picked from the consultant product catalog
+                                            and any photos of their own space they uploaded, both purely informational
+                                            reference for this visit (see Booking.js's selectedConsultantProducts/
+                                            customerUploadedImages, staged by ConsultantProductPicker.jsx on the user side). */}
+                                        {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
+                                          (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
+                                          <div className="space-y-1.5">
+                                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Customer's Reference</p>
+                                            <div className="bg-purple-50 border border-purple-100 rounded-lg p-2 space-y-2">
+                                              {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
+                                                <div className="space-y-1">
+                                                  {booking.selectedConsultantProducts.map((p, idx) => (
+                                                    <div key={idx} className="flex items-center gap-2 text-xs">
+                                                      {p.image ? (
+                                                        <img src={p.image} alt="" className="w-7 h-7 rounded object-cover border border-purple-200 shrink-0" />
+                                                      ) : null}
+                                                      <span className="font-semibold text-gray-800 truncate flex-1">{p.name}</span>
+                                                      {p.price > 0 && <span className="text-gray-500 shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              )}
+                                              {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
+                                                <div className="grid grid-cols-4 gap-1.5">
+                                                  {booking.customerUploadedImages.map((url, idx) => (
+                                                    <img
+                                                      key={idx}
+                                                      src={url}
+                                                      alt="Customer upload"
+                                                      className="w-full aspect-square object-cover rounded-lg border border-purple-200 cursor-pointer hover:opacity-90"
+                                                      onClick={() => window.open(url, '_blank')}
+                                                    />
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {/* Add-on Services — this booking's own extras (added by this vendor via the Addon
+                                            modal, or by admin), same fields the customer's Booking Details screen already
+                                            shows. This whole block was missing here, so the vendor had no way to see that
+                                            an add-on actually landed on the bill — only the Grand Total silently changed. */}
+                                        {booking.extraCharges && booking.extraCharges.length > 0 && (
+                                          <div className="space-y-1.5">
+                                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Add-on Services</p>
+                                            <div className="bg-amber-50 border border-amber-100 rounded-lg p-2 space-y-1.5">
+                                              {booking.extraCharges.map((item, idx) => (
+                                                <div key={idx} className="flex items-center justify-between gap-2 text-xs">
+                                                  <span className="flex items-center gap-2 min-w-0 flex-1">
+                                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-amber-200 text-amber-700 shrink-0">
+                                                      ×{item.quantity || 1}
+                                                    </span>
+                                                    <span className="font-semibold text-gray-800 truncate">{item.name}</span>
+                                                  </span>
+                                                  <span className="font-bold text-gray-900 shrink-0">+₹{(item.total || item.price || 0).toLocaleString('en-IN')}</span>
+                                                </div>
+                                              ))}
+                                              <div className="flex justify-between items-center pt-1.5 mt-1 border-t border-amber-200 text-xs">
+                                                <span className="font-bold text-amber-700">Added Total</span>
+                                                <span className="font-black text-amber-700">+₹{(booking.extraChargesTotal || 0).toLocaleString('en-IN')}</span>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        )}
+
                                         {/* Billing Breakdown */}
                                         <div className="pt-2 border-t border-dashed border-gray-200 space-y-1.5 text-[11px]">
                                           <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Billing Breakdown</p>
-                                          
+
                                           <div className="flex justify-between text-gray-600">
                                             <span>Service Amount (incl. tax)</span>
                                             <span className="font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
@@ -2555,6 +2662,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                                 <span className="text-amber-500 text-[10px]">⚡</span> Instant Booking Fee
                                               </span>
                                               <span className="font-medium text-gray-600">₹{parseFloat(computedInstantFee).toFixed(2)}</span>
+                                            </div>
+                                          )}
+
+                                          {booking.extraChargesTotal > 0 && (
+                                            <div className="flex justify-between text-gray-600">
+                                              <span className="flex items-center gap-1">
+                                                <span className="text-amber-500 text-[10px]">➕</span> Add-on Services
+                                              </span>
+                                              <span className="font-medium text-gray-600">₹{parseFloat(booking.extraChargesTotal).toFixed(2)}</span>
                                             </div>
                                           )}
 
@@ -2641,18 +2757,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           <div className="flex gap-2">
                                             <button
                                               onClick={handleAssignToSelf}
-                                              className="flex-1 py-2 rounded-lg font-semibold text-xs border transition-all active:scale-95 bg-white"
-                                              style={{ borderColor: themeColors.button, color: themeColors.button }}
+                                              className={`py-2 rounded-lg font-semibold text-xs transition-all active:scale-95 ${hasWorkers ? 'flex-1 border bg-white' : 'w-full text-white'}`}
+                                              style={hasWorkers ? { borderColor: themeColors.button, color: themeColors.button } : { background: themeColors.button }}
                                             >
                                               Do it Myself
                                             </button>
-                                            <button
-                                              onClick={handleAssignWorker}
-                                              className="flex-1 py-2 rounded-lg font-semibold text-xs text-white transition-all active:scale-95 px-3"
-                                              style={{ background: themeColors.button }}
-                                            >
-                                              {booking.workerResponse === 'rejected' ? 'Reassign' : 'Assign Worker'}
-                                            </button>
+                                            {/* No workers registered under this vendor means there is nobody else this could ever
+                                                go to — offering "Assign Worker" here would be a dead-end choice, not a real one. */}
+                                            {hasWorkers && (
+                                              <button
+                                                onClick={handleAssignWorker}
+                                                className="flex-1 py-2 rounded-lg font-semibold text-xs text-white transition-all active:scale-95 px-3"
+                                                style={{ background: themeColors.button }}
+                                              >
+                                                {booking.workerResponse === 'rejected' ? 'Reassign' : 'Assign Worker'}
+                                              </button>
+                                            )}
                                           </div>
 
                                           {canCancel && (
@@ -2887,7 +3007,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           boxShadow: '0 2px 6px rgba(232, 93, 63, 0.25)',
                                         }}
                                       >
-                                        <FiDollarSign className="w-3 h-3 shrink-0" />
+                                        <FaRupeeSign className="w-3 h-3 shrink-0" />
                                         <span>
                                           {booking.paymentMethod === 'plan_benefit'
                                             ? 'Prepare/Edit Final Bill'
@@ -3321,7 +3441,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
             >
               <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-500">
-                  <FiDollarSign className="w-5 h-5" />
+                  <FaRupeeSign className="w-5 h-5" />
                 </div>
                 <h3 className="font-bold text-gray-800">Worker Payout</h3>
               </div>
@@ -3584,7 +3704,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   </div>
                 ) : (
                   filteredListToRender.map(item => {
-                    const selected = selectedAddons.find(a => a.catalogId === item._id);
+                    const selected = selectedAddons.find(a => isSameAddon(a, item));
                     return (
                       <div
                         key={item._id}
@@ -3612,7 +3732,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {selected ? (
                               <div className="flex items-center gap-2 bg-blue-50 p-1 rounded-xl border border-blue-100">
                                 <button
-                                  onClick={() => handleUpdateAddonQty(item._id, -1)}
+                                  onClick={() => handleUpdateAddonQty(item, -1)}
                                   className="w-7 h-7 flex items-center justify-center bg-white rounded-lg text-blue-600 shadow-sm border border-blue-100 font-bold hover:bg-blue-50"
                                 >
                                   -
@@ -3621,7 +3741,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                   {selected.quantity}
                                 </span>
                                 <button
-                                  onClick={() => handleUpdateAddonQty(item._id, 1)}
+                                  onClick={() => handleUpdateAddonQty(item, 1)}
                                   className="w-7 h-7 flex items-center justify-center bg-blue-600 rounded-lg text-white font-bold hover:bg-blue-700"
                                 >
                                   +
@@ -3649,7 +3769,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             <textarea
                               placeholder="Write a note (e.g. Customer request details)..."
                               value={selected.note}
-                              onChange={e => handleUpdateAddonNote(item._id, e.target.value)}
+                              onChange={e => handleUpdateAddonNote(item, e.target.value)}
                               rows={2}
                               className="w-full bg-white border border-blue-100 rounded-lg px-2.5 py-1.5 text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 resize-none text-gray-700"
                             />

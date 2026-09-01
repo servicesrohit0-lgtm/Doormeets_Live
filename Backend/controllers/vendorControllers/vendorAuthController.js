@@ -356,7 +356,7 @@ const register = async (req, res) => {
       });
     }
 
-    const { name, professionId, professionIds } = req.body;
+    const { name, businessName, professionId, professionIds } = req.body;
     let phone = req.body.phone;
 
     // Direct registration without OTP
@@ -468,6 +468,7 @@ const register = async (req, res) => {
     // Create Vendor Record
     const vendor = await Vendor.create({
       name,
+      businessName: businessName ? String(businessName).trim() : null,
       phone,
       professions: professionIdsToProcess,
       categories: finalCategories,

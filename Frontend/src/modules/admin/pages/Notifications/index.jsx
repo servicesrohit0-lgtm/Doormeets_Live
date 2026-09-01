@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  FiBell, FiRefreshCw, FiCheck, FiCheckCircle, FiTrash2,
-  FiSend, FiUsers, FiUser, FiImage, FiLink, FiSearch,
-  FiX, FiSmartphone, FiClock, FiChevronRight, FiZap,
-  FiDollarSign, FiUserCheck, FiInfo, FiAlertCircle
-} from 'react-icons/fi';
+import { FiBell, FiRefreshCw, FiCheck, FiCheckCircle, FiTrash2, FiSend, FiUsers, FiUser, FiImage, FiLink, FiSearch, FiX, FiSmartphone, FiClock, FiChevronRight, FiZap, FiUserCheck, FiInfo, FiAlertCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { formatDistanceToNow } from 'date-fns';
 import api from '../../../../services/api';
 import ImageUploader from '../../components/ImageUploader';
+import { FaRupeeSign } from 'react-icons/fa';
 
 // ─── Notification Preview Card (exactly how it looks on phone) ───────────────
 const NotificationPreview = ({ title, body, imageUrl, actionUrl }) => (
@@ -543,7 +539,7 @@ const Notifications = () => {
 
   const getIcon = (type) => {
     switch (type) {
-      case 'vendor_withdrawal_request': return <FiDollarSign className="text-green-500" />;
+      case 'vendor_withdrawal_request': return <FaRupeeSign className="text-green-500" />;
       case 'vendor_approval_request': return <FiUserCheck className="text-blue-500" />;
       case 'admin_broadcast': return <FiZap className="text-purple-500" />;
       default: return <FiBell className="text-gray-500" />;

@@ -1,14 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  FiPieChart,
-  FiTrendingUp,
-  FiUsers,
-  FiBriefcase,
-  FiDollarSign,
-  FiActivity,
-  FiLoader
-} from 'react-icons/fi';
+import { FiPieChart, FiTrendingUp, FiUsers, FiBriefcase, FiActivity, FiLoader } from 'react-icons/fi';
 import {
   AreaChart,
   Area,

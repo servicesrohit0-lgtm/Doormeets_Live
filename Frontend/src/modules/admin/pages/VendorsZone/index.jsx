@@ -41,6 +41,10 @@ const VendorsZone = () => {
   // Search & Map Instance
   const [mapInstance, setMapInstance] = useState(null);
   const autocompleteRef = useRef(null);
+  // Handle to the live <Polygon> instance while a shape is on the map — needed to read its path
+  // back out after the admin drags a vertex/midpoint or right-click-deletes one, since Google's
+  // editable Polygon mutates its own internal path and doesn't hand the new points back via props.
+  const polygonRef = useRef(null);
 
   const { isLoaded, loadError } = useJsApiLoader(GOOGLE_MAPS_LOADER_OPTIONS);
 
@@ -144,6 +148,22 @@ const VendorsZone = () => {
     const lat = e.latLng.lat();
     const lng = e.latLng.lng();
     setDrawnPoints(prev => [...prev, { lat, lng }]);
+  };
+
+  // Reads the polygon's live path back into drawnPoints — called after the admin drags an
+  // existing vertex, drags a midpoint handle to insert a new one, or right-clicks a vertex to
+  // delete it. Without this, dragging a point moved it visually on the map but never actually
+  // changed what Save/Update sent to the server, so the "edit" never persisted.
+  const syncPolygonPath = () => {
+    const polygon = polygonRef.current;
+    if (!polygon) return;
+    const path = polygon.getPath();
+    const pts = [];
+    for (let i = 0; i < path.getLength(); i++) {
+      const latLng = path.getAt(i);
+      pts.push({ lat: latLng.lat(), lng: latLng.lng() });
+    }
+    setDrawnPoints(pts);
   };
 
   // Google Places Autocomplete selection handler
@@ -549,9 +569,9 @@ const VendorsZone = () => {
                 {editingZone ? `✏️ Editing Zone: ${editingZone.name}` : '✏️ Drawing mode active'}
               </p>
               <p className="text-[10px] text-amber-700 leading-relaxed font-medium">
-                {editingZone 
-                  ? 'Modify the zone name below or click on the map to add/adjust boundary points.' 
-                  : 'Click directly on the Google Map to place boundary points (minimum 3 points required).'}
+                {editingZone
+                  ? 'Drag any yellow square to reshape the boundary, drag a small round midpoint to add a new corner there, right-click a corner to delete it, or drag inside the shape to move the whole zone. Click empty map space to add extra points.'
+                  : 'Click directly on the Google Map to place boundary points (minimum 3 points required). Once 2+ points exist, drag the corners to fine-tune the shape.'}
               </p>
               
               <div className="text-xs font-semibold text-slate-600">
@@ -605,9 +625,12 @@ const VendorsZone = () => {
                   onLoad={(map) => setMapInstance(map)}
                   onClick={handleMapClick}
                 >
-                  {drawnPoints.map((pt, idx) => (
-                    <Marker 
-                      key={`draw-pt-${idx}`} 
+                  {/* Only shown while there are too few points for the Polygon itself to render
+                      (below) — once the polygon exists it draws its own draggable vertex/midpoint
+                      handles via `editable`, so keeping these too would just double up on markers. */}
+                  {drawnPoints.length < 2 && drawnPoints.map((pt, idx) => (
+                    <Marker
+                      key={`draw-pt-${idx}`}
                       position={pt}
                       icon={{
                         url: 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png'
@@ -618,6 +641,12 @@ const VendorsZone = () => {
                   {drawnPoints.length >= 2 && (
                     <Polygon
                       paths={drawnPoints}
+                      editable
+                      draggable
+                      onLoad={(polygon) => { polygonRef.current = polygon; }}
+                      onUnmount={() => { polygonRef.current = null; }}
+                      onMouseUp={syncPolygonPath}
+                      onDragEnd={syncPolygonPath}
                       options={{
                         strokeColor: '#f59e0b',
                         strokeOpacity: 0.9,

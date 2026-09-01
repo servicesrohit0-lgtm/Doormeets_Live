@@ -460,6 +460,7 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
                   }}
                   className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                 />
+                <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). PNG, JPG, SVG up to 2MB.</p>
               </div>
             </div>
           </div>

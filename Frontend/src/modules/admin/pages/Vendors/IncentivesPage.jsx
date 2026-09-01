@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiAward, FiSearch, FiCalendar, FiDollarSign, FiLoader } from 'react-icons/fi';
+import { FiAward, FiSearch, FiCalendar, FiLoader } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import adminVendorService from '../../../../services/adminVendorService';
 import CardShell from '../UserCategories/components/CardShell';

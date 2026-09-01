@@ -24,10 +24,14 @@ const AllVendors = () => {
   const [expandedCategory, setExpandedCategory] = useState(null);
   const [subCategoriesData, setSubCategoriesData] = useState({});
   const [brandsData, setBrandsData] = useState({});
-  const [editFormData, setEditFormData] = useState({ isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', gstin: '', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
+  const [editFormData, setEditFormData] = useState({ name: '', phone: '', businessName: '', email: '', isActive: true, service: [], subCategories: [], brands: [], currentLevel: 'L3', vendorType: 'unregistered', gstin: '', zoneId: '', zoneIds: [], zoneLocations: {}, lat: null, lng: null, locationAddress: '' });
   const [activePickerZoneId, setActivePickerZoneId] = useState(null);
   const [togglingVendorId, setTogglingVendorId] = useState(null);
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
+  // Admin-side KYC document editing (name/number + the document images themselves), edited from
+  // the Edit Vendor Settings modal — the vendor's own profile screen locks these once approved,
+  // so that's the only place left to fix a typo'd Aadhar number or replace a blurry scan.
+  const [docEditForm, setDocEditForm] = useState({});
   const navigate = useNavigate();
 
   // Custom error toast helper to bypass global toast.error silencing
@@ -94,6 +98,7 @@ const AllVendors = () => {
             : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
           aadhar: vendor.aadhar?.number,
+          aadharName: vendor.aadhar?.name || '',
           pan: vendor.pan?.number,
           documents: {
             aadhar: vendor.aadhar?.document,
@@ -351,6 +356,10 @@ const AllVendors = () => {
     }
 
     setEditFormData({
+      name: vendor.name || '',
+      phone: vendor.phone || '',
+      businessName: vendor.businessName || '',
+      email: vendor.email || '',
       isActive: vendor.isActive,
       service: Array.isArray(vendor.service) ? vendor.service : (vendor.service ? [vendor.service] : []),
       subCategories: Array.isArray(vendor.subCategories) ? vendor.subCategories : [],
@@ -369,6 +378,23 @@ const AllVendors = () => {
     const initialZone = existingZoneIds.length > 0 ? String(existingZoneIds[0]) : (zones[0] ? String(zones[0]._id || zones[0].id) : null);
     setActivePickerZoneId(initialZone);
     setExpandedCategory(null);
+
+    // Documents live in this same modal — seeded from the vendor's current values, same as
+    // handleViewDetails does for the View modal's document section.
+    setDocEditForm({
+      aadharName: vendor.aadharName || '',
+      aadharNumber: vendor.aadhar || '',
+      panNumber: vendor.pan || '',
+      aadharDocument: vendor.documents?.aadhar || '',
+      aadharBackDocument: vendor.documents?.aadharBack || '',
+      panDocument: vendor.documents?.pan || '',
+      otherDocument1: vendor.documents?.other1 || '',
+      otherDocument2: vendor.documents?.other2 || '',
+      otherDocument3: vendor.documents?.other3 || '',
+      otherDocument4: vendor.documents?.other4 || '',
+      gstCertificate: vendor.documents?.gstCertificate || ''
+    });
+
     setIsEditModalOpen(true);
   };
 
@@ -452,12 +478,6 @@ const AllVendors = () => {
   };
 
   const handleUpdateVendor = async () => {
-    // MANDATORY VALIDATION: GSTIN is mandatory if vendor type is set to registered
-    if (editFormData.vendorType === 'registered' && !editFormData.gstin?.trim()) {
-      showError('GST number is mandatory for registered vendors.');
-      return;
-    }
-
     // Determine all required assigned zones
     const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
     const requiredZones = isAll
@@ -502,6 +522,9 @@ const AllVendors = () => {
 
       const payload = {
         ...editFormData,
+        // Documents (name/number + the images) live in this same modal now — merged in here so
+        // one Save covers everything instead of a second, separate submit.
+        ...docEditForm,
         lat: firstLoc ? firstLoc.lat : editFormData.lat,
         lng: firstLoc ? firstLoc.lng : editFormData.lng,
         locationAddress: firstLoc ? (firstLoc.address || editFormData.locationAddress) : editFormData.locationAddress,
@@ -510,9 +533,16 @@ const AllVendors = () => {
 
       const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
-        const assignedZoneNames = zones
-          .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id))
-          .map(z => z.name);
+        // Table row's zone badges (below) only render an entry when it's a populated {_id, name}
+        // object — `typeof z === 'object'` — same as what the server's own populated response
+        // already looks like on initial load. editFormData.zoneIds is just the raw id strings the
+        // zone checkboxes store, so writing those straight into vendor.zoneIds here made every
+        // badge fail that check and vanish until the next full vendor-list refetch repopulated
+        // them from the server. Re-resolve to the full zone objects (already loaded in `zones`)
+        // before writing, so the optimistic update matches the server's shape.
+        const assignedZoneObjects = zones
+          .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id));
+        const assignedZoneNames = assignedZoneObjects.map(z => z.name);
 
         setVendors(prev => prev.map(v =>
           v.id === selectedVendor.id
@@ -525,8 +555,8 @@ const AllVendors = () => {
               currentLevel: editFormData.currentLevel,
               vendorType: editFormData.vendorType,
               gstin: editFormData.gstin,
-              zoneId: editFormData.zoneIds?.[0] || null,
-              zoneIds: editFormData.zoneIds || [],
+              zoneId: assignedZoneObjects[0] || null,
+              zoneIds: assignedZoneObjects,
               zoneLocations: zoneLocationsArray,
               zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
               address: {
@@ -578,6 +608,22 @@ const AllVendors = () => {
       resolvedService: vendor.resolvedService || resolveServiceNames(vendor)
     });
     setIsViewModalOpen(true);
+  };
+
+  // Reads a chosen file as base64 so it can go straight into docEditForm — same pattern
+  // VerificationPage/EditProfile use for vendor-side document uploads.
+  const handleDocFileChange = (e, field) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('File size must be less than 5MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setDocEditForm(prev => ({ ...prev, [field]: reader.result }));
+    };
+    reader.readAsDataURL(file);
   };
 
   const getStatusBadge = (status) => {
@@ -756,10 +802,10 @@ const AllVendors = () => {
                               : (vendor.resolvedService || 'No service')}
                           </p>
                           <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${vendor.vendorType === 'registered'
-                              ? 'bg-teal-50 text-teal-700 border-teal-200'
-                              : vendor.vendorType === 'composite'
-                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                                : 'bg-gray-50 text-gray-500 border-gray-200'
+                            ? 'bg-teal-50 text-teal-700 border-teal-200'
+                            : vendor.vendorType === 'composite'
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-gray-50 text-gray-500 border-gray-200'
                             }`}>
                             {vendor.vendorType === 'registered' ? '✓ Registered' : vendor.vendorType === 'composite' ? 'Composite' : 'Unregistered'}
                           </span>
@@ -768,10 +814,10 @@ const AllVendors = () => {
                       <td className="px-4 py-3">
                         {vendor.training?.status === 'completed' ? (
                           <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.currentLevel === 'L1'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : vendor.currentLevel === 'L2'
-                                ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                : 'bg-red-50 text-red-700 border-red-200'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : vendor.currentLevel === 'L2'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-red-50 text-red-700 border-red-200'
                             }`}>
                             {vendor.currentLevel || 'L3'} — {
                               vendor.currentLevel === 'L1'
@@ -800,8 +846,8 @@ const AllVendors = () => {
                           </span>
                           <div>
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border ${vendor.isActive !== false
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-gray-100 text-gray-600 border-gray-200'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-gray-100 text-gray-600 border-gray-200'
                               }`}>
                               {vendor.isActive !== false ? 'Account Active' : 'Account Inactive'}
                             </span>
@@ -854,8 +900,8 @@ const AllVendors = () => {
                               onClick={() => handleToggleActiveClick(vendor)}
                               disabled={togglingVendorId === vendor.id}
                               className={`p-1.5 rounded-lg transition-colors disabled:opacity-60 ${vendor.isActive !== false
-                                  ? 'text-orange-500 hover:bg-orange-50'
-                                  : 'text-green-600 hover:bg-green-50'
+                                ? 'text-orange-500 hover:bg-orange-50'
+                                : 'text-green-600 hover:bg-green-50'
                                 }`}
                               title={vendor.isActive !== false ? 'Deactivate vendor (force offline)' : 'Activate vendor'}
                             >
@@ -998,73 +1044,44 @@ const AllVendors = () => {
 
 
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-3">Verification Documents</label>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label className="block text-sm font-semibold text-gray-700">Verification Documents</label>
+                <button
+                  type="button"
+                  onClick={() => { setIsViewModalOpen(false); handleEditClick(selectedVendor); }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-lg text-xs font-bold transition-all shrink-0"
+                >
+                  <FiEdit className="w-3.5 h-3.5" /> Edit in Vendor Settings
+                </button>
+              </div>
+              {(selectedVendor.aadharName || selectedVendor.aadhar || selectedVendor.pan) && (
+                <p className="text-xs text-gray-600 mb-3 space-x-4">
+                  {selectedVendor.aadharName && <span><span className="text-gray-400">Aadhar Name:</span> {selectedVendor.aadharName}</span>}
+                  {selectedVendor.aadhar && <span><span className="text-gray-400">Aadhar No.:</span> {selectedVendor.aadhar}</span>}
+                  {selectedVendor.pan && <span><span className="text-gray-400">PAN No.:</span> {selectedVendor.pan}</span>}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {selectedVendor.documents.aadhar && (
-                  <div>
-                    <label className="block text-xs text-gray-600 mb-2">Aadhar Front</label>
+                {[
+                  { value: selectedVendor.documents.aadhar, label: 'Aadhar Front', filename: 'Aadhar_Front' },
+                  { value: selectedVendor.documents.aadharBack, label: 'Aadhar Back', filename: 'Aadhar_Back' },
+                  { value: selectedVendor.documents.pan, label: 'PAN Card', filename: 'PAN' },
+                  { value: selectedVendor.documents.other1, label: 'Other Document 1', filename: 'Other_Document_1' },
+                  { value: selectedVendor.documents.other2, label: 'Other Document 2', filename: 'Other_Document_2' },
+                  { value: selectedVendor.documents.other3, label: 'Other Document 3', filename: 'Other_Document_3' },
+                  { value: selectedVendor.documents.other4, label: 'Other Document 4', filename: 'Other_Document_4' },
+                  { value: selectedVendor.documents.gstCertificate, label: `GST Certificate${selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}`, filename: 'GST_Certificate' }
+                ].filter(d => d.value).map(({ value, label, filename }) => (
+                  <div key={label}>
+                    <label className="block text-xs text-gray-600 mb-2">{label}</label>
                     <img
-                      src={selectedVendor.documents.aadhar}
-                      alt="Aadhar Front"
+                      src={value}
+                      alt={label}
                       className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
                     />
                     <button
                       type="button"
-                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.aadhar, `Aadhar_Front_${selectedVendor.name || 'Vendor'}.jpg`)}
-                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-                    >
-                      <FiDownload className="w-4 h-4" />
-                      Download
-                    </button>
-                  </div>
-                )}
-                {selectedVendor.documents.aadharBack && (
-                  <div>
-                    <label className="block text-xs text-gray-600 mb-2">Aadhar Back</label>
-                    <img
-                      src={selectedVendor.documents.aadharBack}
-                      alt="Aadhar Back"
-                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.aadharBack, `Aadhar_Back_${selectedVendor.name || 'Vendor'}.jpg`)}
-                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-                    >
-                      <FiDownload className="w-4 h-4" />
-                      Download
-                    </button>
-                  </div>
-                )}
-                {selectedVendor.documents.pan && (
-                  <div>
-                    <label className="block text-xs text-gray-600 mb-2">PAN Card</label>
-                    <img
-                      src={selectedVendor.documents.pan}
-                      alt="PAN"
-                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.pan, `PAN_${selectedVendor.name || 'Vendor'}.jpg`)}
-                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-                    >
-                      <FiDownload className="w-4 h-4" />
-                      Download
-                    </button>
-                  </div>
-                )}
-                {[1, 2, 3, 4].map(n => selectedVendor.documents[`other${n}`] && (
-                  <div key={n}>
-                    <label className="block text-xs text-gray-600 mb-2">Other Document {n}</label>
-                    <img
-                      src={selectedVendor.documents[`other${n}`]}
-                      alt={`Other Document ${n}`}
-                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents[`other${n}`], `Other_Document_${n}_${selectedVendor.name || 'Vendor'}.jpg`)}
+                      onClick={(e) => handleDownloadDocument(e, value, `${filename}_${selectedVendor.name || 'Vendor'}.jpg`)}
                       className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
                     >
                       <FiDownload className="w-4 h-4" />
@@ -1072,24 +1089,6 @@ const AllVendors = () => {
                     </button>
                   </div>
                 ))}
-                {selectedVendor.documents.gstCertificate && (
-                  <div>
-                    <label className="block text-xs text-gray-600 mb-2">GST Certificate{selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}</label>
-                    <img
-                      src={selectedVendor.documents.gstCertificate}
-                      alt="GST Certificate"
-                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadDocument(e, selectedVendor.documents.gstCertificate, `GST_Certificate_${selectedVendor.name || 'Vendor'}.jpg`)}
-                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-                    >
-                      <FiDownload className="w-4 h-4" />
-                      Download
-                    </button>
-                  </div>
-                )}
               </div>
               {!selectedVendor.documents.aadhar && !selectedVendor.documents.aadharBack && !selectedVendor.documents.pan &&
                 !selectedVendor.documents.other1 && !selectedVendor.documents.other2 && !selectedVendor.documents.other3 && !selectedVendor.documents.other4 &&
@@ -1136,6 +1135,52 @@ const AllVendors = () => {
         size="lg"
       >
         <div className="space-y-6">
+          {/* Name & Phone — the vendor's own screens never expose these for edit, so this is the
+              only place a typo'd name or a lost/changed number can be corrected. */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Name</label>
+              <input
+                type="text"
+                value={editFormData.name}
+                onChange={(e) => setEditFormData(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">Phone Number</label>
+              <input
+                type="tel"
+                maxLength={13}
+                value={editFormData.phone}
+                onChange={(e) => setEditFormData(prev => ({ ...prev, phone: e.target.value.replace(/[^\d]/g, '').slice(0, 13) }))}
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm font-semibold"
+              />
+              <p className="text-[10px] text-gray-400 mt-1">Changing this resets phone verification — vendor re-verifies via OTP on next login.</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">Business Name</label>
+              <input
+                type="text"
+                value={editFormData.businessName || ''}
+                onChange={(e) => setEditFormData(prev => ({ ...prev, businessName: e.target.value }))}
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1">Email</label>
+              <input
+                type="email"
+                value={editFormData.email || ''}
+                onChange={(e) => setEditFormData(prev => ({ ...prev, email: e.target.value }))}
+                className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm font-semibold"
+              />
+            </div>
+          </div>
+
           {/* Active Status */}
           <div>
             <label className="flex items-center gap-2 cursor-pointer">
@@ -1403,6 +1448,77 @@ const AllVendors = () => {
             <p className="text-xs text-gray-500 mt-2">Select which categories this vendor is allowed to see and work in.</p>
           </div>
 
+          {/* Verification Documents — locked on the vendor's own side once approved, so this is
+              the only place left to fix a typo'd Aadhar/PAN number or replace a blurry scan. */}
+          <div className="pt-4 border-t border-gray-200">
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Verification Documents</label>
+            <p className="text-[10px] text-gray-400 mb-3">Locked for the vendor once approved — editable here at any time.</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+              <div>
+                <label className="block text-xs text-gray-600 mb-1.5">Name as on Aadhar</label>
+                <input
+                  type="text"
+                  value={docEditForm.aadharName || ''}
+                  onChange={(e) => setDocEditForm(prev => ({ ...prev, aadharName: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-600 mb-1.5">Aadhar Number</label>
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={docEditForm.aadharNumber || ''}
+                  onChange={(e) => setDocEditForm(prev => ({ ...prev, aadharNumber: e.target.value.replace(/\D/g, '').slice(0, 12) }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-600 mb-1.5">PAN Number</label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  value={docEditForm.panNumber || ''}
+                  onChange={(e) => setDocEditForm(prev => ({ ...prev, panNumber: e.target.value.toUpperCase().slice(0, 10) }))}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {[
+                { field: 'aadharDocument', label: 'Aadhar Front' },
+                { field: 'aadharBackDocument', label: 'Aadhar Back' },
+                { field: 'panDocument', label: 'PAN Card' },
+                { field: 'otherDocument1', label: 'Other Document 1' },
+                { field: 'otherDocument2', label: 'Other Document 2' },
+                { field: 'otherDocument3', label: 'Other Document 3' },
+                { field: 'otherDocument4', label: 'Other Document 4' },
+                { field: 'gstCertificate', label: 'GST Certificate' }
+              ].map(({ field, label }) => {
+                const value = docEditForm[field];
+                return (
+                  <div key={field}>
+                    <label className="block text-xs text-gray-600 mb-2">{label}</label>
+                    {value ? (
+                      <img src={value} alt={label} className="w-full h-40 object-cover rounded-lg border-2 border-gray-200" />
+                    ) : (
+                      <div className="w-full h-40 rounded-lg border-2 border-dashed border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-400">
+                        Not uploaded
+                      </div>
+                    )}
+                    <label className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
+                      <FiEdit className="w-3.5 h-3.5" />
+                      {value ? 'Replace' : 'Upload'}
+                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleDocFileChange(e, field)} />
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex gap-3 pt-4 border-t border-gray-200">
             <button
               onClick={() => setIsEditModalOpen(false)}
@@ -1456,8 +1572,8 @@ const AllVendors = () => {
                 onClick={handleToggleActiveConfirm}
                 disabled={!!togglingVendorId}
                 className={`flex-1 px-4 py-2.5 text-white rounded-xl font-semibold transition-colors disabled:opacity-60 flex items-center justify-center gap-2 ${toggleConfirmVendor.isActive !== false
-                    ? 'bg-orange-500 hover:bg-orange-600'
-                    : 'bg-green-600 hover:bg-green-700'
+                  ? 'bg-orange-500 hover:bg-orange-600'
+                  : 'bg-green-600 hover:bg-green-700'
                   }`}
               >
                 {togglingVendorId === toggleConfirmVendor.id ? (

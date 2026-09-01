@@ -9,10 +9,8 @@
  */
 import React, { useState, useEffect } from 'react';
 import { toast } from 'react-hot-toast';
-import {
-  FiCheck, FiArrowRight, FiArrowLeft, FiPlus, FiTrash2,
-  FiUploadCloud, FiInfo, FiDollarSign, FiPercent, FiEdit3, FiEye, FiFileText, FiAlertCircle
-} from 'react-icons/fi';
+import { FiCheck, FiArrowRight, FiArrowLeft, FiPlus, FiTrash2, FiUploadCloud, FiInfo, FiPercent, FiEdit3, FiEye, FiFileText, FiAlertCircle } from 'react-icons/fi';
+import { FaRupeeSign } from 'react-icons/fa';
 import {
   getQuotationByConsultationId,
   saveQuotationDraft,
@@ -3199,7 +3197,7 @@ const VendorQuoteWizard = ({ consultation, onBack, onComplete }) => {
                       <div className="flex flex-col gap-1">
                         <label className="text-[10px] font-bold text-gray-400 uppercase">Discount Value</label>
                         <div className="flex items-center border border-gray-250 rounded-xl px-3 bg-white">
-                          {discount.type === 'FLAT' ? <FiDollarSign className="text-gray-400 w-4 h-4 mr-1" /> : null}
+                          {discount.type === 'FLAT' ? <FaRupeeSign className="text-gray-400 w-4 h-4 mr-1" /> : null}
                           <input
                             disabled={isReadOnly}
                             type="number"

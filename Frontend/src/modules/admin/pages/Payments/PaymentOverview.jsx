@@ -1,24 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import {
-  FiSearch,
-  FiFilter,
-  FiDownload,
-  FiDollarSign,
-  FiTrendingUp,
-  FiTrendingDown,
-  FiAlertCircle,
-  FiCheckCircle,
-  FiClock,
-  FiXCircle,
-  FiPercent,
-  FiX,
-  FiCreditCard
-} from 'react-icons/fi';
+import { FiSearch, FiFilter, FiDownload, FiTrendingUp, FiTrendingDown, FiAlertCircle, FiCheckCircle, FiClock, FiXCircle, FiPercent, FiX, FiCreditCard } from 'react-icons/fi';
 import { adminTransactionService } from '../../../../services/adminTransactionService';
 import api from '../../../../services/api';
 import toast from 'react-hot-toast';
 import { exportToCSV, formatCurrencyIndian } from '../../../../utils/csvExport';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const PaymentOverview = () => {
   const [stats, setStats] = useState({
@@ -27,7 +14,22 @@ const PaymentOverview = () => {
     netRevenue: 0,
     totalGST: 0,
     totalCGST: 0,
-    totalSGST: 0
+    totalSGST: 0,
+    totalDeductions: 0,
+    deductionCount: 0
+  });
+
+  // Deduction Amount tab — every 'booking_acceptance' Transaction (the lead-acceptance fee
+  // charged to a vendor's credits the moment they accept a booking). Kept as its own tab/section
+  // rather than folded into Total Revenue above, since it's a distinct revenue stream (from
+  // vendors, not customers) admin asked to see called out on its own.
+  const [deductions, setDeductions] = useState([]);
+  const [deductionsLoading, setDeductionsLoading] = useState(false);
+  const [deductionsPagination, setDeductionsPagination] = useState({
+    page: 1,
+    limit: 10,
+    total: 0,
+    pages: 0
   });
 
   const [transactions, setTransactions] = useState([]);
@@ -115,6 +117,36 @@ const PaymentOverview = () => {
       fetchBreakdownData();
     }
   }, [breakdownPagination.page, debouncedBreakdownSearch, breakdownFilters.taxType, breakdownFilters.vendorId, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'deductions') {
+      fetchDeductions();
+    }
+  }, [deductionsPagination.page, activeTab]);
+
+  const fetchDeductions = async () => {
+    try {
+      setDeductionsLoading(true);
+      const res = await adminTransactionService.getAllTransactions({
+        page: deductionsPagination.page,
+        limit: deductionsPagination.limit,
+        type: 'booking_acceptance'
+      });
+      if (res.success) {
+        setDeductions(res.data);
+        setDeductionsPagination(prev => ({
+          ...prev,
+          total: res.pagination.total,
+          pages: res.pagination.pages
+        }));
+      }
+    } catch (err) {
+      console.error('Error fetching deductions:', err);
+      toast.error('Failed to load deduction transactions');
+    } finally {
+      setDeductionsLoading(false);
+    }
+  };
 
   const fetchBreakdownData = async () => {
     try {
@@ -269,7 +301,7 @@ const PaymentOverview = () => {
             <h3 className="text-2xl font-bold text-gray-800 mt-1">{formatCurrency(stats.totalRevenue)}</h3>
           </div>
           <div className="h-10 w-10 rounded-full bg-green-100 flex items-center justify-center text-green-600">
-            <FiDollarSign className="w-5 h-5" />
+            <FaRupeeSign className="w-5 h-5" />
           </div>
         </div>
 
@@ -326,7 +358,7 @@ const PaymentOverview = () => {
           </div>
         </div>
 
-        <div 
+        <div
           onClick={() => {
             setActiveTab('taxes');
             setBreakdownFilters(prev => ({ ...prev, taxType: 'sgst' }));
@@ -339,6 +371,23 @@ const PaymentOverview = () => {
           </div>
           <div className="h-10 w-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-600">
             <FiPercent className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Lead-acceptance-fee revenue — deducted from a vendor's credits the moment they accept
+            a booking (see acceptBooking in vendorBookingController.js). Kept separate from Total
+            Revenue above since it's money from vendors, not customers. */}
+        <div
+          onClick={() => setActiveTab('deductions')}
+          className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between cursor-pointer hover:shadow-md hover:border-orange-300 transition-all duration-200"
+        >
+          <div>
+            <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Total Deductions</p>
+            <h3 className="text-2xl font-bold text-gray-800 mt-1">{formatCurrency(stats.totalDeductions || 0)}</h3>
+            <p className="text-[10px] text-gray-400 mt-0.5">{stats.deductionCount || 0} lead acceptance fees</p>
+          </div>
+          <div className="h-10 w-10 rounded-full bg-orange-100 flex items-center justify-center text-orange-600">
+            <FiCreditCard className="w-5 h-5" />
           </div>
         </div>
       </div>
@@ -355,13 +404,19 @@ const PaymentOverview = () => {
           onClick={() => { setActiveTab('commissions'); }}
           className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'commissions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
-          <FiDollarSign className="w-4 h-4" /> Commission Earnings
+          <FaRupeeSign className="w-4 h-4" /> Commission Earnings
         </button>
         <button
           onClick={() => { setActiveTab('taxes'); }}
           className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'taxes' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           <FiPercent className="w-4 h-4" /> Tax Earnings
+        </button>
+        <button
+          onClick={() => { setActiveTab('deductions'); }}
+          className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'deductions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+        >
+          <FiCreditCard className="w-4 h-4" /> Deduction Amount
         </button>
       </div>
 
@@ -815,6 +870,104 @@ const PaymentOverview = () => {
                   <button
                     onClick={() => setBreakdownPagination(prev => ({ ...prev, page: prev.page + 1 }))}
                     disabled={breakdownPagination.page === breakdownPagination.pages}
+                    className="px-3 py-1 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {activeTab === 'deductions' && (
+        <>
+          {/* Deduction Amount Table — every lead-acceptance fee (Transaction.type
+              'booking_acceptance') collected from a vendor's credits when they accept a
+              booking. This is admin's own revenue, distinct from customer payments. */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+              <p className="text-xs text-gray-500">
+                Every lead acceptance fee collected from vendors' credits — this is what a vendor's Wallet shows as a
+                "Lead Deduction" (in Credits) when they accept a booking. Admin keeps this fee; nothing is refunded to the vendor.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b border-gray-100">
+                  <tr>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Booking</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {deductionsLoading ? (
+                    <tr>
+                      <td colSpan="5" className="py-8 text-center text-gray-500">
+                        <div className="flex flex-col items-center justify-center">
+                          <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+                          <p className="text-sm">Loading deductions...</p>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : deductions.length === 0 ? (
+                    <tr>
+                      <td colSpan="5" className="py-8 text-center text-gray-500">
+                        <p className="text-sm">No deduction transactions found</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    deductions.map((tx) => (
+                      <tr key={tx._id} className="hover:bg-gray-50 transition-colors">
+                        <td className="py-3 px-4">
+                          <span className="text-sm font-semibold text-gray-800">
+                            {tx.bookingId?.bookingNumber ? `#${tx.bookingId.bookingNumber}` : (tx.referenceId || '—')}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="text-sm font-medium text-gray-800">
+                            {tx.vendorId?.businessName || tx.vendorId?.name || '—'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="text-sm font-semibold text-orange-600">+{formatCurrency(tx.amount)}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(tx.status)}`}>
+                            {getStatusIcon(tx.status)}
+                            <span className="capitalize">{tx.status}</span>
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="text-sm text-gray-500">{formatDate(tx.createdAt)}</span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {!deductionsLoading && deductions.length > 0 && (
+              <div className="px-4 py-3 border-t border-gray-100 flex items-center justify-between bg-gray-50">
+                <div className="text-xs text-gray-500">
+                  Showing <span className="font-medium">{((deductionsPagination.page - 1) * deductionsPagination.limit) + 1}</span> to <span className="font-medium">{Math.min(deductionsPagination.page * deductionsPagination.limit, deductionsPagination.total)}</span> of <span className="font-medium">{deductionsPagination.total}</span> results
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setDeductionsPagination(prev => ({ ...prev, page: prev.page - 1 }))}
+                    disabled={deductionsPagination.page === 1}
+                    className="px-3 py-1 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    onClick={() => setDeductionsPagination(prev => ({ ...prev, page: prev.page + 1 }))}
+                    disabled={deductionsPagination.page === deductionsPagination.pages}
                     className="px-3 py-1 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Next

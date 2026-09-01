@@ -1301,8 +1301,11 @@ const PaintProductsPage = ({ isNested = false }) => {
 
                 {/* Image Gallery */}
                 <div className="space-y-2 border-t border-gray-50 pt-3">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-400">Product Images</label>
-                  
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-gray-400">Product Images</label>
+                    <span className="text-[10px] font-semibold text-gray-400">Recommended: 500 × 500 px (1:1)</span>
+                  </div>
+
                   <div className="grid grid-cols-4 gap-4">
                     {formValues.images.map((img, idx) => (
                       <div key={idx} className="relative aspect-square rounded-2xl border border-gray-200 overflow-hidden bg-white p-1 group flex items-center justify-center">

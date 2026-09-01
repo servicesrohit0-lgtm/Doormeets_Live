@@ -1,15 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { 
-  FiFolder, FiPackage, FiPercent, FiFileText, FiPlus, FiEdit, FiTrash2, 
-  FiSave, FiX, FiSearch, FiLayers, FiCheckCircle, FiDollarSign, FiClock, FiGrid, FiImage 
-} from 'react-icons/fi';
+import { FiFolder, FiPackage, FiPercent, FiFileText, FiPlus, FiEdit, FiTrash2, FiSave, FiX, FiSearch, FiLayers, FiCheckCircle, FiClock, FiGrid, FiImage } from 'react-icons/fi';
 import * as paintingService from '../../services/paintingService';
 import uploadToCloudinary from '../../../../utils/cloudinaryUpload';
 import ConsultationDashboard from './ConsultationDashboard';
 import PaintingPricingConfig from './PaintingPricingConfig';
 import QuotationReview from './QuotationReview';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const PaintingManagement = ({ defaultTab = 'brands' }) => {
   const [activeTab, setActiveTab] = useState(defaultTab);
@@ -360,7 +358,7 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
           { id: 'products', label: 'Paint Products & Putty/Primer', icon: FiPackage },
           { id: 'rates', label: 'Labour Rates', icon: FiPercent },
           { id: 'quotations', label: 'Painting Quotations', icon: FiFileText },
-          { id: 'pricing', label: 'Pricing Config', icon: FiDollarSign },
+          { id: 'pricing', label: 'Pricing Config', icon: FaRupeeSign },
           { id: 'consultations', label: 'Live Consultations', icon: FiFileText }
         ].map(tab => {
           const Icon = tab.icon;
@@ -890,10 +888,13 @@ const PaintingManagement = ({ defaultTab = 'brands' }) => {
                             <FiImage className="text-gray-400 w-6 h-6" />
                           )}
                         </div>
-                        <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg font-medium transition-colors text-sm shadow-sm">
-                          <input type="file" className="hidden" accept="image/*" onChange={handleLogoUpload} />
-                          {uploadingLogo ? "Uploading..." : "Upload Logo"}
-                        </label>
+                        <div>
+                          <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg font-medium transition-colors text-sm shadow-sm inline-block">
+                            <input type="file" className="hidden" accept="image/*" onChange={handleLogoUpload} />
+                            {uploadingLogo ? "Uploading..." : "Upload Logo"}
+                          </label>
+                          <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
+                        </div>
                       </div>
                     </div>
                     <div>

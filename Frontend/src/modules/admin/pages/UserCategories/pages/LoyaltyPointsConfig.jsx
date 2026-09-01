@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiGift, FiSave, FiInfo, FiTrendingUp, FiDollarSign, FiSlash, FiAward, FiBarChart2 } from 'react-icons/fi';
+import { FiGift, FiSave, FiInfo, FiTrendingUp, FiSlash, FiAward, FiBarChart2 } from 'react-icons/fi';
+import { FaRupeeSign } from 'react-icons/fa';
 import { getSettings, updateSettings, getLoyaltyAnalytics } from '../../../services/settingsService';
 import { toast } from 'react-hot-toast';
 
@@ -236,7 +237,7 @@ const LoyaltyPointsConfig = () => {
           <div className="bg-white rounded-3xl p-6 border border-gray-100 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
             <div className="space-y-4">
               <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600">
-                <FiDollarSign className="w-6 h-6" />
+                <FaRupeeSign className="w-6 h-6" />
               </div>
               <div>
                 <h3 className="font-bold text-gray-800 text-lg">Redemption Value</h3>

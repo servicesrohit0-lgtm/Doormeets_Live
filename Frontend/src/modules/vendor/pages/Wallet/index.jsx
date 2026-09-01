@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiDollarSign, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser, FiX, FiCheck } from 'react-icons/fi';
+import { FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser, FiX, FiCheck } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -10,6 +10,7 @@ import { getWorkerWithdrawals, approveWorkerWithdrawal, rejectWorkerWithdrawal }
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 import { motion } from 'framer-motion';
+import { FaRupeeSign } from 'react-icons/fa';
 
 const Wallet = () => {
   const navigate = useNavigate();
@@ -249,7 +250,7 @@ const Wallet = () => {
       case 'settlement':
         return <FiSend className="w-5 h-5 text-blue-500" />;
       case 'withdrawal':
-        return <FiDollarSign className="w-5 h-5 text-purple-500" />;
+        return <FaRupeeSign className="w-5 h-5 text-purple-500" />;
       case 'tds_deduction':
         return <FiAlertCircle className="w-5 h-5 text-amber-500" />;
       case 'credit_purchase':
@@ -257,7 +258,7 @@ const Wallet = () => {
       case 'credit_deduct':
         return <FiClock className="w-5 h-5 text-orange-500" />;
       default:
-        return <FiDollarSign className="w-5 h-5 text-gray-500" />;
+        return <FaRupeeSign className="w-5 h-5 text-gray-500" />;
     }
   };
 
@@ -529,7 +530,7 @@ const Wallet = () => {
           <h3 className="font-bold text-gray-800 text-sm md:text-base mb-3">Transaction History</h3>
           {transactions.length === 0 ? (
             <div className="bg-white rounded-md p-6 text-center shadow-2xs border border-gray-100">
-              <FiDollarSign className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+              <FaRupeeSign className="w-12 h-12 mx-auto mb-3 text-gray-300" />
               <p className="text-gray-700 font-bold text-sm mb-1">No transactions yet</p>
               <p className="text-xs text-gray-500">Your ledger will appear here</p>
             </div>

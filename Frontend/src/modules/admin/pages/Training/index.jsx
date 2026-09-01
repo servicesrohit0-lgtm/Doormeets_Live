@@ -11,7 +11,7 @@ import {
   listAttempts, assignRetraining, assignRetrainingToZone, freezeVendor, unfreezeVendor
 } from '../../../../services/adminTrainingService';
 import { getSettings, updateSettings } from '../../services/settingsService';
-import { uploadToCloudinary } from '../../../../utils/cloudinaryUpload';
+import { uploadToCloudinaryFull } from '../../../../utils/cloudinaryUpload';
 import { zoneService } from '../../../../services/catalogService';
 
 // ────────────────────── CONSTANTS ──────────────────────
@@ -170,15 +170,27 @@ const VideosTab = () => {
     setUploading(true);
     setUploadProgress(0);
     try {
-      const url = await uploadToCloudinary(file, 'training_videos', (progress) => {
+      const result = await uploadToCloudinaryFull(file, 'training_videos', (progress) => {
         setUploadProgress(progress);
       });
+      // Cloudinary reports the real duration of the file it just received — using that instead
+      // of leaving whatever was typed (or the stale 300s default) means "Minimum Watch Time"
+      // below is validated against the ACTUAL video length, not a guess. Previously this field
+      // was never touched by an upload at all, so pasting/uploading a shorter video than the
+      // admin had typed a duration for let them set a minimum watch time the video could never
+      // actually reach — a vendor could never satisfy it no matter how long they watched.
+      const realDurationSeconds = Math.round(Number(result.duration) || 0);
       setForm(f => ({
         ...f,
-        videoUrl: url,
-        videoSource: 'cloudinary'
+        videoUrl: result.secure_url,
+        videoSource: 'cloudinary',
+        ...(realDurationSeconds > 0 ? { durationSeconds: realDurationSeconds } : {})
       }));
-      toast.success('Video uploaded successfully!');
+      toast.success(
+        realDurationSeconds > 0
+          ? `Video uploaded successfully! Duration auto-filled: ${Math.round(realDurationSeconds / 60 * 10) / 10} min.`
+          : 'Video uploaded successfully!'
+      );
     } catch (err) {
       console.error('Video upload failed', err);
       toast.error(err?.message || 'Failed to upload video file');
@@ -368,6 +380,17 @@ const VideosTab = () => {
                   placeholder="300"
                   className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
                 />
+                {/* Uploaded files auto-fill this from Cloudinary's own reported duration (see
+                    handleFileUpload), so it's always accurate there. A YouTube/pasted URL has no
+                    such check — this number is only ever what's typed here, and "Minimum Watch
+                    Time" below is validated against THIS number, not the video's real length. If
+                    it doesn't match the actual video, a vendor can be required to watch longer
+                    than the video even runs, and can never pass. */}
+                {form.videoSource !== 'cloudinary' && (
+                  <p className="text-amber-600 text-[11px] font-semibold mt-1">
+                    ⚠️ Not auto-detected for a YouTube/URL link — type the video's REAL length here. Minimum Watch Time is checked against this number, so a wrong value here can make the video impossible to pass.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-gray-700 text-sm font-bold mb-1.5">Display Order</label>
@@ -395,7 +418,17 @@ const VideosTab = () => {
                 step="0.5"
                 min="0"
                 value={form.minWatchMinutes}
-                onChange={e => setForm(f => ({ ...f, minWatchMinutes: e.target.value }))}
+                onChange={e => {
+                  const val = e.target.value;
+                  const durationMinutes = (form.durationSeconds || 0) / 60;
+                  // Live feedback as they type, not just at Save — a value typed here can never
+                  // exceed the video's own Duration (above), since a vendor can't watch longer
+                  // than the video actually runs.
+                  if (val !== '' && Number(val) > durationMinutes) {
+                    toast.error(`Duration is only ${Math.round(durationMinutes * 10) / 10} min — set Minimum Watch Time to that or less.`);
+                  }
+                  setForm(f => ({ ...f, minWatchMinutes: val }));
+                }}
                 placeholder={`Full video (${Math.round((form.durationSeconds || 0) / 60 * 10) / 10} min)`}
                 className="w-full bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
               />

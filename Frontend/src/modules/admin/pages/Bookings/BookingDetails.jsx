@@ -701,7 +701,10 @@ const BookingDetails = () => {
                           <p className="font-bold text-gray-700">{service.name}</p>
                           <p className="text-gray-400">Qty: {service.quantity || 1}</p>
                         </div>
-                        <span className="font-bold text-gray-800">{formatCurrency((service.price || 0) * (service.quantity || 1))}</span>
+                        {/* service.price is already the LINE base (price × qty, minus GST) — see
+                            createOrUpdateBill in vendorBillController.js. Don't re-multiply by
+                            quantity or a 2+ qty add-on's shown price doubles/triples. */}
+                        <span className="font-bold text-gray-800">{formatCurrency(service.price || 0)}</span>
                       </div>
                     ))}
                   </div>

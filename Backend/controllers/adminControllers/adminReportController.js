@@ -103,6 +103,12 @@ exports.getVendorReport = async (req, res) => {
     const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
     const vendorFilter = await getVendorQueryFilter(req.user);
     const bookingFilter = await getBookingQueryFilter(req.user);
+    // Registration Trend period toggle — 'week' buckets by ISO week (%G-W%V, so a week never
+    // splits across a year boundary the way a plain week-of-year number would), 'month' (default)
+    // by calendar month.
+    const trendPeriod = req.query.trendPeriod === 'week' ? 'week' : 'month';
+    const trendDateFormat = trendPeriod === 'week' ? '%G-W%V' : '%Y-%m';
+    const trendLimit = trendPeriod === 'week' ? 8 : 6;
 
     // Top vendors by revenue
     const topVendors = await Booking.aggregate([
@@ -127,10 +133,15 @@ exports.getVendorReport = async (req, res) => {
       { $unwind: '$vendor' },
       {
         $project: {
-          businessName: '$vendor.businessName',
-          name: '$vendor.name',
+          // Falls back to the vendor's personal name whenever businessName was never filled in
+          // (several real vendor docs have it null) — the chart's Y-axis category label was
+          // rendering blank for those rows otherwise.
+          businessName: { $ifNull: ['$vendor.businessName', '$vendor.name'] },
           totalRevenue: 1,
-          bookingsCount: 1
+          bookingsCount: 1,
+          // The admin BarChart reads `bookingCount` (singular) — kept both spellings so this
+          // endpoint's shape never silently drifts from what the chart actually renders again.
+          bookingCount: '$bookingsCount'
         }
       }
     ]);
@@ -139,18 +150,23 @@ exports.getVendorReport = async (req, res) => {
     const totalVendors = await Vendor.countDocuments(vendorFilter);
     const totalBookings = await Booking.countDocuments(bookingFilter);
 
-    // Monthly registration trend
-    const monthlyTrend = await Vendor.aggregate([
+    // Registration trend — most recent N buckets (week or month, per trendPeriod above).
+    // Sorting ascending then limiting (the old order) takes the OLDEST buckets once more data
+    // than the limit ever exists, which would silently freeze this chart on the platform's
+    // launch period forever; sort newest-first to pick the right window, then re-sort ascending
+    // so the chart still reads left-to-right chronologically.
+    const monthlyTrendDesc = await Vendor.aggregate([
       { $match: vendorFilter },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+          _id: { $dateToString: { format: trendDateFormat, date: '$createdAt' } },
           count: { $sum: 1 }
         }
       },
-      { $sort: { _id: 1 } },
-      { $limit: 6 }
+      { $sort: { _id: -1 } },
+      { $limit: trendLimit }
     ]);
+    const monthlyTrend = monthlyTrendDesc.slice().reverse();
 
     // Status distribution
     const statusDistribution = await Vendor.aggregate([
@@ -172,7 +188,8 @@ exports.getVendorReport = async (req, res) => {
         topVendors,
         statusDistribution,
         categoryDistribution,
-        monthlyTrend
+        monthlyTrend,
+        trendPeriod
       }
     });
   } catch (error) {

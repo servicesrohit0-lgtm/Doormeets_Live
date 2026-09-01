@@ -757,9 +757,10 @@ const BookingDetails = () => {
   let extraServiceBase = 0;
   let extraServiceGST = 0;
   services.forEach(s => {
-    // s.price is UNIT BASE PRICE. s.total is INCLUSIVE.
-    const qty = parseFloat(s.quantity) || 1;
-    const base = (parseFloat(s.price) || 0) * qty;
+    // s.price is already the LINE base (customer price × quantity, minus GST) — see
+    // createOrUpdateBill in vendorBillController.js. Unlike parts below, it must NOT be
+    // multiplied by quantity again here, or a 2+ quantity add-on's base doubles/triples.
+    const base = parseFloat(s.price) || 0;
     const gst = parseFloat(s.gstAmount) || 0;
     extraServiceBase += base;
     extraServiceGST += gst;

@@ -336,18 +336,13 @@ const MyBookings = () => {
     }
     return 'Detailed Address';
   };
-  const today = new Date();
-
-  const isToday = (dateString) => {
-    if (!dateString) return false;
-    const bookingDate = new Date(dateString);
-    return bookingDate.getDate() === today.getDate() &&
-           bookingDate.getMonth() === today.getMonth() &&
-           bookingDate.getFullYear() === today.getFullYear();
+  const isCancelledOrCompleted = (status) => {
+    const s = (status || '').toLowerCase();
+    return ['completed', 'cancelled', 'rejected'].includes(s);
   };
 
-  const activeBookings = bookings.filter(b => isToday(b.scheduledDate || b.createdAt));
-  const pastBookings = bookings.filter(b => !isToday(b.scheduledDate || b.createdAt));
+  const activeBookings = bookings.filter(b => !isCancelledOrCompleted(b.status));
+  const pastBookings = bookings.filter(b => isCancelledOrCompleted(b.status));
 
   return (
 

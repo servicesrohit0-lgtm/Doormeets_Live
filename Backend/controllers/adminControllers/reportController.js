@@ -169,9 +169,9 @@ const getPaymentTransactions = async (req, res) => {
 
     const bookings = await Booking.find(query)
       .populate('userId', 'name phone')
-      .populate('vendorId', 'businessName phone')
+      .populate('vendorId', 'name businessName phone')
       .populate('serviceId', 'title')
-      .select('bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId')
+      .select('bookingNumber finalAmount paymentMethod paymentStatus status createdAt completedAt razorpayPaymentId vendorBillId vendorId userId serviceId')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit))
@@ -192,7 +192,7 @@ const getPaymentTransactions = async (req, res) => {
         bookingNumber: b.bookingNumber,
         service: b.serviceId?.title || 'N/A',
         customer: b.userId?.name || 'Guest',
-        vendor: b.vendorId?.businessName || 'Unassigned',
+        vendor: b.vendorId ? (b.vendorId.name || b.vendorId.businessName || 'Vendor') : 'Unassigned',
         amount: bill?.grandTotal || b.finalAmount || 0,
         platformFee: bill?.companyRevenue || (b.finalAmount ? b.finalAmount * 0.2 : 0),
         vendorEarnings: bill?.vendorTotalEarning || (b.finalAmount ? b.finalAmount * 0.8 : 0),
@@ -383,7 +383,7 @@ const getTDSReport = async (req, res) => {
       { $unwind: '$vendor' },
       {
         $project: {
-          vendorName: '$vendor.businessName',
+          vendorName: { $ifNull: ['$vendor.name', '$vendor.businessName'] },
           vendorPhone: '$vendor.phone',
           panNumber: { $ifNull: ['$vendor.panNumber', 'Not Provided'] },
           grossSales: 1,
@@ -441,7 +441,7 @@ const getCODReport = async (req, res) => {
 
     // Get all vendors (even if blocked/unapproved, as they might owe money)
     const vendors = await Vendor.find(vendorQueryFilter)
-      .select('businessName phone walletBalance')
+      .select('name businessName phone walletBalance')
       .lean();
 
     // For each vendor, calculate their cash-related bookings
@@ -491,7 +491,7 @@ const getCODReport = async (req, res) => {
       const riskLevel = outstandingDues > 5000 ? 'HIGH' : (outstandingDues > 1000 ? 'MEDIUM' : 'LOW');
 
       return {
-        vendorName: v.businessName || 'Unknown',
+        vendorName: v.name || v.businessName || 'Unknown',
         phone: v.phone,
         totalCashCollected: cashData.totalCashCollected,
         platformCommissionDue: billData.platformCommission,

@@ -260,7 +260,7 @@ const BookingDetails = () => {
         partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
         companyLogo: settings.companyLogo || ''
       });
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   // downloadInvoice reads `booking.bill` — this page's own fetch instead populates
@@ -545,8 +545,8 @@ const BookingDetails = () => {
             <button
               onClick={handleOpenAssignModal}
               className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected')
-                  ? 'bg-amber-500 hover:bg-amber-650'
-                  : 'bg-green-600 hover:bg-green-700'
+                ? 'bg-amber-500 hover:bg-amber-650'
+                : 'bg-green-600 hover:bg-green-700'
                 }`}
             >
               <FiUser className="w-3.5 h-3.5" />
@@ -634,10 +634,10 @@ const BookingDetails = () => {
               const renderItems = hasBookedItems
                 ? booking.bookedItems
                 : [{
-                    name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
-                    price: booking.basePrice || 0,
-                    quantity: 1
-                  }];
+                  name: booking.serviceId?.title || booking.serviceName || booking.subCategoryId?.title || 'Basic Service',
+                  price: booking.basePrice || 0,
+                  quantity: 1
+                }];
 
               // Bookings made before selectedVariants started surviving the save (see
               // userBookingController.createBooking) have no structured breakdown at all — the
@@ -885,16 +885,9 @@ const BookingDetails = () => {
                   <p className="text-sm font-bold text-gray-800">{booking.workerId.name || 'Worker'}</p>
                   <p className="text-xs text-gray-600">{booking.workerId.phone || 'Phone hidden'}</p>
                 </div>
-              ) : booking.isSelfJob && booking.vendorId ? (
-                <div className="bg-gray-50 p-3 rounded-lg border border-gray-100">
-                  <p className="text-sm font-bold text-gray-800">
-                    {booking.vendorId.name || 'Vendor'} <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded-full uppercase align-middle">Self</span>
-                  </p>
-                  <p className="text-xs text-gray-600">{booking.vendorId.phone || 'Phone hidden'}</p>
-                </div>
               ) : (
                 <p className="text-xs text-gray-500 italic px-2">
-                  {booking.vendorId ? 'Not yet assigned to a worker.' : 'Pending vendor acceptance.'}
+                  {booking.vendorId ? 'Vendor doing self or worker not assigned.' : 'Pending vendor acceptance.'}
                 </p>
               )}
             </div>
@@ -1158,7 +1151,7 @@ const BookingDetails = () => {
 
             {/* Split layout columns */}
             <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 min-h-[300px] overflow-hidden">
-              
+
               {/* Column 1: Nearby Vendors */}
               <div className="flex flex-col h-full border border-gray-100 rounded-xl p-3 bg-gray-50/50">
                 <div className="flex items-center justify-between pb-2 border-b border-gray-200 mb-2">

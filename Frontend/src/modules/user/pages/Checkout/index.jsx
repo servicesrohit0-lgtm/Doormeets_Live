@@ -2307,7 +2307,7 @@ const Checkout = () => {
                     className="ml-auto text-[9px] sm:text-[10px] font-semibold"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    {categoryCount} {categoryCount === 1 ? 'item' : 'items'}
+                    {categoryCount} {categoryCount === 1 ? 'service' : 'services'}
                   </span>
                 </div>
 
@@ -2336,12 +2336,12 @@ const Checkout = () => {
 
                         {/* Details (Title & Variant) */}
                         <div className="flex-1 min-w-0 pr-1">
-                          <h4 className="text-xs sm:text-sm font-bold truncate whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>
+                          <h4 className="text-xs sm:text-sm font-bold line-clamp-1 leading-tight" style={{ color: 'var(--text-primary)' }}>
                             {parentTitle}
                           </h4>
-                          <p className="text-[10px] sm:text-xs font-semibold mt-1 flex items-center gap-1 truncate whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-                            <span className="text-red-500 shrink-0">•</span> 
-                            <span className="truncate">{variantTitle}</span>
+                          <p className="text-[10px] sm:text-xs font-semibold mt-1 flex items-start gap-1 leading-tight break-words" style={{ color: 'var(--text-secondary)' }}>
+                            <span className="text-red-500 shrink-0 mt-0.5">•</span> 
+                            <span className="break-words">{variantTitle}</span>
                           </p>
                         </div>
 

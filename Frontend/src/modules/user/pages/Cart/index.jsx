@@ -213,118 +213,151 @@ const Cart = () => {
             <div className="space-y-4">
               {Object.entries(groupedItems).map(([category, items]) => {
                 const categoryTotal = items.reduce((sum, item) => sum + (item.price || 0), 0);
-                const categoryIcon = getCategoryIcon(category);
                 const serviceCount = items.reduce((sum, item) => sum + (item.serviceCount || 1), 0);
 
                 return (
                   <div
                     key={category}
-                    className="rounded-2xl shadow-md border"
+                    className="rounded-md border overflow-hidden shadow-sm"
                     style={{
                       backgroundColor: 'var(--card-bg)',
                       borderColor: 'var(--border)',
-                      padding: '16px'
                     }}
                   >
-                    {/* Category Header */}
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-3 flex-1">
-                        {/* Category Icon */}
-                        <div
-                          className="w-16 h-16 rounded-xl flex items-center justify-center shrink-0 overflow-hidden"
-                          style={{
-                            backgroundColor: `${themeColors.brand.teal}15`,
-                            border: `2px solid ${themeColors.brand.teal}20`
-                          }}
-                        >
-                          <img
-                            src={categoryIcon}
-                            alt={category}
-                            className="w-12 h-12 object-contain"
-                            onError={(e) => {
-                              e.target.style.display = 'none';
-                              if (e.target.nextSibling) {
-                                e.target.nextSibling.style.display = 'flex';
-                              }
-                            }}
-                          />
-                          <div
-                            className="hidden items-center justify-center"
-                            style={{
-                              width: '48px',
-                              height: '48px',
-                              display: 'none'
-                            }}
-                          >
-                            <FiShoppingCart className="w-8 h-8" style={{ color: themeColors.button }} />
-                          </div>
-                        </div>
-
-                        {/* Category Info */}
-                        <div className="flex-1 min-w-0">
-                          <h3 className="text-base font-bold mb-1" style={{ color: 'var(--text-primary)' }}>{category}</h3>
-                          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                            {serviceCount} {serviceCount === 1 ? 'service' : 'services'}
-                            {items.some(i => i.isPriceDisclosed !== false) && (
-                              <> • ₹{categoryTotal.toLocaleString('en-IN')}</>
-                            )}
-                            {items.some(i => i.isPriceDisclosed === false) && (
-                              <span className="text-[10px] ml-1 px-1.5 py-0.5 rounded uppercase font-bold tracking-tighter border" style={{ backgroundColor: 'var(--background)', color: 'var(--text-muted)', borderColor: 'var(--border)' }}>Partial</span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Delete Category Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCategory(category)}
-                        className="p-2 rounded-full transition-colors shrink-0 cursor-pointer"
-                        style={{ color: '#ef4444' }}
+                    {/* Category Header — matches Checkout style */}
+                    <div
+                      className="px-3 py-2 sm:px-4 sm:py-3 flex items-center gap-2 border-b"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      <FiShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" style={{ color: 'var(--primary, #B33A35)' }} />
+                      <p
+                        className="text-[9px] sm:text-[10px] font-bold uppercase tracking-widest"
+                        style={{ color: 'var(--text-primary)' }}
                       >
-                        <FiTrash2 className="w-5 h-5" />
-                      </button>
+                        {category}
+                      </p>
+                      <span
+                        className="ml-auto text-[9px] sm:text-[10px] font-semibold"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {serviceCount} {serviceCount === 1 ? 'item' : 'items'}
+                      </span>
                     </div>
 
-                    {/* Services List */}
-                    <div className="mb-4 space-y-2">
-                      {items.map((item) => (
-                        <div key={item._id || item.id} className="flex items-start justify-between py-2 border-b last:border-0" style={{ borderColor: 'var(--border)' }}>
-                          <div className="flex-1">
-                            <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                              {item.title} X {item.serviceCount || 1}
-                            </p>
-                            {item.description && (
-                              <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{item.description}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                              {item.isPriceDisclosed !== false ? (
-                                <>₹{(item.price || 0).toLocaleString('en-IN')}</>
-                              ) : (
-                                <span className="text-[10px] font-bold uppercase tracking-tighter px-2 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', color: 'var(--text-muted)', borderColor: 'var(--border)' }}>Not Disclosed</span>
-                              )}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item._id || item.id)}
-                              className="p-1 rounded transition-colors cursor-pointer"
-                              style={{ color: '#ef4444' }}
+                    {/* Items List */}
+                    <div className="flex flex-col">
+                      {items.map((item) => {
+                        const title = item.card?.title || item.title || '';
+                        const parts = title.split(' - ');
+                        const parentTitle = parts[0] || 'Service';
+                        const variantTitle = parts.slice(1).join(' - ') || 'Standard Option';
+                        const itemImage = item.icon || item.image || '';
+
+                        return (
+                          <div
+                            key={item._id || item.id}
+                            className="px-2 py-3 sm:px-4 sm:py-4 flex items-center gap-2 sm:gap-3 bg-transparent border-b last:border-b-0"
+                            style={{ borderColor: 'var(--border)' }}
+                          >
+                            {/* Thumbnail */}
+                            <div
+                              className="w-12 h-12 sm:w-16 sm:h-16 rounded-lg overflow-hidden shrink-0 border flex items-center justify-center bg-gray-50 dark:bg-gray-800"
+                              style={{ borderColor: 'var(--border)' }}
                             >
-                              <FiTrash2 className="w-4 h-4" />
-                            </button>
+                              {itemImage ? (
+                                <img
+                                  src={itemImage.startsWith('http') ? itemImage : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${itemImage.startsWith('/') ? '' : '/'}${itemImage}`}
+                                  alt={parentTitle}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <FiShoppingCart className="w-5 h-5 text-gray-300" />
+                              )}
+                            </div>
+
+                            {/* Title & Variant */}
+                            <div className="flex-1 min-w-0 pr-1">
+                              <h4
+                                className="text-xs sm:text-sm font-bold line-clamp-1 leading-tight"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {parentTitle}
+                              </h4>
+                              <p
+                                className="text-[10px] sm:text-xs font-semibold mt-1 flex items-start gap-1 leading-tight break-words"
+                                style={{ color: 'var(--text-secondary)' }}
+                              >
+                                <span className="text-red-500 shrink-0 mt-0.5">•</span>
+                                <span className="break-words">{variantTitle}</span>
+                              </p>
+                            </div>
+
+                            {/* Right Controls */}
+                            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
+                              {/* Quantity Stepper */}
+                              <div
+                                className="flex items-center rounded-md border border-[#B33A35] overflow-hidden"
+                                style={{ backgroundColor: 'var(--card-bg)' }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuantityChange(item._id || item.id, -1)}
+                                  className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                                >
+                                  <FiMinus className="w-2.5 h-2.5" />
+                                </button>
+                                <span
+                                  className="w-4 text-center text-[10px] font-bold"
+                                  style={{ color: 'var(--text-primary)' }}
+                                >
+                                  {item.serviceCount || 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuantityChange(item._id || item.id, 1)}
+                                  className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                                >
+                                  <FiPlus className="w-2.5 h-2.5" />
+                                </button>
+                              </div>
+
+                              {/* Price */}
+                              <span
+                                className="text-xs sm:text-sm font-bold w-12 text-right"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                {item.isPriceDisclosed === false ? (
+                                  <span
+                                    className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border"
+                                    style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                                  >
+                                    N/A
+                                  </span>
+                                ) : (
+                                  `₹${(item.price || 0).toLocaleString('en-IN')}`
+                                )}
+                              </span>
+
+                              {/* Delete */}
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(item._id || item.id)}
+                                className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                              >
+                                <FiTrash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 px-3 py-3 sm:px-4 border-t" style={{ borderColor: 'var(--border)' }}>
                       <button
                         type="button"
                         onClick={() => handleAddServices(category)}
-                        className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold border transition-all active:scale-95 cursor-pointer"
+                        className="flex-1 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition-all active:scale-95 cursor-pointer"
                         style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                       >
                         Add Services
@@ -332,7 +365,7 @@ const Cart = () => {
                       <button
                         type="button"
                         onClick={() => handleCategoryCheckout(category)}
-                        className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all active:scale-95 shadow-md cursor-pointer"
+                        className="flex-1 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white transition-all active:scale-95 shadow-md cursor-pointer"
                         style={{
                           backgroundColor: themeColors.button,
                           boxShadow: `0 2px 6px ${themeColors.button}4D`

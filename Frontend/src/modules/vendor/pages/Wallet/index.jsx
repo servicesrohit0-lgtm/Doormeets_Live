@@ -237,6 +237,8 @@ const Wallet = () => {
   const displayCredits = Number.isInteger(rawCredits) ? rawCredits : parseFloat(rawCredits).toFixed(2);
 
   const getTransactionIcon = (txn) => {
+    const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
+    const isDebit = DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
     const isIncentive = txn.type === 'credit';
     if (isIncentive) {
       return <FiAward className="w-5 h-5 text-green-600" />;
@@ -246,26 +248,32 @@ const Wallet = () => {
       case 'cash_collection':
         return <FiArrowDown className="w-5 h-5 text-red-500" />;
       case 'earnings_credit':
+      case 'refund':
         return <FiArrowUp className="w-5 h-5 text-green-500" />;
       case 'settlement':
-        return <FiSend className="w-5 h-5 text-blue-500" />;
+        return <FiArrowUp className="w-5 h-5 text-green-500" />;
       case 'withdrawal':
-        return <FaRupeeSign className="w-5 h-5 text-purple-500" />;
+        return <FiArrowDown className="w-5 h-5 text-purple-500" />;
       case 'tds_deduction':
         return <FiAlertCircle className="w-5 h-5 text-amber-500" />;
+      case 'platform_fee':
+      case 'commission':
+      case 'penalty':
+      case 'debit':
+        return <FiArrowDown className="w-5 h-5 text-red-500" />;
       case 'credit_purchase':
         return <FiPlusCircle className="w-5 h-5" style={{ color: themeColors.button }} />;
       case 'credit_deduct':
         return <FiClock className="w-5 h-5 text-orange-500" />;
       default:
-        return <FaRupeeSign className="w-5 h-5 text-gray-500" />;
+        return isDebit ? <FiArrowDown className="w-5 h-5 text-red-500" /> : <FiArrowUp className="w-5 h-5 text-green-500" />;
     }
   };
 
   const getTransactionLabel = (txn) => {
     const isIncentive = txn.type === 'credit';
     if (isIncentive) {
-      return 'Incentive';
+      return 'Incentive / Bonus';
     }
     switch (txn.type) {
       case 'cash_collected':
@@ -274,11 +282,20 @@ const Wallet = () => {
       case 'earnings_credit':
         return 'Earnings Credited';
       case 'settlement':
-        return 'Settlement Paid';
+        return 'Settlement Received';
       case 'withdrawal':
         return 'Withdrawal Payout';
       case 'tds_deduction':
         return 'TDS Deduction';
+      case 'platform_fee':
+      case 'commission':
+        return 'Platform Commission';
+      case 'penalty':
+        return 'Penalty Charged';
+      case 'debit':
+        return 'Amount Debited';
+      case 'refund':
+        return 'Refund Credited';
       case 'credit_purchase':
         return 'Credits Purchased';
       case 'credit_deduct':
@@ -537,6 +554,8 @@ const Wallet = () => {
           ) : (
             <div className="space-y-2.5">
               {transactions.map((txn) => {
+                const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
+                const isDebit = DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
                 const isIncentive = txn.type === 'credit';
                 return (
                   <div
@@ -545,12 +564,11 @@ const Wallet = () => {
                     className="bg-white rounded-md p-3.5 shadow-2xs border-l-4 cursor-pointer hover:bg-gray-50 transition-colors"
                     style={{
                       borderLeftColor:
-                        ['cash_collected', 'cash_collection'].includes(txn.type) ? '#DC2626' :
+                        isDebit ? '#DC2626' :
                           isIncentive ? '#10B981' :
                             txn.type === 'settlement' ? '#10B981' :
                               txn.type === 'withdrawal' ? '#8B5CF6' :
-                                txn.type === 'tds_deduction' ? '#F59E0B' :
-                                  txn.type === 'platform_fee' ? '#E11D48' : '#F97316'
+                                txn.type === 'tds_deduction' ? '#F59E0B' : '#10B981'
                     }}
                   >
                     <div className="flex items-center gap-3">
@@ -558,13 +576,12 @@ const Wallet = () => {
                         className="w-10 h-10 md:w-11 md:h-11 rounded-lg flex items-center justify-center shrink-0 border"
                         style={{
                           backgroundColor:
-                            ['cash_collected', 'cash_collection'].includes(txn.type) ? '#FEE2E2' :
-                              isIncentive ? '#D1FAE5' :
-                                txn.type === 'settlement' ? '#D1FAE5' :
-                                  txn.type === 'withdrawal' ? '#EDE9FE' :
-                                    txn.type === 'tds_deduction' ? '#FEF3C7' :
-                                      txn.type === 'platform_fee' ? '#FFF1F2' :
-                                        txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
+                            ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
+                              isIncentive || txn.type === 'settlement' || txn.type === 'earnings_credit' || txn.type === 'refund' ? '#D1FAE5' :
+                                txn.type === 'withdrawal' ? '#EDE9FE' :
+                                  txn.type === 'tds_deduction' ? '#FEF3C7' :
+                                    txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :
+                                      txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
                           borderColor:
                             txn.type === 'credit_purchase' ? `${themeColors.button}30` : 'transparent'
                         }}
@@ -577,20 +594,8 @@ const Wallet = () => {
                           <p className="font-bold text-gray-900 text-xs md:text-sm">
                             {getTransactionLabel(txn)}
                           </p>
-                          <p className={`text-base font-bold whitespace-nowrap flex-shrink-0 ml-2 text-right ${['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'credit_deduct'].includes(txn.type)
-                            ? 'text-red-600'
-                            : 'text-green-600'
-                            }`}>
-                            {/* Only the Credits-currency ledger (credit_purchase/credit_deduct,
-                                sourced from CreditTransaction — 1 Credit = ₹10, used to accept
-                                leads) is shown in Credits. Every other type (earnings_credit,
-                                cash_collection, withdrawal, tds_deduction, platform_fee,
-                                settlement) is a real Rupee amount from the Transaction ledger and
-                                must show as-is — previously this divided ALL of them by 10 and
-                                mislabeled them "Credits" too, so e.g. a real ₹141.07 earning
-                                showed as "14.107 Credits" here (the expanded detail row below
-                                never had this bug — it already showed ₹141.07 correctly). */}
-                            {['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'credit_deduct'].includes(txn.type) ? '-' : '+'}
+                          <p className={`text-base font-bold whitespace-nowrap flex-shrink-0 ml-2 text-right ${isDebit ? 'text-red-600' : 'text-green-600'}`}>
+                            {isDebit ? '-' : '+'}
                             {txn.type.startsWith('credit_')
                               ? <>{Math.abs(txn.amount).toLocaleString()} <span className="text-[10px]">Credits</span></>
                               : <>₹{Math.abs(txn.amount).toLocaleString()}</>}

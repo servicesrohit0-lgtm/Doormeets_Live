@@ -263,6 +263,32 @@ const approveSettlement = async (req, res) => {
 
     await settlement.save();
 
+    // BUG-017 fix: approving a settlement used to only flip this same mutable Settlement
+    // document's status field in place — there was no separate, append-only record of the event,
+    // unlike every other money-moving action (withdrawals, cash collections) which already logs
+    // a Transaction. Without this, the "History" tab has nothing immutable to show/audit against,
+    // and the dashboard's weekly-collection card (which aggregates Transaction type:'settlement')
+    // always read ₹0. Mirrors the exact pattern already used in approveWithdrawal below.
+    // Settlement.paymentMethod ('upi'/'bank_transfer'/'cash'/'other') and Transaction.paymentMethod
+    // are two independently-defined enums — 'upi' isn't a valid Transaction.paymentMethod value,
+    // so it must be mapped rather than passed through directly or this create() would throw.
+    const settlementToTransactionMethod = { upi: 'online', bank_transfer: 'bank_transfer', cash: 'cash', other: 'other' };
+    await Transaction.create({
+      vendorId: vendor._id,
+      type: 'settlement',
+      amount: settlement.amount,
+      status: 'completed',
+      paymentMethod: settlementToTransactionMethod[settlement.paymentMethod] || 'other',
+      description: `Dues settlement approved for ${vendor.businessName || vendor.name}. Amount: ₹${settlement.amount}`,
+      referenceId: settlement.paymentReference || null,
+      balanceBefore: currentDues,
+      balanceAfter: vendor.wallet.dues,
+      metadata: {
+        settlementId: settlement._id,
+        processedBy: adminId
+      }
+    });
+
     // Record this settlement in the earning tracker
     recordSettlement(new Date(), settlement.amount);
 
@@ -527,16 +553,38 @@ const updateCashLimit = async (req, res) => {
 
     vendor.wallet.cashLimit = limit;
 
-    // Auto unblock if new limit covers dues
-    if (vendor.wallet.isBlocked && (vendor.wallet.dues || 0) <= limit) {
-      vendor.wallet.isBlocked = false;
-      vendor.wallet.blockedAt = null;
-      vendor.wallet.blockReason = null;
+    // BUG-031 fix: this used to only ever auto-UNBLOCK (when the new limit covers dues) — there
+    // was no symmetric check for the opposite case, so an admin lowering the limit below a
+    // vendor's current exposure saved silently: no exceeded-state, no admin alert, and (since
+    // wallet.isBlocked was never set) nothing to stop the vendor accepting further cash jobs.
+    // enforceVendorCashLimit is the exact same auto-block+notify path every other dues-changing
+    // action already goes through (booking completion, per-visit settlement) — reusing it here
+    // keeps the exceeded-state and alerting consistent instead of a one-off duplicate check, and
+    // its own netOwed (dues - earnings) measure replaces the old dues-only unblock comparison
+    // below so entering/leaving the blocked state is judged by the same number both ways.
+    const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
+    if (netOwed <= limit) {
+      if (vendor.wallet.isBlocked) {
+        vendor.wallet.isBlocked = false;
+        vendor.wallet.blockedAt = null;
+        vendor.wallet.blockReason = null;
+      }
+    } else {
+      const { enforceVendorCashLimit } = require('../../services/commissionService');
+      await enforceVendorCashLimit(vendor);
     }
 
     await vendor.save();
 
-    res.status(200).json({ success: true, message: 'Cash limit updated successfully', limit });
+    res.status(200).json({
+      success: true,
+      message: vendor.wallet.isBlocked
+        ? `Cash limit updated. Warning: vendor's current exposure (₹${netOwed.toFixed(2)}) exceeds this limit — vendor has been blocked from new cash-payment jobs until dues are settled.`
+        : 'Cash limit updated successfully',
+      limit,
+      isOverLimit: !!vendor.wallet.isBlocked,
+      netOwed
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -564,8 +612,13 @@ module.exports = {
       const bookingFilter = await getBookingQueryFilter(req.user);
       Object.assign(matchQuery, bookingFilter);
 
+      // BUG-028 fix: this select projection used to only fetch wallet.credits, silently leaving
+      // wallet.earnings undefined on every populated vendor — the admin "Available Earnings" card
+      // (Settlements/index.jsx) reads wallet.earnings, so it always showed ₹0 regardless of the
+      // vendor's real balance, no matter who the vendor was. Populating the whole wallet object
+      // lets the frontend show the actual, currently-checked balance (wallet.credits * 10).
       const withdrawals = await Withdrawal.find(matchQuery)
-        .populate('vendorId', 'name businessName phone wallet.credits')
+        .populate('vendorId', 'name businessName phone wallet')
         .populate('workerId', 'name phone wallet.balance')
         .sort({ createdAt: 1 })
         .skip(skip)
@@ -659,10 +712,16 @@ module.exports = {
       const vendor = await Vendor.findById(withdrawal.vendorId);
       if (!vendor) return res.status(404).json({ success: false, message: 'Vendor not found' });
 
-      if ((vendor.wallet.credits * 10) < withdrawal.amount) {
+      // BUG-028 fix: vendor.wallet.credits was used directly here — on a document where that
+      // field is missing/undefined (e.g. an older vendor record predating this wallet field),
+      // `undefined * 10` is NaN, and `NaN < withdrawal.amount` evaluates to `false` in JS, so the
+      // check silently passed and let a genuinely ₹0-balance vendor's withdrawal get approved.
+      // Coercing through Number(...) || 0 guarantees a real number here no matter what's stored.
+      const availableBalance = (Number(vendor.wallet?.credits) || 0) * 10;
+      if (availableBalance < withdrawal.amount) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient earnings. Available: ₹${vendor.wallet.credits * 10}`
+          message: `Insufficient earnings. Available: ₹${availableBalance}`
         });
       }
 
@@ -682,8 +741,9 @@ module.exports = {
       const platformFeeAmount = 0;
       const netAmount = grossAmount - commissionAmount - tdsAmount - platformFeeAmount;
 
-      // Deduct full amount from vendor earnings (gross)
-      vendor.wallet.credits -= (grossAmount / 10);
+      // Deduct full amount from vendor earnings (gross) — same NaN-safety as the availableBalance
+      // check above, so a missing wallet.credits field can't turn this into NaN either.
+      vendor.wallet.credits = (Number(vendor.wallet?.credits) || 0) - (grossAmount / 10);
       vendor.wallet.totalWithdrawn = (vendor.wallet.totalWithdrawn || 0) + grossAmount;
       await vendor.save();
 

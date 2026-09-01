@@ -822,9 +822,19 @@ const BookingDetails = () => {
                   <p className="text-sm font-bold text-gray-800">{booking.workerId.name || 'Worker'}</p>
                   <p className="text-xs text-gray-600">{booking.workerId.phone || 'Phone hidden'}</p>
                 </div>
+              ) : (booking.isSelfJob || (booking.vendorId && booking.assignedAt && !booking.workerId)) ? (
+                <div className="bg-purple-50 p-3.5 rounded-lg border border-purple-200 shadow-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full uppercase tracking-wide border border-purple-200">
+                      Self Job
+                    </span>
+                    <p className="text-sm font-bold text-purple-900">Vendor Doing Itself</p>
+                  </div>
+                  <p className="text-xs text-purple-700 font-medium mt-1">Partner is executing this service directly (Do It Myself)</p>
+                </div>
               ) : (
                 <p className="text-xs text-gray-500 italic px-2">
-                  {booking.vendorId ? 'Vendor doing self or worker not assigned.' : 'Pending vendor acceptance.'}
+                  {booking.vendorId ? 'Worker not assigned yet' : 'Pending vendor acceptance'}
                 </p>
               )}
             </div>

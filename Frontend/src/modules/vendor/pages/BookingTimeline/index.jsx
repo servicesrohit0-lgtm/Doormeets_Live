@@ -366,10 +366,12 @@ const BookingTimeline = () => {
     },
     {
       id: 4,
-      title: 'Journey Started',
+      title: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4) ? 'Journey Started' : 'Start Journey',
       icon: FiMapPin,
       action: (currentStage === 3 && booking?.isSelfJob) ? handleStartSelfJob : null,
-      description: booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Waiting for journey start'),
+      description: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4)
+        ? (booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Journey started'))
+        : 'Waiting for journey start',
     },
     {
       id: 5,

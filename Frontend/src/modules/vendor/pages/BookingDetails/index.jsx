@@ -199,7 +199,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   // path that leaves isSelfJob unset, this keeps the "Assign Worker" choice from ever being
   // offered to a vendor who has literally nobody to assign it to. See GlobalBookingAlert.jsx's
   // own hasActiveWorkers for the same pattern on the pre-accept popup.
-  const [hasWorkers, setHasWorkers] = useState(true);
+  // null = still loading (button hidden), false = no workers, true = has workers
+  const [hasWorkers, setHasWorkers] = useState(null);
 
   // Accordion Expand/Collapse states
   const [isOrderSummaryExpanded, setIsOrderSummaryExpanded] = useState(false);
@@ -266,20 +267,52 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   }, []);
 
   // See hasWorkers' own comment above.
+  // Re-runs whenever `booking` changes so the category filter uses the correct categoryId
+  // once the booking has finished loading (booking starts as null).
   useEffect(() => {
     if (adminMode || isWorker) return;
+    // Don't run until the booking is loaded — we need its categoryId / serviceCategory
+    // to filter workers by category. Running with a null booking would treat all workers
+    // as unmatched and incorrectly hide the button even for vendors who have workers.
+    if (!booking) return;
     let cancelled = false;
     getWorkers().then(res => {
       if (cancelled) return;
       const list = res?.workers || res?.data || (Array.isArray(res) ? res : []);
-      setHasWorkers(Array.isArray(list) && list.length > 0);
+      if (!Array.isArray(list) || list.length === 0) {
+        setHasWorkers(false);
+        return;
+      }
+
+      // Filter workers to only those whose serviceCategories match the booking's category.
+      // This prevents "Assign Worker" from appearing when no eligible worker exists.
+      const bookingCatId = booking?.categoryId?._id || booking?.categoryId;
+      const bookingCatName = (booking?.serviceCategory || '').toLowerCase().trim();
+
+      const matched = list.filter(w => {
+        const cats = w.serviceCategories || [];
+        // If the worker has no categories recorded, exclude them — they can't be matched.
+        if (cats.length === 0) return false;
+        // Primary: ObjectId match (most reliable)
+        if (bookingCatId) {
+          return cats.some(c => String(c._id || c) === String(bookingCatId));
+        }
+        // Fallback: name match (for older bookings without categoryId populated)
+        if (bookingCatName) {
+          return cats.some(c => (c.title || '').toLowerCase().trim() === bookingCatName);
+        }
+        // No category info on booking at all — show all workers to avoid hiding a real option.
+        return true;
+      });
+
+      setHasWorkers(matched.length > 0);
     }).catch(() => {
-      // Request failed — default to true (show both options) rather than risk hiding a real
-      // "Assign Worker" choice from a vendor who does have workers.
-      if (!cancelled) setHasWorkers(true);
+      // Request failed — default to false (hide Assign Worker) since we cannot confirm
+      // category-matched workers exist. The vendor can refresh if they believe workers are present.
+      if (!cancelled) setHasWorkers(false);
     });
     return () => { cancelled = true; };
-  }, [adminMode, isWorker]);
+  }, [adminMode, isWorker, booking]);
 
   useEffect(() => {
     if (isAddonModalOpen) {
@@ -1980,9 +2013,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     },
     {
       id: 4,
-      title: 'Journey Started',
+      title: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4) ? 'Journey Started' : 'Start Journey',
       icon: FiMapPin,
-      description: booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Waiting for journey start'),
+      description: (booking?.startedAt || booking?.journeyStartedAt || currentStage >= 4)
+        ? (booking?.isSelfJob ? 'You started journey' : (booking?.assignedTo ? 'Worker started journey' : 'Journey started'))
+        : 'Waiting for journey start',
       timestamp: booking?.startedAt
     },
     {

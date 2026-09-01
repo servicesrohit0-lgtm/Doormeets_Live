@@ -97,12 +97,12 @@ const AllVendors = () => {
             ? vendor.zoneIds.map(z => (typeof z === 'object' ? z?.name : null)).filter(Boolean).join(', ')
             : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
-          aadhar: vendor.aadhar?.number,
-          aadharName: vendor.aadhar?.name || '',
-          pan: vendor.pan?.number,
+          aadhar: typeof vendor.aadhar === 'object' ? (vendor.aadhar?.number || '') : (vendor.aadhar || ''),
+          aadharName: (typeof vendor.aadhar === 'object' ? vendor.aadhar?.name : vendor.aadharName) || '',
+          pan: typeof vendor.pan === 'object' ? (vendor.pan?.number || '') : (vendor.pan || ''),
           documents: {
-            aadhar: vendor.aadhar?.document,
-            aadharBack: vendor.aadhar?.backDocument,
+            aadhar: typeof vendor.aadhar === 'object' ? vendor.aadhar?.document : vendor.documents?.aadhar,
+            aadharBack: typeof vendor.aadhar === 'object' ? vendor.aadhar?.backDocument : vendor.documents?.aadharBack,
             pan: vendor.pan?.document,
             // All 4 optional "Other Document" slots — the view/edit modal used to only ever
             // receive doc1 here, so a vendor's doc2/3/4 uploads never showed up for admin at all.
@@ -1056,9 +1056,9 @@ const AllVendors = () => {
               </div>
               {(selectedVendor.aadharName || selectedVendor.aadhar || selectedVendor.pan) && (
                 <p className="text-xs text-gray-600 mb-3 space-x-4">
-                  {selectedVendor.aadharName && <span><span className="text-gray-400">Aadhar Name:</span> {selectedVendor.aadharName}</span>}
-                  {selectedVendor.aadhar && <span><span className="text-gray-400">Aadhar No.:</span> {selectedVendor.aadhar}</span>}
-                  {selectedVendor.pan && <span><span className="text-gray-400">PAN No.:</span> {selectedVendor.pan}</span>}
+                  {selectedVendor.aadharName && <span><span className="text-gray-400">Aadhar Name:</span> {typeof selectedVendor.aadharName === 'object' ? (selectedVendor.aadharName.name || '') : String(selectedVendor.aadharName)}</span>}
+                  {selectedVendor.aadhar && <span><span className="text-gray-400">Aadhar No.:</span> {typeof selectedVendor.aadhar === 'object' ? (selectedVendor.aadhar.number || '') : String(selectedVendor.aadhar)}</span>}
+                  {selectedVendor.pan && <span><span className="text-gray-400">PAN No.:</span> {typeof selectedVendor.pan === 'object' ? (selectedVendor.pan.number || '') : String(selectedVendor.pan)}</span>}
                 </p>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

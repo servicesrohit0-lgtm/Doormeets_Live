@@ -2489,11 +2489,6 @@ const completeSelfJob = async (req, res) => {
       const vendorTotalEarning = parseFloat((vendorServiceEarning + vendorPartsEarning).toFixed(2));
       const companyRevenue = parseFloat((grandTotal - vendorTotalEarning).toFixed(2));
 
-      if (serviceChargeBreakdown) {
-        booking.taxBreakdown = { ...(booking.taxBreakdown || {}), serviceCharge: serviceChargeBreakdown };
-        booking.markModified('taxBreakdown');
-      }
-
       // Admin's own margin — same pattern as processBookingCompletion's price-matrix branch
       // (commissionService.js): customer-facing service+instant gross minus the vendor's GROSS
       // bases, before the vendor-side sgst/cgst/commission deductions above (those are the
@@ -2517,6 +2512,35 @@ const completeSelfJob = async (req, res) => {
       const vendorServiceCgst = parseFloat((vendorTotals.cgst + (serviceChargeBreakdown?.vendorCgst || 0)).toFixed(2));
       const platformCommissionAmount = parseFloat((vendorTotals.platformCommission + (serviceChargeBreakdown?.vendorPlatformCommission || 0)).toFixed(2));
       const levelCommissionAmount = parseFloat((vendorTotals.levelCommission + (serviceChargeBreakdown?.vendorLevelCommission || 0)).toFixed(2));
+
+      // Same rich, admin-facing money trail processBookingCompletion's price-matrix branch
+      // writes (buildTaxBreakdown) — this self-job path computed every one of these figures
+      // above already, but only ever persisted the min-cart `serviceCharge` sub-object, never the
+      // top-level vendor/admin/rates shape. The admin Booking Details page's Tax & Commission
+      // Breakdown panel hard-requires `breakdown.vendor` and `breakdown.admin` to render at all
+      // (`if (!breakdown.vendor || !breakdown.admin) return null`) — so for every booking
+      // completed through THIS function (self-job/worker-completed, the path most real bookings
+      // actually take), that panel silently rendered nothing at all, even though the underlying
+      // math and the real VendorBill payout figures were already correct.
+      const { buildTaxBreakdown } = require('../../services/commissionService');
+      const taxBreakdown = buildTaxBreakdown({
+        source: 'self_job',
+        isInstant: booking.bookingType === 'instant',
+        rates: { ...rates, gstPct: gstPctForMargin, gstIncluded: gstIncludedForMargin },
+        vendorLevel: currentLevel,
+        service: serviceDeductions,
+        instant: instantDeductions,
+        partsPayout: vendorPartsEarning,
+        adminMarginGross: serviceMarginGross,
+        adminMarginGst: serviceMarginGst,
+        adminMarginNet: serviceMarginNet,
+        instantMarkupTotal: instantMarkup
+      });
+      if (serviceChargeBreakdown) {
+        taxBreakdown.serviceCharge = serviceChargeBreakdown;
+      }
+      booking.taxBreakdown = taxBreakdown;
+      booking.markModified('taxBreakdown');
 
       // ═══════════════════════════════════════════
       // STEP 6: PERSIST BILL

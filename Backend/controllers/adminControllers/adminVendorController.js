@@ -1171,7 +1171,7 @@ const getVendorIncentiveStats = async (req, res) => {
         name: vendor.name,
         businessName: vendor.businessName,
         phone: vendor.phone,
-        earnings: (vendor.wallet?.credits * 10) || 0,
+        earnings: vendor.wallet?.earnings || 0, // real job income only, not credits*10 — see vendorWalletController.js#getWallet
         dues: vendor.wallet?.dues || 0,
         bookingsCount,
         averageRating

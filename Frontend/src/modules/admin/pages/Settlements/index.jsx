@@ -757,17 +757,16 @@ const SettlementManagement = () => {
     ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {withdrawals.map(request => {
-          // BUG-028 fix: this card used to display request.vendorId?.wallet?.earnings, a field
-          // that (a) wasn't even being populated by the backend query and (b) is architecturally
-          // a separate, drift-prone field from what approveWithdrawal actually validates against
-          // (wallet.credits * 10) — so admin could see "Available Earnings: ₹0" and still have
-          // "Approve & Pay" succeed for a vendor who genuinely had a balance. Showing the same
-          // number the backend checks, and disabling the button when it's short, keeps the UI
-          // honest and prevents an accidental approve attempt on a vendor who is truly short.
-          // Worker-type requests have no vendorId populated at all, so this check only applies to
-          // vendor requests — workers are left exactly as before (no display/guard here).
+          // Shows the same figure approveWithdrawal itself validates against —
+          // vendor.wallet.earnings, real job income only, never the shared wallet.credits pool
+          // (which also includes anything the vendor separately bought via a lead-acceptance
+          // credit package — see verifyCreditsPurchase / commissionService.js#
+          // applyVendorWalletSettlement). Keeping this in sync with the backend check prevents
+          // the two disagreeing: an admin seeing "sufficient" here while approveWithdrawal
+          // correctly rejects it, or vice versa. Worker-type requests have no vendorId populated
+          // at all, so this check only applies to vendor requests.
           const isVendorRequest = !!request.vendorId;
-          const availableEarnings = isVendorRequest ? ((request.vendorId?.wallet?.credits || 0) * 10) : null;
+          const availableEarnings = isVendorRequest ? (request.vendorId?.wallet?.earnings || 0) : null;
           const isInsufficient = isVendorRequest && availableEarnings < request.amount;
 
           return (

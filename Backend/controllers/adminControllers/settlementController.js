@@ -612,11 +612,12 @@ module.exports = {
       const bookingFilter = await getBookingQueryFilter(req.user);
       Object.assign(matchQuery, bookingFilter);
 
-      // BUG-028 fix: this select projection used to only fetch wallet.credits, silently leaving
-      // wallet.earnings undefined on every populated vendor — the admin "Available Earnings" card
-      // (Settlements/index.jsx) reads wallet.earnings, so it always showed ₹0 regardless of the
-      // vendor's real balance, no matter who the vendor was. Populating the whole wallet object
-      // lets the frontend show the actual, currently-checked balance (wallet.credits * 10).
+      // Populates the whole wallet object so the admin "Available Earnings" card
+      // (Settlements/index.jsx) can read wallet.earnings — real job income only, kept
+      // independent of wallet.credits (a separate spendable pool a vendor can also top up
+      // directly by buying a lead-acceptance credit package) — see applyVendorWalletSettlement
+      // in commissionService.js and approveWithdrawal below, which validates against this same
+      // field.
       const withdrawals = await Withdrawal.find(matchQuery)
         .populate('vendorId', 'name businessName phone wallet')
         .populate('workerId', 'name phone wallet.balance')
@@ -717,7 +718,14 @@ module.exports = {
       // `undefined * 10` is NaN, and `NaN < withdrawal.amount` evaluates to `false` in JS, so the
       // check silently passed and let a genuinely ₹0-balance vendor's withdrawal get approved.
       // Coercing through Number(...) || 0 guarantees a real number here no matter what's stored.
-      const availableBalance = (Number(vendor.wallet?.credits) || 0) * 10;
+      //
+      // Reads wallet.earnings (real job income only — see applyVendorWalletSettlement in
+      // commissionService.js), not wallet.credits*10. credits is a shared, spendable pool that
+      // also includes anything the vendor topped up directly by buying a lead-acceptance credit
+      // package (verifyCreditsPurchase) — approving a withdrawal against that combined balance
+      // let a vendor buy ₹1000 of lead credits and immediately withdraw the same ₹1000 back out
+      // as cash, for money that was never actually earned from a job.
+      const availableBalance = Number(vendor.wallet?.earnings) || 0;
       if (availableBalance < withdrawal.amount) {
         return res.status(400).json({
           success: false,
@@ -742,8 +750,11 @@ module.exports = {
       const netAmount = grossAmount - commissionAmount - tdsAmount - platformFeeAmount;
 
       // Deduct full amount from vendor earnings (gross) — same NaN-safety as the availableBalance
-      // check above, so a missing wallet.credits field can't turn this into NaN either.
-      vendor.wallet.credits = (Number(vendor.wallet?.credits) || 0) - (grossAmount / 10);
+      // check above, so a missing wallet.earnings field can't turn this into NaN either.
+      // Deducted from wallet.earnings, not wallet.credits: withdrawing real earned money must
+      // not touch the separate lead-acceptance spending pool (a vendor's ability to accept new
+      // leads shouldn't shrink just because they cashed out their job income).
+      vendor.wallet.earnings = (Number(vendor.wallet?.earnings) || 0) - grossAmount;
       vendor.wallet.totalWithdrawn = (vendor.wallet.totalWithdrawn || 0) + grossAmount;
       await vendor.save();
 

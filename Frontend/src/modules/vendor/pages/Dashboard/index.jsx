@@ -271,7 +271,13 @@ const Dashboard = memo(() => {
 
     // Update stats
     setStats({
-      todayEarnings: apiStats.vendorEarnings || 0,
+      // Was reusing vendorEarnings (the vendor's LIFETIME total, no date filter at all) under a
+      // "Today's Earnings" label — showed the same all-time figure every day, and had nothing to
+      // do with why it also disagreed with the Wallet page's number (that one is the vendor's
+      // current withdrawable wallet balance, a different concept entirely — see
+      // vendorWalletController.js#getWallet). Backend now computes this genuinely scoped to
+      // today (see getDashboardStats).
+      todayEarnings: apiStats.todayEarnings || 0,
       activeJobs: apiStats.inProgressBookings || 0,
       pendingAlerts: mergedPending.length,
       workersOnline: apiStats.workersOnline || 0,

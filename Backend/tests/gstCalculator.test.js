@@ -7,12 +7,12 @@ test('extracts 18% GST from an inclusive amount', () => {
   const result = calculateInclusiveGST(100, 18);
 
   assert.deepStrictEqual(result, {
-    baseAmount: 84.75,
+    baseAmount: 84.74,
     gstPercent: 18,
     cgst: 7.63,
-    sgst: 7.62,
+    sgst: 7.63,
     igst: 0,
-    totalGST: 15.25,
+    totalGST: 15.26,
     totalAmount: 100
   });
   assert.strictEqual(result.baseAmount + result.totalGST, result.totalAmount);

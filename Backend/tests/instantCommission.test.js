@@ -9,11 +9,11 @@ test('vendor deduction pipeline applies SGST, CGST, platform and level commissio
   const d = applyVendorDeductions(600, RATES);
 
   assert.strictEqual(d.base, 600);
-  assert.strictEqual(d.sgst, 14.28);              // Extracted from Rs.600 inclusive of 5% GST
+  assert.strictEqual(d.sgst, 14.29);              // Equal CGST/SGST extracted from Rs.600
   assert.strictEqual(d.cgst, 14.29);
   assert.strictEqual(d.platformCommission, 60);   // 600 * 10%
-  // level basis = 600 - 14.28 - 14.29 - 60 = 511.43, then 20% level commission.
-  assert.strictEqual(d.levelCommission, 102.29);
+  // level basis = 600 - 14.29 - 14.29 - 60 = 511.42, then 20% level commission.
+  assert.strictEqual(d.levelCommission, 102.28);
   assert.strictEqual(d.net, 409.14);
 });
 
@@ -48,10 +48,10 @@ test('sumDeductions totals every line', () => {
   const totals = sumDeductions(applyVendorDeductions(600, RATES), applyVendorDeductions(50, RATES));
 
   assert.strictEqual(totals.base, 650);
-  assert.strictEqual(totals.sgst, 15.47);
+  assert.strictEqual(totals.sgst, 15.48);
   assert.strictEqual(totals.cgst, 15.48);
   assert.strictEqual(totals.platformCommission, 65);
-  assert.strictEqual(totals.levelCommission, 110.81);
+  assert.strictEqual(totals.levelCommission, 110.8);
   assert.strictEqual(totals.net, 443.24);
 });
 
@@ -77,8 +77,8 @@ test('negative or missing bases are clamped rather than producing negative payou
 
 test('admin still pays GST on its own margin', () => {
   const { gst, net } = splitMarginGst(449, 18, true);
-  assert.strictEqual(gst, 68.49);
-  assert.strictEqual(net, 380.51);
+  assert.strictEqual(gst, 68.5);
+  assert.strictEqual(net, 380.5);
 });
 
 test('whole-booking split: vendor + admin margin + withheld amounts reconcile to the total', () => {

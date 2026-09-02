@@ -93,6 +93,7 @@ const getAllBookings = async (req, res) => {
         .populate('vendorId', 'name businessName phone')
         .populate('serviceId', 'title iconUrl')
         .populate('categoryId', 'title slug')
+        .populate('zoneId', 'name city')
         .populate('workerId', 'name phone')
         .sort({ createdAt: -1 })
         .skip(skip)

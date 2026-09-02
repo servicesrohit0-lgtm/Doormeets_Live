@@ -943,6 +943,7 @@ const createBooking = async (req, res) => {
       : [];
 
     const booking = await Booking.create({
+      bookingNumber: shortReference,
       shortReference,
       codAdvanceAmount: computedCodAdvanceAmount,
       userId,

@@ -10,6 +10,7 @@ import WorkCompletionModal from '../../components/common/WorkCompletionModal';
 import vendorWalletService from '../../../../services/vendorWalletService';
 import { toast } from 'react-hot-toast';
 import { FaRupeeSign } from 'react-icons/fa';
+import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 
 const BookingTimeline = () => {
   const { id } = useParams();
@@ -746,7 +747,7 @@ const BookingTimeline = () => {
                                     {booking.scheduledTime && (
                                       <div className="flex items-center gap-2">
                                         <FiClock className="w-3 h-3 text-gray-400 shrink-0" />
-                                        <span className="text-xs text-gray-800 font-medium">{booking.scheduledTime}</span>
+                                         <span className="text-xs text-gray-800 font-medium">{formatTimeWithAmPm(booking.scheduledTime)}</span>
                                       </div>
                                     )}
                                   </>

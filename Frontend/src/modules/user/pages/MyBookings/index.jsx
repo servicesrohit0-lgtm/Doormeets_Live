@@ -11,6 +11,7 @@ import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { useCart } from '../../../../context/CartContext';
+import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 
 
 const toAssetUrl = (url) => {
@@ -515,7 +516,7 @@ const MyBookings = () => {
                               {getStatusLabel(booking.status)}
                             </span>
                             <span className="text-[10px] font-semibold text-slate-500">
-                              #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                              #{booking.bookingNumber || booking.shortReference || (booking._id || booking.id).substring(0, 8)}
                             </span>
                           </div>
                           {booking.serviceCategory && (
@@ -544,7 +545,7 @@ const MyBookings = () => {
                                 <FiCalendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                 <span>{formatDate(booking.scheduledDate)}</span>
                                 <span className="text-slate-300">•</span>
-                                <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                                <span>{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</span>
                               </div>
                             </div>
                           </div>
@@ -666,7 +667,7 @@ const MyBookings = () => {
                               {/* Booking ID & Category */}
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                                  #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                                  #{booking.bookingNumber || booking.shortReference || (booking._id || booking.id).substring(0, 8)}
                                 </span>
                                 {booking.serviceCategory && (
                                   <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">
@@ -712,7 +713,7 @@ const MyBookings = () => {
                                 <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                                   <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>
                                   <span style={{ color: 'var(--text-muted)' }}>•</span>
-                                  <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                                  <span>{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</span>
                                 </div>
                               )}
                             </div>

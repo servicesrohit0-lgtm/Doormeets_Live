@@ -133,6 +133,18 @@ const ManualAssignment = () => {
     );
   });
 
+  const getBookingCity = (b) => {
+    if (!b) return '';
+    const city = b.address?.city || b.city;
+    if (city && city.toLowerCase() !== 'city') return city;
+    if (b.zoneId?.city) return b.zoneId.city;
+    if (b.zoneId?.name) return b.zoneId.name;
+    if (b.zoneName) return b.zoneName;
+    return (city && city.toLowerCase() !== 'city') ? city : '';
+  };
+  const selectedBookingForModal = bookings.find(b => b._id === selectedBookingId);
+  const bookingCityForModal = getBookingCity(selectedBookingForModal);
+
   return (
     <div className="space-y-6">
       <CardShell
@@ -289,7 +301,12 @@ const ManualAssignment = () => {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center border-b border-gray-150 pb-3">
-              <h3 className="text-base font-bold text-gray-800">Assign Vendor</h3>
+              <div>
+                <h3 className="text-base font-bold text-gray-800">Assign Vendor Manually</h3>
+                {bookingCityForModal && (
+                  <p className="text-xs text-gray-500 mt-0.5">Booking Location: <span className="font-bold text-blue-600">📍 {bookingCityForModal}</span></p>
+                )}
+              </div>
               <button 
                 onClick={() => setShowAssignModal(false)}
                 className="text-gray-400 hover:text-gray-600 text-lg font-bold"

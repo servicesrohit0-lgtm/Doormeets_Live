@@ -62,6 +62,37 @@ export const formatMinutesTo12Hour = (totalMinutes) => {
 };
 
 /**
+ * Safely converts any time string (e.g. "14:00", "14:00 - 16:00", "09:00 - 10:00") into 12-hour AM/PM format.
+ */
+export const formatTimeWithAmPm = (timeStr) => {
+  if (!timeStr || typeof timeStr !== 'string') return timeStr || 'N/A';
+  if (/am|pm/i.test(timeStr)) return timeStr;
+
+  const convert24To12 = (t) => {
+    const trimmed = t.trim();
+    const match = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!match) return trimmed;
+    let hours = parseInt(match[1], 10);
+    const minutes = match[2];
+    if (isNaN(hours)) return trimmed;
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    return `${hours}:${minutes} ${ampm}`;
+  };
+
+  if (timeStr.includes('-')) {
+    const parts = timeStr.split('-');
+    if (parts.length === 2 && (parts[0].includes(':') || parts[1].includes(':'))) {
+      const start = convert24To12(parts[0]);
+      const end = convert24To12(parts[1]);
+      return `${start} - ${end}`;
+    }
+  }
+
+  return convert24To12(timeStr);
+};
+
+/**
  * Generates an array of time slots based on start time, end time, and interval.
  * @param {string} startTimeStr - e.g., "09:00 AM"
  * @param {string} endTimeStr - e.g., "09:00 PM"

@@ -512,8 +512,24 @@ const createOrUpdateBill = async (req, res) => {
     const isAlreadyPaid = paidStatuses.includes(paymentStatusLower);
     const isAdminAction = isAdminRole(req);
 
-    booking.finalAmount = grandTotal;
-    booking.userPayableAmount = grandTotal;
+    // grandTotal above is a GROSS figure (built from booking.basePrice, the same base
+    // VendorBill/vendor-payout/admin-margin accounting uses) — it carries none of the discounts
+    // that were already applied to the ORIGINAL booking (promo/voucher/loyalty discounts, and
+    // wallet balance auto-applied at checkout, all subtracted from finalAmount back in
+    // createBooking, not from basePrice). Assigning grandTotal straight to finalAmount/
+    // userPayableAmount, as this used to, silently discarded all of that — a customer who'd
+    // already paid part of the booking via wallet (or had a promo/voucher/loyalty discount)
+    // was shown, and asked to pay, the FULL undiscounted total the moment any add-on touched
+    // the bill, as if none of it had been paid. Subtract the same reductions here so what the
+    // customer is shown/asked to pay next is genuinely just what's left owing.
+    const priorReductions = (Number(booking.promoDiscountAmount) || 0)
+      + (Number(booking.voucherDiscountAmount) || 0)
+      + (Number(booking.loyaltyDiscountAmount) || 0)
+      + (Number(booking.walletAmountApplied) || 0);
+    const customerPayable = Math.max(0, parseFloat((grandTotal - priorReductions).toFixed(2)));
+
+    booking.finalAmount = customerPayable;
+    booking.userPayableAmount = customerPayable;
     booking.vendorBillId = bill._id;
 
     // Keep extraCharges in sync so user/admin/vendor UIs show added services & pending amounts
@@ -550,16 +566,19 @@ const createOrUpdateBill = async (req, res) => {
     const pendingAddonAmount = addonPaymentPending
       ? parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2))
       : 0;
-    const amountIncreased = grandTotal > previousFinalAmount;
+    // Compare against the same net (post-discount) figure previousFinalAmount already is, not
+    // the gross grandTotal — otherwise a booking with any prior discount would look like its
+    // amount "increased" even when nothing actually changed for the customer.
+    const amountIncreased = customerPayable > previousFinalAmount;
 
     let socketMessage = isAdminAction
-      ? `Admin added services to your booking. Updated total: ₹${grandTotal.toFixed(2)}.`
+      ? `Admin added services to your booking. Updated total: ₹${customerPayable.toFixed(2)}.`
       : 'Professional has added addon services to your booking.';
 
     if (addonPaymentPending) {
       socketMessage += ` Please pay ₹${pendingAddonAmount.toFixed(2)} for the added services.`;
     } else if (!isAlreadyPaid && amountIncreased) {
-      socketMessage += ` Updated amount to pay: ₹${grandTotal.toFixed(2)}.`;
+      socketMessage += ` Updated amount to pay: ₹${customerPayable.toFixed(2)}.`;
     }
 
     // Emit real-time update to the user
@@ -601,12 +620,12 @@ const createOrUpdateBill = async (req, res) => {
       try {
         const { createNotification } = require('../notificationControllers/notificationController');
         let notifyMessage = isAdminAction
-          ? `Admin added services to your booking. New total: ₹${grandTotal.toFixed(2)}.`
+          ? `Admin added services to your booking. New total: ₹${customerPayable.toFixed(2)}.`
           : `Extra services worth ₹${totalAddonCharge.toFixed(2)} were added to your booking.`;
         if (addonPaymentPending) {
           notifyMessage += ` Please pay ₹${pendingAddonAmount.toFixed(2)} online or to the professional.`;
         } else if (!isAlreadyPaid && amountIncreased) {
-          notifyMessage += ` Updated amount to pay: ₹${grandTotal.toFixed(2)}.`;
+          notifyMessage += ` Updated amount to pay: ₹${customerPayable.toFixed(2)}.`;
         }
         await createNotification({
           userId: booking.userId,

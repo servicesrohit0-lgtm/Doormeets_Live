@@ -451,3 +451,64 @@ exports.getPromoUsageHistory = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error while fetching promo usage history' });
   }
 };
+
+/**
+ * A service's admin earning, for the promo-creation form's flat-discount cap (Admin -> Promos ->
+ * Restricted Service). Vendor payout is a fixed amount per PricingConfig row
+ * (serviceId+zoneId+variantId) — the customer price minus that fixed base IS exactly what admin
+ * keeps on that row, independent of anything else (see vendorPayoutBase everywhere in
+ * commissionService.js/vendorBookingController.js). A flat promo bigger than this margin doesn't
+ * touch the vendor at all — vendorPayoutBase never becomes discount-aware — it just makes the
+ * ADMIN's own take on this service negative, which is exactly what admin asked to see and avoid
+ * before creating the code, not after.
+ *
+ * One service can have several PricingConfig rows (one per zone/variant combination) with
+ * different customerPrice/vendorPayoutBase — this returns every row's own margin plus the
+ * minimum across all of them, since a flat promo that fits the tightest-margin row can never
+ * push ANY row's admin earning negative.
+ */
+exports.getServiceEarning = async (req, res) => {
+  try {
+    const { serviceId } = req.params;
+    if (!serviceId) {
+      return res.status(400).json({ success: false, message: 'serviceId is required' });
+    }
+
+    const PricingConfig = require('../../models/PricingConfig');
+    const Zone = require('../../models/Zone');
+    const rows = await PricingConfig.find({ serviceId })
+      .select('customerPrice vendorPayoutBase zoneId variantId')
+      .populate('zoneId', 'name')
+      .populate('variantId', 'title')
+      .lean();
+
+    if (rows.length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: { rows: [], minAdminEarning: null, message: 'No pricing configured for this service yet.' }
+      });
+    }
+
+    const rowsWithMargin = rows.map(r => {
+      const customerPrice = Number(r.customerPrice) || 0;
+      const vendorPayoutBase = Number(r.vendorPayoutBase) || 0;
+      return {
+        zoneName: r.zoneId?.name || 'Global',
+        variantTitle: r.variantId?.title || null,
+        customerPrice,
+        vendorPayoutBase,
+        adminEarning: Math.max(0, parseFloat((customerPrice - vendorPayoutBase).toFixed(2)))
+      };
+    });
+
+    const minAdminEarning = Math.min(...rowsWithMargin.map(r => r.adminEarning));
+
+    res.status(200).json({
+      success: true,
+      data: { rows: rowsWithMargin, minAdminEarning }
+    });
+  } catch (error) {
+    console.error('Get service earning error:', error);
+    res.status(500).json({ success: false, message: 'Server error while fetching service earning' });
+  }
+};

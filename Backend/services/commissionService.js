@@ -192,13 +192,22 @@ const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareA
     // regardless, since the vendor remains the account the platform settles commission against.
     if (!skipVendorCredit && vendorShareAmount > 0) {
       vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
+      // wallet.earnings tracks ONLY real job income (see the field's own schema comment: "Amount
+      // owed BY admin, net income from jobs") — incremented here by exactly what THIS booking
+      // paid out, never derived from the credits balance as a whole. credits is a shared,
+      // *spendable* pool (booking-acceptance lead fees draw down from it, and a vendor can also
+      // directly top it up by buying a credit package — see verifyCreditsPurchase) — mirroring
+      // earnings to credits*10, as this used to, meant a vendor's own credit-package PURCHASE
+      // showed up as "earnings" on their Wallet page and — far more seriously — was withdrawable
+      // as real cash via requestWithdrawal, which reads this same field: buy ₹1000 of lead
+      // credits, then request a ₹1000 "earnings" withdrawal for money that was never earned.
+      vendor.wallet.earnings = parseFloat(((vendor.wallet.earnings || 0) + vendorShareAmount).toFixed(2));
     }
     vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + grossAmount).toFixed(2));
   } else if (!skipVendorCredit && vendorShareAmount > 0) {
     vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
+    vendor.wallet.earnings = parseFloat(((vendor.wallet.earnings || 0) + vendorShareAmount).toFixed(2));
   }
-  // Sync earnings value as well (credits * 10)
-  vendor.wallet.earnings = parseFloat((vendor.wallet.credits * 10).toFixed(2));
 
   return vendor;
 };

@@ -29,7 +29,13 @@ const getWallet = async (req, res) => {
     }
 
     const dues = vendor.wallet?.dues || 0;
-    const earnings = (vendor.wallet?.credits * 10) || 0;
+    // wallet.earnings tracks real job income only (see applyVendorWalletSettlement in
+    // commissionService.js) — NOT credits*10, since credits is a shared spendable pool a vendor
+    // can also top up directly by buying a lead-acceptance credit package (verifyCreditsPurchase
+    // below); mirroring earnings to that combined balance showed a vendor's own purchase as
+    // "earnings" here, and — since requestWithdrawal used to read this same figure — let them
+    // withdraw money they had just paid in, never actually earned from a job.
+    const earnings = vendor.wallet?.earnings || 0;
     const totalWithdrawn = vendor.wallet?.totalWithdrawn || 0;
     const totalCashCollected = vendor.wallet?.totalCashCollected || 0;
     const totalSettled = vendor.wallet?.totalSettled || 0;
@@ -169,7 +175,11 @@ const recordCashCollection = async (req, res) => {
 
     // Atomic wallet update
     const currentDues = (vendor.wallet.dues || 0) + grandTotal;
-    const currentEarnings = ((vendor.wallet.credits * 10) || 0) + vendorEarning;
+    // wallet.earnings tracks real job income only (see applyVendorWalletSettlement in
+    // commissionService.js) — reading it directly here, not credits*10, since credits also
+    // includes anything the vendor separately bought via a credit package and would otherwise
+    // let a purchase make this cash-limit check look safer than it really is.
+    const currentEarnings = (vendor.wallet.earnings || 0) + vendorEarning;
     const cashLimit = vendor.wallet.cashLimit || 10000;
     const netOwed = currentDues - currentEarnings;
 
@@ -177,6 +187,7 @@ const recordCashCollection = async (req, res) => {
       $inc: {
         'wallet.dues': grandTotal,
         'wallet.credits': vendorEarning / 10,
+        'wallet.earnings': vendorEarning,
         'wallet.totalCashCollected': grandTotal
       }
     };
@@ -414,7 +425,11 @@ const requestWithdrawal = async (req, res) => {
     const vendor = await Vendor.findById(vendorId);
     if (!vendor) return res.status(404).json({ success: false, message: 'Vendor not found' });
 
-    const currentEarnings = (vendor.wallet?.credits * 10) || 0;
+    // wallet.earnings, not credits*10 — see getWallet above. This is the exact check that used
+    // to let a vendor withdraw real cash for a lead-acceptance credit package they'd just
+    // bought: credits (and therefore the old credits*10 "earnings") rose the moment the purchase
+    // was verified, with nothing distinguishing purchased credits from ones actually earned.
+    const currentEarnings = vendor.wallet?.earnings || 0;
 
     // Check pending withdrawals?
     const pendingWithdrawals = await Withdrawal.aggregate([
@@ -586,7 +601,7 @@ const getWalletSummary = async (req, res) => {
       success: true,
       data: {
         dues: vendor.wallet?.dues || 0,
-        earnings: (vendor.wallet?.credits * 10) || 0,
+        earnings: vendor.wallet?.earnings || 0, // real job income only — see getWallet above
         amountDue: vendor.wallet?.dues || 0,
         today: {
           amount: todayCollections[0]?.total || 0,

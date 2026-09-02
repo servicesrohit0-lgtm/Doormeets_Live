@@ -2641,6 +2641,41 @@ const completeSelfJob = async (req, res) => {
     const totalServiceBase = bill.totalServiceBase ?? 0;
     const totalPartsBase = bill.totalPartsBase ?? 0;
 
+    // Promo/voucher/loyalty are platform-funded marketing expense — same rule
+    // processBookingCompletion (commissionService.js) already enforces for the price-matrix
+    // path ("so they can only ever reduce the platform's own profit, never vendor earnings"),
+    // applied HERE too so a self-job-completed booking (the path most real bookings actually
+    // take) isn't silently skipped — booking.platformCommission/platformProfit were never set at
+    // all on this path before, so the admin Booking Details "Platform Profit" panel (which reads
+    // exactly these two fields) rendered ₹0 for every discounted self-job booking, as if the
+    // discount had wiped out admin's entire margin rather than just reduced it.
+    // bill.adminMarginNet works for both branches above (freshly computed and persisted just now,
+    // or already sitting on a bill createOrUpdateBill built earlier) — the vendor's own payout
+    // never enters this calculation at all, since it was computed from the fixed
+    // pricing.vendorPayoutBase, never from anything discount-aware.
+    const adminMarginNetForProfit = Number(bill.adminMarginNet) || 0;
+    const promoDiscountAmount = Number(booking.promoDiscountAmount) || 0;
+    const voucherDiscountAmount = Number(booking.voucherDiscountAmount) || 0;
+    const loyaltyDiscountAmount = Number(booking.loyaltyDiscountAmount) || 0;
+    booking.platformCommission = adminMarginNetForProfit;
+    booking.platformProfit = parseFloat(
+      (adminMarginNetForProfit - promoDiscountAmount - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+    );
+
+    // grandTotal (fresh or reused from an existing bill) is a GROSS figure — same base
+    // VendorBill/vendor-payout/admin-margin accounting uses, with none of the discounts already
+    // applied to the ORIGINAL booking (promo/voucher/loyalty, and wallet balance auto-applied at
+    // checkout — all subtracted from finalAmount back in createBooking, never from basePrice).
+    // Assigning grandTotal straight to finalAmount/userPayableAmount below, as this used to,
+    // silently discarded all of that at job-completion time — a customer who'd already paid part
+    // of the booking via wallet (or had a promo/voucher/loyalty discount) was shown, and could be
+    // asked to pay, the FULL undiscounted total, as if none of it had been paid. Same fix as
+    // vendorBillController.js#createOrUpdateBill's addon flow, applied here too since this path
+    // reassigns finalAmount independently of that one.
+    const priorReductions = promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount
+      + (Number(booking.walletAmountApplied) || 0);
+    const customerPayable = Math.max(0, parseFloat((grandTotal - priorReductions).toFixed(2)));
+
     // ═══════════════════════════════════════════
     // STEP 7: UPDATE BOOKING (no earnings!)
     // ═══════════════════════════════════════════
@@ -2652,8 +2687,8 @@ const completeSelfJob = async (req, res) => {
       booking.workDoneApprovalStatus = 'pending';
       booking.workDoneRejectionReason = null;
       if (workPhotos) booking.workPhotos = workPhotos;
-      booking.finalAmount = grandTotal;
-      booking.userPayableAmount = grandTotal;
+      booking.finalAmount = customerPayable;
+      booking.userPayableAmount = customerPayable;
       booking.vendorBillId = bill._id;
 
       booking.workDoneDetails = {
@@ -2710,8 +2745,8 @@ const completeSelfJob = async (req, res) => {
       });
     }
 
-    booking.finalAmount = grandTotal;
-    booking.userPayableAmount = grandTotal; // Ensure consistency
+    booking.finalAmount = customerPayable;
+    booking.userPayableAmount = customerPayable; // Ensure consistency
     booking.vendorBillId = bill._id;
 
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
@@ -2861,9 +2896,12 @@ const completeSelfJob = async (req, res) => {
       userId: booking.userId,
       type: 'work_done',
       title: 'Billing Ready',
+      // customerPayable, not the gross grandTotal — this is what the customer must actually
+      // hand over/verify (cash collection, OTP confirmation), already net of any wallet/promo/
+      // voucher/loyalty discount applied at booking time.
       message: (skipCustomerOtp || alreadyPaidOnline)
-        ? `Bill Generated: ₹${grandTotal}.`
-        : `Bill Generated: ₹${grandTotal}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+        ? `Bill Generated: ₹${customerPayable}.`
+        : `Bill Generated: ₹${customerPayable}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
       relatedId: booking._id,
       relatedType: 'booking',
       priority: 'high',
@@ -2880,7 +2918,7 @@ const completeSelfJob = async (req, res) => {
       const finalUpdatePayload = {
         bookingId: booking._id,
         status: booking.status,
-        finalAmount: grandTotal,
+        finalAmount: customerPayable,
         // Without these here, the customer's OTP popup only appeared once the *next* background
         // poll happened to land — these let the socket merge in SocketContext.jsx show it the
         // instant Work Done actually generates the code.

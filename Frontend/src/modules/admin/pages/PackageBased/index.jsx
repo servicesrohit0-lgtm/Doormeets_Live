@@ -1328,73 +1328,104 @@ const PackageBased = () => {
 
                 <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-1">
                   {groupForm.items.map((item, i) => (
-                    <div key={i} className="p-3 border rounded-xl space-y-2 bg-gray-50/50 relative">
+                    <div key={i} className="p-3.5 border rounded-xl space-y-3 bg-gray-50/50 relative">
                       <button
                         type="button"
                         onClick={() => handleRemoveItemFromGroup(i)}
-                        className="absolute top-2 right-2 text-red-500 hover:text-red-700 font-bold text-xs"
+                        className="absolute top-3 right-3 text-red-500 hover:text-red-700 font-bold text-[10px] uppercase tracking-wider"
                       >
                         Remove
                       </button>
-                      <div className="grid grid-cols-4 gap-2 pr-12">
+
+                      <div className="pr-14">
+                        <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Item Name *</label>
                         <input
                           type="text"
                           required
                           value={item.title}
                           onChange={e => handleUpdateItemInGroup(i, 'title', e.target.value)}
-                          placeholder="Item Name"
-                          className="px-2 py-1.5 border rounded-lg text-[11px] focus:outline-none font-semibold"
+                          placeholder="e.g. Haircut, Shave"
+                          className="w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-semibold"
                           style={{ backgroundColor: '#ffffff', color: '#1f2937', borderColor: '#d1d5db' }}
                         />
-                        <input
-                          type="number"
-                          required
-                          value={item.price}
-                          onChange={e => handleUpdateItemInGroup(i, 'price', Number(e.target.value))}
-                          placeholder="Price ₹"
-                          className="px-2 py-1.5 border rounded-lg text-[11px] focus:outline-none font-bold text-emerald-600"
-                          style={{ backgroundColor: '#ffffff', color: '#10b981', borderColor: '#d1d5db' }}
-                          min="0"
-                        />
-                        <input
-                          type="number"
-                          required
-                          value={item.vendorPayout === 0 ? '' : item.vendorPayout}
-                          onChange={e => handleUpdateItemInGroup(i, 'vendorPayout', Number(e.target.value) || 0)}
-                          placeholder="Payout ₹"
-                          className="px-2 py-1.5 border rounded-lg text-[11px] focus:outline-none font-bold text-blue-600"
-                          style={{ backgroundColor: '#ffffff', color: '#2563eb', borderColor: '#d1d5db' }}
-                          min="0"
-                        />
-                        <input
-                          type="number"
-                          required
-                          value={item.vendorAcceptanceFee === 0 ? '' : item.vendorAcceptanceFee}
-                          onChange={e => handleUpdateItemInGroup(i, 'vendorAcceptanceFee', Number(e.target.value) || 0)}
-                          placeholder="Accept Fee ₹"
-                          className="px-2 py-1.5 border rounded-lg text-[11px] focus:outline-none font-bold text-red-650"
-                          style={{ backgroundColor: '#ffffff', color: '#dc2626', borderColor: '#d1d5db' }}
-                          min="0"
-                        />
                       </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Customer Price</label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-emerald-500">₹</span>
+                            <input
+                              type="number"
+                              required
+                              value={item.price}
+                              onChange={e => handleUpdateItemInGroup(i, 'price', Number(e.target.value))}
+                              placeholder="0"
+                              className="w-full pl-5 pr-2 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-emerald-600"
+                              style={{ backgroundColor: '#ffffff', borderColor: '#d1d5db' }}
+                              min="0"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Vendor Payout</label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-blue-500">₹</span>
+                            <input
+                              type="number"
+                              required
+                              value={item.vendorPayout === 0 ? '' : item.vendorPayout}
+                              onChange={e => handleUpdateItemInGroup(i, 'vendorPayout', Number(e.target.value) || 0)}
+                              placeholder="0"
+                              className="w-full pl-5 pr-2 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-bold text-blue-600"
+                              style={{ backgroundColor: '#ffffff', borderColor: '#d1d5db' }}
+                              min="0"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Acceptance Fee</label>
+                          <div className="relative">
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-red-500">₹</span>
+                            <input
+                              type="number"
+                              required
+                              value={item.vendorAcceptanceFee === 0 ? '' : item.vendorAcceptanceFee}
+                              onChange={e => handleUpdateItemInGroup(i, 'vendorAcceptanceFee', Number(e.target.value) || 0)}
+                              placeholder="0"
+                              className="w-full pl-5 pr-2 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-red-500/20 font-bold text-red-600"
+                              style={{ backgroundColor: '#ffffff', borderColor: '#d1d5db' }}
+                              min="0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={item.duration || ''}
-                          onChange={e => handleUpdateItemInGroup(i, 'duration', e.target.value)}
-                          placeholder="Duration (e.g. 30 mins)"
-                          className="px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none"
-                          style={{ backgroundColor: '#ffffff', color: '#1f2937', borderColor: '#d1d5db' }}
-                        />
-                        <input
-                          type="text"
-                          value={item.description || ''}
-                          onChange={e => handleUpdateItemInGroup(i, 'description', e.target.value)}
-                          placeholder="Description / Note"
-                          className="px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none"
-                          style={{ backgroundColor: '#ffffff', color: '#1f2937', borderColor: '#d1d5db' }}
-                        />
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Duration</label>
+                          <input
+                            type="text"
+                            value={item.duration || ''}
+                            onChange={e => handleUpdateItemInGroup(i, 'duration', e.target.value)}
+                            placeholder="e.g. 30 mins"
+                            className="w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                            style={{ backgroundColor: '#ffffff', color: '#1f2937', borderColor: '#d1d5db' }}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-500 mb-1 uppercase tracking-wider">Description / Note</label>
+                          <input
+                            type="text"
+                            value={item.description || ''}
+                            onChange={e => handleUpdateItemInGroup(i, 'description', e.target.value)}
+                            placeholder="Optional note"
+                            className="w-full px-2.5 py-1.5 border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                            style={{ backgroundColor: '#ffffff', color: '#1f2937', borderColor: '#d1d5db' }}
+                          />
+                        </div>
                       </div>
+
                       <PayoutMatrixPreview vendorPayout={item.vendorPayout} acceptanceFee={item.vendorAcceptanceFee} />
                       {/* Item Image Upload */}
                       <div className="pt-1 space-y-1.5">

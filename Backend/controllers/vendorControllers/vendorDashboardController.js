@@ -21,6 +21,7 @@ const getDashboardStats = async (req, res) => {
     let recentBookings = [];
     let rating = 5;
     let vendorEarnings = 0;
+    let todayEarnings = 0;
     let workersOnline = 0;
     let globalSettings = {};
     let vendorProfile = {};
@@ -80,7 +81,7 @@ const getDashboardStats = async (req, res) => {
       ];
 
       // ─── SINGLE PARALLEL BLAST ───────────────────────────────────────────────
-      const [bookingData, workersOnlineCount, earningsResult] = await Promise.all([
+      const [bookingData, workersOnlineCount, earningsResult, todayEarningsResult] = await Promise.all([
         Booking.aggregate([
           {
             $match: {
@@ -168,6 +169,16 @@ const getDashboardStats = async (req, res) => {
         VendorBill.aggregate([
           { $match: { vendorId: vId, status: 'paid' } },
           { $group: { _id: null, total: { $sum: '$vendorTotalEarning' } } }
+        ]),
+        // Genuinely scoped to today (paidAt, set the moment a bill is marked paid — see
+        // collectSelfCash/completeSelfJob) — the "Today's Earnings" card on the vendor Home
+        // screen used to just reuse the lifetime total above with no date filter at all, so it
+        // showed the same all-time figure under a "today" label, and disagreed with the Wallet
+        // page's own (also correct, but conceptually different — current withdrawable balance)
+        // number for a completely unrelated reason.
+        VendorBill.aggregate([
+          { $match: { vendorId: vId, status: 'paid', paidAt: { $gte: (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })() } } },
+          { $group: { _id: null, total: { $sum: '$vendorTotalEarning' } } }
         ])
       ]);
 
@@ -176,6 +187,7 @@ const getDashboardStats = async (req, res) => {
       recentBookings = facet.recent || [];
       rating = facet.rating?.[0]?.avg || req.user.rating || 0;
       vendorEarnings = earningsResult[0]?.total || 0;
+      todayEarnings = todayEarningsResult[0]?.total || 0;
       workersOnline = 0;
 
       await Booking.populate(recentBookings, [
@@ -242,6 +254,7 @@ const getDashboardStats = async (req, res) => {
           inProgressBookings: counts.inProgress,
           totalRevenue: vendorEarnings,
           vendorEarnings: vendorEarnings,
+          todayEarnings: todayEarnings,
           workersOnline,
           rating: parseFloat(rating.toFixed(1)),
           isOnline: vendorProfile?.isOnline ?? req.user.isOnline,

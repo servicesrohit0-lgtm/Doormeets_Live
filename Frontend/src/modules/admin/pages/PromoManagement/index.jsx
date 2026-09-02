@@ -28,6 +28,14 @@ const PromoManagement = () => {
   // services, which is unusable as a bare dropdown. Kept out of formData so it is never submitted.
   const [serviceSearch, setServiceSearch] = useState('');
 
+  // Admin's real per-service earning (GET /admin/promos/service-earning/:id) — vendor payout is
+  // a fixed amount per PricingConfig row, so a flat promo bigger than (customerPrice -
+  // vendorPayoutBase) never touches the vendor at all, it just makes ADMIN's own margin
+  // negative on this service. Shown here, and used as the flat-discount cap below, so admin can
+  // see and self-limit to their own earning instead of only being capped at the full price.
+  const [serviceEarning, setServiceEarning] = useState(null);
+  const [serviceEarningLoading, setServiceEarningLoading] = useState(false);
+
   // Specific-user picker for "Audience: Specific Users". The customer list can be large, so this
   // searches server-side (adminUserService.getAllUsers, same endpoint/search behaviour Admin ->
   // Users -> All Users already uses) rather than loading everyone up front. Kept out of formData
@@ -100,6 +108,24 @@ const PromoManagement = () => {
     }
   };
 
+  // Fetch the selected service's real admin earning whenever it changes. formData.appliesTo
+  // stays 'category' throughout the merged Category -> Service picker (only translated to
+  // 'service' at submit time), so this has to key off serviceId being set at all, not off
+  // appliesTo === 'service' (which nothing ever sets anymore while the form is open).
+  useEffect(() => {
+    if (!formData.serviceId) {
+      setServiceEarning(null);
+      return;
+    }
+    let cancelled = false;
+    setServiceEarningLoading(true);
+    api.get(`/admin/promos/service-earning/${formData.serviceId}`)
+      .then(res => { if (!cancelled) setServiceEarning(res.data.data); })
+      .catch(() => { if (!cancelled) setServiceEarning(null); })
+      .finally(() => { if (!cancelled) setServiceEarningLoading(false); });
+    return () => { cancelled = true; };
+  }, [formData.appliesTo, formData.serviceId]);
+
   // Dynamically enforce discount caps in real-time
   useEffect(() => {
     const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
@@ -107,12 +133,20 @@ const PromoManagement = () => {
       if (Number(formData.discountValue) > 100) {
         setFormData(prev => ({ ...prev, discountValue: 100 }));
       }
-    } else if (formData.discountType === 'flat' && formData.appliesTo === 'service' && selectedService) {
-      if (Number(formData.discountValue) > selectedService.basePrice) {
-        setFormData(prev => ({ ...prev, discountValue: selectedService.basePrice }));
+    } else if (formData.discountType === 'flat' && formData.appliesTo === 'category' && selectedService) {
+      // A specific service was narrowed to within the category picker (see below) — cap at
+      // admin's own real earning on THAT service once known, never at the full customer price,
+      // or the discount could still make admin's margin negative while "looking" capped. Falls
+      // back to basePrice only while the earning figure hasn't loaded yet / isn't available
+      // (e.g. no pricing configured), so the field is never stuck disabled.
+      const cap = (serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined)
+        ? serviceEarning.minAdminEarning
+        : selectedService.basePrice;
+      if (Number(formData.discountValue) > cap) {
+        setFormData(prev => ({ ...prev, discountValue: cap }));
       }
     }
-  }, [formData.discountType, formData.appliesTo, formData.serviceId, services, formData.discountValue]);
+  }, [formData.discountType, formData.appliesTo, formData.serviceId, services, formData.discountValue, serviceEarning]);
 
   // Debounced server-side user search for the "Specific Users" audience picker. 300ms so it
   // doesn't fire a request on every keystroke; cleared on unmount/query-change via the timeout
@@ -180,9 +214,17 @@ const PromoManagement = () => {
         maxDiscountAmount: promo.maxDiscountAmount || '',
         minOrderValue: promo.minOrderValue || '',
         maxDiscountQty: promo.maxDiscountQty || '',
-        appliesTo: promo.appliesTo || 'all',
+        // A service-scoped promo is edited through the same merged Category -> Service picker
+        // it was created with (see the Applies To Scope select below) — 'service' has no option
+        // of its own anymore, so it maps back to 'category' here, with categoryId derived from
+        // the service's own category (services is already loaded by the time this can run).
+        appliesTo: promo.appliesTo === 'service' ? 'category' : (promo.appliesTo || 'all'),
         serviceId: promo.serviceId?._id || promo.serviceId || '',
-        categoryId: promo.categoryId?._id || promo.categoryId || '',
+        categoryId: promo.appliesTo === 'service'
+          ? (services.find(s => (s._id || s.id) === (promo.serviceId?._id || promo.serviceId))?.categoryId?._id
+              || services.find(s => (s._id || s.id) === (promo.serviceId?._id || promo.serviceId))?.categoryId
+              || '')
+          : (promo.categoryId?._id || promo.categoryId || ''),
         expiryDate: promo.expiryDate ? new Date(promo.expiryDate).toISOString().split('T')[0] : '',
         usageLimit: promo.usageLimit || '',
         perUserLimit: promo.perUserLimit || '',
@@ -238,13 +280,16 @@ const PromoManagement = () => {
     }
 
     const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
-    if (formData.discountType === 'flat' && formData.appliesTo === 'service' && selectedService && Number(formData.discountValue) > selectedService.basePrice) {
-      return toast.error(`Flat discount amount cannot exceed the service original base price of ₹${selectedService.basePrice}`);
+    if (formData.discountType === 'flat' && formData.appliesTo === 'category' && formData.serviceId && selectedService) {
+      const hasEarningCap = serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined;
+      const cap = hasEarningCap ? serviceEarning.minAdminEarning : selectedService.basePrice;
+      if (Number(formData.discountValue) > cap) {
+        return toast.error(hasEarningCap
+          ? `Flat discount cannot exceed your own earning on this service (₹${cap}) — vendor payout is fixed and is never reduced by a promo.`
+          : `Flat discount amount cannot exceed the service original base price of ₹${cap}`);
+      }
     }
 
-    if (formData.appliesTo === 'service' && !formData.serviceId) {
-      return toast.error('Please select a specific service');
-    }
     if (formData.appliesTo === 'category' && !formData.categoryId) {
       return toast.error('Please select a specific category');
     }
@@ -269,6 +314,17 @@ const PromoManagement = () => {
         allowedUserIds: formData.userScope === 'specific' ? formData.allowedUsers.map(u => u.id) : [],
         isHidden: Boolean(formData.isHidden)
       };
+
+      // The Category -> Service picker (formData.appliesTo === 'category') is the only way to
+      // pick a service now — there's no standalone "Particular Service" scope in the UI anymore.
+      // Narrowing it to one specific service still needs to save exactly like the old
+      // appliesTo: 'service' + serviceId promos did (so promoValidator.js and the earning-cap
+      // logic above both keep working unchanged) — leaving it on 'category' would apply the
+      // promo to every service in the category instead of just the one admin picked.
+      if (payload.appliesTo === 'category' && payload.serviceId) {
+        payload.appliesTo = 'service';
+        payload.categoryId = null;
+      }
       delete payload.allowedUsers;
 
       if (currentPromo) {
@@ -638,15 +694,18 @@ const PromoManagement = () => {
                         const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
                         if (formData.discountType === 'percentage' && val > 100) {
                           val = 100;
-                        } else if (formData.discountType === 'flat' && formData.appliesTo === 'service' && selectedService && val > selectedService.basePrice) {
-                          val = selectedService.basePrice;
+                        } else if (formData.discountType === 'flat' && formData.appliesTo === 'category' && formData.serviceId && selectedService) {
+                          const cap = (serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined)
+                            ? serviceEarning.minAdminEarning
+                            : selectedService.basePrice;
+                          if (val > cap) val = cap;
                         }
                         setFormData({...formData, discountValue: e.target.value === '' ? '' : val});
                       }}
                       placeholder={formData.discountType === 'flat' ? '₹ discount' : '% discount'}
                       required
                       min="0"
-                      max={formData.discountType === 'percentage' ? 100 : (formData.appliesTo === 'service' && services.find(srv => (srv._id || srv.id) === formData.serviceId) ? services.find(srv => (srv._id || srv.id) === formData.serviceId).basePrice : undefined)}
+                      max={formData.discountType === 'percentage' ? 100 : (formData.appliesTo === 'category' && formData.serviceId && services.find(srv => (srv._id || srv.id) === formData.serviceId) ? ((serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined) ? serviceEarning.minAdminEarning : services.find(srv => (srv._id || srv.id) === formData.serviceId).basePrice) : undefined)}
                     />
                   </div>
 
@@ -754,7 +813,6 @@ const PromoManagement = () => {
                       onChange={(e) => setFormData({...formData, appliesTo: e.target.value})}
                     >
                       <option value="all">All Services (Global)</option>
-                      <option value="service">Particular Service</option>
                       <option value="category">Particular Category</option>
                     </select>
                   </div>
@@ -766,7 +824,7 @@ const PromoManagement = () => {
                     <select
                       className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                       value={formData.categoryId}
-                      onChange={(e) => setFormData({...formData, categoryId: e.target.value})}
+                      onChange={(e) => setFormData({...formData, categoryId: e.target.value, serviceId: ''})}
                       required
                     >
                       <option value="">-- Choose Category --</option>
@@ -777,16 +835,20 @@ const PromoManagement = () => {
                   </div>
                 )}
 
-                {formData.appliesTo === 'service' && (() => {
-                  const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
+                {/* Once a category is chosen, narrow straight to one of ITS services — no more
+                    flat, unfiltered search across the whole catalog. Optional: leaving it blank
+                    applies the promo to every service in the category; picking one narrows it to
+                    just that service (submitted as appliesTo: 'service', see handleSubmit). */}
+                {formData.appliesTo === 'category' && formData.categoryId && (() => {
+                  const categoryServices = services.filter(srv => {
+                    const catId = srv.categoryId?._id || srv.categoryId;
+                    return String(catId) === String(formData.categoryId);
+                  });
+                  const selectedService = categoryServices.find(srv => (srv._id || srv.id) === formData.serviceId);
                   const query = serviceSearch.trim().toLowerCase();
-                  // Matches the same two things the option itself shows — service title and its
-                  // category — so whatever the admin can read in the list is what they can search.
                   const visibleServices = query
-                    ? services.filter(srv => (
-                        `${srv.title || ''} ${srv.categoryId?.title || ''}`.toLowerCase().includes(query)
-                      ))
-                    : services;
+                    ? categoryServices.filter(srv => (srv.title || '').toLowerCase().includes(query))
+                    : categoryServices;
                   // A filtered-out selection must stay in the list, or the native select would fall
                   // back to the placeholder and silently misrepresent what is actually saved.
                   const optionServices = (selectedService && !visibleServices.some(srv => (srv._id || srv.id) === formData.serviceId))
@@ -795,7 +857,7 @@ const PromoManagement = () => {
                   return (
                     <div className="pt-2">
                       <div className="flex justify-between items-center mb-1">
-                        <label className="block text-xs font-semibold text-gray-700">Select Restricted Service *</label>
+                        <label className="block text-xs font-semibold text-gray-700">Narrow to a Service (optional)</label>
                         {selectedService && (
                           <span className="text-xs font-bold text-green-600 bg-green-50 px-2.5 py-0.5 rounded-full border border-green-200">
                             Original Base Price: ₹{selectedService.basePrice}
@@ -808,7 +870,7 @@ const PromoManagement = () => {
                           type="text"
                           value={serviceSearch}
                           onChange={(e) => setServiceSearch(e.target.value)}
-                          placeholder="Search services by name or category..."
+                          placeholder="Search this category's services..."
                           className="w-full pl-9 pr-8 p-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                         />
                         {serviceSearch && (
@@ -828,21 +890,55 @@ const PromoManagement = () => {
                         className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                         value={formData.serviceId}
                         onChange={(e) => setFormData({...formData, serviceId: e.target.value})}
-                        required
                         size={query ? Math.min(Math.max(optionServices.length + 1, 2), 8) : undefined}
                       >
-                        <option value="">-- Choose Service --</option>
+                        <option value="">-- Whole category (every service) --</option>
                         {optionServices.map(srv => (
                           <option key={srv._id || srv.id} value={srv._id || srv.id}>
-                            {srv.title} ({srv.categoryId?.title || 'Category'})
+                            {srv.title}
                           </option>
                         ))}
                       </select>
                       <p className="text-[11px] text-gray-500 mt-1">
                         {query
-                          ? `${visibleServices.length} of ${services.length} services match "${serviceSearch.trim()}"`
-                          : `${services.length} services available`}
+                          ? `${visibleServices.length} of ${categoryServices.length} services in this category match "${serviceSearch.trim()}"`
+                          : `${categoryServices.length} services in this category`}
                       </p>
+
+                      {/* Admin's real earning on this service — vendor payout is fixed per
+                          zone/variant and a promo never touches it, so this is exactly the
+                          ceiling a flat discount should never cross. Shown before the admin picks
+                          a number, not just enforced silently after. */}
+                      {selectedService && (
+                        <div className="mt-2 p-2.5 rounded-lg border border-blue-100 bg-blue-50/60">
+                          {serviceEarningLoading ? (
+                            <p className="text-[11px] text-blue-600">Loading this service's earning…</p>
+                          ) : serviceEarning && serviceEarning.rows.length > 0 ? (
+                            <>
+                              <p className="text-xs font-bold text-blue-800">
+                                Your earning on this service: ₹{serviceEarning.minAdminEarning}
+                                {serviceEarning.rows.length > 1 && ' (lowest across zones/variants)'}
+                              </p>
+                              <p className="text-[10px] text-blue-500 mt-0.5">
+                                Vendor payout is fixed and is never reduced by a promo — a flat discount above this amount would only cut into your own margin, so keep it at or below ₹{serviceEarning.minAdminEarning}.
+                              </p>
+                              {serviceEarning.rows.length > 1 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {serviceEarning.rows.map((r, i) => (
+                                    <span key={i} className="text-[10px] font-semibold text-blue-700 bg-white border border-blue-200 rounded px-1.5 py-0.5">
+                                      {r.zoneName}{r.variantTitle ? ` · ${r.variantTitle}` : ''}: ₹{r.adminEarning}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-[11px] text-amber-600">
+                              No pricing configured for this service yet — capped at the full base price (₹{selectedService.basePrice}) instead of your real earning.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

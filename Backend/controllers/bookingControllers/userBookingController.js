@@ -684,12 +684,13 @@ const createBooking = async (req, res) => {
       }
     }
 
-    // Calculate Instant Booking Surcharge — charged ONCE per checkout, never once per category.
-    // A multi-category cart still creates one Booking per category (see bookingGroupController),
-    // but the instant fee is a single flat convenience charge for the whole order, same as the
-    // customer sees on the checkout screen ("+₹99" once, not once per category card) — only the
-    // Minimum Cart Charge is genuinely meant to apply per category. skipInstantMarkup is set by
-    // bookingGroupController on every category booking after the first in the group.
+    // Calculate Instant Booking Surcharge — charged once per CATEGORY booking, same as Minimum
+    // Cart Charge. A multi-category cart creates one Booking per category (see
+    // bookingGroupController), each dispatched to its own vendor who does their own job and earns
+    // their own instantBookingVendorShare out of THEIR OWN booking's fee — so each category
+    // booking must carry its own instant fee, not share one flat charge across the whole
+    // checkout. (skipInstantMarkup used to suppress every booking after the first in a group;
+    // still accepted from the request but no longer set by bookingGroupController — see there.)
     let instantMarkupCharged = 0;
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');

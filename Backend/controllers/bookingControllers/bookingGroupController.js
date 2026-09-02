@@ -17,9 +17,10 @@ const { createBooking } = require('./userBookingController');
  * invokeCreateBooking below. That is deliberate: pricing (min-cart charge, promo/voucher, wallet,
  * loyalty), zone resolution, slot availability, the single-category guard, vendor matching,
  * cart-line removal, notifications and emails all stay byte-identical to the single-category flow
- * instead of being re-implemented (and drifting) here. The one deliberate exception is the
- * instant booking fee: it's a single flat charge for the whole checkout (not per category, unlike
- * Minimum Cart Charge, which genuinely is per category) — see skipInstantMarkup below.
+ * instead of being re-implemented (and drifting) here. The instant booking fee is charged per
+ * category too, same as Minimum Cart Charge — each category booking dispatches to a different
+ * vendor who does their own job and earns their own instantBookingVendorShare out of it, so each
+ * one needs its own fee, not a single flat charge split across the whole checkout.
  */
 
 /**
@@ -241,14 +242,11 @@ const createBookingGroup = async (req, res) => {
         voucherCode: i === promoTargetIndex ? req.body.voucherCode : null,
         applyWallet: walletShares[i] > 0,
         walletAmountRequested: walletShares[i],
-        discount: r2(Math.max(0, group.originalSubtotal - group.subtotal)),
-        // Instant booking fee is one flat charge for the whole checkout, not per category — the
-        // customer sees a single "+₹99" on the checkout screen regardless of how many category
-        // cards are in the cart. Every category booking still gets bookingType: 'instant' (from
-        // req.body, unchanged below) so each one still dispatches/searches with the same instant
-        // priority treatment — only the MONEY is charged once, on the first booking in the group.
-        // (Minimum Cart Charge is the one figure that genuinely IS per category, left untouched.)
-        skipInstantMarkup: i > 0
+        discount: r2(Math.max(0, group.originalSubtotal - group.subtotal))
+        // Instant booking fee: no longer suppressed after the first booking — each category
+        // booking gets its own instant fee (and its own vendor's instantBookingVendorShare out of
+        // it), same as every other per-category charge here. createBooking still accepts
+        // skipInstantMarkup from the request; simply not set here now.
       };
 
       const { statusCode, payload } = await invokeCreateBooking(req, perCategoryBody);

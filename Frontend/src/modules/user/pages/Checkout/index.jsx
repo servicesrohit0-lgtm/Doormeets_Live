@@ -1897,12 +1897,21 @@ const Checkout = () => {
   const finalVisitedFee = 0;
 
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
-  // Instant markup is a single flat convenience fee for the WHOLE checkout, never per category —
-  // unlike Minimum Cart Charge, which genuinely is per category. bookingGroupController.js still
-  // creates one Booking per category for a multi-category cart, but only charges this fee on the
-  // first one (skipInstantMarkup on every booking after it) specifically so this stays a single
-  // charge — this display must match that, not multiply it by category count.
-  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup : 0;
+  // Instant markup is charged once PER CATEGORY, same as Minimum Cart Charge —
+  // bookingGroupController.js creates one Booking per category for a multi-category cart, and
+  // each one now carries its own instant fee (and its own vendor's own share of it), since each
+  // category dispatches to a different vendor who does their own separate job. Distinct category
+  // count computed the same way minCartByCategory below groups cartItems by categoryId.
+  const distinctCategoryCount = (() => {
+    const keys = new Set();
+    cartItems.forEach((item) => {
+      const catDoc = item.categoryId;
+      const catId = (catDoc && typeof catDoc === 'object' && catDoc._id) ? String(catDoc._id) : null;
+      keys.add(catId || item.categoryTitle || item.category || 'Other');
+    });
+    return Math.max(1, keys.size);
+  })();
+  const instantSurcharge = (bookingType === 'instant' && isInstantBookingEnabled) ? instantBookingMarkup * distinctCategoryCount : 0;
   const arrivalBufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
   const arrivalWindowText = `${arrivalBufferHours} hour${arrivalBufferHours === 1 ? '' : 's'}`;
   // Category-wise minimum cart (mirrors userBookingController.createBooking / calculateMinCartCharge
@@ -3050,11 +3059,18 @@ const Checkout = () => {
 
             {/* Instant Booking Surcharge */}
             {instantSurcharge > 0 && (
-              <div className="flex justify-between items-center" style={{ color: 'var(--text-primary)' }}>
-                <span className="text-sm font-medium flex items-center gap-1">
-                  <span className="text-yellow-500">⚡</span> Instant Booking Fee
-                </span>
-                <span className="text-sm font-bold text-yellow-600">+₹{instantSurcharge.toLocaleString('en-IN')}</span>
+              <div>
+                <div className="flex justify-between items-center" style={{ color: 'var(--text-primary)' }}>
+                  <span className="text-sm font-medium flex items-center gap-1">
+                    <span className="text-yellow-500">⚡</span> Instant Booking Fee
+                  </span>
+                  <span className="text-sm font-bold text-yellow-600">+₹{instantSurcharge.toLocaleString('en-IN')}</span>
+                </div>
+                {distinctCategoryCount > 1 && (
+                  <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                    ₹{instantBookingMarkup} × {distinctCategoryCount} categories — each professional gets their own instant fee
+                  </p>
+                )}
               </div>
             )}
 

@@ -66,5 +66,15 @@ export const adminTransactionService = {
       console.error('Error fetching earnings breakdown:', error);
       throw error;
     }
+  },
+
+  getGstOverview: async () => {
+    try {
+      const response = await api.get('/admin/transactions/gst-overview');
+      return response.data;
+    } catch (error) {
+      console.error('Error fetching GST overview:', error);
+      throw error;
+    }
   }
 };

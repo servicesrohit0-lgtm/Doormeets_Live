@@ -726,8 +726,122 @@ const getEarningsBreakdown = async (req, res) => {
   }
 };
 
+/**
+ * Platform-wide GST, one card per source, plus a grand total.
+ *
+ * Every GST-bearing money flow in this codebase (confirmed by reading every place `gst`/`GST`
+ * is computed — Plan/SubscriptionPlan charge no tax at all, so vendor subscriptions aren't a
+ * source):
+ *   - vendorTaxWithheld: vendor's own SGST+CGST on their booking payout (service+add-ons+instant
+ *     +min-cart, all already cascaded onto VendorBill.vendorServiceSgst/Cgst) — the platform only
+ *     withholds this for remittance; it is the vendor's liability, not platform profit.
+ *   - platformMarginGst: admin's own GST on their margin (VendorBill.adminMarginGst) — real
+ *     platform tax liability.
+ *   - partsGst: GST on parts/custom items (VendorBill.partsGST) — customer-paid, kept by admin.
+ *   - creditPurchaseGst: GST vendors pay on top of a credit package's price
+ *     (CreditTransaction.gstAmount) — charged for real at checkout (purchaseCredits) but was
+ *     never persisted/reported anywhere before now.
+ * Same bill-preferred, PricingConfig-fallback logic getTransactionStats already uses for its
+ * "Total GST" card, kept separate here rather than forced into a shared helper so this endpoint
+ * can't accidentally regress that already-verified one.
+ */
+const getGstOverview = async (req, res) => {
+  try {
+    const bookingQuery = {
+      status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] }
+    };
+    const bookingFilter = await getBookingQueryFilter(req.user);
+    Object.assign(bookingQuery, bookingFilter);
+
+    const bookingsForTaxes = await Booking.find(bookingQuery)
+      .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
+      .populate('vendorId', 'level')
+      .lean();
+
+    const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
+    const PricingConfig = require('../../models/PricingConfig');
+    const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
+    const pricingMap = {};
+    pricings.forEach(p => {
+      const sId = p.serviceId.toString();
+      if (!pricingMap[sId]) pricingMap[sId] = [];
+      pricingMap[sId].push(p);
+    });
+
+    const billIds = bookingsForTaxes.map(b => b.vendorBillId).filter(Boolean);
+    const bills = billIds.length > 0
+      ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst partsGST').lean()
+      : [];
+    const billMap = {};
+    bills.forEach(b => { billMap[b._id.toString()] = b; });
+
+    let vendorTaxWithheld = 0;
+    let platformMarginGst = 0;
+    let partsGst = 0;
+
+    bookingsForTaxes.forEach(booking => {
+      const bill = booking.vendorBillId ? billMap[booking.vendorBillId.toString()] : null;
+      if (bill) {
+        vendorTaxWithheld += (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0);
+        platformMarginGst += (bill.adminMarginGst || 0);
+        partsGst += (bill.partsGST || 0);
+        return;
+      }
+
+      // No bill yet (still mid-flow, or predates VendorBill tracking) — same PricingConfig
+      // fallback estimate getTransactionStats uses.
+      const sId = booking.serviceId ? booking.serviceId.toString() : '';
+      const list = pricingMap[sId] || [];
+      const pricing = resolvePricingRow(list, booking);
+
+      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
+      const vSgstPct = pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5;
+      const vCgstPct = pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+      const pCommPct = pricing ? Number(pricing.platformCommission ?? 0) : 0;
+      const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
+
+      if (vPayoutBase === 0 && booking.vendorShare > 0) {
+        const deductionMultiplier = 1 - ((pCommPct + vSgstPct + vCgstPct) / 100);
+        vPayoutBase = deductionMultiplier > 0 ? (booking.vendorShare / deductionMultiplier) : booking.vendorShare;
+      }
+
+      const cp = Number(booking.finalAmount || booking.basePrice || 0);
+      const adminGrossShare = Math.max(0, cp - vPayoutBase);
+      vendorTaxWithheld += vPayoutBase * ((vSgstPct + vCgstPct) / 100);
+      platformMarginGst += adminGrossShare * (gstPct / 100);
+    });
+
+    const CreditTransaction = require('../../models/CreditTransaction');
+    const creditGstAgg = await CreditTransaction.aggregate([
+      { $match: { type: 'purchase' } },
+      { $group: { _id: null, total: { $sum: '$gstAmount' } } }
+    ]);
+    const creditPurchaseGst = creditGstAgg[0]?.total || 0;
+
+    const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+    vendorTaxWithheld = r2(vendorTaxWithheld);
+    platformMarginGst = r2(platformMarginGst);
+    partsGst = r2(partsGst);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        vendorTaxWithheld,
+        platformMarginGst,
+        partsGst,
+        creditPurchaseGst: r2(creditPurchaseGst),
+        overallGst: r2(vendorTaxWithheld + platformMarginGst + partsGst + creditPurchaseGst)
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching GST overview:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch GST overview' });
+  }
+};
+
 module.exports = {
   getAllTransactions,
   getTransactionStats,
-  getEarningsBreakdown
+  getEarningsBreakdown,
+  getGstOverview
 };

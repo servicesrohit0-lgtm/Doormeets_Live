@@ -32,7 +32,14 @@ const creditTransactionSchema = new mongoose.Schema({
       ref: 'CreditPackage',
       default: null
     }
-  }
+  },
+  // Money side of a 'purchase' — GST was always being charged at checkout (see
+  // vendorWalletController.js#purchaseCredits) but never persisted anywhere, so admin had no way
+  // to see how much GST credit sales actually generated. Only meaningful for type: 'purchase'.
+  basePrice: { type: Number, default: 0 },     // package price at purchase time (₹, pre-GST)
+  gstPercentage: { type: Number, default: 0 }, // rate actually applied at checkout
+  gstAmount: { type: Number, default: 0 },     // ₹ GST collected
+  totalPaid: { type: Number, default: 0 }      // basePrice + gstAmount = what left the vendor's card
 }, {
   timestamps: true
 });

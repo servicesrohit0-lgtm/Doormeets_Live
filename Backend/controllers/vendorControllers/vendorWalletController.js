@@ -1033,6 +1033,16 @@ const verifyCreditsPurchase = async (req, res) => {
     vendor.wallet.credits = (vendor.wallet.credits || 0) + pkg.creditsAmount;
     await vendor.save();
 
+    // Same GST rate/formula purchaseCredits used to build the Razorpay charge — recomputed here
+    // (not read back from Razorpay's notes) so this record can never drift from that source, and
+    // persisted so admin's GST reports can actually see what credit sales generated (previously
+    // this money was charged for real but left no trace once the order was verified).
+    const Settings = require('../../models/Settings');
+    const settings = await Settings.findOne();
+    const gstPct = settings && settings.platformGST !== undefined ? settings.platformGST : 18;
+    const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+    const gstAmount = r2(pkg.price * gstPct / 100);
+
     // Log transaction
     await CreditTransaction.create({
       vendorId: vendor._id,
@@ -1043,7 +1053,11 @@ const verifyCreditsPurchase = async (req, res) => {
         razorpayOrderId: razorpay_order_id,
         razorpayPaymentId: razorpay_payment_id,
         packageId: pkg._id
-      }
+      },
+      basePrice: pkg.price,
+      gstPercentage: gstPct,
+      gstAmount,
+      totalPaid: r2(pkg.price + gstAmount)
     });
 
     res.status(200).json({

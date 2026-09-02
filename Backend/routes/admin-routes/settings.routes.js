@@ -9,7 +9,8 @@ const {
   getAllPackagesAdmin,
   createPackage,
   updatePackage,
-  deletePackage
+  deletePackage,
+  getCreditPurchaseHistory
 } = require('../../controllers/adminControllers/creditPackageController');
 
 // All routes are protected and for admin only
@@ -23,6 +24,10 @@ router.get('/loyalty/analytics', getLoyaltyAnalytics);
 
 // Destructive test-data reset. Kept outside normal settings updates and super-admin-only.
 router.post('/developer/clear-data', isSuperAdmin, clearDevelopmentData);
+
+// Must be registered before '/credit-packages/:id' below — otherwise Express would try to
+// match "history" as an :id.
+router.get('/credit-packages/history', getCreditPurchaseHistory);
 
 router.route('/credit-packages')
   .get(getAllPackagesAdmin)

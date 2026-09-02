@@ -11,6 +11,7 @@ import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import { useCart } from '../../../../context/CartContext';
+import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 
 
 const toAssetUrl = (url) => {
@@ -544,7 +545,7 @@ const MyBookings = () => {
                                 <FiCalendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                 <span>{formatDate(booking.scheduledDate)}</span>
                                 <span className="text-slate-300">•</span>
-                                <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                                <span>{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</span>
                               </div>
                             </div>
                           </div>
@@ -712,7 +713,7 @@ const MyBookings = () => {
                                 <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                                   <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>
                                   <span style={{ color: 'var(--text-muted)' }}>•</span>
-                                  <span>{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</span>
+                                  <span>{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</span>
                                 </div>
                               )}
                             </div>

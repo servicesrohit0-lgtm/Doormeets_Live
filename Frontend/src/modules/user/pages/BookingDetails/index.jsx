@@ -19,7 +19,7 @@ import NotificationBell from '../../components/common/NotificationBell';
 import { apiCache } from '../../../../utils/apiCache';
 import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
-import { getCancelCountdownSeconds } from '../../../../utils/timeSlotUtils';
+import { getCancelCountdownSeconds, formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import { FaRupeeSign } from 'react-icons/fa';
 
 
@@ -1301,7 +1301,7 @@ const BookingDetails = () => {
                       <div className="flex-1 min-w-0">
                         <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Slot</p>
                         <p className="text-xs font-medium text-dark-text">{formatDate(booking.scheduledDate)}</p>
-                        <p className="text-xs text-secondary-text">{booking.scheduledTime || booking.timeSlot?.start || 'N/A'}</p>
+                        <p className="text-xs text-secondary-text">{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</p>
                       </div>
                     </div>
                   </div>

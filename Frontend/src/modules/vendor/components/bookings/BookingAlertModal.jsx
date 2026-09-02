@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
 import { FaRupeeSign } from 'react-icons/fa';
+import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -188,11 +189,13 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     return booking.serviceType || booking.serviceName || 'Service Request';
   };
 
+  const rawTimeStr = booking.timeSlot?.time || booking.timeSlot?.start || booking.scheduledTime;
+  const formattedTimeStr = formatTimeWithAmPm(rawTimeStr);
   const timeDisplay = booking.bookingType === 'instant'
     ? 'ASAP'
     : ([
         booking.timeSlot?.date || (booking.scheduledDate ? new Date(booking.scheduledDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null),
-        booking.timeSlot?.time || booking.timeSlot?.start || booking.scheduledTime
+        formattedTimeStr
       ].filter(Boolean).join(' at ') || 'Time N/A');
 
   return (

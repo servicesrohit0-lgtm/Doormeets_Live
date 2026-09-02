@@ -6,6 +6,7 @@ import { FiMapPin, FiClock, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, F
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
+import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import { FaRupeeSign } from 'react-icons/fa';
@@ -1014,7 +1015,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
         timeSlot: {
           date: apiData.scheduledDate ? new Date(apiData.scheduledDate).toLocaleDateString() : 'Today',
-          time: apiData.timeSlot?.start ? `${apiData.timeSlot.start} - ${apiData.timeSlot.end}` : (apiData.scheduledTime || 'Flexible')
+          time: formatTimeWithAmPm(apiData.timeSlot?.start ? `${apiData.timeSlot.start}${apiData.timeSlot.end ? ` - ${apiData.timeSlot.end}` : ''}` : (apiData.scheduledTime || 'Flexible'))
         },
         status: apiData.status,
         description: apiData.description || apiData.notes || 'No description provided',
@@ -2528,7 +2529,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           {booking.timeSlot?.date || (booking.scheduledDate ? new Date(booking.scheduledDate).toLocaleDateString() : 'N/A')}
                                         </p>
                                         <p className="text-[11px] text-gray-600">
-                                          {booking.timeSlot?.time || booking.scheduledTime || (booking.bookingType === 'instant' ? 'Instant / ASAP' : 'N/A')}
+                                          {formatTimeWithAmPm(booking.timeSlot?.time || booking.scheduledTime || (booking.bookingType === 'instant' ? 'Instant / ASAP' : 'N/A'))}
                                         </p>
                                       </div>
                                     </div>

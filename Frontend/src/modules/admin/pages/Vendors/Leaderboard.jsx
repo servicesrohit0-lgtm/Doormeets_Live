@@ -88,17 +88,11 @@ const Leaderboard = () => {
                 {v.rank}
               </div>
 
-              {v.photo ? (
-                <img src={v.photo} alt={v.name} className="w-11 h-11 rounded-full object-cover border border-gray-200 flex-shrink-0" />
-              ) : (
-                <div className="w-11 h-11 rounded-full bg-[#347989]/10 border border-[#347989]/20 flex items-center justify-center text-[#347989] font-bold flex-shrink-0">
-                  {(v.businessName || v.name || '?').charAt(0).toUpperCase()}
-                </div>
-              )}
-
               <div className="flex-1 min-w-0">
-                <p className="text-gray-900 dark:text-white font-bold text-sm truncate">{v.businessName || v.name}</p>
-                <p className="text-gray-400 text-xs truncate">{v.name}</p>
+                <p className="text-gray-900 dark:text-white font-bold text-sm truncate">{v.name || v.businessName}</p>
+                {v.businessName && v.businessName !== v.name && (
+                  <p className="text-gray-400 text-xs truncate">{v.businessName}</p>
+                )}
                 {v.zones.length > 0 && (
                   <div className="flex flex-wrap gap-1 mt-1">
                     {v.zones.map(z => (

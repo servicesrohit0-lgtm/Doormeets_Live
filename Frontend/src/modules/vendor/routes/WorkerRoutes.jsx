@@ -55,6 +55,7 @@ const BookingMap = lazyLoad(() => import('../pages/BookingMap'));
 const Settings = lazyLoad(() => import('../pages/Settings'));
 const Notifications = lazyLoad(() => import('../pages/Notifications'));
 const WorkerWallet = lazyLoad(() => import('../pages/Profile/WorkerWallet'));
+const MyLevel = lazyLoad(() => import('../pages/MyLevel'));
 
 const LoadingFallback = () => (
   <LogoLoader />
@@ -89,8 +90,11 @@ const WorkerRoutes = () => {
               <Route path="/profile/details" element={<ProtectedRoute userType="worker"><ProfileDetails /></ProtectedRoute>} />
               <Route path="/profile/edit" element={<ProtectedRoute userType="worker"><EditProfile /></ProtectedRoute>} />
               <Route path="/wallet" element={<ProtectedRoute userType="worker"><WorkerWallet /></ProtectedRoute>} />
+              <Route path="/my-level" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
+              <Route path="/targets" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute userType="worker"><Settings /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute userType="worker"><Notifications /></ProtectedRoute>} />
+              <Route path="*" element={<Navigate to="/worker/dashboard" replace />} />
             </Routes>
           </PageTransition>
         </Suspense>

@@ -47,7 +47,13 @@ const CategoryCart = ({
       const item = categoryItems.find(i => i._id === itemId || i.id === itemId);
       if (!item) return;
 
-      const newCount = Math.max(1, (item.serviceCount || 1) + change);
+      const currentCount = item.serviceCount || 1;
+      if (currentCount + change <= 0) {
+        await handleDelete(itemId);
+        return;
+      }
+
+      const newCount = currentCount + change;
       const response = await updateItem(itemId, newCount);
 
       if (!response.success) {
@@ -162,15 +168,9 @@ const CategoryCart = ({
 
                   {/* Service Details */}
                   <div className="flex-1 min-w-0">
-                    {/* Title and Delete Button */}
+                    {/* Title */}
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <h3 className="text-base font-bold text-black leading-tight flex-1">{item.title}</h3>
-                      <button
-                        onClick={() => handleDelete(item._id || item.id)}
-                        className="p-1.5 hover:bg-red-50 rounded-full transition-colors flex-shrink-0"
-                      >
-                        <FiTrash2 className="w-4 h-4 text-red-500" />
-                      </button>
                     </div>
 
                     {/* Description */}

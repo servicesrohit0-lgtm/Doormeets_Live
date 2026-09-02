@@ -185,6 +185,14 @@ export const ensureIds = (catalog) => {
       minWalletBalance: c.minWalletBalance || 0,
       minCartAmount: c.minCartAmount || 0,
       minCartServiceCharge: c.minCartServiceCharge || 0,
+      // These two were missing from this whitelist — since this mapping doesn't spread the
+      // original object, they silently dropped to 0 every time the Edit modal opened (this
+      // function runs on every edit), even for a category with a real saved split (e.g. 60/40).
+      // The form then failed the "Admin Share + Vendor Share must equal Service Charge"
+      // validation on submit with 0+0, blocking the save entirely — for ANY field change, not
+      // just Minimum Cart Amount.
+      minCartServiceChargeAdminShare: c.minCartServiceChargeAdminShare || 0,
+      minCartServiceChargeVendorShare: c.minCartServiceChargeVendorShare || 0,
       sacCode: c.sacCode || "",
     })),
     services: (catalog.services || []).map((s) => ({

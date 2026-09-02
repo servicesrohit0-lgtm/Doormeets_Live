@@ -27,6 +27,11 @@ export const getLoyaltyAnalytics = async () => {
   }
 };
 
+export const clearDevelopmentData = async () => {
+  const response = await api.post('/admin/developer/clear-data', { confirmation: 'CLEAR' });
+  return response.data;
+};
+
 export const updateAdminProfile = async (profileData) => {
   try {
     const response = await api.put('/admin/auth/profile', profileData);

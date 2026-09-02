@@ -2,6 +2,7 @@ const Booking = require('../models/Booking');
 const Settings = require('../models/Settings');
 const Transaction = require('../models/Transaction');
 const Vendor = require('../models/Vendor');
+const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../utils/gstCalculator');
 
 /**
  * Split a platform margin into its GST component and net-of-GST profit.
@@ -12,8 +13,13 @@ const Vendor = require('../models/Vendor');
  * customer separately, so the margin itself isn't reduced.
  */
 const splitMarginGst = (grossMargin, gstPct, gstIncluded) => {
+  if (gstIncluded) {
+    const { totalGST: gst, baseAmount: net } = calculateInclusiveGST(grossMargin, gstPct);
+    return { gst, net };
+  }
+
   const gst = parseFloat((grossMargin * (gstPct / 100)).toFixed(2));
-  const net = gstIncluded ? parseFloat((grossMargin - gst).toFixed(2)) : grossMargin;
+  const net = grossMargin;
   return { gst, net };
 };
 
@@ -36,9 +42,8 @@ const getVendorTaxPercents = (vendorType, settings) => {
 /**
  * The vendor-side deduction pipeline, in the order the platform applies it:
  *
- *   base
- *     - SGST            (vendor's own tax liability)
- *     - CGST            (vendor's own tax liability)
+ *   gross vendor share (GST-inclusive)
+ *     - SGST + CGST     (extracted from the gross share, not added on top)
  *     - platform commission
  *     = level basis
  *     - level commission (L1/L2/L3, charged on the post-tax basis)
@@ -52,16 +57,11 @@ const getVendorTaxPercents = (vendorType, settings) => {
 const applyVendorDeductions = (base, rates) => {
   const safeBase = Math.max(0, Number(base) || 0);
 
-  // Each deduction is rounded to paise BEFORE it is subtracted, not carried at full precision
-  // and rounded once at the end.
-  //
-  // SGST and CGST are separate tax heads, each remitted at its own rounded value, so the
-  // rounded figure is the real liability. Rounding per line also means every number in the
-  // admin Pricing Matrix breakdown adds up exactly as displayed: on a 63.00 base, SGST 1.58 +
-  // CGST 1.58 = 3.16, and the vendor keeps 59.84. Carrying 1.575 through and rounding once
-  // produced 59.85, which visibly disagreed with the two figures shown above it.
-  const sgst = r2(safeBase * ((rates.sgstPct || 0) / 100));
-  const cgst = r2(safeBase * ((rates.cgstPct || 0) / 100));
+  // The configured vendor share already includes vendor GST. For example, Rs.800 at 2.5%
+  // CGST + 2.5% SGST is Rs.761.90 taxable value plus Rs.19.05 of each tax head.
+  const vendorTax = calculateInclusiveTaxSplit(safeBase, rates);
+  const sgst = vendorTax.sgst;
+  const cgst = vendorTax.cgst;
   const platformCommission = r2(safeBase * ((rates.platformCommPct || 0) / 100));
 
   const levelBasis = Math.max(0, r2(safeBase - sgst - cgst - platformCommission));
@@ -70,6 +70,7 @@ const applyVendorDeductions = (base, rates) => {
 
   return {
     base: r2(safeBase),
+    taxableBase: vendorTax.taxableAmount,
     sgst,
     cgst,
     platformCommission,
@@ -81,6 +82,7 @@ const applyVendorDeductions = (base, rates) => {
 /** Sum two applyVendorDeductions results into one line-by-line total. */
 const sumDeductions = (a, b) => ({
   base: r2(a.base + b.base),
+  taxableBase: r2((a.taxableBase || 0) + (b.taxableBase || 0)),
   sgst: r2(a.sgst + b.sgst),
   cgst: r2(a.cgst + b.cgst),
   platformCommission: r2(a.platformCommission + b.platformCommission),

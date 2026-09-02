@@ -19,13 +19,13 @@ test('worked example from the spec: ₹100 charge split ₹40 admin / ₹60 vend
   });
   assert.strictEqual(r.adminShareConfigured, 40);
   assert.strictEqual(r.vendorShareConfigured, 60);
-  assert.strictEqual(r.adminGst, 7.2); // 18% of 40, GST-inclusive extraction
-  assert.strictEqual(r.adminNet, 32.8);
-  assert.strictEqual(r.vendorSgst, 1.5); // 2.5% of 60 (5% total, split 50/50)
-  assert.strictEqual(r.vendorCgst, 1.5);
+  assert.strictEqual(r.adminGst, 6.1); // Extracted from Rs.40 inclusive of 18% GST
+  assert.strictEqual(r.adminNet, 33.9);
+  assert.strictEqual(r.vendorSgst, 1.43); // Extracted from Rs.60 inclusive of 5% GST
+  assert.strictEqual(r.vendorCgst, 1.43);
   assert.strictEqual(r.vendorPlatformCommission, 6); // 10% of 60
-  assert.strictEqual(r.vendorLevelCommission, 10.2); // 20% of (60 - 1.5 - 1.5 - 6)
-  assert.strictEqual(r.vendorNet, 40.8);
+  assert.strictEqual(r.vendorLevelCommission, 10.23); // 20% of (60 - 1.43 - 1.43 - 6)
+  assert.strictEqual(r.vendorNet, 40.91);
 
   const reconciled = r.adminGst + r.adminNet + r.vendorSgst + r.vendorCgst
     + r.vendorPlatformCommission + r.vendorLevelCommission + r.vendorNet;
@@ -68,8 +68,8 @@ test('admin-only share (vendor gets nothing) still taxes correctly', () => {
   assert.strictEqual(r.vendorPlatformCommission, 0);
   assert.strictEqual(r.vendorLevelCommission, 0);
   assert.strictEqual(r.vendorNet, 0);
-  assert.strictEqual(r.adminGst, 12.6);
-  assert.strictEqual(r.adminNet, 57.4);
+  assert.strictEqual(r.adminGst, 10.68);
+  assert.strictEqual(r.adminNet, 59.32);
 });
 
 test('vendor-only share (admin gets nothing) runs the full cascade correctly', () => {
@@ -83,11 +83,11 @@ test('vendor-only share (admin gets nothing) runs the full cascade correctly', (
   });
   assert.strictEqual(r.adminGst, 0);
   assert.strictEqual(r.adminNet, 0);
-  assert.strictEqual(r.vendorSgst, 1.75);
-  assert.strictEqual(r.vendorCgst, 1.75);
+  assert.strictEqual(r.vendorSgst, 1.67);
+  assert.strictEqual(r.vendorCgst, 1.67);
   assert.strictEqual(r.vendorPlatformCommission, 7); // 10% of 70
-  assert.strictEqual(r.vendorLevelCommission, 11.9); // 20% of (70 - 1.75 - 1.75 - 7)
-  assert.strictEqual(r.vendorNet, 47.6);
+  assert.strictEqual(r.vendorLevelCommission, 11.93); // 20% of (70 - 1.67 - 1.67 - 7)
+  assert.strictEqual(r.vendorNet, 47.73);
 });
 
 test('a registered vendor uses the registered tax rate, not the unregistered default', () => {
@@ -100,11 +100,11 @@ test('a registered vendor uses the registered tax rate, not the unregistered def
     platformCommPct: 15,
     levelCommPct: 10
   });
-  assert.strictEqual(r.vendorSgst, 6);
-  assert.strictEqual(r.vendorCgst, 6);
+  assert.strictEqual(r.vendorSgst, 5.36);
+  assert.strictEqual(r.vendorCgst, 5.36);
   assert.strictEqual(r.vendorPlatformCommission, 15); // 15% of 100
-  assert.strictEqual(r.vendorLevelCommission, 7.3); // 10% of (100 - 6 - 6 - 15)
-  assert.strictEqual(r.vendorNet, 65.7);
+  assert.strictEqual(r.vendorLevelCommission, 7.43); // 10% of (100 - 5.36 - 5.36 - 15)
+  assert.strictEqual(r.vendorNet, 66.85);
 });
 
 test('omitting platformCommPct/levelCommPct defaults both to 0 — vendor keeps everything after SGST/CGST', () => {
@@ -116,7 +116,7 @@ test('omitting platformCommPct/levelCommPct defaults both to 0 — vendor keeps 
   });
   assert.strictEqual(r.vendorPlatformCommission, 0);
   assert.strictEqual(r.vendorLevelCommission, 0);
-  assert.strictEqual(r.vendorNet, 57); // matches the pre-commission-cascade behavior exactly
+  assert.strictEqual(r.vendorNet, 57.14); // Rs.60 ÷ 1.05, with GST extracted
 });
 
 test('a higher platform/level commission strictly reduces the vendor\'s net vs. a lower one, same base', () => {

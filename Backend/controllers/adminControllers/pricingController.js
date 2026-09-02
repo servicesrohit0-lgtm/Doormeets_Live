@@ -6,6 +6,7 @@ const Brand = require('../../models/Brand');
 const Zone = require('../../models/Zone');
 const Settings = require('../../models/Settings');
 const { validationResult } = require('express-validator');
+const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../../utils/gstCalculator');
 
 // Helper to calculate pricing fields live using the new Price Matrix model
 const calculatePricingDetails = (
@@ -36,16 +37,18 @@ const calculatePricingDetails = (
   let adminGstAmount = 0;
 
   if (gstIncluded) {
-    adminGstAmount = adminGrossMargin * (gstPct / 100);
-    adminTaxableBase = adminGrossMargin - adminGstAmount;
+    const adminTax = calculateInclusiveGST(adminGrossMargin, gstPct);
+    adminGstAmount = adminTax.totalGST;
+    adminTaxableBase = adminTax.baseAmount;
   } else {
     adminTaxableBase = adminGrossMargin;
     adminGstAmount = adminGrossMargin * (gstPct / 100);
   }
 
   // 2. Vendor Payout Breakdown
-  const sgstAmount = vPayoutBase * (vSgstPct / 100);
-  const cgstAmount = vPayoutBase * (vCgstPct / 100);
+  const vendorTax = calculateInclusiveTaxSplit(vPayoutBase, { cgstPct: vCgstPct, sgstPct: vSgstPct });
+  const sgstAmount = vendorTax.sgst;
+  const cgstAmount = vendorTax.cgst;
   const tdsAmount = vPayoutBase * (vTdsPct / 100);
   
   // Remaining Base after taxes & TDS

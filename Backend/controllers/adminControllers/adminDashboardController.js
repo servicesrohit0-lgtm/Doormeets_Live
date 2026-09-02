@@ -96,14 +96,64 @@ const getDashboardStats = async (req, res) => {
     const revenue = revenueResult[0] || { totalRevenue: 0, totalBookings: 0 };
     const platformCommission = 0; // DISABLED: Commission removed
 
+    // Finance split snapshots are written when a booking completes. Keeping this aggregation on
+    // completed, paid bookings makes the dashboard match the actual payment-flow breakdown.
+    const financeResult = await Booking.aggregate([
+      {
+        $match: {
+          ...revenueMatch,
+          status: BOOKING_STATUS.COMPLETED,
+          paymentStatus: { $in: [PAYMENT_STATUS.SUCCESS, PAYMENT_STATUS.COLLECTED_BY_VENDOR, 'success', 'collected_by_vendor', 'collected_by_worker', 'paid'] },
+          ...revenueDateFilter
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          bookingCollections: { $sum: { $ifNull: ['$finalAmount', 0] } },
+          partnerGross: { $sum: { $ifNull: ['$taxBreakdown.vendor.totals.base', '$vendorShare'] } },
+          partnerTaxable: { $sum: { $ifNull: ['$taxBreakdown.vendor.totals.taxableBase', '$vendorShare'] } },
+          partnerGst: { $sum: { $ifNull: ['$taxBreakdown.vendor.taxPaid', 0] } },
+          partnerNetPayout: { $sum: { $ifNull: ['$vendorShare', 0] } },
+          platformGross: { $sum: { $ifNull: ['$adminMarginGross', 0] } },
+          platformTaxable: { $sum: { $ifNull: ['$adminMarginNet', 0] } },
+          platformGst: { $sum: { $ifNull: ['$adminMarginGst', 0] } },
+          vendorCommission: { $sum: { $ifNull: ['$taxBreakdown.vendor.commissionPaid', 0] } }
+        }
+      }
+    ]);
+    const finance = financeResult[0] || {
+      bookingCollections: 0,
+      partnerGross: 0,
+      partnerTaxable: 0,
+      partnerGst: 0,
+      partnerNetPayout: 0,
+      platformGross: 0,
+      platformTaxable: 0,
+      platformGst: 0,
+      vendorCommission: 0
+    };
+
     // Vendor approval stats
     const pendingVendors = await Vendor.countDocuments({ approvalStatus: VENDOR_STATUS.PENDING, ...dateFilter, ...vendorFilter });
     const approvedVendors = await Vendor.countDocuments({ approvalStatus: VENDOR_STATUS.APPROVED, ...dateFilter, ...vendorFilter });
 
     // Withdrawal & Settlement stats (Use generic booking filter since it uses vendorId)
     const financialFilter = await getBookingQueryFilter(req.user);
-    const pendingWithdrawals = await Withdrawal.countDocuments({ status: 'pending', ...dateFilter, ...financialFilter });
-    const pendingSettlementsCount = await Settlement.countDocuments({ status: 'pending', ...dateFilter, ...financialFilter });
+    const [pendingWithdrawalResult, pendingSettlementResult] = await Promise.all([
+      Withdrawal.aggregate([
+        { $match: { status: 'pending', ...dateFilter, ...financialFilter } },
+        { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }
+      ]),
+      Settlement.aggregate([
+        { $match: { status: 'pending', ...dateFilter, ...financialFilter } },
+        { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }
+      ])
+    ]);
+    const pendingWithdrawals = pendingWithdrawalResult[0]?.count || 0;
+    const pendingWithdrawalAmount = pendingWithdrawalResult[0]?.amount || 0;
+    const pendingSettlementsCount = pendingSettlementResult[0]?.count || 0;
+    const pendingSettlementAmount = pendingSettlementResult[0]?.amount || 0;
     const pendingScraps = await Scrap.countDocuments({ status: 'pending', ...dateFilter, ...cityFilter });
 
     // Recent activities (filtered by period) — exclude heavy Base64 image fields
@@ -148,6 +198,9 @@ const getDashboardStats = async (req, res) => {
           approvedVendors,
           pendingWithdrawals,
           pendingSettlements: pendingSettlementsCount,
+          pendingWithdrawalAmount,
+          pendingSettlementAmount,
+          finance,
           pendingScraps
         },
         recentBookings

@@ -1,15 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiCheck, FiXCircle } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiCheck, FiXCircle, FiPercent, FiCreditCard, FiUsers, FiDollarSign } from 'react-icons/fi';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
+
+const formatCurrency = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0 }).format(Number(n) || 0);
+const formatDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 const CreditPackages = () => {
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  
+
+  // Credit Purchase History — every vendor's real purchase, admin-wide (distinct from
+  // getCreditHistory, which is vendor-scoped to only their own). GST is now persisted on each
+  // purchase (see CreditTransaction.js) — previously charged for real but never reported.
+  const [history, setHistory] = useState([]);
+  const [historySummary, setHistorySummary] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyPagination, setHistoryPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+
   const [formData, setFormData] = useState({
     name: '',
     creditsAmount: '',
@@ -22,6 +33,27 @@ const CreditPackages = () => {
   useEffect(() => {
     fetchPackages();
   }, []);
+
+  useEffect(() => {
+    fetchHistory(historyPagination.page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyPagination.page]);
+
+  const fetchHistory = async (page) => {
+    try {
+      setHistoryLoading(true);
+      const res = await api.get('/admin/credit-packages/history', { params: { page, limit: historyPagination.limit } });
+      if (res.data.success) {
+        setHistory(res.data.data);
+        setHistorySummary(res.data.summary);
+        setHistoryPagination(prev => ({ ...prev, total: res.data.pagination.total, pages: res.data.pagination.pages }));
+      }
+    } catch (error) {
+      toast.error('Failed to fetch credit purchase history');
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   const fetchPackages = async () => {
     try {
@@ -190,6 +222,118 @@ const CreditPackages = () => {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Credit Purchase History — every vendor's real purchase (admin-wide), with the GST each
+          one collected. GST was always being charged at checkout (see purchaseCredits in
+          vendorWalletController.js) but never persisted or shown anywhere before now. */}
+      <div className="mt-10 pt-8 border-t border-gray-100">
+        <div className="mb-4">
+          <h2 className="text-xl font-bold text-gray-800">Credit Purchase History</h2>
+          <p className="text-sm text-gray-500">Every credit package a vendor has actually bought, and the GST it collected</p>
+        </div>
+
+        {historySummary && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+            <div className="bg-white p-3 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3">
+              <div className="p-2 bg-blue-50 rounded-lg text-blue-600"><FiUsers className="w-4 h-4" /></div>
+              <div>
+                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Total Purchases</p>
+                <h3 className="text-lg font-bold text-gray-900">{historySummary.totalPurchases}</h3>
+              </div>
+            </div>
+            <div className="bg-white p-3 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3">
+              <div className="p-2 bg-purple-50 rounded-lg text-purple-600"><FiCreditCard className="w-4 h-4" /></div>
+              <div>
+                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Credits Sold</p>
+                <h3 className="text-lg font-bold text-gray-900">{historySummary.totalCreditsSold}</h3>
+              </div>
+            </div>
+            <div className="bg-white p-3 rounded-xl border border-gray-100 shadow-sm flex items-center gap-3">
+              <div className="p-2 bg-green-50 rounded-lg text-green-600"><FiDollarSign className="w-4 h-4" /></div>
+              <div>
+                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Base Revenue</p>
+                <h3 className="text-lg font-bold text-gray-900">{formatCurrency(historySummary.totalBasePaid)}</h3>
+              </div>
+            </div>
+            <div className="bg-white p-3 rounded-xl border-2 border-amber-200 shadow-sm flex items-center gap-3">
+              <div className="p-2 bg-amber-50 rounded-lg text-amber-600"><FiPercent className="w-4 h-4" /></div>
+              <div>
+                <p className="text-[10px] text-amber-600 font-bold uppercase tracking-wider">GST Collected</p>
+                <h3 className="text-lg font-bold text-amber-700">{formatCurrency(historySummary.totalGstCollected)}</h3>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto border border-gray-100 rounded-xl">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-gray-50 border-b border-gray-100 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                <th className="p-3">Vendor</th>
+                <th className="p-3">Package</th>
+                <th className="p-3">Credits</th>
+                <th className="p-3">Base Price</th>
+                <th className="p-3">GST</th>
+                <th className="p-3">Total Paid</th>
+                <th className="p-3">Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {historyLoading ? (
+                <tr><td colSpan="7" className="p-8 text-center text-gray-500">
+                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600 mx-auto"></div>
+                </td></tr>
+              ) : history.length === 0 ? (
+                <tr><td colSpan="7" className="p-8 text-center text-gray-500">No credit purchases yet.</td></tr>
+              ) : (
+                history.map(tx => (
+                  <tr key={tx._id} className="hover:bg-gray-50 transition-colors text-sm">
+                    <td className="p-3">
+                      <p className="font-semibold text-gray-800">{tx.vendorId?.businessName || tx.vendorId?.name || '—'}</p>
+                      <p className="text-xs text-gray-400">{tx.vendorId?.phone || ''}</p>
+                    </td>
+                    <td className="p-3 text-gray-700">{tx.paymentDetails?.packageId?.name || '—'}</td>
+                    <td className="p-3 font-bold text-blue-600">{tx.amount}</td>
+                    <td className="p-3 text-gray-700">{formatCurrency(tx.basePrice)}</td>
+                    <td className="p-3">
+                      <span className="font-semibold text-amber-700">{formatCurrency(tx.gstAmount)}</span>
+                      {tx.gstPercentage > 0 && <span className="text-[10px] text-gray-400 ml-1">({tx.gstPercentage}%)</span>}
+                    </td>
+                    <td className="p-3 font-bold text-gray-900">{formatCurrency(tx.totalPaid || tx.amount * 10)}</td>
+                    <td className="p-3 text-gray-500 text-xs">{formatDate(tx.createdAt)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {!historyLoading && history.length > 0 && (
+          <div className="flex items-center justify-between mt-3 text-xs text-gray-500">
+            <span>
+              Showing <span className="font-medium">{((historyPagination.page - 1) * historyPagination.limit) + 1}</span> to{' '}
+              <span className="font-medium">{Math.min(historyPagination.page * historyPagination.limit, historyPagination.total)}</span> of{' '}
+              <span className="font-medium">{historyPagination.total}</span> purchases
+            </span>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setHistoryPagination(prev => ({ ...prev, page: prev.page - 1 }))}
+                disabled={historyPagination.page === 1}
+                className="px-3 py-1 font-medium text-gray-600 bg-white border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <button
+                onClick={() => setHistoryPagination(prev => ({ ...prev, page: prev.page + 1 }))}
+                disabled={historyPagination.page === historyPagination.pages}
+                className="px-3 py-1 font-medium text-gray-600 bg-white border border-gray-200 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {showModal && (

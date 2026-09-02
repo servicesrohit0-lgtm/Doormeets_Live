@@ -567,6 +567,7 @@ const getEarningsBreakdown = async (req, res) => {
           platformGstAmount: bill.adminMarginGst || 0,
           vendorSgstAmount: bill.vendorServiceSgst || 0,
           vendorCgstAmount: bill.vendorServiceCgst || 0,
+          partsGstAmount: bill.partsGST || 0,
           totalGstCalculated: parseFloat(((bill.adminMarginGst || 0) + (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0) + (bill.partsGST || 0)).toFixed(2)),
 
           // Commissions
@@ -595,6 +596,10 @@ const getEarningsBreakdown = async (req, res) => {
           if (taxType === 'gst' && row.platformGstAmount <= 0) return;
           if (taxType === 'cgst' && row.vendorCgstAmount <= 0) return;
           if (taxType === 'sgst' && row.vendorSgstAmount <= 0) return;
+          if (taxType === 'parts' && row.partsGstAmount <= 0) return;
+          // "Vendor Tax Withheld" GST Overview card = vendorServiceSgst + vendorServiceCgst
+          // combined — either one being present qualifies the booking for that card's drill-down.
+          if (taxType === 'vendor_withheld' && row.vendorSgstAmount <= 0 && row.vendorCgstAmount <= 0) return;
         }
 
         breakdownData.push(row);
@@ -672,8 +677,11 @@ const getEarningsBreakdown = async (req, res) => {
         platformGstAmount,
         vendorSgstAmount,
         vendorCgstAmount,
+        // Parts GST only ever exists on a VendorBill (a vendor added a part/custom item on
+        // site) — a booking with no bill at all never had any, so it's always 0 here.
+        partsGstAmount: 0,
         totalGstCalculated,
-        
+
         // Commissions
         platformCommissionAmount,
         levelCommissionAmount,
@@ -701,6 +709,8 @@ const getEarningsBreakdown = async (req, res) => {
         if (taxType === 'gst' && platformGstAmount <= 0) return;
         if (taxType === 'cgst' && vendorCgstAmount <= 0) return;
         if (taxType === 'sgst' && vendorSgstAmount <= 0) return;
+        if (taxType === 'parts') return; // no-bill bookings never carry parts GST
+        if (taxType === 'vendor_withheld' && vendorSgstAmount <= 0 && vendorCgstAmount <= 0) return;
       }
 
       breakdownData.push(row);

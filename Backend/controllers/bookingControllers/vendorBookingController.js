@@ -476,8 +476,10 @@ const acceptBooking = async (req, res) => {
     // auto self-assign, same as before) — this only changes the no-worker case.
     let hasWorkers = false;
     try {
-      const Worker = require('../../models/Worker');
-      hasWorkers = (await Worker.countDocuments({ vendorId, isDeleted: { $ne: true } })) > 0;
+      // Category-aware, not a raw worker count — a vendor whose only workers are in a different
+      // category has nobody eligible for THIS booking either. See workerMatchHelper.js.
+      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+      hasWorkers = await hasEligibleWorkerForBooking(vendorId, booking);
     } catch (workerCountErr) {
       console.error('[AcceptBooking] Failed to check vendor worker count:', workerCountErr);
     }

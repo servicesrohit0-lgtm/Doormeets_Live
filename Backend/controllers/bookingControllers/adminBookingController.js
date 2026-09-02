@@ -723,8 +723,10 @@ const assignVendor = async (req, res) => {
     // a UI nicety — pre-committing it here means the vendor never sees a choice that was never
     // real to begin with.
     try {
-      const Worker = require('../../models/Worker');
-      const hasWorkers = (await Worker.countDocuments({ vendorId: vendor._id, isDeleted: { $ne: true } })) > 0;
+      // Category-aware, not a raw worker count — a vendor whose only workers are in a different
+      // category has nobody eligible for THIS booking either. See workerMatchHelper.js.
+      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+      const hasWorkers = await hasEligibleWorkerForBooking(vendor._id, booking);
       if (!hasWorkers) {
         booking.isSelfJob = true;
       }

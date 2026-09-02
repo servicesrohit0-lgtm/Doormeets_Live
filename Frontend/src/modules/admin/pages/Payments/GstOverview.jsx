@@ -27,14 +27,15 @@ const GstOverview = () => {
   const [gstOverview, setGstOverview] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Which source's drill-down modal is open, if any. Only 'credit' is wired up so far — it's
-  // the one source whose contributing transactions aren't bookings (Vendor Tax Withheld/
-  // Platform Margin GST/Parts GST all come from VendorBill rows tied to a booking, already
-  // browsable via the "Tax Earnings" tab's per-booking table; credit purchases have no
-  // equivalent list anywhere else on this page).
+  // Which source's drill-down is open, if any: 'credit' | 'vendor_withheld' | 'gst' | 'parts'.
+  // 'credit' pulls from the credit-purchase history endpoint (its rows aren't bookings at all).
+  // The other three all come from VendorBill rows tied to a booking, so they share one fetch via
+  // the same earnings-breakdown endpoint the "Tax Earnings" tab uses, filtered by taxType.
   const [openSource, setOpenSource] = useState(null);
   const [creditRows, setCreditRows] = useState([]);
   const [creditLoading, setCreditLoading] = useState(false);
+  const [bookingRows, setBookingRows] = useState({}); // keyed by source: vendor_withheld | gst | parts
+  const [bookingRowsLoading, setBookingRowsLoading] = useState(false);
 
   useEffect(() => {
     fetchGstOverview();
@@ -76,6 +77,33 @@ const GstOverview = () => {
     }
   };
 
+  const toggleBookingSource = async (source) => {
+    if (openSource === source) {
+      setOpenSource(null);
+      return;
+    }
+    setOpenSource(source);
+    if (bookingRows[source]) return; // already fetched once this visit
+    try {
+      setBookingRowsLoading(true);
+      const res = await adminTransactionService.getEarningsBreakdown({ taxType: source, limit: 50 });
+      if (res.success) {
+        setBookingRows(prev => ({ ...prev, [source]: res.data }));
+      }
+    } catch (err) {
+      console.error('Error fetching GST source breakdown:', err);
+      toast.error('Failed to load GST source details');
+    } finally {
+      setBookingRowsLoading(false);
+    }
+  };
+
+  const SOURCE_AMOUNT_FIELD = {
+    vendor_withheld: (row) => (row.vendorSgstAmount || 0) + (row.vendorCgstAmount || 0),
+    gst: (row) => row.platformGstAmount || 0,
+    parts: (row) => row.partsGstAmount || 0
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -96,9 +124,15 @@ const GstOverview = () => {
           <p className="text-sm text-gray-500 py-8 text-center">Failed to load GST overview.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+            <div
+              onClick={() => toggleBookingSource('vendor_withheld')}
+              className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'vendor_withheld' ? 'border-red-300 ring-1 ring-red-200' : 'border-gray-100 hover:border-red-300'}`}
+            >
               <div>
-                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Vendor Tax Withheld</p>
+                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                  Vendor Tax Withheld
+                  <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${openSource === 'vendor_withheld' ? 'rotate-180' : ''}`} />
+                </p>
                 <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.vendorTaxWithheld)}</h3>
                 <p className="text-[10px] text-gray-400 mt-1 leading-snug">Vendor's own SGST+CGST — held for remittance, not platform profit</p>
               </div>
@@ -106,9 +140,15 @@ const GstOverview = () => {
                 <FiPercent className="w-5 h-5" />
               </div>
             </div>
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+            <div
+              onClick={() => toggleBookingSource('gst')}
+              className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'gst' ? 'border-orange-300 ring-1 ring-orange-200' : 'border-gray-100 hover:border-orange-300'}`}
+            >
               <div>
-                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Platform Margin GST</p>
+                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                  Platform Margin GST
+                  <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${openSource === 'gst' ? 'rotate-180' : ''}`} />
+                </p>
                 <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.platformMarginGst)}</h3>
                 <p className="text-[10px] text-gray-400 mt-1 leading-snug">Admin's own GST liability on its margin</p>
               </div>
@@ -116,9 +156,15 @@ const GstOverview = () => {
                 <FiPercent className="w-5 h-5" />
               </div>
             </div>
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+            <div
+              onClick={() => toggleBookingSource('parts')}
+              className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'parts' ? 'border-purple-300 ring-1 ring-purple-200' : 'border-gray-100 hover:border-purple-300'}`}
+            >
               <div>
-                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Parts GST</p>
+                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider flex items-center gap-1">
+                  Parts GST
+                  <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${openSource === 'parts' ? 'rotate-180' : ''}`} />
+                </p>
                 <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.partsGst)}</h3>
                 <p className="text-[10px] text-gray-400 mt-1 leading-snug">On vendor-added parts/custom items — kept fully by admin</p>
               </div>
@@ -217,6 +263,68 @@ const GstOverview = () => {
                 {!creditLoading && creditRows.length > 0 && (
                   <p className="text-[11px] text-gray-400 mt-2">
                     {creditRows.length} of the most recent purchases shown — full list under Settings → Credit Packages.
+                  </p>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Vendor Tax Withheld / Platform Margin GST / Parts GST drill-down — every completed
+            booking that contributed to that card's total, same per-booking rows the "Tax
+            Earnings" tab's table shows, filtered to just this source. */}
+        <AnimatePresence>
+          {['vendor_withheld', 'gst', 'parts'].includes(openSource) && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 border-t border-dashed border-gray-200 pt-4">
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                  Where {openSource === 'vendor_withheld' ? 'Vendor Tax Withheld' : openSource === 'gst' ? 'Platform Margin GST' : 'Parts GST'} came from
+                </p>
+                <div className="overflow-x-auto border border-gray-100 rounded-xl">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-gray-50 border-b border-gray-100 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">
+                        <th className="p-3">Booking</th>
+                        <th className="p-3">Vendor</th>
+                        <th className="p-3">Service</th>
+                        <th className="p-3">GST</th>
+                        <th className="p-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {bookingRowsLoading ? (
+                        <tr><td colSpan="5" className="p-8 text-center text-gray-500">
+                          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600 mx-auto"></div>
+                        </td></tr>
+                      ) : !bookingRows[openSource] || bookingRows[openSource].length === 0 ? (
+                        <tr><td colSpan="5" className="p-8 text-center text-gray-500">No bookings contributed to this yet.</td></tr>
+                      ) : (
+                        bookingRows[openSource].map(row => (
+                          <tr key={row._id} className="hover:bg-gray-50 transition-colors text-sm">
+                            <td className="p-3 font-semibold text-gray-800">#{row.bookingNumber}</td>
+                            <td className="p-3">
+                              <p className="font-medium text-gray-700">{row.vendor?.businessName || row.vendor?.name || '—'}</p>
+                            </td>
+                            <td className="p-3 text-gray-600 text-xs">{row.serviceName}</td>
+                            <td className="p-3 font-semibold text-gray-800">
+                              {formatCurrency(SOURCE_AMOUNT_FIELD[openSource](row))}
+                            </td>
+                            <td className="p-3 text-gray-500 text-xs">{formatDate(row.createdAt)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                {!bookingRowsLoading && bookingRows[openSource]?.length > 0 && (
+                  <p className="text-[11px] text-gray-400 mt-2">
+                    {bookingRows[openSource].length} of the most recent contributing bookings shown — full, searchable list under the "Tax Earnings" tab.
                   </p>
                 )}
               </div>

@@ -1,0 +1,27 @@
+/**
+ * Whether a vendor has at least one worker who could actually be assigned this booking.
+ *
+ * A vendor with zero workers overall obviously has nobody to hand a job to. But a vendor CAN have
+ * workers registered and still have nobody eligible for THIS booking — e.g. all their workers are
+ * Plumbers and this booking is Electrician work. `Booking Details`' own "Assign Worker" button is
+ * already hidden in that case (Frontend/src/modules/vendor/pages/BookingDetails/index.jsx filters
+ * its own `hasWorkers` by `serviceCategories`), so the vendor is only ever offered "Do it Myself".
+ * Every place on the backend that pre-decides `isSelfJob` for a zero-eligible-worker vendor must
+ * use the same category-aware check, or the vendor ends up stuck looking at a "Not yet assigned"
+ * card with a manual "Do it Myself" button to click for a choice that was never real to begin with.
+ */
+const hasEligibleWorkerForBooking = async (vendorId, booking) => {
+  const Worker = require('../models/Worker');
+  const query = { vendorId, isDeleted: { $ne: true } };
+
+  const categoryId = booking?.categoryId?._id || booking?.categoryId;
+  // No categoryId on the booking at all (older bookings) — fall back to "has any worker", the
+  // same permissive default the frontend's own matcher uses when it can't compare categories.
+  if (categoryId) {
+    query.serviceCategories = categoryId;
+  }
+
+  return (await Worker.countDocuments(query)) > 0;
+};
+
+module.exports = { hasEligibleWorkerForBooking };

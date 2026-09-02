@@ -300,10 +300,13 @@ const Bookings = () => {
                     <td className="px-4 py-3">
                       <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider
                             ${booking.status === 'completed' ? 'bg-green-100 text-green-700' :
-                          booking.status === 'cancelled' ? 'bg-red-100 text-red-700' :
+                          (booking.status === 'cancelled' || booking.status === 'no_vendors') ? 'bg-red-100 text-red-700' :
                             booking.status === 'in_progress' ? 'bg-purple-100 text-purple-700' :
                               'bg-yellow-100 text-yellow-700'}`}>
-                        {booking.status?.replace('_', ' ')}
+                        {/* no_vendors is already a fully-cancelled, fully-refunded terminal state
+                            (set only by admin cancelling a pending_admin booking) — label it
+                            plainly as cancelled so it doesn't look pending and invite a re-cancel. */}
+                        {booking.status === 'no_vendors' ? 'cancelled' : booking.status?.replace('_', ' ')}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -364,7 +367,10 @@ const Bookings = () => {
                               <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
                               Copy Booking ID
                             </button>
-                            {booking.status !== 'cancelled' && booking.status !== 'completed' && (
+                            {/* no_vendors already means this pending_admin booking was cancelled by
+                                admin (refunds/notifications already ran) — hiding Cancel here too
+                                stops the "cancel it, still shows an action, cancel it again" loop. */}
+                            {!['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
                               <button
                                 onClick={() => {
                                   setCancelTarget(booking);

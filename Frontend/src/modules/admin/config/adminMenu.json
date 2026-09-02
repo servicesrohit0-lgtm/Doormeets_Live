@@ -191,6 +191,7 @@
     "children": [
       "Payment Overview",
       "Tax Earnings",
+      "GST Overview",
       "User Payments",
       "Worker Payments",
       "Vendor Payments",

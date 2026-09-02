@@ -432,45 +432,6 @@ const PaymentOverview = () => {
         </div>
       </div>
 
-      {/* Overall GST — the platform-wide total plus exactly which source each rupee came from,
-          visible right here without clicking into a tab. The full per-source cards (identical
-          numbers) still live under the "GST Overview" tab below for anyone who wants to work
-          from there instead. */}
-      <div
-        onClick={() => setActiveTab('gst')}
-        className="bg-gradient-to-r from-rose-600 to-rose-700 rounded-xl shadow-sm p-5 cursor-pointer hover:shadow-md transition-shadow"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <p className="text-rose-100 text-xs font-bold uppercase tracking-wider">Overall GST</p>
-            <h3 className="text-3xl font-bold text-white mt-1">
-              {gstLoading ? '…' : formatCurrency(gstOverview?.overallGst || 0)}
-            </h3>
-            <p className="text-rose-200 text-[10px] mt-1">Every GST-bearing source, summed — click for the full breakdown</p>
-          </div>
-          {!gstLoading && gstOverview && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 text-xs">
-              <div>
-                <p className="text-rose-200 font-medium">Vendor Tax Withheld</p>
-                <p className="text-white font-bold">{formatCurrency(gstOverview.vendorTaxWithheld)}</p>
-              </div>
-              <div>
-                <p className="text-rose-200 font-medium">Platform Margin GST</p>
-                <p className="text-white font-bold">{formatCurrency(gstOverview.platformMarginGst)}</p>
-              </div>
-              <div>
-                <p className="text-rose-200 font-medium">Parts GST</p>
-                <p className="text-white font-bold">{formatCurrency(gstOverview.partsGst)}</p>
-              </div>
-              <div>
-                <p className="text-rose-200 font-medium">Credit Purchase GST</p>
-                <p className="text-white font-bold">{formatCurrency(gstOverview.creditPurchaseGst)}</p>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
       {/* Tabs Navigation */}
       <div className="flex border-b border-gray-200 bg-white px-2 rounded-xl shadow-sm border border-gray-100">
         <button
@@ -496,12 +457,6 @@ const PaymentOverview = () => {
           className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'deductions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           <FiCreditCard className="w-4 h-4" /> Deduction Amount
-        </button>
-        <button
-          onClick={() => { setActiveTab('gst'); }}
-          className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'gst' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-        >
-          <FiPercent className="w-4 h-4" /> GST Overview
         </button>
       </div>
 
@@ -976,6 +931,73 @@ const PaymentOverview = () => {
               </div>
             )}
           </div>
+
+          {/* GST Overview — platform-wide total plus exactly which source each rupee came from.
+              Same numbers the table above lists per-booking, rolled up here, plus the one source
+              that table can't show (credit package purchases aren't bookings at all). Same
+              small-stat-tile visual language as the cards at the top of this page. */}
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 mt-4">
+            <div className="mb-4">
+              <h3 className="text-sm font-bold text-gray-800">GST Overview</h3>
+              <p className="text-xs text-gray-500 mt-0.5">Every GST-bearing source on the platform, and what each one has collected so far</p>
+            </div>
+
+            {gstLoading ? (
+              <div className="py-10 flex justify-center">
+                <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+              </div>
+            ) : !gstOverview ? (
+              <p className="text-sm text-gray-500 py-6 text-center">Failed to load GST overview.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+                  <div>
+                    <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Vendor Tax Withheld</p>
+                    <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.vendorTaxWithheld)}</h3>
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-red-100 flex items-center justify-center text-red-600 shrink-0">
+                    <FiPercent className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+                  <div>
+                    <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Platform Margin GST</p>
+                    <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.platformMarginGst)}</h3>
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 shrink-0">
+                    <FiPercent className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+                  <div>
+                    <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Parts GST</p>
+                    <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.partsGst)}</h3>
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-purple-100 flex items-center justify-center text-purple-600 shrink-0">
+                    <FiPercent className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
+                  <div>
+                    <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Credit Purchase GST</p>
+                    <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.creditPurchaseGst)}</h3>
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
+                    <FiPercent className="w-5 h-5" />
+                  </div>
+                </div>
+                <div className="bg-white p-4 rounded-xl shadow-sm border-2 border-blue-200 flex items-center justify-between">
+                  <div>
+                    <p className="text-blue-600 text-xs font-bold uppercase tracking-wider">Overall GST</p>
+                    <h3 className="text-xl font-bold text-blue-700 mt-1">{formatCurrency(gstOverview.overallGst)}</h3>
+                  </div>
+                  <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+                    <FiPercent className="w-5 h-5" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </>
       )}
 
@@ -1075,51 +1097,6 @@ const PaymentOverview = () => {
             )}
           </div>
         </>
-      )}
-
-      {activeTab === 'gst' && (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-          <div className="mb-4">
-            <h3 className="text-sm font-bold text-gray-800">Platform-Wide GST</h3>
-            <p className="text-xs text-gray-500 mt-0.5">Every GST-bearing revenue source on the platform, and what each one has collected so far.</p>
-          </div>
-
-          {gstLoading ? (
-            <div className="py-16 flex justify-center">
-              <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-          ) : !gstOverview ? (
-            <p className="text-sm text-gray-500 py-8 text-center">Failed to load GST overview.</p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div className="bg-red-50 border border-red-100 rounded-xl p-4">
-                <p className="text-[10px] uppercase font-bold text-red-400 tracking-wider">Vendor Tax Withheld</p>
-                <h4 className="text-xl font-bold text-red-700 mt-1">{formatCurrency(gstOverview.vendorTaxWithheld)}</h4>
-                <p className="text-[10px] text-red-400 mt-1 leading-snug">Vendor's own SGST+CGST — held for remittance, not platform profit</p>
-              </div>
-              <div className="bg-orange-50 border border-orange-100 rounded-xl p-4">
-                <p className="text-[10px] uppercase font-bold text-orange-400 tracking-wider">Platform Margin GST</p>
-                <h4 className="text-xl font-bold text-orange-700 mt-1">{formatCurrency(gstOverview.platformMarginGst)}</h4>
-                <p className="text-[10px] text-orange-400 mt-1 leading-snug">Admin's own GST liability on its margin</p>
-              </div>
-              <div className="bg-purple-50 border border-purple-100 rounded-xl p-4">
-                <p className="text-[10px] uppercase font-bold text-purple-400 tracking-wider">Parts GST</p>
-                <h4 className="text-xl font-bold text-purple-700 mt-1">{formatCurrency(gstOverview.partsGst)}</h4>
-                <p className="text-[10px] text-purple-400 mt-1 leading-snug">On vendor-added parts/custom items — kept fully by admin</p>
-              </div>
-              <div className="bg-amber-50 border border-amber-100 rounded-xl p-4">
-                <p className="text-[10px] uppercase font-bold text-amber-500 tracking-wider">Credit Purchase GST</p>
-                <h4 className="text-xl font-bold text-amber-700 mt-1">{formatCurrency(gstOverview.creditPurchaseGst)}</h4>
-                <p className="text-[10px] text-amber-500 mt-1 leading-snug">Vendors buying credit packages (Settings → Credit Packages)</p>
-              </div>
-              <div className="bg-gradient-to-br from-blue-600 to-blue-700 rounded-xl p-4 shadow-sm">
-                <p className="text-[10px] uppercase font-bold text-blue-100 tracking-wider">Overall GST</p>
-                <h4 className="text-2xl font-bold text-white mt-1">{formatCurrency(gstOverview.overallGst)}</h4>
-                <p className="text-[10px] text-blue-100 mt-1 leading-snug">Sum of all four sources — the platform's full GST footprint</p>
-              </div>
-            </div>
-          )}
-        </div>
       )}
 
       {/* Dynamic Tax Details Modal */}

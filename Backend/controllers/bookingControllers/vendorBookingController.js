@@ -2641,6 +2641,27 @@ const completeSelfJob = async (req, res) => {
     const totalServiceBase = bill.totalServiceBase ?? 0;
     const totalPartsBase = bill.totalPartsBase ?? 0;
 
+    // Promo/voucher/loyalty are platform-funded marketing expense — same rule
+    // processBookingCompletion (commissionService.js) already enforces for the price-matrix
+    // path ("so they can only ever reduce the platform's own profit, never vendor earnings"),
+    // applied HERE too so a self-job-completed booking (the path most real bookings actually
+    // take) isn't silently skipped — booking.platformCommission/platformProfit were never set at
+    // all on this path before, so the admin Booking Details "Platform Profit" panel (which reads
+    // exactly these two fields) rendered ₹0 for every discounted self-job booking, as if the
+    // discount had wiped out admin's entire margin rather than just reduced it.
+    // bill.adminMarginNet works for both branches above (freshly computed and persisted just now,
+    // or already sitting on a bill createOrUpdateBill built earlier) — the vendor's own payout
+    // never enters this calculation at all, since it was computed from the fixed
+    // pricing.vendorPayoutBase, never from anything discount-aware.
+    const adminMarginNetForProfit = Number(bill.adminMarginNet) || 0;
+    const promoDiscountAmount = Number(booking.promoDiscountAmount) || 0;
+    const voucherDiscountAmount = Number(booking.voucherDiscountAmount) || 0;
+    const loyaltyDiscountAmount = Number(booking.loyaltyDiscountAmount) || 0;
+    booking.platformCommission = adminMarginNetForProfit;
+    booking.platformProfit = parseFloat(
+      (adminMarginNetForProfit - promoDiscountAmount - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+    );
+
     // grandTotal (fresh or reused from an existing bill) is a GROSS figure — same base
     // VendorBill/vendor-payout/admin-margin accounting uses, with none of the discounts already
     // applied to the ORIGINAL booking (promo/voucher/loyalty, and wallet balance auto-applied at
@@ -2651,9 +2672,7 @@ const completeSelfJob = async (req, res) => {
     // asked to pay, the FULL undiscounted total, as if none of it had been paid. Same fix as
     // vendorBillController.js#createOrUpdateBill's addon flow, applied here too since this path
     // reassigns finalAmount independently of that one.
-    const priorReductions = (Number(booking.promoDiscountAmount) || 0)
-      + (Number(booking.voucherDiscountAmount) || 0)
-      + (Number(booking.loyaltyDiscountAmount) || 0)
+    const priorReductions = promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount
       + (Number(booking.walletAmountApplied) || 0);
     const customerPayable = Math.max(0, parseFloat((grandTotal - priorReductions).toFixed(2)));
 

@@ -832,7 +832,7 @@ const BookingDetails = () => {
                   {/* shortReference (e.g. "DM-8F42K") is the easy-to-read-aloud support reference
                       — bookingNumber is the long unique ID underneath, still shown as a fallback
                       for bookings created before shortReference existed. */}
-                  ID: <span className="font-mono">{booking.shortReference || booking.bookingNumber || booking._id?.slice(-8).toUpperCase()}</span>
+                  ID: <span className="font-mono">{booking.bookingNumber || booking.shortReference || booking._id?.slice(-8).toUpperCase()}</span>
                 </p>
               </div>
             </div>

@@ -2336,7 +2336,7 @@ const Checkout = () => {
 
                         {/* Details (Title & Variant) */}
                         <div className="flex-1 min-w-0 pr-1">
-                          <h4 className="text-xs sm:text-sm font-bold line-clamp-1 leading-tight" style={{ color: 'var(--text-primary)' }}>
+                          <h4 className="text-xs sm:text-sm font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
                             {parentTitle}
                           </h4>
                           <p className="text-[10px] sm:text-xs font-semibold mt-1 flex items-start gap-1 leading-tight break-words" style={{ color: 'var(--text-secondary)' }}>
@@ -2346,47 +2346,50 @@ const Checkout = () => {
                         </div>
 
                         {/* Right Controls */}
-                        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
-                          {/* Quantity Counter */}
-                          {!item.isPlan && (
-                            <div className="flex items-center rounded-md border border-[#B33A35] overflow-hidden" style={{ backgroundColor: 'var(--card-bg)' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleQuantityChange(item._id || item.id, -1)}
-                                className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
-                              >
-                                <FiMinus className="w-2.5 h-2.5" />
-                              </button>
-                              <span className="w-4 text-center text-[10px] font-bold" style={{ color: 'var(--text-primary)' }}>
-                                {item.serviceCount || 1}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleQuantityChange(item._id || item.id, 1)}
-                                className="w-5 h-5 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
-                              >
-                                <FiPlus className="w-2.5 h-2.5" />
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Price */}
-                          <span className="text-xs sm:text-sm font-bold w-12 text-right" style={{ color: 'var(--text-primary)' }}>
-                            {item.isPriceDisclosed === false ? (
-                              <span className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
-                            ) : calculateItemPrice(item) === 0 ? (
-                              <span className="text-green-600 font-semibold">Free</span>
-                            ) : (
-                              `₹${((item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)).toLocaleString('en-IN')}`
+                        <div className="flex items-start gap-1 sm:gap-1.5 shrink-0 ml-auto">
+                          {/* Quantity + Price stacked */}
+                          <div className="flex flex-col items-end gap-1.5">
+                            {/* Quantity Counter */}
+                            {!item.isPlan && (
+                              <div className="flex items-center rounded-md border border-[#B33A35] overflow-hidden" style={{ backgroundColor: 'var(--card-bg)' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuantityChange(item._id || item.id, -1)}
+                                  className="w-4 h-4 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                                >
+                                  <FiMinus className="w-2 h-2" />
+                                </button>
+                                <span className="w-4 text-center text-[9px] font-bold" style={{ color: 'var(--text-primary)' }}>
+                                  {item.serviceCount || 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuantityChange(item._id || item.id, 1)}
+                                  className="w-4 h-4 flex items-center justify-center text-[#B33A35] hover:bg-[#B33A35]/5 transition-colors font-bold cursor-pointer"
+                                >
+                                  <FiPlus className="w-2 h-2" />
+                                </button>
+                              </div>
                             )}
-                          </span>
+
+                            {/* Price */}
+                            <span className="text-xs sm:text-sm font-bold text-right" style={{ color: 'var(--text-primary)' }}>
+                              {item.isPriceDisclosed === false ? (
+                                <span className="text-[9px] font-normal uppercase tracking-tighter px-1 py-0.5 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>Not Disclosed</span>
+                              ) : calculateItemPrice(item) === 0 ? (
+                                <span className="text-green-600 font-semibold">Free</span>
+                              ) : (
+                                `₹${((item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)).toLocaleString('en-IN')}`
+                              )}
+                            </span>
+                          </div>
 
                           {/* Trash Icon */}
                           {!item.isPlan && (
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(item._id || item.id)}
-                              className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer"
+                              className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer mt-0.5"
                             >
                               <FiTrash2 className="w-3.5 h-3.5" />
                             </button>

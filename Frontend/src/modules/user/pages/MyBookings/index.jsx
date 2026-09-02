@@ -515,7 +515,7 @@ const MyBookings = () => {
                               {getStatusLabel(booking.status)}
                             </span>
                             <span className="text-[10px] font-semibold text-slate-500">
-                              #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                              #{booking.bookingNumber || booking.shortReference || (booking._id || booking.id).substring(0, 8)}
                             </span>
                           </div>
                           {booking.serviceCategory && (
@@ -666,7 +666,7 @@ const MyBookings = () => {
                               {/* Booking ID & Category */}
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[10px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                                  #{booking.shortReference || booking.bookingNumber || (booking._id || booking.id).substring(0, 8)}
+                                  #{booking.bookingNumber || booking.shortReference || (booking._id || booking.id).substring(0, 8)}
                                 </span>
                                 {booking.serviceCategory && (
                                   <span className="text-[8px] font-bold text-brand bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider">

@@ -851,26 +851,35 @@ const bookingSchema = new mongoose.Schema({
 // validation with "bookingNumber is required".
 const BOOKING_NUMBER_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 bookingSchema.pre('validate', async function (next) {
-  if (this.isNew && !this.bookingNumber) {
-    let unique = false;
-    let newBookingNo = '';
-    let attempts = 0;
-    while (!unique && attempts < 10) {
-      attempts++;
-      let code = '';
-      for (let i = 0; i < 5; i++) {
-        code += BOOKING_NUMBER_ALPHABET[Math.floor(Math.random() * BOOKING_NUMBER_ALPHABET.length)];
+  if (this.isNew) {
+    if (this.bookingNumber && !this.shortReference) {
+      this.shortReference = this.bookingNumber;
+    } else if (!this.bookingNumber && this.shortReference) {
+      this.bookingNumber = this.shortReference;
+    } else if (!this.bookingNumber && !this.shortReference) {
+      let unique = false;
+      let newBookingNo = '';
+      let attempts = 0;
+      while (!unique && attempts < 10) {
+        attempts++;
+        let code = '';
+        for (let i = 0; i < 5; i++) {
+          code += BOOKING_NUMBER_ALPHABET[Math.floor(Math.random() * BOOKING_NUMBER_ALPHABET.length)];
+        }
+        newBookingNo = `DM-${code}`;
+        const existing = await mongoose.model('Booking').findOne({
+          $or: [{ bookingNumber: newBookingNo }, { shortReference: newBookingNo }]
+        });
+        if (!existing) {
+          unique = true;
+        }
       }
-      newBookingNo = `DM-${code}`;
-      const existing = await mongoose.model('Booking').findOne({ bookingNumber: newBookingNo });
-      if (!existing) {
-        unique = true;
+      if (!unique) {
+        newBookingNo = `DM-${Date.now().toString(36).toUpperCase().slice(-6)}`;
       }
+      this.bookingNumber = newBookingNo;
+      this.shortReference = newBookingNo;
     }
-    if (!unique) {
-      newBookingNo = `DM-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-    }
-    this.bookingNumber = newBookingNo;
   }
   next();
 });

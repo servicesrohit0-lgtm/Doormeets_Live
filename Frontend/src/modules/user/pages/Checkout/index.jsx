@@ -536,7 +536,13 @@ const Checkout = () => {
       const item = cartItems.find(i => (i._id || i.id) === itemId);
       if (!item) return;
 
-      const newCount = Math.max(1, (item.serviceCount || 1) + change);
+      const currentCount = item.serviceCount || 1;
+      if (currentCount + change <= 0) {
+        await handleRemoveItem(itemId);
+        return;
+      }
+
+      const newCount = currentCount + change;
       const response = await cartService.updateItem(itemId, newCount);
 
       if (response.success) {
@@ -2392,17 +2398,6 @@ const Checkout = () => {
                               )}
                             </span>
                           </div>
-
-                          {/* Trash Icon */}
-                          {!item.isPlan && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(item._id || item.id)}
-                              className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer mt-0.5"
-                            >
-                              <FiTrash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                         </div>
                       </div>
                     );

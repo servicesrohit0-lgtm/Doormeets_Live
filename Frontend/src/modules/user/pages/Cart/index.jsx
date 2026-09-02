@@ -85,7 +85,13 @@ const Cart = () => {
       const item = cartItems.find(i => (i._id || i.id) === itemId);
       if (!item) return;
 
-      const newCount = Math.max(1, (item.serviceCount || 1) + change);
+      const currentCount = item.serviceCount || 1;
+      if (currentCount + change <= 0) {
+        await handleDelete(itemId);
+        return;
+      }
+
+      const newCount = currentCount + change;
       const response = await updateItem(itemId, newCount);
 
       if (!response.success) {
@@ -338,14 +344,6 @@ const Cart = () => {
                                   )}
                                 </span>
                               </div>
-                              {/* Delete */}
-                              <button
-                                type="button"
-                                onClick={() => handleDelete(item._id || item.id)}
-                                className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer mt-0.5"
-                              >
-                                <FiTrash2 className="w-3.5 h-3.5" />
-                              </button>
                             </div>
                           </div>
                         );

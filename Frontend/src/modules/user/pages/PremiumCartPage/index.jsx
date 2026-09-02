@@ -338,14 +338,6 @@ const PremiumCartPage = () => {
                                   ₹{(item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1)}
                                 </span>
                               </div>
-                              {/* Delete */}
-                              <button
-                                type="button"
-                                onClick={() => removeItem(item._id || item.id)}
-                                className="text-red-500 hover:text-red-600 transition-colors p-1 cursor-pointer mt-0.5"
-                              >
-                                <FiTrash2 className="w-3.5 h-3.5" />
-                              </button>
                             </div>
                           </div>
                         );

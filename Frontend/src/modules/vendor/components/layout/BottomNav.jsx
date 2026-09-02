@@ -1,7 +1,7 @@
 import React, { useState, useEffect, memo, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiHome, FiBriefcase, FiTarget, FiAward } from 'react-icons/fi';
-import { HiHome, HiBriefcase } from 'react-icons/hi';
+import { FiHome, FiBriefcase, FiTarget, FiAward, FiUser } from 'react-icons/fi';
+import { HiHome, HiBriefcase, HiUser } from 'react-icons/hi';
 import { FaWallet } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../../../theme';
 
@@ -36,13 +36,21 @@ const BottomNav = memo(() => {
   const navItems = useMemo(() => {
     const badgeCount = pendingJobsCount;
     const isWorker = localStorage.getItem('role') === 'worker' || location.pathname.startsWith('/worker');
-    const prefix = isWorker ? '/worker' : '/vendor';
+
+    if (isWorker) {
+      return [
+        { path: '/worker/dashboard', icon: FiHome, activeIcon: HiHome, label: 'Home' },
+        { path: '/worker/jobs', icon: FiBriefcase, activeIcon: HiBriefcase, label: 'Active Jobs', badge: badgeCount },
+        { path: '/worker/wallet', icon: FaWallet, activeIcon: FaWallet, label: 'Wallet' },
+        { path: '/worker/profile', icon: FiUser, activeIcon: HiUser || FiUser, label: 'Profile' },
+      ];
+    }
 
     return [
-      { path: `${prefix}/dashboard`, icon: FiHome, activeIcon: HiHome, label: 'Home' },
-      { path: `${prefix}/jobs`, icon: FiBriefcase, activeIcon: HiBriefcase, label: 'Active Jobs', badge: badgeCount },
-      { path: `${prefix}/wallet`, icon: FaWallet, activeIcon: FaWallet, label: 'Wallet' },
-      { path: `${prefix}/targets`, icon: FiTarget, activeIcon: FiTarget, label: 'Target' },
+      { path: '/vendor/dashboard', icon: FiHome, activeIcon: HiHome, label: 'Home' },
+      { path: '/vendor/jobs', icon: FiBriefcase, activeIcon: HiBriefcase, label: 'Active Jobs', badge: badgeCount },
+      { path: '/vendor/wallet', icon: FaWallet, activeIcon: FaWallet, label: 'Wallet' },
+      { path: '/vendor/targets', icon: FiTarget, activeIcon: FiTarget, label: 'Target' },
     ];
   }, [pendingJobsCount, location.pathname]);
 

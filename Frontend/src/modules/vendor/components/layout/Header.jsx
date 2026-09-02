@@ -238,25 +238,24 @@ const Header = memo(({
               </div>
             )}
 
-            {/* Profile Avatar */}
-            <div
-              className="relative rounded-full cursor-pointer active:scale-95 transition-transform duration-300 shrink-0 w-8 h-8 flex items-center justify-center border border-gray-200 overflow-hidden"
-              onClick={() => {
-                const isWorker = localStorage.getItem('role') === 'worker';
-                navigate(isWorker ? '/worker/profile' : '/vendor/profile');
-              }}
-              title="Profile"
-            >
-              {profilePhoto ? (
-                <img
-                  src={profilePhoto.startsWith('http') ? profilePhoto : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${profilePhoto.startsWith('/') ? '' : '/'}${profilePhoto}`}
-                  alt="Profile"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <FiUser className="w-4 h-4 text-gray-500" />
-              )}
-            </div>
+            {/* Profile Avatar (Vendor Only - Worker has Profile tab in BottomNav) */}
+            {!isWorkerAccount && (
+              <div
+                className="relative rounded-full cursor-pointer active:scale-95 transition-transform duration-300 shrink-0 w-8 h-8 flex items-center justify-center border border-gray-200 overflow-hidden"
+                onClick={() => navigate('/vendor/profile')}
+                title="Profile"
+              >
+                {profilePhoto ? (
+                  <img
+                    src={profilePhoto.startsWith('http') ? profilePhoto : `${(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '')}${profilePhoto.startsWith('/') ? '' : '/'}${profilePhoto}`}
+                    alt="Profile"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <FiUser className="w-4 h-4 text-gray-500" />
+                )}
+              </div>
+            )}
           </div>
         </div>
       </header>

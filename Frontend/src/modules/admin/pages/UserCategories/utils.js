@@ -103,6 +103,13 @@ export const ensureIds = (catalog) => {
           targetCategoryId: s.targetCategoryId || getTargetCategoryIdFromRoute(s.routePath),
           slug: s.slug || "",
           targetServiceId: s.targetServiceId || null,
+          // Dropped here on every ensureIds() call (every render/state-update on this page) until
+          // now — the save itself always worked, but the very next render rebuilt this item
+          // without its zoneIds, so the list badge (and the edit modal's own "All Zones" default,
+          // seeded from this same field) always showed/assumed Global regardless of what was
+          // actually saved. Same fix as banners/categories just above and below, which already
+          // preserve zoneIds correctly.
+          zoneIds: s.zoneIds || [],
         }))
         : [],
       newAndNoteworthy: Array.isArray(catalog?.home?.newAndNoteworthy)
@@ -113,6 +120,7 @@ export const ensureIds = (catalog) => {
           targetCategoryId: s.targetCategoryId || getTargetCategoryIdFromRoute(s.routePath),
           slug: s.slug || "",
           targetServiceId: s.targetServiceId || null,
+          zoneIds: s.zoneIds || [],
         }))
         : [],
       mostBooked: Array.isArray(catalog?.home?.mostBooked)
@@ -128,6 +136,7 @@ export const ensureIds = (catalog) => {
           targetCategoryId: s.targetCategoryId || getTargetCategoryIdFromRoute(s.routePath),
           slug: s.slug || "",
           targetServiceId: s.targetServiceId || null,
+          zoneIds: s.zoneIds || [],
         }))
         : [],
       categorySections: Array.isArray(catalog?.home?.categorySections)
@@ -138,6 +147,7 @@ export const ensureIds = (catalog) => {
             sec.seeAllTargetCategoryId || getTargetCategoryIdFromRoute(sec.seeAllRoutePath),
           seeAllSlug: sec.seeAllSlug || "",
           seeAllTargetServiceId: sec.seeAllTargetServiceId || null,
+          zoneIds: sec.zoneIds || [],
           cards: Array.isArray(sec.cards)
             ? sec.cards.map((c) => ({
               ...c,

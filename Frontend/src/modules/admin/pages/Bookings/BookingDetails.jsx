@@ -53,8 +53,147 @@ const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
 );
 
 /**
- * Full money trail for a completed booking, read straight from the persisted
- * booking.taxBreakdown snapshot. Nothing here is recalculated client-side.
+ * Fallback for bookings with no persisted booking.taxBreakdown (every self-job/worker-completed
+ * booking before commissionService.js's buildTaxBreakdown was wired into that path) but that DO
+ * have a VendorBill — every number TaxBreakdownPanel needs is already sitting on the bill, just
+ * shaped differently. Reconstructed here instead of showing nothing.
+ *
+ * The one thing the bill doesn't record is the service-vs-instant split WITHIN either side, so
+ * both vendor and admin are shown as one combined bucket rather than two (isInstant: false skips
+ * TaxBreakdownPanel's instant-only sub-lines on both sides, rather than show a fabricated split).
+ * bill.adminMarginGross/adminMarginGst turned out to only ever cover the SERVICE portion of the
+ * margin on a self-job bill — checked against a real completed instant booking, they didn't
+ * reconcile with bill.companyRevenue (what admin was actually left holding) until the platform's
+ * cut of the instant fee was added back in. That cut isn't stored anywhere on the bill directly,
+ * so it's computed here as a residual — companyRevenue minus every OTHER admin-side component —
+ * which is mathematically guaranteed to reconcile (TaxBreakdownPanel's own invariant: vendor's
+ * gross base + admin's gross margin always reconstructs the grand total) without needing to
+ * re-fetch Settings' instantBookingVendorShare to hardcode the split.
+ */
+const deriveBreakdownFromBill = (booking) => {
+  const bill = booking?.vendorBill;
+  if (!bill) return null;
+
+  const vendorNet = bill.vendorTotalEarning || 0;
+  const sgst = bill.vendorServiceSgst || 0;
+  const cgst = bill.vendorServiceCgst || 0;
+  const platformCommission = bill.platformCommissionAmount || 0;
+  const levelCommission = bill.levelCommissionAmount || 0;
+  const vendorGrossBase = round2(vendorNet + sgst + cgst + platformCommission + levelCommission);
+
+  const adminGrossShare = bill.companyRevenue !== undefined && bill.companyRevenue !== null
+    ? bill.companyRevenue
+    : round2((bill.grandTotal || 0) - vendorNet);
+  const taxWithheld = round2(sgst + cgst);
+  const commissionCollected = round2(platformCommission + levelCommission);
+  // Whatever's left of admin's gross share once tax-withheld, commission and the bill's own
+  // (service-only) margin figure are subtracted — on every booking checked so far this is exactly
+  // the platform's cut of the instant fee, and 0 on a non-instant booking.
+  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  const marginGross = round2((bill.adminMarginGross || 0) + instantAdminShare);
+  const marginGst = bill.adminMarginGst || 0;
+  // Trusted straight from the bill rather than recomputed as marginGross-marginGst — the stored
+  // figure is already the true final net (matches booking.platformProfit) and, unlike
+  // bill.adminMarginGross/adminMarginGst individually, already includes the instant residual.
+  const marginNet = bill.adminMarginNet !== undefined && bill.adminMarginNet !== null
+    ? bill.adminMarginNet
+    : round2(marginGross - marginGst);
+
+  const service = { base: vendorGrossBase, taxableBase: round2(vendorGrossBase - sgst - cgst), sgst, cgst, platformCommission, levelCommission, net: vendorNet };
+  const zeroDeduction = { base: 0, taxableBase: 0, sgst: 0, cgst: 0, platformCommission: 0, levelCommission: 0, net: 0 };
+
+  return {
+    source: 'derived_from_bill',
+    isInstant: false, // no real service/instant split available — see the function comment above
+    vendorLevel: booking.vendorId?.currentLevel || booking.vendorId?.level || null,
+    rates: { gstPercentage: bill.payoutConfig?.serviceGstPercentage },
+    vendor: {
+      service, instant: zeroDeduction, partsPayout: bill.vendorPartsEarning || 0,
+      totals: service, taxPaid: taxWithheld, commissionPaid: commissionCollected,
+      netPayout: round2(vendorNet + (bill.vendorPartsEarning || 0))
+    },
+    admin: { marginGross, gstOnMargin: marginGst, marginNet, taxPaid: marginGst, commissionCollected, taxCollectedFromVendor: taxWithheld },
+    instantMarkup: { total: 0, adminGross: 0 },
+    totalTax: round2(taxWithheld + marginGst)
+  };
+};
+
+/**
+ * Where the vendor's gross ₹155.92-style total and admin's gross ₹141.08-style total actually
+ * came FROM — one row per revenue source (original service, add-ons, instant fee), each split
+ * into what the vendor got vs what admin kept, before any of TaxBreakdownPanel's SGST/CGST/
+ * commission deductions are taken out of either side.
+ *
+ * Every figure here is either read straight off the bill or derived as a residual against a
+ * number already trusted elsewhere on this page, so it can't silently drift from
+ * deriveBreakdownFromBill's own totals:
+ *   - Add-on split is exact: vendorBillController.js#createOrUpdateBill pays a vendor-added
+ *     add-on `line.price * payoutConfig.serviceSplitPercentage / 100` when the item has no
+ *     catalog-level payout override (the common case) — same formula, applied here to the bill's
+ *     own stored add-on line(s).
+ *   - Instant fee split is the same residual deriveBreakdownFromBill computes (admin's cut =
+ *     whatever of admin's gross share isn't tax-withheld, commission, or the bill's own
+ *     adminMarginGross); the vendor's cut is just what's left of instantMarkupCharged.
+ *   - Original service is whatever's left of each side's total once add-ons and instant are
+ *     accounted for — so these three rows are guaranteed to add up to the vendor/admin gross
+ *     totals shown above them, even though the bill has no per-line vendor-payout field to read
+ *     for the original service directly.
+ */
+const deriveRevenueSources = (booking) => {
+  const bill = booking?.vendorBill;
+  if (!bill) return null;
+
+  const addonLines = (bill.services || []).filter((s) => !s.isOriginal);
+  const addonTotal = round2(addonLines.reduce((sum, s) => sum + (s.total || 0), 0));
+  const addonBase = round2(addonLines.reduce((sum, s) => sum + (s.price || 0), 0));
+  const serviceSplitPct = bill.payoutConfig?.serviceSplitPercentage ?? 70;
+  const addonVendor = round2(addonBase * (serviceSplitPct / 100));
+  const addonAdmin = round2(Math.max(0, addonTotal - addonVendor));
+
+  const instantTotal = booking.instantMarkupCharged || 0;
+  const vendorNet = bill.vendorTotalEarning || 0;
+  const sgst = bill.vendorServiceSgst || 0;
+  const cgst = bill.vendorServiceCgst || 0;
+  const platformCommission = bill.platformCommissionAmount || 0;
+  const levelCommission = bill.levelCommissionAmount || 0;
+  const vendorGrossTotal = round2(vendorNet + sgst + cgst + platformCommission + levelCommission);
+  const adminGrossShare = bill.companyRevenue !== undefined && bill.companyRevenue !== null
+    ? bill.companyRevenue
+    : round2((bill.grandTotal || 0) - vendorNet);
+  const taxWithheld = round2(sgst + cgst);
+  const commissionCollected = round2(platformCommission + levelCommission);
+  const instantAdmin = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  const instantVendor = round2(Math.max(0, instantTotal - instantAdmin));
+
+  const originalLine = (bill.services || []).find((s) => s.isOriginal);
+  const originalTotal = originalLine?.total ?? (booking.basePrice || 0);
+  const originalAdmin = round2((bill.adminMarginGross || 0) - addonAdmin);
+  const originalVendor = round2(vendorGrossTotal - addonVendor - instantVendor);
+
+  const rows = [
+    { label: 'Original Service', total: originalTotal, vendor: originalVendor, admin: originalAdmin }
+  ];
+  if (addonTotal > 0) {
+    rows.push({ label: `Add-on Service${addonLines.length > 1 ? 's' : ''}`, total: addonTotal, vendor: addonVendor, admin: addonAdmin });
+  }
+  if (instantTotal > 0) {
+    rows.push({ label: 'Instant Booking Fee', total: instantTotal, vendor: instantVendor, admin: instantAdmin });
+  }
+
+  return {
+    rows,
+    totals: {
+      total: round2(rows.reduce((s, r) => s + r.total, 0)),
+      vendor: vendorGrossTotal,
+      admin: round2(adminGrossShare - taxWithheld - commissionCollected) // = admin's gross margin across all sources, matching deriveBreakdownFromBill's marginGross
+    }
+  };
+};
+
+/**
+ * Full money trail for a completed booking. Prefers the persisted booking.taxBreakdown snapshot
+ * (nothing recalculated); falls back to deriveBreakdownFromBill above when that's missing but a
+ * VendorBill exists.
  */
 const TaxBreakdownPanel = ({ breakdown }) => {
   if (!breakdown || !breakdown.vendor || !breakdown.admin) return null;
@@ -136,7 +275,12 @@ const TaxBreakdownPanel = ({ breakdown }) => {
           <span className="text-gray-600 font-medium">Service payout base</span>
           <span className="font-bold text-gray-900 tabular-nums">{money(svc.base)}</span>
         </div>
-        {isInstant && (
+        {/* inst.base > 0 (not just isInstant) — a breakdown derived from a VendorBill (see
+            deriveBreakdownFromBill above) doesn't know the service-vs-instant split within the
+            vendor's own payout, so it reports the whole thing as one combined "service" bucket
+            with instant.base left at 0. Gating on the real value instead of the flag alone avoids
+            showing a fabricated "Instant share base: ₹0" next to the real combined total above. */}
+        {isInstant && inst.base > 0 && (
           <div className="flex justify-between items-center">
             <span className="text-gray-600 font-medium">
               Instant share base
@@ -655,7 +799,13 @@ const BookingDetails = () => {
                     const title = item.card?.title || item.name || item.title || 'Item';
                     const price = item.card?.price ?? item.price ?? 0;
                     const qty = item.quantity || 1;
-                    const variants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                    // Checkout builds the card title as "<Service> - <Variant>" (see
+                    // updateVariantQuantity in PremiumServiceDetailPage), so the chosen variant's
+                    // name is already sitting right there in the title above. Re-listing it again
+                    // in the sub-list below just repeated the same words ("Power switch (32 AMP)"
+                    // shown twice) — only show a variant here if it ISN'T already named in the title.
+                    const variants = (Array.isArray(item.selectedVariants) ? item.selectedVariants : [])
+                      .filter((v) => !(v.title && title.includes(v.title)));
                     return (
                       <div key={index} className="py-2.5 text-xs">
                         <div className="flex justify-between items-center">
@@ -708,10 +858,16 @@ const BookingDetails = () => {
                           <p className="font-bold text-gray-700">{service.name}</p>
                           <p className="text-gray-400">Qty: {service.quantity || 1}</p>
                         </div>
-                        {/* service.price is already the LINE base (price × qty, minus GST) — see
-                            createOrUpdateBill in vendorBillController.js. Don't re-multiply by
-                            quantity or a 2+ qty add-on's shown price doubles/triples. */}
-                        <span className="font-bold text-gray-800">{formatCurrency(service.price || 0)}</span>
+                        {/* service.total is what this line actually added to the bill (base × qty
+                            + its own GST — see createOrUpdateBill in vendorBillController.js).
+                            service.price alone is only the pre-GST base, which under-showed every
+                            add-on by its GST amount (e.g. a real ₹69 charge displaying as ₹56.58).
+                            Falls back to price+gstAmount for any older bill saved before `total`
+                            was recorded on each line. Already the full line — don't multiply by
+                            quantity, or a 2+ qty add-on's shown price doubles/triples. */}
+                        <span className="font-bold text-gray-800">
+                          {formatCurrency(service.total ?? ((service.price || 0) + (service.gstAmount || 0)))}
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -906,12 +1062,15 @@ const BookingDetails = () => {
                 <span>Base Service Price:</span>
                 <span className="font-semibold text-gray-700">{formatCurrency(booking.basePrice || 0)}</span>
               </div>
-              {booking.tax > 0 && (
-                <div className="flex justify-between text-xs text-gray-500">
-                  <span>GST Tax:</span>
-                  <span className="font-semibold text-gray-700">
-                    {formatCurrency(booking.tax)}
-                  </span>
+              {/* Base Service Price above is GST-inclusive (see VendorBill.originalGST — the
+                  price and its GST component were never two separate charges; showing GST as an
+                  ADDITIVE line on top of the same 129 used to double-count it and break the total
+                  vs Grand Total below). Shown here as an informational "included" sub-note instead,
+                  sourced from the real bill rather than the fabricated booking.tax estimate. */}
+              {booking.vendorBill?.originalGST > 0 && (
+                <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
+                  <span>↳ GST included</span>
+                  <span>{formatCurrency(booking.vendorBill.originalGST)}</span>
                 </div>
               )}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
@@ -960,20 +1119,106 @@ const BookingDetails = () => {
                   <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
                 </div>
               )}
+              {/* Vendor-added extras/add-ons (e.g. "Regular switch" added on-site via the Vendor
+                  Bill after the original booking) — without this line the visible rows above
+                  never summed to Grand Total (a real gap here used to get silently mislabelled as
+                  a fabricated "GST Tax" line instead — see getBookingById's knownComponents fix). */}
+              {booking.extraChargesTotal > 0 && (
+                <div className="flex justify-between text-xs text-indigo-700 font-medium">
+                  <span>+ Extra/Add-on Services:</span>
+                  <span className="font-semibold">{formatCurrency(booking.extraChargesTotal || 0)}</span>
+                </div>
+              )}
+              {/* Same GST-inclusive note as Base Service Price above — the addon's own GST
+                  (VendorBill.vendorServiceGST), shown as included rather than added on top. */}
+              {booking.vendorBill?.vendorServiceGST > 0 && (
+                <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
+                  <span>↳ GST included</span>
+                  <span>{formatCurrency(booking.vendorBill.vendorServiceGST)}</span>
+                </div>
+              )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
                 <span className="text-green-600">{formatCurrency(booking.finalAmount || 0)}</span>
               </div>
             </div>
 
-            {/* Split Details — a rough pre-completion estimate (flat 20/80%). Once the job is
-                actually completed, booking.taxBreakdown holds the real, tax-cascaded split
-                (TaxBreakdownPanel below), so this estimate is skipped entirely rather than
-                shown alongside it disagreeing with the real numbers. */}
+            {/* Payment Meta */}
+            <div className="pt-2 grid grid-cols-2 gap-2 text-xs">
+              <div className="bg-gray-50 p-2 rounded border border-gray-100">
+                <p className="text-[9px] uppercase font-bold text-gray-400">Payment Method</p>
+                <p className="font-semibold text-gray-700 capitalize mt-0.5">{booking.paymentMethod?.replace('_', ' ') || 'N/A'}</p>
+              </div>
+              <div className="bg-gray-50 p-2 rounded border border-gray-100">
+                <p className="text-[9px] uppercase font-bold text-gray-400">Payment Status</p>
+                <p className="font-semibold text-gray-700 capitalize mt-0.5">{booking.paymentStatus || 'PENDING'}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Revenue Split — kept as its own card, separate from "Pricing & Settlement" above.
+              That card is the customer-facing price (what was charged, how it adds up to Grand
+              Total); this one is the internal admin-vs-vendor split of that money — mixing the
+              two in one card made it read like the split was part of what the customer paid. */}
+          <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+            <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3 flex items-center gap-2">
+              <FiPieChart className="text-indigo-600" /> Revenue Split
+            </h3>
+
+            {/* Where each rupee of the Grand Total actually came from, before any tax/commission
+                is deducted from either side — the direct answer to "how did admin's/vendor's
+                gross figure happen", one row per revenue source. See deriveRevenueSources above. */}
+            {(() => {
+              const sources = deriveRevenueSources(booking);
+              if (!sources) return null;
+              return (
+                <div className="rounded-xl border border-gray-100 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-gray-50 border-b border-gray-100">
+                          <th className="text-left font-bold text-gray-500 uppercase tracking-wide text-[10px] py-2.5 px-3">Source</th>
+                          <th className="text-right font-bold text-gray-500 uppercase tracking-wide text-[10px] py-2.5 px-3">Total</th>
+                          <th className="text-right font-bold text-emerald-600 uppercase tracking-wide text-[10px] py-2.5 px-3">Vendor Got</th>
+                          <th className="text-right font-bold text-indigo-600 uppercase tracking-wide text-[10px] py-2.5 px-3">Admin Kept</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-50">
+                        {sources.rows.map((row) => (
+                          <tr key={row.label}>
+                            <td className="py-2 px-3 font-semibold text-gray-700">{row.label}</td>
+                            <td className="py-2 px-3 text-right text-gray-500 tabular-nums">{formatCurrency(row.total)}</td>
+                            <td className="py-2 px-3 text-right font-semibold text-emerald-700 tabular-nums">{formatCurrency(row.vendor)}</td>
+                            <td className="py-2 px-3 text-right font-semibold text-indigo-700 tabular-nums">{formatCurrency(row.admin)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-gray-50/70 border-t-2 border-gray-100">
+                          <td className="py-2.5 px-3 font-bold text-gray-900">Total</td>
+                          <td className="py-2.5 px-3 text-right font-bold text-gray-900 tabular-nums">{formatCurrency(sources.totals.total)}</td>
+                          <td className="py-2.5 px-3 text-right font-bold text-emerald-700 tabular-nums">{formatCurrency(sources.totals.vendor)}</td>
+                          <td className="py-2.5 px-3 text-right font-bold text-indigo-700 tabular-nums">{formatCurrency(sources.totals.admin)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                  <p className="text-[10px] text-gray-400 leading-snug px-3 py-2 bg-white border-t border-gray-100">
+                    Before tax &amp; commission — see the full deduction cascade below for how each side's gross total becomes its final net payout.
+                  </p>
+                </div>
+              );
+            })()}
+
+            {/* A rough pre-completion estimate (flat 20/80%). Once the job is actually completed,
+                booking.taxBreakdown holds the real, tax-cascaded split (TaxBreakdownPanel below),
+                so this estimate is skipped entirely rather than shown alongside it disagreeing
+                with the real numbers. */}
             {!booking.taxBreakdown?.vendor && (() => {
               const hasDiscount = booking.promoApplied || booking.voucherApplied || booking.loyaltyDiscountAmount > 0;
               return (
-                <div className="border-t border-dashed border-gray-200 pt-3 space-y-2 bg-gray-50/70 p-3 rounded-xl text-xs">
+                <div className="space-y-2 bg-gray-50/70 p-3 rounded-xl text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Final Take-Home</p>
                   {hasDiscount && (
                     <div className="flex justify-between text-gray-600 items-center">
                       <span>Original Amount (pre-discount):</span>
@@ -1032,22 +1277,12 @@ const BookingDetails = () => {
               );
             })()}
 
-            {/* Full tax & commission trail. Rendered from booking.taxBreakdown, the snapshot
-                commissionService.js writes at completion — never re-derived here, so what admin
-                sees is exactly what was paid out. */}
-            <TaxBreakdownPanel breakdown={booking.taxBreakdown} />
-
-            {/* Payment Meta */}
-            <div className="pt-2 grid grid-cols-2 gap-2 text-xs">
-              <div className="bg-gray-50 p-2 rounded border border-gray-100">
-                <p className="text-[9px] uppercase font-bold text-gray-400">Payment Method</p>
-                <p className="font-semibold text-gray-700 capitalize mt-0.5">{booking.paymentMethod?.replace('_', ' ') || 'N/A'}</p>
-              </div>
-              <div className="bg-gray-50 p-2 rounded border border-gray-100">
-                <p className="text-[9px] uppercase font-bold text-gray-400">Payment Status</p>
-                <p className="font-semibold text-gray-700 capitalize mt-0.5">{booking.paymentStatus || 'PENDING'}</p>
-              </div>
-            </div>
+            {/* Full tax & commission trail. Prefers booking.taxBreakdown, the exact snapshot
+                commissionService.js writes at completion; falls back to deriving an equivalent
+                breakdown from the VendorBill (see deriveBreakdownFromBill above) for bookings
+                completed before that snapshot was wired into the self-job path — otherwise this
+                panel silently showed nothing at all for most real completed bookings. */}
+            <TaxBreakdownPanel breakdown={booking.taxBreakdown || deriveBreakdownFromBill(booking)} />
           </div>
         </div>
       </div>

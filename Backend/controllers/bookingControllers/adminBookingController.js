@@ -163,11 +163,18 @@ const getBookingById = async (req, res) => {
     // has tax correctly stored as 0, and blindly fabricating an 18% line on top of that made the
     // admin breakdown's line items never sum to the Grand Total. This only kicks in for older
     // bookings where tax genuinely wasn't recorded and finalAmount reflects it was charged.
+    //
+    // extraChargesTotal (vendor-added extras/add-ons via the Vendor Bill, e.g. "Regular switch"
+    // added on-site) was missing from knownComponents — any booking with an add-on always failed
+    // this reconciliation for a completely unrelated reason (the add-on, not missing tax), which
+    // fabricated a fake "GST Tax" line (~18% of basePrice) that had nothing to do with the real
+    // gap. Real GST on an add-on already lives inside the VendorBill's own totals, not here.
     if (!bObj.tax && bObj.basePrice && bObj.finalAmount) {
       const knownComponents = (bObj.basePrice || 0)
         + (bObj.visitingCharges || 0)
         + (bObj.minCartServiceCharge || 0)
         + (bObj.instantMarkupCharged || 0)
+        + (bObj.extraChargesTotal || 0)
         - (bObj.discount || 0)
         - (bObj.promoDiscountAmount || 0)
         - (bObj.voucherDiscountAmount || 0)

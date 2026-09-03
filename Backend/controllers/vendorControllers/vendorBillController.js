@@ -323,20 +323,19 @@ const createOrUpdateBill = async (req, res) => {
     let pricing = null;
     if (packageVendorPayout === 0 && booking.serviceId) {
       const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
-      if (pricings.length > 0) {
-        if (booking.zoneId) {
-          pricing = pricings.find(p => p.zoneId && String(p.zoneId) === String(booking.zoneId));
-        }
-        if (!pricing && booking.cityId) {
-          pricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-        }
-        if (!pricing && booking.brandId) {
-          pricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-        }
-        if (!pricing) {
-          pricing = pricings.find(p => !p.zoneId && !p.cityId && !p.brandId) || pricings[0];
-        }
-      }
+      // Zone/variant-aware selection, shared with the payout engine (completeSelfJob,
+      // processBookingCompletion), the acceptance-fee quote and every other place vendor money is
+      // derived — see pricingResolver.js's own doc comment for why this must be the one place
+      // this logic lives. This used to be reimplemented here by zoneId/cityId/brandId alone with
+      // no variantId check at all, so a multi-variant service (e.g. "Switch socket repair and
+      // replacement" priced separately per variant — ₹49/₹89/₹129, each with its own
+      // vendorPayoutBase) could settle the vendor's bill against WHICHEVER row came first for
+      // that zone, regardless of which variant the customer actually booked — underpaying (or
+      // overpaying) the vendor on every bill generated for a multi-variant service. Every other
+      // payout path already used resolvePricingRow; this bill-generation path was the one place
+      // still left on the old, unsafe lookup.
+      const { resolvePricingRow } = require('../../utils/pricingResolver');
+      pricing = resolvePricingRow(pricings, booking);
     }
 
     // Original service's vendor payout BASE (before the sgst/cgst/commission cascade below).

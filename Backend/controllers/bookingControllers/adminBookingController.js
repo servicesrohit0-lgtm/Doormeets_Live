@@ -195,16 +195,36 @@ const getBookingById = async (req, res) => {
       bObj.vendorBill = bill;
     }
 
-    // 3. Fallback calculation if commission/vendorShare still not populated
-    if (!bObj.adminCommission && !bObj.vendorShare && bObj.finalAmount > 0) {
-      const Settings = require('../../models/Settings');
-      const settings = await Settings.findOne({ type: 'global' }).lean();
-      const commPct = settings?.commissionPercentage !== undefined ? settings.commissionPercentage : 20;
+    // 3. Fallback calculation if adminCommission still isn't populated.
+    // booking.vendorShare is set for real at ACCEPT time (acceptBooking's calculatedVendorShare —
+    // the vendor's actual configured payout for this exact service), long before the booking ever
+    // completes. booking.adminCommission, on the other hand, is ONLY ever written once at real
+    // completion (commissionService.js#processBookingCompletion). So an accepted-but-not-yet-
+    // completed booking with no VendorBill reaches here with a REAL vendorShare but no
+    // adminCommission at all — this used to only kick in when BOTH were missing, which they never
+    // both were, so adminCommission stayed unset and the frontend independently guessed a flat
+    // 20%-of-finalAmount for it while Vendor Earnings showed the real vendorShare figure right
+    // next to it. Two numbers from two unrelated formulas, so Admin Commission + Vendor Earnings
+    // never actually summed to Grand Total (e.g. a real ₹1250 vendor share next to a guessed
+    // ₹320 "20%" admin share on a ₹1599 booking — ₹1570, not ₹1599).
+    // Fix: whenever a real vendorShare is already sitting on the booking, admin's pre-completion
+    // estimate is simply whatever's left of finalAmount — the two halves can never disagree.
+    // Only fall back to a flat commissionPercentage guess when NEITHER figure exists yet.
+    if (!bObj.adminCommission && bObj.finalAmount > 0) {
+      if (bObj.vendorShare > 0) {
+        bObj.adminCommission = parseFloat((bObj.finalAmount - bObj.vendorShare).toFixed(2));
+        bObj.vendorEarnings = bObj.vendorShare;
+        bObj.isEstimatedSplit = true;
+      } else {
+        const Settings = require('../../models/Settings');
+        const settings = await Settings.findOne({ type: 'global' }).lean();
+        const commPct = settings?.commissionPercentage !== undefined ? settings.commissionPercentage : 20;
 
-      bObj.adminCommission = Math.round(bObj.finalAmount * (commPct / 100));
-      bObj.vendorShare = bObj.finalAmount - bObj.adminCommission;
-      bObj.vendorEarnings = bObj.vendorShare;
-      bObj.isEstimatedSplit = true;
+        bObj.adminCommission = Math.round(bObj.finalAmount * (commPct / 100));
+        bObj.vendorShare = bObj.finalAmount - bObj.adminCommission;
+        bObj.vendorEarnings = bObj.vendorShare;
+        bObj.isEstimatedSplit = true;
+      }
     }
 
     res.status(200).json({

@@ -1231,22 +1231,30 @@ const BookingDetails = () => {
                       <span className="font-bold text-gray-900">{formatCurrency(booking.originalAmount || 0)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-gray-600 items-center">
-                    <span>Admin Commission {booking.isEstimatedSplit ? '(Est. 20%)' : ''}:</span>
-                    <span className="font-bold text-gray-900">
-                      {formatCurrency(
-                        booking.adminCommission || booking.commission || (booking.finalAmount ? Math.round(booking.finalAmount * 0.2) : 0)
-                      )}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-gray-600 items-center">
-                    <span>Vendor Earnings {booking.isEstimatedSplit ? '(Est. 80%)' : ''}:</span>
-                    <span className="font-bold text-green-700">
-                      {formatCurrency(
-                        booking.vendorEarnings || booking.vendorShare || (booking.finalAmount ? booking.finalAmount - Math.round(booking.finalAmount * 0.2) : 0)
-                      )}
-                    </span>
-                  </div>
+                  {(() => {
+                    // getBookingById's own fallback (adminBookingController.js) anchors admin's
+                    // estimate to whatever REAL vendorShare already exists (set at accept time),
+                    // as the complement of it — not always a flat 20%/80% split. A hardcoded
+                    // "(Est. 20%)" label here would misstate the real ratio whenever that's the
+                    // branch that ran (e.g. a real ₹1250 vendor share on a ₹1599 booking is really
+                    // ~78%/22%, not 80%/20%) — compute the actual percentages shown instead.
+                    const adminAmt = booking.adminCommission || booking.commission || (booking.finalAmount ? Math.round(booking.finalAmount * 0.2) : 0);
+                    const vendorAmt = booking.vendorEarnings || booking.vendorShare || (booking.finalAmount ? booking.finalAmount - Math.round(booking.finalAmount * 0.2) : 0);
+                    const adminPct = booking.finalAmount > 0 ? Math.round((adminAmt / booking.finalAmount) * 100) : 0;
+                    const vendorPct = booking.finalAmount > 0 ? Math.round((vendorAmt / booking.finalAmount) * 100) : 0;
+                    return (
+                      <>
+                        <div className="flex justify-between text-gray-600 items-center">
+                          <span>Admin Commission {booking.isEstimatedSplit ? `(Est. ${adminPct}%)` : ''}:</span>
+                          <span className="font-bold text-gray-900">{formatCurrency(adminAmt)}</span>
+                        </div>
+                        <div className="flex justify-between text-gray-600 items-center">
+                          <span>Vendor Earnings {booking.isEstimatedSplit ? `(Est. ${vendorPct}%)` : ''}:</span>
+                          <span className="font-bold text-green-700">{formatCurrency(vendorAmt)}</span>
+                        </div>
+                      </>
+                    );
+                  })()}
                   {hasDiscount && (
                     <>
                       <div className="flex justify-between text-gray-600 items-center pt-2 border-t border-dashed border-gray-200">

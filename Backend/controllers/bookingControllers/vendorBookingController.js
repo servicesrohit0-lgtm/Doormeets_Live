@@ -2405,12 +2405,14 @@ const completeSelfJob = async (req, res) => {
           if (item.catalogId) {
             catalogItem = await VendorServiceCatalog.findById(item.catalogId);
             if (!catalogItem) {
+              // item.catalogId isn't a VendorServiceCatalog entry — it's a real Service._id (vendor
+              // picked this add-on from the customer-facing catalog, e.g. the "Services" tab of the
+              // Add Services modal). Resolve its own Pricing Matrix row the same zone/variant-aware
+              // way the original service was resolved just above, instead of the old cityId/brandId-
+              // only match, which could pick the wrong row for a zone/variant-priced service.
               const pricings = await PricingConfig.find({ serviceId: item.catalogId });
-              if (pricings.length > 0) {
-                if (booking.cityId) itemPricing = pricings.find(p => p.cityId && String(p.cityId) === String(booking.cityId));
-                if (!itemPricing && booking.brandId) itemPricing = pricings.find(p => p.brandId && String(p.brandId) === String(booking.brandId));
-                if (!itemPricing) itemPricing = pricings.find(p => !p.cityId && !p.brandId) || pricings[0];
-              }
+              const { resolvePricingRow: resolveAddonPricingRow } = require('../../utils/pricingResolver');
+              itemPricing = resolveAddonPricingRow(pricings, booking);
             }
           }
           const qty = Number(item.quantity) || 1;

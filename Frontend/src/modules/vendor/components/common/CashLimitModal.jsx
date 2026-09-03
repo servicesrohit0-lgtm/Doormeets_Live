@@ -37,10 +37,15 @@ const CashLimitModal = () => {
   // Show modal based on data & Re-show on navigation
   useEffect(() => {
     if (walletData) {
-      const dues = walletData.dues || 0;
+      // Same net-owed figure the backend actually blocks on (enforceVendorCashLimit in
+      // commissionService.js: dues − earnings, not raw dues) — dues alone is the GROSS cash the
+      // vendor is holding, most of which is already covered by their own settled earnings.
+      // Comparing gross dues to the limit could show this modal well before the vendor's real
+      // account-lock threshold, or hide it after the vendor's own share brings net owed back down.
+      const netOwed = Math.max(0, (walletData.dues || 0) - (walletData.earnings || 0));
       const limit = walletData.cashLimit || 10000;
 
-      if (dues > limit) {
+      if (netOwed > limit) {
         setShow(true);
       } else {
         setShow(false);
@@ -73,7 +78,9 @@ const CashLimitModal = () => {
         <div className="bg-red-50 border border-red-100 rounded-xl p-3 mb-6">
           <div className="flex justify-between items-center text-sm">
             <span className="text-gray-600">Outstanding Dues:</span>
-            <span className="font-bold text-red-700">₹{walletData?.dues}</span>
+            <span className="font-bold text-red-700">
+              ₹{Math.max(0, (walletData?.dues || 0) - (walletData?.earnings || 0))}
+            </span>
           </div>
           <div className="flex justify-between items-center text-sm mt-1">
             <span className="text-gray-600">Limit:</span>

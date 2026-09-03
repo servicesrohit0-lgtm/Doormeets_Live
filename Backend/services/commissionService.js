@@ -43,11 +43,16 @@ const getVendorTaxPercents = (vendorType, settings) => {
  * The vendor-side deduction pipeline, in the order the platform applies it:
  *
  *   gross vendor share (GST-inclusive)
- *     - SGST + CGST     (extracted from the gross share, not added on top)
- *     - platform commission
- *     = level basis
- *     - level commission (L1/L2/L3, charged on the post-tax basis)
+ *     - SGST + CGST          (extracted via the Pre-Tax-inclusive formula: total × 100 ÷ (100 + rate))
+ *     - platform commission  (extracted the SAME way, chained off what's left after tax)
+ *     - level commission     (extracted the SAME way again, chained off what's left after that)
  *     = net payout to vendor
+ *
+ * Every deduction uses the one formula, each chained off the previous step's leftover — e.g. a
+ * ₹2450 base at 5% combined SGST+CGST then 5% level commission (0% platform commission) becomes
+ * ₹2450 × 100 ÷ 105 = ₹2333.33 after tax, then ₹2333.33 × 100 ÷ 105 = ₹2222.21 net — instead of
+ * SGST/CGST alone being extracted inclusively while commission was a flat % of whatever was left
+ * (a flat 5% of ₹2333.33 is ₹116.67, not the ₹111.12 the inclusive formula gives here).
  *
  * Extracted into one function so it can be applied identically to the service payout base
  * AND to the vendor's instant-booking share. Previously the instant share was added to
@@ -62,15 +67,19 @@ const applyVendorDeductions = (base, rates) => {
   const vendorTax = calculateInclusiveTaxSplit(safeBase, rates);
   const sgst = vendorTax.sgst;
   const cgst = vendorTax.cgst;
-  const platformCommission = r2(safeBase * ((rates.platformCommPct || 0) / 100));
+  const afterTax = vendorTax.taxableAmount;
 
-  const levelBasis = Math.max(0, r2(safeBase - sgst - cgst - platformCommission));
-  const levelCommission = r2(levelBasis * ((rates.levelCommPct || 0) / 100));
-  const net = Math.max(0, r2(levelBasis - levelCommission));
+  const platformSplit = calculateInclusiveGST(afterTax, rates.platformCommPct || 0);
+  const platformCommission = platformSplit.totalGST;
+  const afterPlatformCommission = platformSplit.baseAmount;
+
+  const levelSplit = calculateInclusiveGST(afterPlatformCommission, rates.levelCommPct || 0);
+  const levelCommission = levelSplit.totalGST;
+  const net = Math.max(0, levelSplit.baseAmount);
 
   return {
     base: r2(safeBase),
-    taxableBase: vendorTax.taxableAmount,
+    taxableBase: afterTax,
     sgst,
     cgst,
     platformCommission,
@@ -288,7 +297,7 @@ async function processBookingCompletion(bookingId) {
     // separately at the end of this function. Bookings created before this field existed have no
     // originalAmount, so this falls through to finalAmount exactly as before — fully backward
     // compatible.
-    const amount = Number(booking.originalAmount || booking.finalAmount || booking.basePrice || 0);
+    let amount = Number(booking.originalAmount || booking.finalAmount || booking.basePrice || 0);
 
     // 3. Compute Splits (Use custom Price Matrix if configured, otherwise fallback to percentage split)
     let adminCommission = 0;
@@ -305,6 +314,21 @@ async function processBookingCompletion(bookingId) {
 
     const VendorBill = require('../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
+
+    // A vendor can add on-site services to the bill (createOrUpdateBill) even after the booking
+    // is already marked completed — nothing currently blocks that on the vendor's own bill-edit
+    // endpoint, only on the admin one. When that happens, `amount` above (frozen at booking
+    // creation/last completion snapshot) undercounts the real total by however much was added
+    // afterwards, while vendorShare below is read live off the bill — so a vendor's earning could
+    // end up bigger than the "total" it's meant to be a share of. The bill's own grandTotal is
+    // always the true, current, complete figure once a bill exists (it's already trusted as the
+    // "single source of truth" for vendorShare/adminCommission just below), so prefer it here too
+    // for every downstream use of `amount` in this branch — the ledger Transaction amount and the
+    // wallet's dues/totalCashCollected increment both read `amount`, and both need to reflect
+    // what the vendor is actually holding, not a stale pre-addon snapshot.
+    if (bill && bill.grandTotal > 0) {
+      amount = bill.grandTotal;
+    }
 
     if (bill && bill.vendorTotalEarning !== undefined && bill.vendorTotalEarning !== null) {
       vendorShare = bill.vendorTotalEarning;

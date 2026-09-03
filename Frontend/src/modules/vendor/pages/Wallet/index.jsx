@@ -171,8 +171,11 @@ const Wallet = () => {
 
       if (analyticsRes?.success) {
         const rawChartData = analyticsRes.data.chartData || [];
-        const maxCredits = Math.max(...rawChartData.map(d => d.amount / 10), 1);
-        
+        // Real ₹ earnings, not ÷10 "credits" — matches the balance card below, which now also
+        // shows wallet.earnings directly instead of wallet.credits (a separate lead-unlock
+        // currency that can diverge from real earnings whenever credits are bought or spent).
+        const maxAmount = Math.max(...rawChartData.map(d => d.amount), 1);
+
         const last7Days = [];
         for (let i = 6; i >= 0; i--) {
           const d = new Date();
@@ -183,16 +186,15 @@ const Wallet = () => {
             String(d.getMonth() + 1).padStart(2, '0'),
             String(d.getDate()).padStart(2, '0')
           ].join('-');
-          
+
           const found = rawChartData.find(item => item.date === dateStr);
           const amountInRupees = found ? found.amount : 0;
-          const credits = amountInRupees / 10;
           const dayInitial = d.toLocaleDateString('en-US', { weekday: 'short' }).charAt(0);
-          
+
           last7Days.push({
             day: dayInitial,
-            amount: credits,
-            height: credits > 0 ? `${Math.max((credits / maxCredits) * 100, 5)}%` : '0%'
+            amount: amountInRupees,
+            height: amountInRupees > 0 ? `${Math.max((amountInRupees / maxAmount) * 100, 5)}%` : '0%'
           });
         }
         setBarChartData(last7Days);
@@ -232,9 +234,21 @@ const Wallet = () => {
   };
 
 
-  // Display value for credits (exact decimal without rounding error)
-  const rawCredits = wallet.credits !== undefined && wallet.credits !== null ? wallet.credits : (wallet.earnings ? (wallet.earnings / 10) : 0);
-  const displayCredits = Number.isInteger(rawCredits) ? rawCredits : parseFloat(rawCredits).toFixed(2);
+  // Main balance — the vendor's real ₹ earnings from jobs (wallet.earnings), not wallet.credits.
+  // credits is a separate, smaller lead-unlock currency (topped up by buying a credit package,
+  // spent on booking-acceptance fees) that can drift away from earnings÷10 the moment either of
+  // those happens — showing it here as the vendor's main balance made a ₹1200 job payout look
+  // like "120 Credits", and diverged further from reality on every credit purchase/spend after.
+  const rawEarnings = wallet.earnings || 0;
+  const displayEarnings = Number.isInteger(rawEarnings) ? rawEarnings : parseFloat(rawEarnings).toFixed(2);
+  // Net amount still owed back to admin — what's left of the gross cash the vendor is physically
+  // holding (wallet.dues) once their own already-settled share (wallet.earnings) is accounted
+  // for. wallet.dues alone is the GROSS cash held, not what's actually still owed.
+  const netDue = Math.max(0, (wallet.dues || 0) - (wallet.earnings || 0));
+  // Separate lead-unlock currency, kept visible (own small label) so the feature it powers
+  // (booking-acceptance fees) stays usable, but no longer conflated with real ₹ earnings.
+  const rawLeadCredits = wallet.credits || 0;
+  const displayLeadCredits = Number.isInteger(rawLeadCredits) ? rawLeadCredits : parseFloat(rawLeadCredits).toFixed(2);
 
   const getTransactionIcon = (txn) => {
     const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
@@ -388,7 +402,7 @@ const Wallet = () => {
                   ></div>
                   {/* Tooltip */}
                   <div className="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-[10px] py-1 px-2 rounded font-bold transition-opacity whitespace-nowrap z-30">
-                    {data.amount} Credits
+                    ₹{data.amount.toLocaleString()}
                   </div>
                 </div>
                 <span className="text-[10px] font-semibold text-gray-400 mt-1">{data.day}</span>
@@ -397,7 +411,7 @@ const Wallet = () => {
           </div>
         </div>
 
-        {/* Available Credits Card */}
+        {/* Available Balance Card — real ₹ earnings from jobs (wallet.earnings) */}
         <div className="bg-[#01245d] rounded-lg p-5 shadow-sm text-white relative overflow-hidden">
           {/* Faint Background Wave Decoration */}
           <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none">
@@ -409,15 +423,18 @@ const Wallet = () => {
 
           <div className="flex justify-between items-center relative z-10 gap-3">
             <div>
-              <p className="text-gray-300 font-medium text-xs">Available Credits</p>
+              <p className="text-gray-300 font-medium text-xs">Available Balance</p>
               <div className="flex items-baseline gap-1.5 mt-1.5">
-                <h2 className="text-3xl font-black">{displayCredits}</h2>
-                <span className="text-gray-300 font-medium text-xs">Credits</span>
+                <span className="text-gray-300 font-medium text-lg">₹</span>
+                <h2 className="text-3xl font-black">{displayEarnings}</h2>
               </div>
+              <p className="text-gray-300 font-medium text-[10px] mt-1.5">
+                Lead Credits: {displayLeadCredits}
+              </p>
             </div>
             <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>
-          
+
           <div className="mt-5 flex gap-3 relative z-10">
             <button
               onClick={() => navigate('/vendor/wallet/credit-history')}
@@ -439,17 +456,17 @@ const Wallet = () => {
         {/* Pending to Admin Card */}
         <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100">
           <h2 className="text-gray-800 font-bold text-sm mb-3">Pending to Admin</h2>
-          
+
           <div className="bg-white rounded-lg p-3.5 border border-gray-100 flex items-center justify-between">
             <div>
               <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">COD Dues</p>
               <div className="flex items-baseline gap-1 mt-1">
-                <h3 className="text-xl font-bold text-gray-800">{wallet.dues / 10}</h3>
-                <span className="text-[10px] font-semibold text-gray-500">Credits</span>
+                <span className="text-lg font-bold text-gray-800">₹</span>
+                <h3 className="text-xl font-bold text-gray-800">{netDue.toLocaleString()}</h3>
               </div>
             </div>
-            
-            {wallet.dues > 0 ? (
+
+            {netDue > 0 ? (
               <button
                 onClick={() => navigate('/vendor/wallet/settle')}
                 className="px-4 py-2 text-white rounded-lg font-bold text-xs transition-transform active:scale-95"

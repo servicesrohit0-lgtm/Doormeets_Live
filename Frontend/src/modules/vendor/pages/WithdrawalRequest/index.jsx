@@ -61,7 +61,12 @@ const WithdrawalRequest = () => {
         getWithdrawalHistory(),
         vendorDashboardService.getDashboardStats()
       ]);
-      setWallet({ available: walletRes.credits || 0 });
+      // Withdrawable balance is the vendor's real ₹ earnings (what requestWithdrawal itself
+      // validates against server-side — see vendorWalletController.js#requestWithdrawal), not
+      // wallet.credits (a separate, smaller lead-unlock currency at earnings÷10). Reading credits
+      // here used to show the vendor a much smaller "available" figure than they could actually
+      // withdraw, and block them in this UI from ever requesting their real earned amount.
+      setWallet({ available: walletRes.earnings || 0 });
       setHistory(historyRes || []);
       
       if (statsRes.success) {
@@ -97,9 +102,9 @@ const WithdrawalRequest = () => {
 
     const numAmount = parseInt(numValue) || 0;
     if (numAmount > wallet.available) {
-      setError('Amount cannot exceed available credits');
-    } else if (numAmount < 10 && numValue !== '') {
-      setError('Minimum withdrawal amount is 10 Credits (₹100)');
+      setError('Amount cannot exceed available balance');
+    } else if (numAmount < 100 && numValue !== '') {
+      setError('Minimum withdrawal amount is ₹100');
     }
   };
 
@@ -183,7 +188,10 @@ const WithdrawalRequest = () => {
     try {
       setLoading(true);
       await requestWithdrawal({
-        amount: numAmount * 10,
+        // amount is already real ₹ (wallet.available above is now vendor.wallet.earnings, not
+        // credits) — no ×10 conversion needed; requestWithdrawal itself validates this directly
+        // against wallet.earnings server-side.
+        amount: numAmount,
         bankDetails: bankAccount
       });
       toast.success('Request sent successfully!');
@@ -200,10 +208,9 @@ const WithdrawalRequest = () => {
   const commissionRate = vendorStats.commissionRate;
   const platformFeeRate = vendorStats.platformFeeRate;
 
-  const creditAmount = parseInt(amount) || 0;
-  const grossAmount = creditAmount * 10;
-  const tdsAmount = Math.round(grossAmount * (tdsRate / 100));
-  const netAmount = grossAmount - tdsAmount;
+  const requestedAmount = parseInt(amount) || 0;
+  const tdsAmount = Math.round(requestedAmount * (tdsRate / 100));
+  const netAmount = requestedAmount - tdsAmount;
 
   return (
     <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
@@ -216,14 +223,14 @@ const WithdrawalRequest = () => {
             <div>
               <p className="text-gray-300 font-medium text-xs">Available to withdraw</p>
               <div className="flex items-baseline gap-1.5 mt-1.5">
+                <span className="text-gray-300 font-medium text-lg">₹</span>
                 <h2 className="text-3xl font-black">{wallet.available.toLocaleString()}</h2>
-                <span className="text-gray-300 font-medium text-xs">Credits</span>
               </div>
-              
+
               <div className="mt-3 flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
                 <FiCheckCircle className="w-3.5 h-3.5" /> Verified balance
               </div>
-              <p className="text-[10px] text-gray-400 mt-2">Only withdrawable credits are shown</p>
+              <p className="text-[10px] text-gray-400 mt-2">Only withdrawable earnings are shown</p>
             </div>
             <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>
@@ -247,6 +254,7 @@ const WithdrawalRequest = () => {
           </div>
 
           <div className="flex items-baseline justify-center gap-2 my-5">
+            <span className={`text-2xl font-bold ${error ? 'text-red-500' : 'text-gray-500'}`}>₹</span>
             <input
               type="text"
               value={amount}
@@ -256,7 +264,6 @@ const WithdrawalRequest = () => {
                 error ? 'text-red-500' : 'text-gray-900'
               }`}
             />
-            <span className="text-lg font-semibold text-gray-500">Credits</span>
           </div>
 
           {error && (
@@ -286,7 +293,7 @@ const WithdrawalRequest = () => {
           </div>
 
           <p className="text-[10px] text-gray-400 text-center mt-2 font-medium">
-            Minimum withdrawal: 10 Credits (₹100)
+            Minimum withdrawal: ₹100
           </p>
         </div>
 
@@ -431,15 +438,15 @@ const WithdrawalRequest = () => {
           <div className="space-y-2.5 text-xs text-gray-600">
             <div className="flex justify-between">
               <span>Requested amount</span>
-              <span>{creditAmount || 0} Credits</span>
+              <span>₹{(requestedAmount || 0).toLocaleString()}</span>
             </div>
             <div className="flex justify-between">
               <span>Processing fee</span>
-              <span>0 Credits</span>
+              <span>₹0</span>
             </div>
             <div className="pt-2 border-t border-gray-100 flex justify-between font-bold text-gray-900 text-sm">
               <span>You'll receive</span>
-              <span>{creditAmount || 0} Credits</span>
+              <span>₹{(requestedAmount || 0).toLocaleString()}</span>
             </div>
             
             <div className="bg-gray-50 rounded-lg p-2.5 flex items-center gap-2 text-[10px] text-gray-500 mt-3">

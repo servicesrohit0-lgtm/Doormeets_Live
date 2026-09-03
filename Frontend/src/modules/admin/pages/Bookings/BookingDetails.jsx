@@ -61,14 +61,15 @@ const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
  * The one thing the bill doesn't record is the service-vs-instant split WITHIN either side, so
  * both vendor and admin are shown as one combined bucket rather than two (isInstant: false skips
  * TaxBreakdownPanel's instant-only sub-lines on both sides, rather than show a fabricated split).
- * bill.adminMarginGross/adminMarginGst turned out to only ever cover the SERVICE portion of the
- * margin on a self-job bill — checked against a real completed instant booking, they didn't
- * reconcile with bill.companyRevenue (what admin was actually left holding) until the platform's
- * cut of the instant fee was added back in. That cut isn't stored anywhere on the bill directly,
- * so it's computed here as a residual — companyRevenue minus every OTHER admin-side component —
- * which is mathematically guaranteed to reconcile (TaxBreakdownPanel's own invariant: vendor's
- * gross base + admin's gross margin always reconstructs the grand total) without needing to
- * re-fetch Settings' instantBookingVendorShare to hardcode the split.
+ * vendorBillController.js now folds the admin's instant-markup share into bill.adminMarginGross
+ * (and GST-splits the combined figure uniformly) before saving, so instantAdminShare below
+ * resolves to 0 on any bill generated after that fix — bill.adminMarginGross already covers it.
+ * It's kept as a residual (companyRevenue minus every OTHER admin-side component, mathematically
+ * guaranteed to reconcile per TaxBreakdownPanel's own invariant: vendor's gross base + admin's
+ * gross margin always reconstructs the grand total) purely so bills generated BEFORE that fix —
+ * whose bill.adminMarginGross only ever covered the service portion — still display correctly
+ * without a backfill, rather than needing Settings' instantBookingVendorShare re-fetched here to
+ * hardcode the split.
  */
 const deriveBreakdownFromBill = (booking) => {
   const bill = booking?.vendorBill;
@@ -145,10 +146,24 @@ const deriveRevenueSources = (booking) => {
 
   const addonLines = (bill.services || []).filter((s) => !s.isOriginal);
   const addonTotal = round2(addonLines.reduce((sum, s) => sum + (s.total || 0), 0));
-  const addonBase = round2(addonLines.reduce((sum, s) => sum + (s.price || 0), 0));
-  const serviceSplitPct = bill.payoutConfig?.serviceSplitPercentage ?? 70;
-  const addonVendor = round2(addonBase * (serviceSplitPct / 100));
-  const addonAdmin = round2(Math.max(0, addonTotal - addonVendor));
+  // Prefer each line's OWN stored settlement — its real, possibly per-service-overridden Pricing
+  // Matrix split (vendorPayoutBase = the GROSS payout base, before sgst/cgst/commission, same
+  // "Vendor Got" semantics as every other row here) — over re-deriving one from a flat
+  // serviceSplitPercentage. Re-applying one flat % to every add-on used to show a different
+  // "Vendor Got" for the exact same service depending on whether it was originally booked or
+  // added on-site, whenever that service had its own per-item vendorPayoutBase configured.
+  // Fall back to the flat-% estimate only for bills generated before this field existed.
+  const addonLinesHaveSettlement = addonLines.some((s) => s.vendorPayoutBase !== undefined && s.vendorPayoutBase !== null);
+  let addonVendor, addonAdmin;
+  if (addonLinesHaveSettlement) {
+    addonVendor = round2(addonLines.reduce((sum, s) => sum + (s.vendorPayoutBase || 0), 0));
+    addonAdmin = round2(addonLines.reduce((sum, s) => sum + (s.adminMarginGross || 0), 0));
+  } else {
+    const addonBase = round2(addonLines.reduce((sum, s) => sum + (s.price || 0), 0));
+    const serviceSplitPct = bill.payoutConfig?.serviceSplitPercentage ?? 70;
+    addonVendor = round2(addonBase * (serviceSplitPct / 100));
+    addonAdmin = round2(Math.max(0, addonTotal - addonVendor));
+  }
 
   const instantTotal = booking.instantMarkupCharged || 0;
   const vendorNet = bill.vendorTotalEarning || 0;
@@ -162,16 +177,45 @@ const deriveRevenueSources = (booking) => {
     : round2((bill.grandTotal || 0) - vendorNet);
   const taxWithheld = round2(sgst + cgst);
   const commissionCollected = round2(platformCommission + levelCommission);
-  const instantAdmin = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
-  const instantVendor = round2(Math.max(0, instantTotal - instantAdmin));
 
   const originalLine = (bill.services || []).find((s) => s.isOriginal);
   const originalTotal = originalLine?.total ?? (booking.basePrice || 0);
-  const originalAdmin = round2((bill.adminMarginGross || 0) - addonAdmin);
-  const originalVendor = round2(vendorGrossTotal - addonVendor - instantVendor);
+  const originalHasSettlement = originalLine?.vendorPayoutBase !== undefined && originalLine?.vendorPayoutBase !== null;
+  // Same preference as the add-on lines above: read this line's own stored settlement directly
+  // rather than backing it out as "whatever's left" of the bill-level aggregate once add-ons are
+  // subtracted — the residual stays only as a fallback for bills generated before this field
+  // existed, where no per-line settlement was ever stored to read.
+  const originalAdmin = originalHasSettlement ? (originalLine.adminMarginGross || 0) : round2((bill.adminMarginGross || 0) - addonAdmin);
+  const originalVendor = originalHasSettlement ? (originalLine.vendorPayoutBase || 0) : null; // resolved below once instant is known
+
+  // Instant fee's split is never stored per-line (it isn't a services[] entry), so it stays
+  // derived — but which side absorbs the residual/rounding depends on whether original/add-on
+  // now come from real per-line reads (in which case instant must absorb the remainder so the
+  // three rows still sum to the bill-level aggregate exactly) or the old flat-% estimate (in
+  // which case original was already the residual, so instant is derived independently instead).
+  //
+  // vendorBillController.js now folds the admin's instant-markup share into bill.adminMarginGross
+  // itself (GST-split together with the service margin — see that file's own comment) on any bill
+  // generated after that fix, i.e. exactly when originalHasSettlement is true here. So on a bill
+  // that new, bill.adminMarginGross already contains the instant share, and subtracting the FULL
+  // adminGrossShare chain (which also nets it out via companyRevenue) double-removes it — the
+  // right residual there is against adminMarginGross directly: whatever's left once the original
+  // and add-on lines' own (real, per-line) admin margins are subtracted. Older bills never fold
+  // the instant share into adminMarginGross at all, so they still need the original chain.
+  const instantAdmin = originalHasSettlement
+    ? round2(Math.max(0, (bill.adminMarginGross || 0) - originalAdmin - addonAdmin))
+    : round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  let instantVendor;
+  let resolvedOriginalVendor = originalVendor;
+  if (originalHasSettlement) {
+    instantVendor = round2(Math.max(0, vendorGrossTotal - originalVendor - addonVendor));
+  } else {
+    instantVendor = round2(Math.max(0, instantTotal - instantAdmin));
+    resolvedOriginalVendor = round2(vendorGrossTotal - addonVendor - instantVendor);
+  }
 
   const rows = [
-    { label: 'Original Service', total: originalTotal, vendor: originalVendor, admin: originalAdmin }
+    { label: 'Original Service', total: originalTotal, vendor: resolvedOriginalVendor, admin: originalAdmin }
   ];
   if (addonTotal > 0) {
     rows.push({ label: `Add-on Service${addonLines.length > 1 ? 's' : ''}`, total: addonTotal, vendor: addonVendor, admin: addonAdmin });

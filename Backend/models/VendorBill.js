@@ -44,7 +44,17 @@ const vendorBillSchema = new mongoose.Schema({
     gstAmount: Number,        // price × qty × gst%
     total: Number,            // price × qty + gstAmount
     isOriginal: { type: Boolean, default: false }, // true = from booking, false = vendor-added
-    note: { type: String, default: '' }
+    note: { type: String, default: '' },
+    // This line's OWN settlement — the exact settleServiceLine() cascade result for this specific
+    // service (its own vendorPayoutBase, zone/variant Pricing Matrix row, commission %), not a
+    // share of the bill-level aggregate. Stored per line so the admin "Revenue Split" table can
+    // show each source's real vendor/admin split instead of re-deriving one by re-applying a flat
+    // serviceSplitPercentage to every line — which silently ignored any service's own per-item
+    // Pricing Matrix override and showed the SAME service a different payout depending on whether
+    // it was the originally booked line or an on-site add-on.
+    vendorPayoutBase: Number,
+    vendorEarning: Number,
+    adminMarginGross: Number
   }],
 
   /** Parts used during the job */

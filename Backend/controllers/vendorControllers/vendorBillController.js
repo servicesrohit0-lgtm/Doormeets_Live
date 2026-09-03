@@ -26,12 +26,20 @@ const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, s
   const vendorTax = calculateInclusiveTaxSplit(base, { cgstPct, sgstPct });
   const sgstAmount = vendorTax.sgst;
   const cgstAmount = vendorTax.cgst;
-  const platformCommissionAmount = r2(base * (Number(platformCommPct) || 0) / 100);
+  const afterTax = vendorTax.taxableAmount;
 
-  const levelCommissionBasis = Math.max(0, r2(base - sgstAmount - cgstAmount - platformCommissionAmount));
-  const levelCommissionAmount = r2(levelCommissionBasis * (Number(levelCommPct) || 0) / 100);
+  // Platform commission and level commission are each extracted via the SAME Pre-Tax-inclusive
+  // formula the SGST/CGST above uses (total × 100 ÷ (100 + rate)), chained off the previous
+  // step's leftover — not a flat % of whatever remained. E.g. ₹2333.33 left after 5% tax, then
+  // 5% level commission via this formula, gives ₹2222.21 net (not ₹2216.66, a flat 5% of
+  // 2333.33). Matches services/commissionService.js#applyVendorDeductions.
+  const platformSplit = calculateInclusiveGST(afterTax, Number(platformCommPct) || 0);
+  const platformCommissionAmount = platformSplit.totalGST;
+  const afterPlatformCommission = platformSplit.baseAmount;
 
-  const vendorEarning = Math.max(0, r2(levelCommissionBasis - levelCommissionAmount));
+  const levelSplit = calculateInclusiveGST(afterPlatformCommission, Number(levelCommPct) || 0);
+  const levelCommissionAmount = levelSplit.totalGST;
+  const vendorEarning = Math.max(0, levelSplit.baseAmount);
 
   const adminMarginGross = r2(Math.max(0, (Number(itemTotal) || 0) - base));
   const marginTax = calculateInclusiveGST(adminMarginGross, gstPct);
@@ -164,19 +172,81 @@ const createOrUpdateBill = async (req, res) => {
     if (services && Array.isArray(services)) {
       for (const item of services) {
         let catalogItem = null;
-        if (item.catalogId) {
+        // Vendor picked this add-on from the "Services" tab of the Add Services modal — the SAME
+        // customer-facing catalog the ORIGINAL booked service comes from, not the separate
+        // VendorServiceCatalog list ("Addons" tab). item.catalogId there is a real Service._id
+        // (Frontend/.../BookingDetails/index.jsx's categoryServices mapping uses `_id: s.id`
+        // directly for a plain service), not a VendorServiceCatalog one — looking it up against
+        // VendorServiceCatalog below always came back null (different collection, disjoint id
+        // space), silently discarding the admin's own per-service Pricing Matrix payout and
+        // falling back to the flat serviceSplitPercentage default meant for genuinely
+        // uncatalogued add-ons. The exact same real service, added as an add-on instead of
+        // booked originally, then paid the vendor a completely different, unintended percentage.
+        let servicePricingRow = null;
+        if (item.isCategoryService && item.catalogId) {
+          try {
+            const PricingConfig = require('../../models/PricingConfig');
+            const { resolvePricingRow } = require('../../utils/pricingResolver');
+            const pricings = await PricingConfig.find({ serviceId: item.catalogId });
+            servicePricingRow = resolvePricingRow(pricings, booking);
+          } catch (pricingErr) {
+            console.error('[CreateOrUpdateBill] Error resolving service pricing for add-on:', pricingErr);
+          }
+        } else if (item.catalogId) {
           catalogItem = await VendorServiceCatalog.findById(item.catalogId);
         }
 
         const name = catalogItem ? catalogItem.name : item.name;
-        // Treat catalog prices as GST-inclusive customer prices
-        const customerPrice = catalogItem ? catalogItem.price : (Number(item.price) || 0);
+        // Treat catalog/pricing-matrix prices as GST-inclusive customer prices — same trust rule
+        // for a real Service's own Pricing Matrix row as already applied to a VendorServiceCatalog
+        // item, over whatever price the client happened to send.
+        const customerPrice = catalogItem
+          ? catalogItem.price
+          : (servicePricingRow?.customerPrice > 0 ? servicePricingRow.customerPrice : (Number(item.price) || 0));
         const quantity = Number(item.quantity) || 1;
-        const itemGstPct = catalogItem ? Number(catalogItem.gstPercentage ?? serviceGstPct) : serviceGstPct;
+        const itemGstPct = catalogItem
+          ? Number(catalogItem.gstPercentage ?? serviceGstPct)
+          : (servicePricingRow ? Number(servicePricingRow.gstPercentage ?? serviceGstPct) : serviceGstPct);
 
         const totalInclusive = customerPrice * quantity;
         const gst = parseFloat((totalInclusive * (itemGstPct / 100)).toFixed(2));
         const base = parseFloat((totalInclusive - gst).toFixed(2));
+
+        vendorServiceBase += base;
+        vendorServiceGST += gst;
+
+        const itemCategoryId = catalogItem?.categoryId || servicePricingRow?.categoryId;
+        const isSameCategory = !itemCategoryId
+          || !booking.categoryId
+          || String(itemCategoryId) === String(booking.categoryId);
+        if (isSameCategory) {
+          sameCategoryAddonTotal = parseFloat((sameCategoryAddonTotal + totalInclusive).toFixed(2));
+        }
+
+        // Vendor payout base for this add-on: catalog's own vendorPayoutBase if set, else this
+        // real service's own Pricing Matrix vendorPayoutBase if it's a catalogued Service add-on,
+        // else the flat service-split fallback used for genuinely uncatalogued add-ons.
+        let itemVendorPayoutBase;
+        if (catalogItem && catalogItem.vendorPayoutBase > 0) {
+          itemVendorPayoutBase = catalogItem.vendorPayoutBase * quantity;
+        } else if (servicePricingRow && servicePricingRow.vendorPayoutBase > 0) {
+          itemVendorPayoutBase = servicePricingRow.vendorPayoutBase * quantity;
+        } else {
+          itemVendorPayoutBase = parseFloat((base * (serviceSplitPct / 100)).toFixed(2));
+        }
+
+        const commissionSource = catalogItem || servicePricingRow;
+        const addonSettlement = settleServiceLine({
+          itemTotal: totalInclusive,
+          vendorPayoutBase: itemVendorPayoutBase,
+          gstPct: itemGstPct,
+          gstIncluded: true,
+          sgstPct: vendorSgstPct,
+          cgstPct: vendorCgstPct,
+          platformCommPct: commissionSource ? Number(commissionSource.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
+          levelCommPct: commissionSource ? Number(pickLevelCommission(commissionSource, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
+        });
+        addonServiceSettlements.push(addonSettlement);
 
         processedServices.push({
           catalogId: item.catalogId,
@@ -187,35 +257,13 @@ const createOrUpdateBill = async (req, res) => {
           gstAmount: gst,
           total: totalInclusive,
           isOriginal: false,
-          note: item.note || ''
-        });
-
-        vendorServiceBase += base;
-        vendorServiceGST += gst;
-
-        const isSameCategory = !catalogItem?.categoryId
-          || !booking.categoryId
-          || String(catalogItem.categoryId) === String(booking.categoryId);
-        if (isSameCategory) {
-          sameCategoryAddonTotal = parseFloat((sameCategoryAddonTotal + totalInclusive).toFixed(2));
-        }
-
-        // Vendor payout base for this add-on: catalog's own vendorPayoutBase if set, else the
-        // same flat service-split fallback used for the original service.
-        const itemVendorPayoutBase = (catalogItem && catalogItem.vendorPayoutBase > 0)
-          ? catalogItem.vendorPayoutBase * quantity
-          : parseFloat((base * (serviceSplitPct / 100)).toFixed(2));
-
-        addonServiceSettlements.push(settleServiceLine({
-          itemTotal: totalInclusive,
+          note: item.note || '',
+          // This line's own settlement, not a share of the bill-level aggregate — see the schema
+          // comment on VendorBill.services for why this is stored per line.
           vendorPayoutBase: itemVendorPayoutBase,
-          gstPct: itemGstPct,
-          gstIncluded: true,
-          sgstPct: vendorSgstPct,
-          cgstPct: vendorCgstPct,
-          platformCommPct: catalogItem ? Number(catalogItem.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
-          levelCommPct: catalogItem ? Number(pickLevelCommission(catalogItem, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
-        }));
+          vendorEarning: addonSettlement.vendorEarning,
+          adminMarginGross: addonSettlement.adminMarginGross
+        });
       }
     }
 
@@ -413,10 +461,14 @@ const createOrUpdateBill = async (req, res) => {
     });
 
     // Instant booking markup — a flat convenience fee on top of the cascade above, split
-    // between vendor and platform by instantBookingVendorShare. The vendor's half now goes
-    // through the same sgst/cgst/platform-commission/level-commission cascade as every other
-    // payout component (previously added raw and untaxed here); admin's half stays a flat,
-    // untaxed remainder — it was never part of the vendor's taxable base to begin with.
+    // between vendor and platform by instantBookingVendorShare. The vendor's half goes through
+    // the same sgst/cgst/platform-commission/level-commission cascade as every other payout
+    // component. The admin's half is folded into the taxable margin and GST-split the same
+    // uniform way (calculateInclusiveGST, same as the original/add-on lines) instead of being
+    // added as a flat untaxed remainder — matching services/commissionService.js's own tax
+    // cascade (both its Price Matrix and percentage-fallback branches already fold the admin's
+    // instant-markup share into adminMarginGross before splitting), which this self-job/on-site
+    // bill-generation path had drifted from.
     let vendorInstantMarkupShare = 0;
     let adminInstantMarkupShare = 0;
     let instantDeductions = { sgst: 0, cgst: 0, platformCommission: 0, levelCommission: 0, net: 0 };
@@ -439,15 +491,16 @@ const createOrUpdateBill = async (req, res) => {
     let vendorServiceCgst = parseFloat((originalSettlement.cgstAmount + instantDeductions.cgst).toFixed(2));
     let platformCommissionAmount = parseFloat((originalSettlement.platformCommissionAmount + instantDeductions.platformCommission).toFixed(2));
     let levelCommissionAmount = parseFloat((originalSettlement.levelCommissionAmount + instantDeductions.levelCommission).toFixed(2));
-    let adminMarginGross = originalSettlement.adminMarginGross;
-    let adminMarginGst = originalSettlement.adminMarginGst;
-    // adminInstantMarkupShare is added directly to the NET figure only — mirroring the vendor's
-    // side, it's a flat untaxed bonus, not part of the taxable margin (adminMarginGross/Gst stay
-    // scoped to the actual service). Previously this was never added anywhere in this
-    // margin/profit calculation at all — companyRevenue (below) already netted it out correctly
-    // via subtraction, but adminMarginGross/Net (and downstream platformCommission/
-    // platformProfit) silently dropped the admin's share of every instant booking's markup.
-    let adminMarginNet = parseFloat((originalSettlement.adminMarginNet + adminInstantMarkupShare).toFixed(2));
+
+    // Admin's instant-markup share joins the original service's margin BEFORE the GST split, so
+    // the whole combined base is taxed uniformly at the same %, instead of only the service
+    // portion being taxed and the instant portion being tacked on to the net afterwards.
+    const marginGstPct = pricing ? Number(pricing.gstPercentage ?? serviceGstPct) : serviceGstPct;
+    const marginGstIncluded = pricing ? (pricing.gstIncluded !== false) : true;
+    let adminMarginGross = parseFloat((originalSettlement.adminMarginGross + adminInstantMarkupShare).toFixed(2));
+    const originalMarginTax = calculateInclusiveGST(adminMarginGross, marginGstPct);
+    let adminMarginGst = marginGstIncluded ? originalMarginTax.totalGST : parseFloat((adminMarginGross * (marginGstPct / 100)).toFixed(2));
+    let adminMarginNet = marginGstIncluded ? originalMarginTax.baseAmount : adminMarginGross;
 
     addonServiceSettlements.forEach(s => {
       vendorServiceEarning = parseFloat((vendorServiceEarning + s.vendorEarning).toFixed(2));
@@ -490,7 +543,13 @@ const createOrUpdateBill = async (req, res) => {
         quantity: 1,
         gstAmount: originalGST,
         total: parseFloat((originalServiceBaseForBill + originalGST).toFixed(2)),
-        isOriginal: true
+        isOriginal: true,
+        // Same per-line settlement fields as every add-on below — see the schema comment on
+        // VendorBill.services. Excludes the instant-booking markup (folded into the bill-level
+        // aggregate separately), matching what this line's own total represents.
+        vendorPayoutBase: originalVendorPayoutBase,
+        vendorEarning: originalSettlement.vendorEarning,
+        adminMarginGross: originalSettlement.adminMarginGross
       },
       ...processedServices
     ];

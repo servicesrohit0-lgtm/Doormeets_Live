@@ -198,7 +198,16 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                   {services.map((s, idx) => (
                     <div key={idx} className="flex justify-between text-[11px] md:text-xs text-dark-text">
                       <span>{s.name} x {s.quantity}</span>
-                      <span className="font-medium font-mono">₹{(s.total || (s.price * s.quantity)).toFixed(2)}</span>
+                      {/* s.price is already the LINE base, GST excluded (see extraServiceBase
+                          above) — same convention the original service line above uses
+                          (originalBase, also base-only). This used to show s.total (GST-inclusive)
+                          here instead, so this one line's number already had this line's GST
+                          folded in, then the "GST (18%)" row right below added that same GST in
+                          AGAIN — the addon's tax effectively appeared twice when a customer added
+                          up what was on screen, even though "Total Service" itself (computed
+                          independently from the real base+GST figures, not by summing these
+                          display lines) was always correct underneath the confusing display. */}
+                      <span className="font-medium font-mono">₹{(parseFloat(s.price) || 0).toFixed(2)}</span>
                     </div>
                   ))}
                   {(originalGST + extraServiceGST) > 0 && (
@@ -266,6 +275,22 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                       <FiPackage className="w-3.5 h-3.5 text-blue-400" /> Transport Charges
                     </span>
                     <span className="font-mono">₹{(bill.transportCharges).toFixed(2)}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* 5. Instant Booking Fee — instantMarkup was already computed above but never
+                  actually rendered anywhere in this modal, so an instant booking's Net Amount
+                  Payable (which DOES include it, via bill.grandTotal/booking.finalAmount) was
+                  always higher than every itemised line below it summed to, by exactly this fee —
+                  with nothing on screen explaining the gap. */}
+              {instantMarkup > 0 && (
+                <div className="mt-2 pt-2 border-t border-border-color">
+                  <div className="flex justify-between text-[11px] md:text-xs font-bold text-dark-text">
+                    <span className="flex items-center gap-2 uppercase tracking-wide">
+                      ⚡ Instant Booking Fee
+                    </span>
+                    <span className="font-mono">₹{instantMarkup.toFixed(2)}</span>
                   </div>
                 </div>
               )}

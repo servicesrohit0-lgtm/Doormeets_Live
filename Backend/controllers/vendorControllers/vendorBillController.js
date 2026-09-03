@@ -154,6 +154,12 @@ const createOrUpdateBill = async (req, res) => {
     const addonServiceSettlements = [];
     let vendorServiceBase = 0;
     let vendorServiceGST = 0;
+    // Same-category add-on total (customer-facing, GST-inclusive) — feeds the min-cart-charge
+    // re-evaluation below. A catalog item with no categoryId of its own, or a free-text custom
+    // item with no catalog link at all, is counted as belonging to this booking's category: it
+    // was added by this vendor while working THIS job, in THIS category, and there's no other
+    // category signal to judge it against.
+    let sameCategoryAddonTotal = 0;
 
     if (services && Array.isArray(services)) {
       for (const item of services) {
@@ -186,6 +192,13 @@ const createOrUpdateBill = async (req, res) => {
 
         vendorServiceBase += base;
         vendorServiceGST += gst;
+
+        const isSameCategory = !catalogItem?.categoryId
+          || !booking.categoryId
+          || String(catalogItem.categoryId) === String(booking.categoryId);
+        if (isSameCategory) {
+          sameCategoryAddonTotal = parseFloat((sameCategoryAddonTotal + totalInclusive).toFixed(2));
+        }
 
         // Vendor payout base for this add-on: catalog's own vendorPayoutBase if set, else the
         // same flat service-split fallback used for the original service.
@@ -290,7 +303,42 @@ const createOrUpdateBill = async (req, res) => {
     const totalGST = parseFloat((originalGST + vendorServiceGST + partsGST).toFixed(2));
     const finalTransportCharges = Number(transportCharges) || 0;
     const instantMarkup = booking.bookingType === 'instant' ? (parseFloat(booking.instantMarkupCharged) || 0) : 0;
-    const grandTotal = parseFloat((totalServiceBaseForBill + totalPartsBase + totalGST + visitingCharges + finalTransportCharges + instantMarkup).toFixed(2));
+
+    // ═══════════════════════════════════════
+    // MIN-CART CHARGE — re-evaluate against this add-on
+    // ═══════════════════════════════════════
+    // The charge was applied at booking creation because the ORIGINAL item alone was below
+    // Category.minCartAmount. If the vendor has now added a same-category add-on that brings the
+    // combined total up to (or past) that minimum, the charge no longer has anything to top up —
+    // it exists only to cover a too-small cart, and this cart isn't too small any more. Waive it.
+    //
+    // This also closes an unrelated gap: grandTotal above never included minCartServiceCharge at
+    // all, so it silently vanished from what the customer owed the moment ANY bill edit
+    // recomputed finalAmount from grandTotal — even one with no same-category add-on, and even
+    // while the cart genuinely stayed below the minimum. Folding it in here (when still owed)
+    // fixes that regardless of whether this particular edit triggers a waiver.
+    let minCartCharge = booking.minCartServiceCharge || 0;
+    let minCartJustWaived = 0;
+    if (booking.minCartApplied && minCartCharge > 0 && booking.categoryId) {
+      try {
+        const Category = require('../../models/Category');
+        const category = await Category.findById(booking.categoryId).select('minCartAmount').lean();
+        const combinedCategoryTotal = parseFloat(((booking.basePrice || 0) + sameCategoryAddonTotal).toFixed(2));
+        if (category?.minCartAmount > 0 && combinedCategoryTotal >= category.minCartAmount) {
+          minCartJustWaived = minCartCharge;
+          minCartCharge = 0;
+          booking.minCartApplied = false;
+          booking.minCartServiceCharge = 0;
+          booking.minCartWaived = true;
+          booking.minCartWaivedAmount = minCartJustWaived;
+          booking.minCartWaivedAt = new Date();
+        }
+      } catch (minCartErr) {
+        console.error('[CreateOrUpdateBill] Error re-evaluating min-cart charge:', minCartErr);
+      }
+    }
+
+    const grandTotal = parseFloat((totalServiceBaseForBill + totalPartsBase + totalGST + visitingCharges + finalTransportCharges + instantMarkup + minCartCharge).toFixed(2));
 
     // ═══════════════════════════════════════
     // 5. REVENUE SPLIT (% applied on BASE only)
@@ -560,6 +608,31 @@ const createOrUpdateBill = async (req, res) => {
     // Never bump totalAmount here — it is the settled baseline. When finalAmount > totalAmount
     // after a prior online payment, the payment controller treats the difference as addon due.
     await booking.save();
+
+    // Min-cart charge waived above, and the customer already paid it online — refund it straight
+    // to their wallet, same pattern admin's own booking-cancellation refund uses. Cash bookings
+    // have nothing to refund here: the charge was never actually collected, so simply owing less
+    // at collection time (via the now-lower finalAmount) is enough.
+    if (minCartJustWaived > 0 && isAlreadyPaid) {
+      try {
+        const User = require('../../models/User');
+        const Transaction = require('../../models/Transaction');
+        await User.findByIdAndUpdate(booking.userId, { $inc: { 'wallet.balance': minCartJustWaived } });
+        const updatedUser = await User.findById(booking.userId).select('wallet.balance').lean();
+        await Transaction.create({
+          userId: booking.userId,
+          type: 'refund',
+          amount: minCartJustWaived,
+          status: 'completed',
+          paymentMethod: 'wallet',
+          description: `Refund of ₹${minCartJustWaived} minimum-cart charge for booking #${booking.bookingNumber} — waived after a same-category add-on brought the cart above the category minimum`,
+          bookingId: booking._id,
+          balanceAfter: updatedUser?.wallet?.balance || 0
+        });
+      } catch (refundErr) {
+        console.error('[CreateOrUpdateBill] Error refunding waived min-cart charge:', refundErr);
+      }
+    }
 
     const addonPaymentPending = isAlreadyPaid && booking.finalAmount > booking.totalAmount;
     const pendingAddonAmount = addonPaymentPending

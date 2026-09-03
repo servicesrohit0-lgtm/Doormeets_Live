@@ -261,6 +261,24 @@ const bookingSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // Set when a vendor-added, same-category add-on (via createOrUpdateBill) brought the cart's
+  // combined total up to Category.minCartAmount after all — the charge above only ever existed to
+  // top up a too-small cart, and this one isn't too small any more, so it's waived (minCartApplied
+  // flips back to false, minCartServiceCharge to 0) rather than silently kept. Snapshotted here
+  // purely for the admin/customer to see what happened and how much, since the two live fields
+  // above no longer carry that history once zeroed.
+  minCartWaived: {
+    type: Boolean,
+    default: false
+  },
+  minCartWaivedAmount: {
+    type: Number,
+    default: 0
+  },
+  minCartWaivedAt: {
+    type: Date,
+    default: null
+  },
   // Set when several bookings were created together from one multi-category checkout: they share
   // this id so a single payment can cover all of them, while each stays a fully independent
   // booking (own vendor, own status, own cancellation/refund). null for every single-category

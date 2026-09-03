@@ -642,7 +642,13 @@ const BookingDetails = () => {
               <h2 className="text-lg font-bold text-gray-800">
                 Booking Details
               </h2>
-              {booking.shortReference && (
+              {/* shortReference predates bookingNumber itself becoming short (see Booking.js's own
+                  comment on the field) — every booking created since then gets the exact same
+                  value in both, so showing this badge unconditionally just repeated the number
+                  right next to itself. Only a genuinely older booking (a long-format bookingNumber
+                  alongside its own separately-generated short reference) still has anything to
+                  show here. */}
+              {booking.shortReference && booking.shortReference !== booking.bookingNumber && (
                 <span className="text-xs font-bold text-blue-700 px-2 py-0.5 bg-blue-50 rounded border border-blue-100" title="Short support reference">
                   #{booking.shortReference}
                 </span>

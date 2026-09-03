@@ -16,7 +16,39 @@ const initiateIntermediateVisitCollection = async (booking, currentVisit, req, r
   try {
     const visitLifecycle = require('../../services/visitLifecycleService');
     const totalVisits = visitLifecycle.resolveTotalVisits(booking);
-    const netAmountToCollect = visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber);
+    const visitShare = visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber);
+
+    // Extra items the vendor added for THIS visit (e.g. a part replaced on-site) — the
+    // non-multi-visit/final-visit path right below in exports.initiateCashCollection already
+    // reads and bills these; this intermediate-visit path silently dropped them entirely, always
+    // billing only the flat per-visit share regardless of what the vendor's own "Collect Cash"
+    // modal had just added and totalled up client-side. The customer's OTP bill notification
+    // (and the amount they were actually asked to pay) then undercounted every visit that had an
+    // add-on, by exactly the add-on's price.
+    const { extraItems } = req.body;
+    let visitExtraTotal = 0;
+    if (extraItems && Array.isArray(extraItems) && extraItems.length > 0) {
+      booking.workDoneDetails = {
+        ...booking.workDoneDetails,
+        items: extraItems.map(item => ({
+          title: item.name || item.title,
+          qty: Number(item.qty) || Number(item.quantity) || 1,
+          price: Number(item.price) || 0
+        }))
+      };
+      booking.extraCharges = extraItems.map(item => ({
+        name: item.name || item.title,
+        quantity: Number(item.qty) || Number(item.quantity) || 1,
+        price: Number(item.price) || 0,
+        total: (Number(item.qty) || Number(item.quantity) || 1) * (Number(item.price) || 0)
+      }));
+      visitExtraTotal = booking.extraCharges.reduce((sum, item) => sum + item.total, 0);
+      booking.extraChargesTotal = visitExtraTotal;
+      booking.markModified('workDoneDetails');
+      booking.markModified('extraCharges');
+    }
+
+    const netAmountToCollect = parseFloat((visitShare + visitExtraTotal).toFixed(2));
 
     if (netAmountToCollect <= 0) {
       return res.status(400).json({ success: false, message: 'This visit has already been fully paid.' });
@@ -101,9 +133,13 @@ const confirmIntermediateVisitCollection = async (booking, currentVisit, amount,
     }
 
     const totalVisits = visitLifecycle.resolveTotalVisits(booking);
+    // The online/QR path (verifyOnlinePayment) always calls this with amount=undefined — falls
+    // back to the flat per-visit share plus whatever extras initiateIntermediateVisitCollection
+    // already billed onto booking.extraChargesTotal for this visit, so an add-on isn't silently
+    // dropped there either.
     const grossAmount = amount !== undefined
       ? Number(amount)
-      : visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber);
+      : parseFloat((visitLifecycle.computeVisitGrossAmount(Number(booking.finalAmount) || 0, totalVisits, currentVisit.visitNumber) + (Number(booking.extraChargesTotal) || 0)).toFixed(2));
 
     const result = await visitLifecycle.settleIntermediateVisitPayment({
       booking,

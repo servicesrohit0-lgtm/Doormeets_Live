@@ -130,6 +130,13 @@ const homeContentSchema = new mongoose.Schema({
       type: String,
       default: ''
     },
+    // Zones this item is scoped to. Empty = global (shown in every zone), same convention as
+    // OfferBanner.zoneIds — see this schema's other three sections for the identical field.
+    zoneIds: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      index: true
+    }],
     order: {
       type: Number,
       default: 0
@@ -161,6 +168,11 @@ const homeContentSchema = new mongoose.Schema({
       ref: 'Service',
       default: null
     },
+    zoneIds: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      index: true
+    }],
     order: {
       type: Number,
       default: 0
@@ -212,6 +224,11 @@ const homeContentSchema = new mongoose.Schema({
       ref: 'Service',
       default: null
     },
+    zoneIds: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      index: true
+    }],
     order: {
       type: Number,
       default: 0
@@ -238,6 +255,11 @@ const homeContentSchema = new mongoose.Schema({
       ref: 'Service',
       default: null
     },
+    zoneIds: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Zone',
+      index: true
+    }],
     cards: [{
       title: String,
       imageUrl: String,

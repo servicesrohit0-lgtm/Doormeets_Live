@@ -133,9 +133,16 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
   // analytics, which reads the same fields), so this counts the user's own prior redemptions
   // rather than maintaining a second table that could drift.
   //
-  // A first-booking promo is implicitly capped at 1 per user. Without this, the check above
-  // could be farmed: book → cancel (which un-counts the booking) → rebook with the same code.
-  // This ledger deliberately counts cancelled bookings, which closes that loop.
+  // Cancelled/rejected bookings are excluded — same rule the firstBookingOnly "have they ever
+  // booked" check just above already uses, and for the same reason: a booking that never
+  // actually happened shouldn't permanently burn the user's one shot at this code. This used to
+  // count every booking regardless of status specifically to close a "book → cancel (which
+  // un-counts the booking) → rebook" farming loop, but that traded a farming risk that never
+  // actually paid out (a cancelled booking collects no money, so "farming" it gains nothing) for
+  // a real bug: a customer who cancelled by mistake, or whose vendor cancelled on them, found the
+  // promo permanently "used up" and unusable on any future booking — the exact opposite of "used
+  // only once the booking that spent it actually completes". Still correctly blocks a second
+  // SIMULTANEOUS booking on a limit-1 code — an active (not yet cancelled) booking still counts.
   const effectivePerUserLimit =
     promo.perUserLimit !== null && promo.perUserLimit !== undefined
       ? promo.perUserLimit
@@ -149,7 +156,8 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
     const usedByUser = await Booking.countDocuments({
       userId,
       promoCodeId: promo._id,
-      promoApplied: true
+      promoApplied: true,
+      status: { $nin: [BOOKING_STATUS.CANCELLED, BOOKING_STATUS.REJECTED] }
     });
     if (usedByUser >= effectivePerUserLimit) {
       throw new PromoValidationError(

@@ -8,6 +8,11 @@ import PublicRoute from '../../../components/auth/PublicRoute';
 import CashLimitModal from '../components/common/CashLimitModal'; // Import
 import GlobalBookingAlert from '../components/common/GlobalBookingAlert';
 import LogoLoader from '../../../components/common/LogoLoader';
+// Loaded eagerly (not lazy) — a vendor tapping a training video used to see the Suspense
+// fallback (LogoLoader, a full logo/spinner screen) flash for a frame while this page's chunk
+// downloaded, before the actual video list/player ever appeared. Bundled into the main chunk
+// instead so the training page renders immediately, same as every other non-lazy import here.
+import Training from '../pages/Training';
 // import useAppNotifications from '../../../hooks/useAppNotifications.jsx'; // Handled globally
 
 // Lazy load wrapper with error handling (same as user app)
@@ -81,8 +86,7 @@ const MyRatings = lazyLoad(() => import('../pages/MyRatings'));
 const AboutCleaningExpert = lazyLoad(() => import('../pages/AboutCleaningExpert'));
 const MyLevel = lazyLoad(() => import('../pages/MyLevel'));
 
-// Training module lazy loading
-const Training = lazyLoad(() => import('../pages/Training'));
+// Training module lazy loading (Training itself is imported eagerly above, not lazy)
 const MCQTest = lazyLoad(() => import('../pages/Training/MCQTest'));
 const TrainingResult = lazyLoad(() => import('../pages/Training/TrainingResult'));
 

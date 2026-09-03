@@ -3015,16 +3015,18 @@ const Checkout = () => {
               </div>
             )}
 
-            {/* Promo Discount Line — the single-category total already shown above the fold, so
-                this stays as the one line that reduces Total Payable. In group mode it's already
-                attributed to its category right above; here it's just the number, not repeated
-                with the code badge again to avoid duplicating the same information twice. */}
-            {appliedPromo && (
+            {/* Promo Discount Line — only for a promo with no single category to attribute it
+                to (a cart-wide promo). When appliedPromo.categoryTitle IS set, the exact same
+                code + amount was already shown right above under that category's row (the
+                "applied on this category" line in categorySummaries.map) — rendering this line
+                too duplicated the discount amount on screen twice for one single deduction
+                (Total Payable itself was always correct; only the display repeated it). Used to
+                hide just the code badge here to "avoid duplicating", which left the amount line
+                itself still duplicated — hide the whole line instead. */}
+            {appliedPromo && !appliedPromo.categoryTitle && (
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-indigo-600 flex items-center gap-1">
-                  {!appliedPromo.categoryTitle && (
-                    <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
-                  )}
+                  <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-1.5 py-0.5 rounded uppercase">{appliedPromo.code}</span>
                   Promo Discount
                 </span>
                 <span className="text-sm font-bold text-indigo-600">-₹{appliedPromo.discountAmount.toLocaleString('en-IN')}</span>

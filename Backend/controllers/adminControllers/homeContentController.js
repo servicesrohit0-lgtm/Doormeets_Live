@@ -12,6 +12,16 @@ const getHomeContent = async (req, res) => {
     const { cityId, zoneId } = req.query;
     let homeContent = await HomeContent.getHomeContent(cityId, zoneId);
 
+    // curated/noteworthy/booked/categorySections are zone-scoped PER ITEM (item.zoneIds), not by
+    // a separate per-zone document — always read the one shared list off the default document
+    // regardless of which zone/city is selected in the admin toolbar. The frontend does its own
+    // client-side filtering by item.zoneIds against the selected zone (same as it already does
+    // for banners), so admin always sees the true, single list here to filter/manage.
+    let itemSource = homeContent;
+    if (zoneId || cityId) {
+      itemSource = await HomeContent.findOne({ cityId: null, zoneId: null }) || homeContent;
+    }
+
     // Populate featuredSections items with actual Brand/Category data
     const populatedSections = await Promise.all(
       (homeContent.featuredSections || []).map(async (section) => {
@@ -54,10 +64,10 @@ const getHomeContent = async (req, res) => {
         cityId: homeContent.cityId,
         banners: homeContent.banners || [],
         promos: homeContent.promos || [],
-        curated: homeContent.curated || [],
-        noteworthy: homeContent.noteworthy || [],
-        booked: homeContent.booked || [],
-        categorySections: homeContent.categorySections || [],
+        curated: itemSource.curated || [],
+        noteworthy: itemSource.noteworthy || [],
+        booked: itemSource.booked || [],
+        categorySections: itemSource.categorySections || [],
         featuredSections: populatedSections.sort((a, b) => a.order - b.order),
         trustItems: homeContent.trustItems || [],
         ctaBanner: homeContent.ctaBanner || {},
@@ -121,8 +131,47 @@ const updateHomeContent = async (req, res) => {
 
     const { cityId, zoneId } = req.query;
 
-    // Use static method to ensure we get the correct doc (or create if needed)
-    let homeContent = await HomeContent.getHomeContent(cityId, zoneId);
+    // NOT HomeContent.getHomeContent() here — that static method is read-oriented: when a zone
+    // (or city) has no override document of its own yet, it falls back to returning the shared
+    // DEFAULT document itself (same _id) so a page render still has something to show. That's the
+    // right behaviour for a GET, but fatal for a SAVE: mutating and .save()-ing that returned doc
+    // would silently overwrite the global default that every other zone/city without its own
+    // override still relies on, the very first time an admin ever customised a specific zone.
+    // An update must always end up writing a document actually scoped to the requested
+    // cityId/zoneId — creating one, seeded from the current default's content so a first save
+    // isn't a blank slate, rather than ever reusing the default doc's _id.
+    let homeContent;
+    if (zoneId) {
+      homeContent = await HomeContent.findOne({ zoneId });
+    } else if (cityId) {
+      homeContent = await HomeContent.findOne({ cityId, zoneId: null });
+    } else {
+      homeContent = await HomeContent.findOne({ cityId: null, zoneId: null });
+    }
+    if (!homeContent) {
+      const defaultContent = (zoneId || cityId) ? await HomeContent.findOne({ cityId: null, zoneId: null }) : null;
+      const seed = defaultContent ? defaultContent.toObject() : {};
+      delete seed._id;
+      delete seed.__v;
+      delete seed.createdAt;
+      delete seed.updatedAt;
+      homeContent = await HomeContent.create({ ...seed, cityId: cityId || null, zoneId: zoneId || null });
+    }
+
+    // curated/noteworthy/booked/categorySections are zone-scoped PER ITEM (item.zoneIds — see
+    // HomeContent.js, same convention as OfferBanner.zoneIds), not by a separate per-zone
+    // document like every other field on this model — always write them onto the one shared
+    // default document regardless of which zone/city is currently being edited. Otherwise adding
+    // an item while the admin toolbar has a specific zone selected would fork a second,
+    // disconnected copy of the whole list that the default view (and every other zone) never
+    // sees, instead of the one shared list with per-item zone targeting the admin actually wants.
+    let defaultDoc = homeContent;
+    if (zoneId || cityId) {
+      defaultDoc = await HomeContent.findOne({ cityId: null, zoneId: null });
+      if (!defaultDoc) {
+        defaultDoc = await HomeContent.create({ cityId: null, zoneId: null });
+      }
+    }
 
     // Helper to sanitize array items
     const sanitizeItems = (items) => {
@@ -146,6 +195,8 @@ const updateHomeContent = async (req, res) => {
         if (newItem.seeAllTargetCategoryId === '') newItem.seeAllTargetCategoryId = null;
         if (newItem.targetServiceId === '') newItem.targetServiceId = null;
         if (newItem.seeAllTargetServiceId === '') newItem.seeAllTargetServiceId = null;
+        // Empty/undefined = global (every zone) — same convention as OfferBanner.zoneIds.
+        newItem.zoneIds = Array.isArray(newItem.zoneIds) ? newItem.zoneIds.filter(Boolean) : [];
 
         if (Array.isArray(newItem.cards)) {
           newItem.cards = newItem.cards.map(card => {
@@ -166,12 +217,14 @@ const updateHomeContent = async (req, res) => {
     // Update fields with sanitization
     if (req.body.banners !== undefined) homeContent.banners = sanitizeItems(req.body.banners);
     if (req.body.promos !== undefined) homeContent.promos = sanitizeItems(req.body.promos);
-    if (req.body.curated !== undefined) homeContent.curated = sanitizeItems(req.body.curated);
-    if (req.body.noteworthy !== undefined) homeContent.noteworthy = sanitizeItems(req.body.noteworthy);
-    if (req.body.booked !== undefined) homeContent.booked = sanitizeItems(req.body.booked);
+    // curated/noteworthy/booked/categorySections go on defaultDoc, not homeContent — see the
+    // comment where defaultDoc is resolved above.
+    if (req.body.curated !== undefined) defaultDoc.curated = sanitizeItems(req.body.curated);
+    if (req.body.noteworthy !== undefined) defaultDoc.noteworthy = sanitizeItems(req.body.noteworthy);
+    if (req.body.booked !== undefined) defaultDoc.booked = sanitizeItems(req.body.booked);
     if (req.body.categorySections !== undefined) {
-      homeContent.categorySections = sanitizeItems(req.body.categorySections);
-      homeContent.markModified('categorySections');
+      defaultDoc.categorySections = sanitizeItems(req.body.categorySections);
+      defaultDoc.markModified('categorySections');
     }
     if (req.body.trustItems !== undefined) {
       homeContent.trustItems = sanitizeItems(req.body.trustItems);
@@ -255,6 +308,11 @@ const updateHomeContent = async (req, res) => {
       homeContent.markModified('bottomSection');
     }
 
+    // defaultDoc is a different document from homeContent only when a specific zone/city is
+    // being edited (see where it's resolved above) — save it too in that case.
+    if (defaultDoc !== homeContent) {
+      await defaultDoc.save();
+    }
     await homeContent.save();
 
     res.status(200).json({
@@ -265,10 +323,10 @@ const updateHomeContent = async (req, res) => {
         cityId: homeContent.cityId,
         banners: homeContent.banners,
         promos: homeContent.promos,
-        curated: homeContent.curated,
-        noteworthy: homeContent.noteworthy,
-        booked: homeContent.booked,
-        categorySections: homeContent.categorySections,
+        curated: defaultDoc.curated,
+        noteworthy: defaultDoc.noteworthy,
+        booked: defaultDoc.booked,
+        categorySections: defaultDoc.categorySections,
         featuredSections: homeContent.featuredSections,
         trustItems: homeContent.trustItems,
         ctaBanner: homeContent.ctaBanner,

@@ -1303,6 +1303,20 @@ const getPublicHomeContent = async (req, res) => {
     // banners, promos, bottomSection, etc. regardless of admin-configured per-zone content.
     const homeContent = await HomeContent.getHomeContent(cityId, zoneId);
 
+    // curated/noteworthy/booked/categorySections are zone-scoped PER ITEM (item.zoneIds), not by
+    // a separate per-zone document — always read the one shared list off the default document,
+    // then filter it down to items whose zoneIds is empty (global) or includes this caller's
+    // zone. Same convention as OfferBanner/getActiveBanners: no resolvable zone means show only
+    // items explicitly marked global, never a zone-specific one with nothing to compare against.
+    const itemSource = (zoneId || cityId)
+      ? (await HomeContent.findOne({ cityId: null, zoneId: null })) || homeContent
+      : homeContent;
+    const inZone = (item) => {
+      const ids = item.zoneIds || [];
+      if (ids.length === 0) return true;
+      return zoneId ? ids.some((z) => String(z) === String(zoneId)) : false;
+    };
+
     if (!homeContent) {
       return res.status(200).json({
         success: true,
@@ -1321,6 +1335,7 @@ const getPublicHomeContent = async (req, res) => {
     // For now keeping as is, but assuming targetServiceId will point to Brand ID essentially.
 
     const contentObj = homeContent.toObject();
+    const itemObj = itemSource === homeContent ? contentObj : itemSource.toObject();
 
     const formattedContent = {
       banners: (contentObj.banners || []).map(item => ({
@@ -1335,25 +1350,25 @@ const getPublicHomeContent = async (req, res) => {
         targetCategoryId: item.targetCategoryId?.toString() || null,
         targetServiceId: item.targetServiceId?.toString() || null,
       })),
-      curated: (contentObj.curated || []).map(item => ({
+      curated: (itemObj.curated || []).filter(inZone).map(item => ({
         ...item,
         id: item._id ? item._id.toString() : item.id,
         targetCategoryId: item.targetCategoryId?.toString() || null,
         targetServiceId: item.targetServiceId?.toString() || null,
       })),
-      noteworthy: (contentObj.noteworthy || []).map(item => ({
+      noteworthy: (itemObj.noteworthy || []).filter(inZone).map(item => ({
         ...item,
         id: item._id ? item._id.toString() : item.id,
         targetCategoryId: item.targetCategoryId?.toString() || null,
         targetServiceId: item.targetServiceId?.toString() || null,
       })),
-      booked: (contentObj.booked || []).map(item => ({
+      booked: (itemObj.booked || []).filter(inZone).map(item => ({
         ...item,
         id: item._id ? item._id.toString() : item.id,
         targetCategoryId: item.targetCategoryId?.toString() || null,
         targetServiceId: item.targetServiceId?.toString() || null,
       })),
-      categorySections: (contentObj.categorySections || []).map(section => ({
+      categorySections: (itemObj.categorySections || []).filter(inZone).map(section => ({
         ...section,
         id: section._id ? section._id.toString() : section.id,
         seeAllTargetCategoryId: section.seeAllTargetCategoryId?.toString() || null,

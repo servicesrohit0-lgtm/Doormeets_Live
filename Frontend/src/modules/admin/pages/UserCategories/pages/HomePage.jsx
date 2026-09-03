@@ -138,6 +138,71 @@ const RedirectionSelector = ({
   );
 };
 
+/**
+ * Per-item zone targeting — identical pattern to the Banners' "All Zones (Global Banner)"
+ * checkbox + zone-checkbox grid, reused here for Curated/Noteworthy/Most Booked/Category
+ * Sections so all four behave exactly like banners: one shared list, each item independently
+ * scoped to specific zones or left global (zoneIds empty = shown everywhere).
+ */
+const ZoneTargetSelector = ({ allZones, zoneIds, onChange, zonesList = [], label = "All Zones (Global)" }) => (
+  <div>
+    <label className="flex items-center gap-2 mb-2 cursor-pointer">
+      <input
+        type="checkbox"
+        checked={!!allZones}
+        onChange={(e) => onChange({ allZones: e.target.checked, zoneIds: e.target.checked ? [] : (zoneIds || []) })}
+        className="w-4 h-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+      />
+      <span className="text-sm font-bold text-gray-800">{label}</span>
+    </label>
+    {!allZones && (
+      <div className="flex flex-wrap gap-2 border border-gray-200 rounded-xl p-3 bg-gray-50">
+        {zonesList.length === 0 && (
+          <span className="text-xs text-gray-500">No zones configured yet.</span>
+        )}
+        {zonesList.map((z) => {
+          const zId = z._id || z.id;
+          const isChecked = (zoneIds || []).includes(zId);
+          return (
+            <label key={zId} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border cursor-pointer text-xs font-semibold transition-colors ${isChecked ? 'bg-primary-50 border-primary-400 text-primary-700' : 'bg-white border-gray-200 text-gray-600'}`}>
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => {
+                  const current = zoneIds || [];
+                  const updated = isChecked ? current.filter((id) => id !== zId) : [...current, zId];
+                  onChange({ allZones, zoneIds: updated });
+                }}
+                className="w-3.5 h-3.5 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              />
+              {z.name}
+            </label>
+          );
+        })}
+      </div>
+    )}
+  </div>
+);
+
+/** Compact "🌐 Global" / "📍 Zone, Zone" badge for a list row — same read as the Banners table's
+ * "Target Zone(s)" column, condensed to one inline chip so it drops into the existing row layouts
+ * without a new table column in each of the four sections. */
+const ZoneBadge = ({ zoneIds, zonesList = [] }) => {
+  if (!zoneIds || zoneIds.length === 0) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+        🌐 Global
+      </span>
+    );
+  }
+  const names = zoneIds.map((id) => zonesList.find((z) => String(z._id || z.id) === String(id))?.name || 'Zone');
+  return (
+    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200" title={names.join(', ')}>
+      📍 {names.join(', ')}
+    </span>
+  );
+};
+
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
   // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used
@@ -176,19 +241,19 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   const [editingPromoId, setEditingPromoId] = useState(null);
 
   const [isCuratedModalOpen, setIsCuratedModalOpen] = useState(false);
-  const [curatedForm, setCuratedForm] = useState({ title: "", gifUrl: "", youtubeUrl: "" });
+  const [curatedForm, setCuratedForm] = useState({ title: "", gifUrl: "", youtubeUrl: "", allZones: true, zoneIds: [] });
   const [editingCuratedId, setEditingCuratedId] = useState(null);
 
   const [isNoteworthyModalOpen, setIsNoteworthyModalOpen] = useState(false);
-  const [noteworthyForm, setNoteworthyForm] = useState({ title: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "" });
+  const [noteworthyForm, setNoteworthyForm] = useState({ title: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "", allZones: true, zoneIds: [] });
   const [editingNoteworthyId, setEditingNoteworthyId] = useState(null);
 
   const [isBookedModalOpen, setIsBookedModalOpen] = useState(false);
-  const [bookedForm, setBookedForm] = useState({ title: "", rating: "", reviews: "", price: "", originalPrice: "", discount: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "" });
+  const [bookedForm, setBookedForm] = useState({ title: "", rating: "", reviews: "", price: "", originalPrice: "", discount: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "", allZones: true, zoneIds: [] });
   const [editingBookedId, setEditingBookedId] = useState(null);
 
   const [isCategorySectionModalOpen, setIsCategorySectionModalOpen] = useState(false);
-  const [categorySectionForm, setCategorySectionForm] = useState({ title: "", seeAllTargetCategoryId: "", seeAllSlug: "", seeAllTargetServiceId: "", cards: [] });
+  const [categorySectionForm, setCategorySectionForm] = useState({ title: "", seeAllTargetCategoryId: "", seeAllSlug: "", seeAllTargetServiceId: "", cards: [], allZones: true, zoneIds: [] });
   const [editingCategorySectionId, setEditingCategorySectionId] = useState(null);
 
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
@@ -869,7 +934,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Curated handlers
   const resetCuratedForm = () => {
     setEditingCuratedId(null);
-    setCuratedForm({ title: "", gifUrl: "", youtubeUrl: "" });
+    setCuratedForm({ title: "", gifUrl: "", youtubeUrl: "", allZones: !selectedZone, zoneIds: selectedZone ? [selectedZone] : [] });
     setIsCuratedModalOpen(false);
   };
 
@@ -888,7 +953,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Noteworthy handlers
   const resetNoteworthyForm = () => {
     setEditingNoteworthyId(null);
-    setNoteworthyForm({ title: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "" });
+    setNoteworthyForm({ title: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "", allZones: !selectedZone, zoneIds: selectedZone ? [selectedZone] : [] });
     setIsNoteworthyModalOpen(false);
   };
 
@@ -907,7 +972,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Most Booked handlers
   const resetBookedForm = () => {
     setEditingBookedId(null);
-    setBookedForm({ title: "", rating: "", reviews: "", price: "", originalPrice: "", discount: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "" });
+    setBookedForm({ title: "", rating: "", reviews: "", price: "", originalPrice: "", discount: "", imageUrl: "", targetCategoryId: "", slug: "", targetServiceId: "", allZones: !selectedZone, zoneIds: selectedZone ? [selectedZone] : [] });
     setIsBookedModalOpen(false);
   };
 
@@ -926,7 +991,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Category Section handlers
   const resetCategorySectionForm = () => {
     setEditingCategorySectionId(null);
-    setCategorySectionForm({ title: "", seeAllTargetCategoryId: "", seeAllSlug: "", seeAllTargetServiceId: "", cards: [] });
+    setCategorySectionForm({ title: "", seeAllTargetCategoryId: "", seeAllSlug: "", seeAllTargetServiceId: "", cards: [], allZones: !selectedZone, zoneIds: selectedZone ? [selectedZone] : [] });
     setIsCategorySectionModalOpen(false);
   };
 
@@ -1281,6 +1346,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="text-sm font-semibold text-gray-900">{s.title || "—"}</div>
+                      <div className="mt-1"><ZoneBadge zoneIds={s.zoneIds} zonesList={zonesList} /></div>
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="text-sm text-gray-600">
@@ -1296,7 +1362,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                           type="button"
                           onClick={() => {
                             setEditingCuratedId(s.id);
-                            setCuratedForm({ ...s });
+                            setCuratedForm({ ...s, allZones: !(s.zoneIds?.length > 0), zoneIds: s.zoneIds || [] });
                             setIsCuratedModalOpen(true);
                           }}
                           className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
@@ -1385,6 +1451,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                         </td>
                         <td className="py-4 px-4">
                           <div className="text-sm font-semibold text-gray-900">{s.title || "—"}</div>
+                          <div className="mt-1"><ZoneBadge zoneIds={s.zoneIds} zonesList={zonesList} /></div>
                         </td>
                         <td className="py-4 px-4">
                           <div className="text-sm text-gray-600">
@@ -1400,7 +1467,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                               type="button"
                               onClick={() => {
                                 setEditingNoteworthyId(s.id);
-                                setNoteworthyForm({ ...s });
+                                setNoteworthyForm({ ...s, allZones: !(s.zoneIds?.length > 0), zoneIds: s.zoneIds || [] });
                                 setIsNoteworthyModalOpen(true);
                               }}
                               className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
@@ -1495,6 +1562,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                       </td>
                       <td className="py-4 px-4">
                         <div className="text-sm font-semibold text-gray-900">{s.title || "—"}</div>
+                        <div className="mt-1"><ZoneBadge zoneIds={s.zoneIds} zonesList={zonesList} /></div>
                       </td>
                       <td className="py-4 px-4">
                         <div className="text-sm text-gray-600">{s.rating || "—"}</div>
@@ -1525,7 +1593,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                             type="button"
                             onClick={() => {
                               setEditingBookedId(s.id);
-                              setBookedForm({ ...s });
+                              setBookedForm({ ...s, allZones: !(s.zoneIds?.length > 0), zoneIds: s.zoneIds || [] });
                               setIsBookedModalOpen(true);
                             }}
                             className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
@@ -1608,7 +1676,10 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
 
                     <div className="p-4 flex-1 relative z-10">
                       <div className="flex justify-between items-start mb-3">
-                        <h4 className="font-bold text-lg text-gray-900 line-clamp-1" title={sec.title}>{sec.title || "Untitled"}</h4>
+                        <div>
+                          <h4 className="font-bold text-lg text-gray-900 line-clamp-1" title={sec.title}>{sec.title || "Untitled"}</h4>
+                          <div className="mt-1"><ZoneBadge zoneIds={sec.zoneIds} zonesList={zonesList} /></div>
+                        </div>
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button
                             onClick={() => {
@@ -1616,7 +1687,9 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                               setCategorySectionForm({
                                 title: sec.title || "",
                                 seeAllTargetCategoryId: sec.seeAllTargetCategoryId || "",
-                                cards: sec.cards || []
+                                cards: sec.cards || [],
+                                allZones: !(sec.zoneIds?.length > 0),
+                                zoneIds: sec.zoneIds || []
                               });
                               setIsCategorySectionModalOpen(true);
                             }}
@@ -2747,6 +2820,13 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             label="Redirect to..."
           />
 
+          <ZoneTargetSelector
+            allZones={curatedForm.allZones}
+            zoneIds={curatedForm.zoneIds}
+            onChange={(patch) => setCuratedForm((p) => ({ ...p, ...patch }))}
+            zonesList={zonesList}
+          />
+
           <div className="flex gap-3 pt-4">
             <button
               onClick={saveCurated}
@@ -2863,6 +2943,13 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             slug={noteworthyForm.slug}
             onChange={(patch) => setNoteworthyForm((p) => ({ ...p, ...patch }))}
             label="Redirect to..."
+          />
+
+          <ZoneTargetSelector
+            allZones={noteworthyForm.allZones}
+            zoneIds={noteworthyForm.zoneIds}
+            onChange={(patch) => setNoteworthyForm((p) => ({ ...p, ...patch }))}
+            zonesList={zonesList}
           />
 
           <div className="flex gap-3 pt-4">
@@ -3056,6 +3143,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             onChange={(patch) => setBookedForm((p) => ({ ...p, ...patch }))}
             label="Redirect to..."
           />
+          <ZoneTargetSelector
+            allZones={bookedForm.allZones}
+            zoneIds={bookedForm.zoneIds}
+            onChange={(patch) => setBookedForm((p) => ({ ...p, ...patch }))}
+            zonesList={zonesList}
+          />
           <div className="flex gap-3 pt-4">
             <button
               onClick={saveBooked}
@@ -3206,6 +3299,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
               </div>
             )}
           </div>
+          <ZoneTargetSelector
+            allZones={categorySectionForm.allZones}
+            zoneIds={categorySectionForm.zoneIds}
+            onChange={(patch) => setCategorySectionForm((p) => ({ ...p, ...patch }))}
+            zonesList={zonesList}
+          />
           <div className="flex gap-3 pt-4">
             <button
               onClick={saveCategorySection}

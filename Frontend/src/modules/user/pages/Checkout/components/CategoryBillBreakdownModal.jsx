@@ -106,7 +106,7 @@ const CategoryBillBreakdownModal = ({
               </div>
             )}
             <div className="flex justify-between items-center">
-              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Other taxes</span>
+              <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Taxes & other</span>
               <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>₹{otherTaxes.toLocaleString('en-IN')}</span>
             </div>
             {minCartCharge > 0 && (

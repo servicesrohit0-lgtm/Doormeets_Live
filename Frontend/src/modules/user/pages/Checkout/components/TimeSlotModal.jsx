@@ -137,7 +137,7 @@ const TimeSlotModal = ({
                       ⚡ Instant
                     </span>
                     <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                      In 60 mins {instantBookingMarkup > 0 ? `(+₹${instantBookingMarkup})` : ''}
+                      Within {instantBookingWindowHours} hour{instantBookingWindowHours === 1 ? '' : 's'} {instantBookingMarkup > 0 ? `(+₹${instantBookingMarkup})` : ''}
                     </p>
                   </div>
                 </label>

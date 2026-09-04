@@ -3719,7 +3719,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                     <span className="font-semibold text-slate-700">₹{calcs.adminTaxableBase.toFixed(2)}</span>
                                   </div>
                                   <div className="flex justify-between items-center text-xs">
-                                    <span className="text-slate-500">GST on Admin (18%)</span>
+                                    <span className="text-slate-500">CGST & SGST (18%)</span>
                                     <span className="font-semibold text-gray-600">₹{calcs.adminGstAmount.toFixed(2)}</span>
                                   </div>
                                   <div className="flex justify-between items-center text-xs font-bold border-t pt-1">

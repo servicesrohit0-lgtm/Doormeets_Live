@@ -3136,7 +3136,7 @@ const Checkout = () => {
           <div>
             <h4 className="text-sm font-normal text-blue-600 mb-1">Note</h4>
             <p className="text-sm leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
-              This is a base booking cost. Additional service cost is decided by the vendor after service bill preparation.
+              This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.
             </p>
           </div>
         </div>

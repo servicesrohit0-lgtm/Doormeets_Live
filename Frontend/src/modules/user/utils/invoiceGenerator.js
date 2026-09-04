@@ -477,7 +477,7 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:flex-end;">
-        <div style="font-size:8px;color:#111;">Reverse Charge mechanism not applicable</div>
+        <div style="font-size:8px;color:#111;">**Reverse Charge mechanism not applicable</div>
         <div>
           ${signatureBlock(companyName)}
           <div style="text-align:right;font-size:8px;color:#333;margin-top:4px;">

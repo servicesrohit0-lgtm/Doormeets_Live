@@ -87,6 +87,7 @@ const notificationSchema = new mongoose.Schema({
       'retraining_assigned',  // Admin forced vendor retraining
       'account_frozen',       // Admin froze vendor account
       'account_unfrozen',     // Admin unfroze vendor account
+      'vendor_cash_limit_exceeded', // Admin alert: vendor's cash-collected debt outran their cash limit
       // ─── Painting Consultation Tracking ───
       'painting_vendor_assigned',     // User notified: vendor accepted their request
       'painting_vendor_en_route',     // User notified: vendor is on the way

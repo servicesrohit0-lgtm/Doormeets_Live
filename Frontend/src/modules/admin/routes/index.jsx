@@ -14,6 +14,16 @@ import Login from '../pages/login';
 const Workers = lazy(() => import('../pages/Workers'));
 const Dashboard = lazy(() => import('../pages/Dashboard'));
 const Settings = lazy(() => import('../pages/Settings'));
+// Sections relocated out of the Settings page's card-grid into their own sidebar entries — see
+// adminMenu.json. Each is an exact lift of that view's old JSX/state/handlers.
+const FinancialInfo = lazy(() => import('../pages/Settings/FinancialInfo'));
+const CreditPackagesPage = lazy(() => import('../pages/Settings/CreditPackagesPage'));
+const LevelSettings = lazy(() => import('../pages/Settings/LevelSettings'));
+const UserTicketsSettings = lazy(() => import('../pages/Settings/UserTicketsSettings'));
+const DeletedAccountsPage = lazy(() => import('../pages/Settings/DeletedAccountsPage'));
+const AboutPageSettings = lazy(() => import('../pages/Settings/AboutPageSettings'));
+const CancellationPolicySettings = lazy(() => import('../pages/Settings/CancellationPolicySettings'));
+const PrivacySettings = lazy(() => import('../pages/Settings/PrivacySettings'));
 const UserCategories = lazy(() => import('../pages/UserCategories'));
 const Users = lazy(() => import('../pages/Users'));
 const Vendors = lazy(() => import('../pages/Vendors'));
@@ -112,6 +122,16 @@ const AdminRoutes = () => {
           <Route path="reviews" element={<Reviews />} />
           <Route path="settlements/*" element={<Settlements />} />
           <Route path="settings/*" element={<Settings />} />
+          {/* Static segments rank above the "settings/*" wildcard above regardless of
+              declaration order (React Router v6), so these always win for their own paths. */}
+          <Route path="settings/financial" element={<SuperAdminRoute><FinancialInfo /></SuperAdminRoute>} />
+          <Route path="settings/credits" element={<SuperAdminRoute><CreditPackagesPage /></SuperAdminRoute>} />
+          <Route path="settings/levels" element={<SuperAdminRoute><LevelSettings /></SuperAdminRoute>} />
+          <Route path="settings/user-tickets" element={<SuperAdminRoute><UserTicketsSettings /></SuperAdminRoute>} />
+          <Route path="settings/deleted-accounts" element={<SuperAdminRoute><DeletedAccountsPage /></SuperAdminRoute>} />
+          <Route path="settings/about" element={<SuperAdminRoute><AboutPageSettings /></SuperAdminRoute>} />
+          <Route path="settings/cancellation-policy" element={<SuperAdminRoute><CancellationPolicySettings /></SuperAdminRoute>} />
+          <Route path="settings/privacy" element={<SuperAdminRoute><PrivacySettings /></SuperAdminRoute>} />
           <Route path="support/*" element={<AdminSupport />} />
           <Route path="help-categories" element={<HelpCategories />} />
           <Route path="sos-alerts" element={<SOSAlerts />} />

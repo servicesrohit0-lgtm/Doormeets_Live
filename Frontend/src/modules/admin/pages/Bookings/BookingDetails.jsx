@@ -440,7 +440,7 @@ const BookingDetails = () => {
         sacCode: (settings.sacCode !== undefined && settings.sacCode !== null) ? settings.sacCode : '998599',
         platformSacCode: settings.platformSacCode || '999799',
         invoicePrefix: settings.invoicePrefix || 'INV',
-        partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PIM',
+        partnerInvoicePrefix: settings.partnerInvoicePrefix || 'PART',
         invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
         partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
         companyLogo: settings.companyLogo || ''

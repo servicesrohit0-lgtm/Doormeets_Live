@@ -1136,7 +1136,7 @@ const getVendorIncentiveStats = async (req, res) => {
     const Review = require('../../models/Review');
 
     const vendors = await Vendor.find({ approvalStatus: VENDOR_STATUS.APPROVED, isActive: true })
-      .select('name businessName phone wallet.credits wallet.dues')
+      .select('name businessName phone wallet.credits wallet.dues wallet.earnings')
       .lean();
 
     const stats = await Promise.all(vendors.map(async (vendor) => {
@@ -1386,10 +1386,15 @@ const toggleVendorWalletFreeze = async (req, res) => {
     vendor.wallet.blockReason = freeze ? (reason || 'Frozen by admin') : null;
     await vendor.save();
 
-    // Notify vendor
+    // Notify vendor. type must match Notification.js's enum exactly — 'wallet_frozen'/
+    // 'wallet_unfrozen' aren't valid values there (the schema already has 'account_frozen'/
+    // 'account_unfrozen' for this exact case), so this create() was throwing a validation error
+    // on every single freeze/unfreeze — caught internally by createNotification (which never lets
+    // an error escape to the caller), so the freeze itself always succeeded silently while the
+    // vendor never actually got notified.
     await createNotification({
       vendorId: vendor._id,
-      type: freeze ? 'wallet_frozen' : 'wallet_unfrozen',
+      type: freeze ? 'account_frozen' : 'account_unfrozen',
       title: freeze ? 'Wallet Frozen' : 'Wallet Unfrozen',
       message: freeze
         ? `Your wallet has been frozen by admin. Reason: ${reason || 'Policy violation'}. Contact support for help.`

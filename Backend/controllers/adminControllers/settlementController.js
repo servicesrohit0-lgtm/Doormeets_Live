@@ -238,28 +238,43 @@ const approveSettlement = async (req, res) => {
 
     const currentDues = vendor.wallet?.dues || 0;
 
-    // Settlement reduces DUES and increases TOTAL SETTLED
-    vendor.wallet.dues = Math.max(0, currentDues - settlement.amount);
-    vendor.wallet.totalSettled = (vendor.wallet.totalSettled || 0) + settlement.amount;
-
-    // Auto-unblock if dues drop below limit
-    if (vendor.wallet.isBlocked && vendor.wallet.dues <= (vendor.wallet.cashLimit || 10000)) {
-      vendor.wallet.isBlocked = false;
-      vendor.wallet.blockedAt = null;
-      vendor.wallet.blockReason = null;
+    // Settlement reduces DUES and increases TOTAL SETTLED — applied as a single atomic $inc
+    // rather than read-then-save, so this can never race a booking completing for the same
+    // vendor at the same moment and silently lose one side of the two updates (see
+    // applyVendorWalletSettlement in commissionService.js for the same class of fix).
+    let updatedVendor = await Vendor.findByIdAndUpdate(
+      vendor._id,
+      { $inc: { 'wallet.dues': -settlement.amount, 'wallet.totalSettled': settlement.amount } },
+      { new: true }
+    );
+    // A settlement should never leave dues negative — clamp defensively rather than let an
+    // over-recorded settlement amount push the balance the wrong way.
+    if (updatedVendor.wallet.dues < 0) {
+      updatedVendor = await Vendor.findByIdAndUpdate(
+        vendor._id,
+        { $set: { 'wallet.dues': 0 } },
+        { new: true }
+      );
     }
 
-    await vendor.save();
+    // Auto-unblock if dues drop below limit
+    if (updatedVendor.wallet.isBlocked && updatedVendor.wallet.dues <= (updatedVendor.wallet.cashLimit || 10000)) {
+      updatedVendor = await Vendor.findByIdAndUpdate(
+        vendor._id,
+        { $set: { 'wallet.isBlocked': false, 'wallet.blockedAt': null, 'wallet.blockReason': null } },
+        { new: true }
+      );
+    }
 
     // Update settlement
     settlement.status = 'approved';
     settlement.processedBy = adminId;
     settlement.processedAt = new Date();
     settlement.adminNotes = adminNotes;
-    settlement.balanceAfter = vendor.wallet.dues;
+    settlement.balanceAfter = updatedVendor.wallet.dues;
     // Send Dues Payment (Settlement) Email
     const { sendDuesPaymentApprovedEmail } = require('../../services/emailService');
-    sendDuesPaymentApprovedEmail(vendor, settlement.amount, vendor.wallet.dues).catch(e => console.error(e));
+    sendDuesPaymentApprovedEmail(vendor, settlement.amount, updatedVendor.wallet.dues).catch(e => console.error(e));
 
     await settlement.save();
 
@@ -282,7 +297,7 @@ const approveSettlement = async (req, res) => {
       description: `Dues settlement approved for ${vendor.businessName || vendor.name}. Amount: ₹${settlement.amount}`,
       referenceId: settlement.paymentReference || null,
       balanceBefore: currentDues,
-      balanceAfter: vendor.wallet.dues,
+      balanceAfter: updatedVendor.wallet.dues,
       metadata: {
         settlementId: settlement._id,
         processedBy: adminId
@@ -297,7 +312,7 @@ const approveSettlement = async (req, res) => {
       message: 'Settlement approved successfully',
       data: {
         settlement,
-        newDues: vendor.wallet.dues
+        newDues: updatedVendor.wallet.dues
       }
     });
   } catch (error) {
@@ -551,7 +566,10 @@ const updateCashLimit = async (req, res) => {
     const vendor = await Vendor.findById(vendorId);
     if (!vendor) return res.status(404).json({ success: false, message: 'Vendor not found' });
 
-    vendor.wallet.cashLimit = limit;
+    // cashLimit itself isn't a counter (nothing else concurrently increments it), so a plain
+    // atomic $set is enough here — the dues/earnings increments this reads next are what actually
+    // need to stay race-safe, and those are never touched by this endpoint.
+    await Vendor.updateOne({ _id: vendor._id }, { $set: { 'wallet.cashLimit': limit } });
 
     // BUG-031 fix: this used to only ever auto-UNBLOCK (when the new limit covers dues) — there
     // was no symmetric check for the opposite case, so an admin lowering the limit below a
@@ -563,26 +581,33 @@ const updateCashLimit = async (req, res) => {
     // its own netOwed (dues - earnings) measure replaces the old dues-only unblock comparison
     // below so entering/leaving the blocked state is judged by the same number both ways.
     const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
+    let isBlocked = vendor.wallet.isBlocked;
     if (netOwed <= limit) {
       if (vendor.wallet.isBlocked) {
-        vendor.wallet.isBlocked = false;
-        vendor.wallet.blockedAt = null;
-        vendor.wallet.blockReason = null;
+        await Vendor.updateOne(
+          { _id: vendor._id },
+          { $set: { 'wallet.isBlocked': false, 'wallet.blockedAt': null, 'wallet.blockReason': null } }
+        );
+        isBlocked = false;
       }
     } else {
       const { enforceVendorCashLimit } = require('../../services/commissionService');
-      await enforceVendorCashLimit(vendor);
+      const updated = await enforceVendorCashLimit({
+        _id: vendor._id,
+        businessName: vendor.businessName,
+        name: vendor.name,
+        wallet: { dues: vendor.wallet.dues, earnings: vendor.wallet.earnings, cashLimit: limit }
+      });
+      isBlocked = updated?.wallet?.isBlocked ?? true;
     }
-
-    await vendor.save();
 
     res.status(200).json({
       success: true,
-      message: vendor.wallet.isBlocked
+      message: isBlocked
         ? `Cash limit updated. Warning: vendor's current exposure (₹${netOwed.toFixed(2)}) exceeds this limit — vendor has been blocked from new cash-payment jobs until dues are settled.`
         : 'Cash limit updated successfully',
       limit,
-      isOverLimit: !!vendor.wallet.isBlocked,
+      isOverLimit: !!isBlocked,
       netOwed
     });
   } catch (error) {

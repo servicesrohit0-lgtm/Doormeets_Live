@@ -95,6 +95,15 @@ const money = (value) => {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);
 };
 
+// "doormeets.com" / "https://doormeets.com" / "Doormeets.Com" -> "www.doormeets.com" — however an
+// admin typed it into Settings, the printed invoice always reads the same normalized way.
+const formatWebsite = (site) => {
+  if (!site) return '';
+  let s = String(site).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (!s) return '';
+  return s.startsWith('www.') ? s : `www.${s}`;
+};
+
 const escapeHtml = (value) => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -139,7 +148,11 @@ const S = {
   bandText: 'font-size:10.5px;font-weight:700;color:#111;',
   ledgerLabel: 'font-size:9.5px;color:#333;padding:13px 0 0 0;vertical-align:top;',
   ledgerValue: 'font-size:9.5px;color:#111;padding:13px 0 0 0;text-align:right;vertical-align:top;white-space:nowrap;',
-  words: 'font-size:8px;color:#8a8a8a;line-height:1.35;text-align:right;padding-top:2px;'
+  // white-space:normal explicitly overrides the ledgerValue cell's nowrap above — without it, this
+  // div inherits nowrap too, and the long spelled-out amount ("...one thousand one hundred and
+  // ninety point four eight only") had nowhere to wrap, so it ran straight off the right edge of
+  // the page instead of breaking onto a second line inside its own cell.
+  words: 'font-size:8px;color:#8a8a8a;line-height:1.35;text-align:right;padding-top:2px;white-space:normal;'
 };
 
 /** One "Label / value / rule" stack from the reference layout's left and right columns. */
@@ -241,7 +254,53 @@ const signatureBlock = (name) => `
     </div>
   </div>`;
 
-export const downloadInvoice = (booking, companyDetails = {}) => {
+/**
+ * Converts an image URL to a data URI before it goes into the invoice HTML. The logo is usually a
+ * Cloudinary URL — turning it into a data URI up front means the PDF-rendering pipeline never has
+ * to fetch it itself (belt-and-suspenders against any cross-origin/CORS hiccup), and — together
+ * with preloadImage below — it also means the exact same URL string is what gets decoded during
+ * preload AND what every internal clone the PDF library makes ends up pointing at, so they all
+ * share one already-decoded bitmap instead of each silently racing its own fetch.
+ */
+const toDataUri = (url) => new Promise((resolve) => {
+  if (!url || url.startsWith('data:')) { resolve(url || ''); return; }
+  fetch(url)
+    .then((res) => res.blob())
+    .then((blob) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = () => resolve(url); // best effort — fall back to the plain URL, not nothing
+      reader.readAsDataURL(blob);
+    })
+    .catch(() => resolve(url));
+});
+
+/**
+ * Forces the browser to fully load AND decode an image before it's ever referenced in the invoice
+ * HTML. html2pdf clones the invoice DOM (via an internal `deepCloneBasic` helper) before handing
+ * it to html2canvas, and that clone happens on a brand-new, never-before-attached <img> — even
+ * with a data: URI (no network fetch left to do), the browser still has to decode those bytes
+ * into a paintable bitmap, and html2pdf only waits a fixed 10ms after cloning before it snapshots.
+ * That's often not enough for a fresh decode, which is exactly why the logo could still render
+ * blank even after switching to a data URI. Pre-decoding it here, on an Image element the browser
+ * already has cached and ready, means every later <img> pointing at that same data: URI (including
+ * html2pdf's internal clones) reuses the already-decoded bitmap instead of decoding from scratch.
+ */
+const preloadImage = (src) => new Promise((resolve) => {
+  if (!src) { resolve(); return; }
+  const img = new Image();
+  img.onload = () => {
+    if (img.decode) {
+      img.decode().then(resolve).catch(resolve);
+    } else {
+      resolve();
+    }
+  };
+  img.onerror = () => resolve(); // never block the whole invoice over one bad image
+  img.src = src;
+});
+
+export const downloadInvoice = async (booking, companyDetails = {}) => {
   if (!booking) return;
 
   // ── Amounts ────────────────────────────────────────────────────────────────
@@ -264,10 +323,13 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
   const vendorState = vendor.address?.state || vendor.state || customerState;
   const vendorStateCode = getStateCode(vendorState);
 
-  // Each document is tested against ITS OWN supplier. The platform can be registered in another
-  // state (IGST) while the partner works in the customer's state (CGST+SGST) — treating both the
-  // same way is what makes a split invoice charge the wrong tax head.
+  // Standard place-of-supply test for services: the recipient's (customer's) real state vs the
+  // supplier's registered state. Company registered in Maharashtra + customer booking from Madhya
+  // Pradesh = inter-state = IGST; CGST+SGST only when the customer is booking from Maharashtra too.
   const platformInterState = Boolean(companyStateCode) && companyStateCode !== customerStateCode;
+
+  // Page 2 (the partner's own invoice) runs the same test against its own supplier: partner's
+  // registered state vs the customer's actual address.
   const partnerInterState = Boolean(vendorStateCode) && vendorStateCode !== customerStateCode;
 
   /**
@@ -361,15 +423,6 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
   ].filter(Boolean);
 
   const serviceName = booking.serviceName || 'Service';
-  // Every distinct service/part the customer actually booked, so the invoice reads as an
-  // itemised bill rather than one generic "Service Charges" line — the tax lines below stay
-  // aggregate (GST is computed on the whole taxable value, not per line), only the item list
-  // itself is broken out.
-  const bookedItemsList = Array.isArray(booking.bookedItems)
-    ? booking.bookedItems
-      .map((it) => ({ title: it.card?.title || it.title || it.serviceName, quantity: Number(it.quantity) || 1 }))
-      .filter((it) => it.title)
-    : [];
   // Every label and code below is admin-managed (Settings → Billing & Company Details). A
   // category may override the SAC when its supply is classified differently.
   const platformSac = String(booking.categoryId?.platformSacCode || companyDetails.platformSacCode || '999799').trim();
@@ -377,8 +430,9 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
   const platformItemTitle = companyDetails.invoiceTitle || 'Convenience and Platform Fee';
   const partnerItemTitle = companyDetails.partnerInvoiceTitle || 'Service Charges';
   const platformInvoiceNo = `${companyDetails.invoicePrefix || 'INV'}${booking.bookingNumber || ''}`;
-  const partnerInvoiceNo = `${companyDetails.partnerInvoicePrefix || 'PIM'}${booking.bookingNumber || ''}`;
-  const logoSrc = companyDetails.companyLogo || '/doormeets-logo.png';
+  const partnerInvoiceNo = `${companyDetails.partnerInvoicePrefix || 'PART'}${booking.bookingNumber || ''}`;
+  const logoSrc = await toDataUri(companyDetails.companyLogo || '/doormeets-logo.png');
+  await preloadImage(logoSrc);
 
   const html = `
   <div style="font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;box-sizing:border-box;">
@@ -397,7 +451,7 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
                 ${companyDetails.companyEmail ? `<div>Email: ${escapeHtml(companyDetails.companyEmail)}</div>` : ''}
                 ${companyDetails.companyPhone ? `<div>Telephone: ${escapeHtml(companyDetails.companyPhone)}</div>` : ''}
                 ${companyDetails.companyCIN ? `<div>CIN ${escapeHtml(companyDetails.companyCIN)}</div>` : ''}
-                ${companyDetails.companyWebsite ? `<div>${escapeHtml(companyDetails.companyWebsite)}</div>` : ''}
+                ${companyDetails.companyWebsite ? `<div>${escapeHtml(formatWebsite(companyDetails.companyWebsite))}</div>` : ''}
               </div>
             </td>
             <td style="vertical-align:top;text-align:right;">
@@ -414,14 +468,23 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
             address: companyAddressLines.join(', '),
             state: `${companyState} ${companyStateCode}`.trim()
           },
-          item: { title: `${platformItemTitle} - ${serviceName}`, sac: platformSac, items: bookedItemsList },
+          // Page 1 bills the platform's own convenience fee as one line item.
+          item: { title: `${platformItemTitle} - ${serviceName}`, sac: platformSac },
           split: platformSplit,
           ratePercent: platformRate,
           discount: platformDiscount
         })}
       </div>
 
-      ${signatureBlock(companyName)}
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+        <div style="font-size:8px;color:#111;">Reverse Charge mechanism not applicable</div>
+        <div>
+          ${signatureBlock(companyName)}
+          <div style="text-align:right;font-size:8px;color:#333;margin-top:4px;">
+            Signature of supplier/authorized representative
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="html2pdf__page-break"></div>
@@ -456,7 +519,11 @@ export const downloadInvoice = (booking, companyDetails = {}) => {
               || 'India',
             state: `${vendorState} ${vendorStateCode}`.trim()
           },
-          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac, items: bookedItemsList },
+          // One "Service Charges - {service}" line, same as page 1's own item line — not the
+          // itemised booked-items breakdown (that only reads right when a booking has several
+          // distinct services; for the common single-service case it dropped the "Service
+          // Charges" label entirely and printed just the raw service title).
+          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac },
           split: partnerSplit,
           ratePercent: partnerRate,
           discount: 0

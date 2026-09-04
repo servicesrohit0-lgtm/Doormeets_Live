@@ -575,8 +575,12 @@ export default function AdminCreateSelfCheckout() {
           type: 'home',
           addressLine1: draft.addressLine1.trim(),
           addressLine2: draft.addressLine2?.trim() ? draft.addressLine2.trim() : undefined,
-          city: draft.city?.trim() || 'City',
-          state: draft.state?.trim() || 'State',
+          // A manually-dropped map pin (no Places reverse-geocode result) can legitimately come
+          // back with no city/state — leave them blank rather than saving the literal words
+          // "City"/"State" as if they were real data (that junk used to print straight onto the
+          // customer's tax invoice).
+          city: draft.city?.trim() || undefined,
+          state: draft.state?.trim() || undefined,
           pincode: draft.pincode.trim(),
           lat: coerceCoord(draft.addressDetails?.lat),
           lng: coerceCoord(draft.addressDetails?.lng)

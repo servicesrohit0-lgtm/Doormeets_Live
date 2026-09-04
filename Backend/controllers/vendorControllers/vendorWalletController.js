@@ -425,6 +425,16 @@ const requestWithdrawal = async (req, res) => {
     const vendor = await Vendor.findById(vendorId);
     if (!vendor) return res.status(404).json({ success: false, message: 'Vendor not found' });
 
+    // A frozen wallet's whole point is to stop money moving until dues are settled — the freeze
+    // notification already tells the vendor "you can withdraw again once unfrozen", but nothing
+    // here actually enforced that; a frozen vendor could still request a real payout.
+    if (vendor.wallet?.isBlocked) {
+      return res.status(403).json({
+        success: false,
+        message: `Your wallet is frozen${vendor.wallet.blockReason ? `: ${vendor.wallet.blockReason}` : ''}. Withdrawals are disabled until an admin unfreezes it.`
+      });
+    }
+
     // wallet.earnings, not credits*10 — see getWallet above. This is the exact check that used
     // to let a vendor withdraw real cash for a lead-acceptance credit package they'd just
     // bought: credits (and therefore the old credits*10 "earnings") rose the moment the purchase

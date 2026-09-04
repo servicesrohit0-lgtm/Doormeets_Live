@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { FiSearch, FiFilter, FiDownload, FiUser, FiBriefcase, FiCheckCircle, FiAlertCircle, FiArrowUpRight, FiLoader, FiActivity } from 'react-icons/fi';
 import adminWorkerService from '../../../../services/adminWorkerService';
 import toast from 'react-hot-toast';
@@ -8,6 +9,7 @@ import { formatCurrency } from '../../utils/adminHelpers';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const WorkerPayments = () => {
+  const navigate = useNavigate();
   const [workers, setWorkers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
@@ -248,9 +250,9 @@ const WorkerPayments = () => {
                       <td className="px-6 py-4">
                         <button
                           className="flex items-center gap-1 text-primary-600 font-semibold hover:underline text-sm"
-                          onClick={() => toast('Detailed transaction history coming soon')}
+                          onClick={() => navigate(`/admin/workers/jobs?search=${encodeURIComponent(worker.name || worker.phone)}`)}
                         >
-                          View History <FiArrowUpRight className="w-4 h-4" />
+                          View Jobs <FiArrowUpRight className="w-4 h-4" />
                         </button>
                       </td>
                     </motion.tr>

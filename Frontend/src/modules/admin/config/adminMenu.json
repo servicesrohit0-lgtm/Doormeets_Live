@@ -123,6 +123,15 @@
     "children": []
   },
   {
+    "title": "Level Settings",
+    "route": "/admin/settings/levels",
+    "section": "VENDOR MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Workers",
     "route": "/admin/workers",
     "section": "WORKER MANAGEMENT",
@@ -212,6 +221,24 @@
       "Vendors with Due",
       "History"
     ]
+  },
+  {
+    "title": "Financial Info",
+    "route": "/admin/settings/financial",
+    "section": "FINANCIAL MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Credit Packages",
+    "route": "/admin/settings/credits",
+    "section": "FINANCIAL MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
   },
   {
     "title": "Home Management",
@@ -388,6 +415,15 @@
     "children": []
   },
   {
+    "title": "User Tickets",
+    "route": "/admin/settings/user-tickets",
+    "section": "SUPPORT & REVIEWS",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Reports",
     "route": "/admin/reports",
     "section": "SYSTEM MANAGEMENT",
@@ -427,6 +463,42 @@
     "title": "Dev Settings",
     "route": "/admin/dev-settings",
     "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Deleted Accounts",
+    "route": "/admin/settings/deleted-accounts",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "About Page Content",
+    "route": "/admin/settings/about",
+    "section": "SITE CONTENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Cancellation Policy",
+    "route": "/admin/settings/cancellation-policy",
+    "section": "SITE CONTENT",
+    "allowedRoles": [
+      "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Privacy & Data",
+    "route": "/admin/settings/privacy",
+    "section": "SITE CONTENT",
     "allowedRoles": [
       "super_admin"
     ],

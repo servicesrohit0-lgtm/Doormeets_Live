@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle } from "react-icons/fi";
+import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward } from "react-icons/fi";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
 import useAdminRole from "../../hooks/useAdminRole";
@@ -50,6 +50,16 @@ const iconMap = {
   "Painting": FiGrid,
   "Instant Booking": FiZap,
   "SOS Alerts": FiShield,
+  // Settings sections relocated into the sidebar (see adminMenu.json) — icon reused from each
+  // section's old card in the Settings landing menu.
+  "Financial Info": FaRupeeSign,
+  "Credit Packages": FaRupeeSign,
+  "Level Settings": FiAward,
+  "User Tickets": FiMessageSquare,
+  "Deleted Accounts": FiTrash2,
+  "About Page Content": FiInfo,
+  "Cancellation Policy": FiFileText,
+  "Privacy & Data": FiShield,
   // Website Panel icons
   "Hero Banner": FiImage,
   "About Page": FiInfo,

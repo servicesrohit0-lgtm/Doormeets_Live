@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { FiPieChart, FiTrendingUp, FiUsers, FiShoppingBag, FiActivity, FiLoader } from 'react-icons/fi';
 import {
-  AreaChart,
   Area,
+  ComposedChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -23,17 +24,16 @@ import adminReportService from '../../../../services/adminReportService';
 const UserAnalytics = () => {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [period, setPeriod] = useState('month'); // 'week' | 'month' | 'year'
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    fetchData(period);
+  }, [period]);
 
-  const fetchData = async () => {
+  const fetchData = async (selectedPeriod = period) => {
     try {
       setLoading(true);
-      // Reusing vendor report endpoint for now if user report isn't specific, 
-      // but ideally we should have getCustomerReport
-      const res = await adminReportService.getCustomerReport();
+      const res = await adminReportService.getCustomerReport({ period: selectedPeriod });
       if (res.success) {
         setData(res.data);
       }
@@ -45,7 +45,7 @@ const UserAnalytics = () => {
     }
   };
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
         <FiLoader className="w-8 h-8 text-blue-600 animate-spin" />
@@ -56,6 +56,8 @@ const UserAnalytics = () => {
   if (!data) return null;
 
   const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6'];
+  const trendList = data.registrationTrend || data.monthlyTrend || [];
+  const totalRegistrations = trendList.reduce((sum, d) => sum + (d.total || 0), 0);
 
   return (
     <div className="space-y-4">
@@ -90,7 +92,10 @@ const UserAnalytics = () => {
             </div>
             <div>
               <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Growth</p>
-              <h3 className="text-lg font-bold text-gray-900">{data.growth || '8.2%'}</h3>
+              <h3 className="text-lg font-bold text-gray-900">
+                {typeof data.growth === 'number' ? `${data.growth > 0 ? '+' : ''}${data.growth}%` : '—'}
+              </h3>
+              <p className="text-[9px] text-gray-400">New users vs last month</p>
             </div>
           </div>
         </div>
@@ -101,7 +106,10 @@ const UserAnalytics = () => {
             </div>
             <div>
               <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Retention</p>
-              <h3 className="text-lg font-bold text-gray-900">{data.retentionRate || '65%'}</h3>
+              <h3 className="text-lg font-bold text-gray-900">
+                {typeof data.retentionRate === 'number' ? `${data.retentionRate}%` : '—'}
+              </h3>
+              <p className="text-[9px] text-gray-400">Users with 2+ bookings</p>
             </div>
           </div>
         </div>
@@ -149,32 +157,75 @@ const UserAnalytics = () => {
         </CardShell>
       </div>
 
-      {/* Monthly User Registration Trend */}
-      <CardShell icon={FiTrendingUp} title="User Registration Trend" className="p-3">
-        <div className="h-[250px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data.monthlyTrend}>
-              <defs>
-                <linearGradient id="colorTrend" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#3B82F6" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-              <XAxis dataKey="_id" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748B' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748B' }} />
-              <Tooltip />
-              <Area
-                type="monotone"
-                dataKey="count"
-                stroke="#3B82F6"
-                fillOpacity={1}
-                fill="url(#colorTrend)"
-                strokeWidth={2}
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
+      {/* User Registration Trend (Weekly, Monthly, Yearly) */}
+      <CardShell
+        icon={FiTrendingUp}
+        title="User Registration Trend"
+        subtitle="New sign-ups over time"
+        action={
+          <div className="flex items-center gap-4">
+            {/* Period Selector Toggle */}
+            <div className="flex items-center bg-gray-100 p-1 rounded-lg border border-gray-200">
+              {[
+                { label: 'Weekly', value: 'week' },
+                { label: 'Monthly', value: 'month' },
+                { label: 'Yearly', value: 'year' }
+              ].map((item) => (
+                <button
+                  key={item.value}
+                  onClick={() => setPeriod(item.value)}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
+                    period === item.value
+                      ? 'bg-white text-blue-600 shadow-sm'
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-right">
+              <p className="text-xl font-bold text-gray-900 leading-none">{totalRegistrations}</p>
+              <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider mt-1">Total in range</p>
+            </div>
+          </div>
+        }
+      >
+        {trendList && trendList.length > 0 ? (
+          <div className="h-[300px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={trendList} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="colorTrend" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2874F0" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#2874F0" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                <XAxis dataKey="_id" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748B' }} dy={8} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} width={30} />
+                <Tooltip
+                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.15)' }}
+                  labelStyle={{ fontWeight: 700, color: '#1e293b', marginBottom: 4 }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="total"
+                  name="New Users"
+                  stroke="#2874F0"
+                  fill="url(#colorTrend)"
+                  strokeWidth={3}
+                  activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="h-[300px] flex items-center justify-center text-sm text-gray-400">
+            No registration data available for this range
+          </div>
+        )}
       </CardShell>
     </div>
   );

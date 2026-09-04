@@ -45,24 +45,27 @@ const AdminDashboard = () => {
         let startDate = new Date();
         let endDate = new Date().toISOString();
 
-        if (period === 'year') {
-          apiPeriod = 'monthly';
-          startDate.setFullYear(startDate.getFullYear() - 1);
+        if (period === 'today') {
+          apiPeriod = 'daily';
+          startDate.setHours(0, 0, 0, 0);
         } else if (period === 'week') {
           apiPeriod = 'daily';
-          startDate.setDate(startDate.getDate() - 7);
+          const day = startDate.getDay();
+          const diff = startDate.getDate() - day + (day === 0 ? -6 : 1); // Monday of current week
+          startDate = new Date(startDate.setDate(diff));
+          startDate.setHours(0, 0, 0, 0);
         } else if (period === 'month') {
           apiPeriod = 'daily';
-          startDate.setDate(startDate.getDate() - 30);
+          startDate = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+        } else if (period === 'year') {
+          apiPeriod = 'monthly';
+          startDate = new Date(startDate.getFullYear(), 0, 1);
         } else if (period === 'custom') {
           apiPeriod = 'daily';
           startDate = new Date(customDates.start);
           const customEndDate = new Date(customDates.end);
           customEndDate.setHours(23, 59, 59, 999);
           endDate = customEndDate.toISOString();
-        } else {
-          apiPeriod = 'daily';
-          startDate.setDate(startDate.getDate() - 1);
         }
 
         const startIso = startDate.toISOString();

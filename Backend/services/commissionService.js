@@ -188,19 +188,25 @@ const buildTaxBreakdown = ({
  * commission, tracked as the vendor's running debt until settled.
  * Online: the platform already has the customer's money, so only `credits` rises by the
  * vendor's share — nothing is owed back the other way.
+ *
+ * Applied as a single atomic `$inc`, not a read-then-save — a vendor with two bookings completing
+ * close together (very easy to hit in practice: same vendor, two jobs finishing minutes apart)
+ * used to have this run as read-vendor -> mutate-in-JS -> vendor.save() for each, and whichever
+ * save() landed second silently overwrote the first's dues/earnings increment with its own
+ * stale-based total, quietly losing an entire booking's worth of dues. `$inc` can't lose a
+ * concurrent write like that — MongoDB applies both increments regardless of ordering.
  */
-const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareAmount, skipVendorCredit = false }) => {
-  if (!vendor.wallet) {
-    vendor.wallet = { dues: 0, earnings: 0, totalCashCollected: 0, totalWithdrawn: 0, totalSettled: 0, cashLimit: 10000, credits: 0 };
-  }
+const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vendorShareAmount, skipVendorCredit = false }) => {
+  const inc = {};
 
   if (isCash) {
-    vendor.wallet.dues = parseFloat(((vendor.wallet.dues || 0) + grossAmount).toFixed(2));
+    inc['wallet.dues'] = grossAmount;
+    inc['wallet.totalCashCollected'] = grossAmount;
     // skipVendorCredit: a worker collected this cash and kept it — the earning goes straight to
     // the worker's own wallet (see the caller), not the vendor's. `dues` still rises above
     // regardless, since the vendor remains the account the platform settles commission against.
     if (!skipVendorCredit && vendorShareAmount > 0) {
-      vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
+      inc['wallet.credits'] = vendorShareAmount / 10;
       // wallet.earnings tracks ONLY real job income (see the field's own schema comment: "Amount
       // owed BY admin, net income from jobs") — incremented here by exactly what THIS booking
       // paid out, never derived from the credits balance as a whole. credits is a shared,
@@ -210,46 +216,65 @@ const applyVendorWalletSettlement = (vendor, { isCash, grossAmount, vendorShareA
       // showed up as "earnings" on their Wallet page and — far more seriously — was withdrawable
       // as real cash via requestWithdrawal, which reads this same field: buy ₹1000 of lead
       // credits, then request a ₹1000 "earnings" withdrawal for money that was never earned.
-      vendor.wallet.earnings = parseFloat(((vendor.wallet.earnings || 0) + vendorShareAmount).toFixed(2));
+      inc['wallet.earnings'] = vendorShareAmount;
     }
-    vendor.wallet.totalCashCollected = parseFloat(((vendor.wallet.totalCashCollected || 0) + grossAmount).toFixed(2));
   } else if (!skipVendorCredit && vendorShareAmount > 0) {
-    vendor.wallet.credits = parseFloat(((vendor.wallet.credits || 0) + (vendorShareAmount / 10)).toFixed(4));
-    vendor.wallet.earnings = parseFloat(((vendor.wallet.earnings || 0) + vendorShareAmount).toFixed(2));
+    inc['wallet.credits'] = vendorShareAmount / 10;
+    inc['wallet.earnings'] = vendorShareAmount;
   }
 
-  return vendor;
+  if (Object.keys(inc).length === 0) {
+    return Vendor.findById(vendorId);
+  }
+
+  return Vendor.findByIdAndUpdate(vendorId, { $inc: inc }, { new: true });
 };
 
 /**
  * Blocks a vendor whose cash-collected debt has outrun what their earnings can cover, and
  * notifies admins. Split out of processBookingCompletion so per-visit settlements enforce the
  * exact same limit instead of only ever checking it at final booking completion.
+ *
+ * Takes (and returns) a plain `{ _id, wallet }`-shaped vendor rather than requiring a live
+ * Mongoose document — every caller already has the fresh post-increment wallet numbers from
+ * applyVendorWalletSettlement's atomic update, and this writes its own block fields atomically
+ * too rather than mutating the passed-in object for the caller to save later (that save-later
+ * step is exactly the race applyVendorWalletSettlement was just fixed to avoid).
  */
 const enforceVendorCashLimit = async (vendor) => {
+  if (!vendor) return vendor;
   const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
   const cashLimit = vendor.wallet.cashLimit || 10000;
-  if (netOwed <= cashLimit) return;
+  if (netOwed <= cashLimit) return vendor;
 
-  vendor.wallet.isBlocked = true;
-  vendor.wallet.blockedAt = new Date();
-  vendor.wallet.blockReason = `Cash limit exceeded. Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`;
+  const blockReason = `Cash limit exceeded. Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`;
+  const updated = await Vendor.findByIdAndUpdate(
+    vendor._id,
+    { $set: { 'wallet.isBlocked': true, 'wallet.blockedAt': new Date(), 'wallet.blockReason': blockReason } },
+    { new: true }
+  ) || vendor;
 
   try {
     const { createNotification } = require('../controllers/notificationControllers/notificationController');
     const Admin = require('../models/Admin');
+    // Callers may pass either a full vendor document or a minimal { _id, wallet } shape (when the
+    // wallet numbers were already known from elsewhere) — look the name up fresh here rather than
+    // assuming businessName/name are present on whatever was handed in.
+    const vendorName = vendor.businessName || vendor.name
+      || (await Vendor.findById(vendor._id).select('businessName name').lean())?.businessName
+      || 'Vendor';
     const admins = await Admin.find({ isActive: true }).select('_id');
     for (const admin of admins) {
       await createNotification({
         adminId: admin._id,
         type: 'vendor_cash_limit_exceeded',
         title: '⚠️ Cash Limit Exceeded',
-        message: `${vendor.businessName || vendor.name} exceeded cash limit! Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`,
+        message: `${vendorName} exceeded cash limit! Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`,
         relatedId: vendor._id,
         relatedType: 'vendor',
         data: {
           vendorId: vendor._id,
-          vendorName: vendor.businessName || vendor.name,
+          vendorName,
           netOwed,
           cashLimit
         },
@@ -262,6 +287,8 @@ const enforceVendorCashLimit = async (vendor) => {
   } catch (notifyErr) {
     console.error('[CommissionService] Failed to notify admins about cash limit block:', notifyErr);
   }
+
+  return updated;
 };
 
 /**
@@ -796,28 +823,25 @@ async function processBookingCompletion(bookingId) {
     // 6. Update Vendor's wallet balance (Sole source of wallet updates now!)
     let walletVendorShare = vendorShare;
     if (vendorId) {
-      const vendor = await Vendor.findById(vendorId);
-      if (vendor) {
-        // Multi-visit: intermediate visits already settled their own share of BOTH the vendor
-        // credit and the gross dues (see settleIntermediateVisitPayment in visitLifecycleService.js)
-        // — only the remainder is left for this final-visit close, on both counts. Without also
-        // subtracting multiVisitCollectedAmount here, a cash intermediate visit's gross would be
-        // dued twice: once when that visit settled, again here against the whole-booking amount.
-        const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
-        const alreadyCollectedGross = Number(booking.multiVisitCollectedAmount) || 0;
-        const isMultiVisit = Number(booking.totalVisits) > 1;
-        walletVendorShare = isMultiVisit
-          ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
-          : vendorShare;
-        const walletGrossAmount = isMultiVisit
-          ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
-          : amount;
+      // Multi-visit: intermediate visits already settled their own share of BOTH the vendor
+      // credit and the gross dues (see settleIntermediateVisitPayment in visitLifecycleService.js)
+      // — only the remainder is left for this final-visit close, on both counts. Without also
+      // subtracting multiVisitCollectedAmount here, a cash intermediate visit's gross would be
+      // dued twice: once when that visit settled, again here against the whole-booking amount.
+      const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
+      const alreadyCollectedGross = Number(booking.multiVisitCollectedAmount) || 0;
+      const isMultiVisit = Number(booking.totalVisits) > 1;
+      walletVendorShare = isMultiVisit
+        ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
+        : vendorShare;
+      const walletGrossAmount = isMultiVisit
+        ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
+        : amount;
 
-        applyVendorWalletSettlement(vendor, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare, skipVendorCredit: isWorkerCashJob });
-        await enforceVendorCashLimit(vendor);
-
-        await vendor.save();
-        console.log(`[CommissionService] Updated wallet for Vendor ${vendorId}. Dues: ${vendor.wallet.dues}, Credits: ${vendor.wallet.credits}`);
+      const updatedVendor = await applyVendorWalletSettlement(vendorId, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare, skipVendorCredit: isWorkerCashJob });
+      if (updatedVendor) {
+        await enforceVendorCashLimit(updatedVendor);
+        console.log(`[CommissionService] Updated wallet for Vendor ${vendorId}. Dues: ${updatedVendor.wallet.dues}, Credits: ${updatedVendor.wallet.credits}`);
       }
     }
 

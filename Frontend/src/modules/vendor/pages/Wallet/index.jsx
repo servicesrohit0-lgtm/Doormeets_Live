@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser, FiX, FiCheck } from 'react-icons/fi';
+import { FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiSend, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser, FiX, FiCheck, FiLock } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -21,6 +21,8 @@ const Wallet = () => {
     totalCashCollected: 0,
     totalSettled: 0,
     totalWithdrawn: 0,
+    isBlocked: false,
+    blockReason: '',
   });
   const [transactions, setTransactions] = useState([]);
   const [filter, setFilter] = useState('all');
@@ -163,7 +165,9 @@ const Wallet = () => {
           earnings: walletRes.data.earnings || 0,
           totalCashCollected: walletRes.data.totalCashCollected || 0,
           totalSettled: walletRes.data.totalSettled || 0,
-          totalWithdrawn: walletRes.data.totalWithdrawn || 0
+          totalWithdrawn: walletRes.data.totalWithdrawn || 0,
+          isBlocked: walletRes.data.vendor?.wallet?.isBlocked || false,
+          blockReason: walletRes.data.vendor?.wallet?.blockReason || ''
         });
       }
 
@@ -221,7 +225,9 @@ const Wallet = () => {
           earnings: walletRes.data.earnings || 0,
           totalCashCollected: walletRes.data.totalCashCollected || 0,
           totalSettled: walletRes.data.totalSettled || 0,
-          totalWithdrawn: walletRes.data.totalWithdrawn || 0
+          totalWithdrawn: walletRes.data.totalWithdrawn || 0,
+          isBlocked: walletRes.data.vendor?.wallet?.isBlocked || false,
+          blockReason: walletRes.data.vendor?.wallet?.blockReason || ''
         },
         barChartData: finalChartData
       }));
@@ -411,6 +417,22 @@ const Wallet = () => {
           </div>
         </div>
 
+        {/* Frozen banner — only ever shown while an admin has actually frozen the wallet
+            (wallet.isBlocked), so it disappears the moment they unfreeze it. */}
+        {wallet.isBlocked && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3.5 flex items-start gap-3">
+            <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+              <FiLock className="text-red-600 w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-red-700 font-bold text-xs">Wallet Frozen</p>
+              <p className="text-red-600 text-[11px] mt-0.5 leading-snug">
+                {wallet.blockReason || 'An admin has frozen your wallet.'} Withdrawals are disabled until it's unfrozen.
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Available Balance Card — real ₹ earnings from jobs (wallet.earnings) */}
         <div className="bg-[#01245d] rounded-lg p-5 shadow-sm text-white relative overflow-hidden">
           {/* Faint Background Wave Decoration */}
@@ -421,9 +443,23 @@ const Wallet = () => {
             </svg>
           </div>
 
+          {/* Frozen lock overlay — a solid visual "this wallet is locked" cue right on the balance
+              itself, not just a banner elsewhere on the page. */}
+          {wallet.isBlocked && (
+            <div className="absolute inset-0 z-20 bg-[#01245d]/80 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5">
+              <div className="w-11 h-11 rounded-full bg-white/10 flex items-center justify-center">
+                <FiLock className="text-white w-5 h-5" />
+              </div>
+              <p className="text-white font-bold text-xs">Wallet Locked</p>
+            </div>
+          )}
+
           <div className="flex justify-between items-center relative z-10 gap-3">
             <div>
-              <p className="text-gray-300 font-medium text-xs">Available Balance</p>
+              <p className="text-gray-300 font-medium text-xs flex items-center gap-1.5">
+                Available Balance
+                {wallet.isBlocked && <FiLock className="w-3 h-3 text-red-300" />}
+              </p>
               <div className="flex items-baseline gap-1.5 mt-1.5">
                 <span className="text-gray-300 font-medium text-lg">₹</span>
                 <h2 className="text-3xl font-black">{displayEarnings}</h2>
@@ -444,10 +480,20 @@ const Wallet = () => {
               History
             </button>
             <button
-              onClick={() => navigate('/vendor/wallet/withdraw')}
-              className="flex-1 text-white py-2.5 rounded-lg font-bold text-xs transition-transform active:scale-95 shadow-sm"
-              style={{ backgroundColor: '#B33A35' }}
+              onClick={() => {
+                if (wallet.isBlocked) {
+                  toast.error('Your wallet is frozen — withdrawals are disabled until an admin unfreezes it.');
+                  return;
+                }
+                navigate('/vendor/wallet/withdraw');
+              }}
+              disabled={wallet.isBlocked}
+              className={`flex-1 text-white py-2.5 rounded-lg font-bold text-xs transition-transform shadow-sm flex items-center justify-center gap-1.5 ${
+                wallet.isBlocked ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'
+              }`}
+              style={{ backgroundColor: wallet.isBlocked ? '#8a8a8a' : '#B33A35' }}
             >
+              {wallet.isBlocked && <FiLock className="w-3 h-3" />}
               Withdrawal
             </button>
           </div>

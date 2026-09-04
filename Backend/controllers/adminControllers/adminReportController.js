@@ -3,7 +3,8 @@ const Vendor = require('../../models/Vendor');
 const Worker = require('../../models/Worker');
 const User = require('../../models/User');
 const Service = require('../../models/UserService');
-const { BOOKING_STATUS, PAYMENT_STATUS, VENDOR_STATUS } = require('../../utils/constants');
+const Zone = require('../../models/Zone');
+const { BOOKING_STATUS, PAYMENT_STATUS, VENDOR_STATUS, PAID_PAYMENT_STATUSES } = require('../../utils/constants');
 const { getBookingQueryFilter, getWorkerQueryFilter, getZoneMatchFilter } = require('../../utils/adminFilterHelper');
 
 /**
@@ -392,7 +393,12 @@ exports.getCustomerReport = async (req, res) => {
       }
     ]);
 
-    // Top users by bookings
+    // Top users by bookings — zone/city scoping already happens via getBookingQueryFilter above
+    // (Booking's own zoneId/address fields). A second match here used to re-filter on
+    // 'user.address.city' — a field that doesn't exist on User (the real field is the plural
+    // `addresses` array, each entry carrying its own city) — so with no city filter active
+    // (e.g. Super Admin) it demanded a field that's never present on any user and silently
+    // emptied this chart for everyone, city-scoped admin or not.
     const topUsers = await Booking.aggregate([
       { $match: await getBookingQueryFilter(req.user) },
       { $group: { _id: '$userId', bookingCount: { $sum: 1 }, totalSpent: { $sum: '$finalAmount' } } },
@@ -407,7 +413,6 @@ exports.getCustomerReport = async (req, res) => {
         }
       },
       { $unwind: { path: '$user', preserveNullAndEmptyArrays: false } },
-      { $match: { 'user.address.city': cityFilter['address.city'] || { $exists: true } } },
       {
         $project: {
           name: { $ifNull: ['$user.name', 'Deleted User'] },
@@ -417,18 +422,66 @@ exports.getCustomerReport = async (req, res) => {
       }
     ]);
 
-    // Monthly registration trend
-    const monthlyTrend = await User.aggregate([
-      { $match: cityFilter },
+    // Monthly registration trend — zone-wise + overall. A user has no static zoneId (they aren't
+    // tied to one place — see the comment above on bookingZoneFilter), so "zone" here is derived
+    // the same way the rest of this codebase already treats it: matching a user's registered
+    // address city against a Zone's name (identical to the address.city-vs-zone-name matching
+    // getBookingQueryFilter does for scoping, above).
+    // Registration Trend: Weekly, Monthly, Yearly new sign-ups over time (without zone breakdown)
+    const trendPeriod = ['week', 'month', 'year'].includes(req.query.period) ? req.query.period : 'month';
+    
+    let dateFormat = '%Y-%m'; // default month
+    let limitCount = 6;
+    if (trendPeriod === 'week') {
+      dateFormat = '%G-W%V';
+      limitCount = 8;
+    } else if (trendPeriod === 'year') {
+      dateFormat = '%Y';
+      limitCount = 5;
+    }
+
+    const trendDataDesc = await User.aggregate([
+      { $match: userFilter },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
-          count: { $sum: 1 }
+          _id: { $dateToString: { format: dateFormat, date: '$createdAt' } },
+          total: { $sum: 1 }
         }
       },
-      { $sort: { _id: 1 } },
-      { $limit: 6 }
+      { $sort: { _id: -1 } },
+      { $limit: limitCount }
     ]);
+
+    const registrationTrend = trendDataDesc.reverse();
+
+    // Growth — month-over-month new-user registration growth. The frontend previously showed a
+    // hardcoded "8.2%" whenever this field was missing (it always was — this endpoint never sent
+    // one), so the KPI card never actually reflected real signups. (`now` reused from the trend
+    // calculation above.)
+    const now = new Date();
+    const startOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const [newUsersThisMonth, newUsersLastMonth] = await Promise.all([
+      User.countDocuments({ ...userFilter, createdAt: { $gte: startOfThisMonth } }),
+      User.countDocuments({ ...userFilter, createdAt: { $gte: startOfLastMonth, $lt: startOfThisMonth } })
+    ]);
+    const growth = newUsersLastMonth > 0
+      ? parseFloat((((newUsersThisMonth - newUsersLastMonth) / newUsersLastMonth) * 100).toFixed(1))
+      : (newUsersThisMonth > 0 ? 100 : 0);
+
+    // Retention — same story as growth: the frontend's hardcoded "65%" fallback was the only
+    // number anyone ever saw. Defined here as the repeat-customer rate: of everyone who has ever
+    // booked, what share booked more than once — a plain, explainable metric an admin report can
+    // compute directly from bookings without needing a cohort-tracking system.
+    const bookingCountsPerUser = await Booking.aggregate([
+      { $match: await getBookingQueryFilter(req.user) },
+      { $group: { _id: '$userId', count: { $sum: 1 } } }
+    ]);
+    const usersWithBookings = bookingCountsPerUser.length;
+    const repeatUsers = bookingCountsPerUser.filter((u) => u.count >= 2).length;
+    const retentionRate = usersWithBookings > 0
+      ? parseFloat(((repeatUsers / usersWithBookings) * 100).toFixed(1))
+      : 0;
 
     res.status(200).json({
       success: true,
@@ -437,7 +490,10 @@ exports.getCustomerReport = async (req, res) => {
         totalBookings,
         verificationStatus,
         topUsers,
-        monthlyTrend
+        registrationTrend,
+        trendPeriod,
+        growth,
+        retentionRate
       }
     });
   } catch (error) {
@@ -458,21 +514,31 @@ exports.getRevenueReport = async (req, res) => {
     // Zone scoping — this report had none at all before.
     const zoneFilter = await getBookingQueryFilter(req.user);
 
+    // paymentStatus: PAYMENT_STATUS.SUCCESS ('success') alone matched none of these — every
+    // booking's completion path (processBookingCompletion, services/commissionService.js) sets
+    // 'completed', not 'success'; see PAID_PAYMENT_STATUSES' own comment in utils/constants.js
+    // for the full list of paymentStatus values a real completed+paid booking can carry. This
+    // trends chart was empty for exactly the same reason the admin dashboard's revenue card was.
     const revenueTrends = await Booking.aggregate([
-      { $match: { status: BOOKING_STATUS.COMPLETED, paymentStatus: PAYMENT_STATUS.SUCCESS, ...zoneFilter } },
+      { $match: { status: BOOKING_STATUS.COMPLETED, paymentStatus: { $in: PAID_PAYMENT_STATUSES }, ...zoneFilter } },
       {
         $group: {
           _id: { $dateToString: { format: groupFormat, date: '$completedAt' } },
           revenue: { $sum: '$finalAmount' },
-          commission: { $sum: { $multiply: ['$finalAmount', 0.2] } } // 20% commission
+          // Real commission actually settled on the booking, not a flat 20% guess — adminCommission
+          // is populated by processBookingCompletion for every completed booking (falls back to 0
+          // only for the rare pre-migration booking that predates that field).
+          commission: { $sum: { $ifNull: ['$adminCommission', 0] } }
         }
       },
       { $sort: { _id: 1 } }
     ]);
 
-    // Revenue by service
+    // Revenue by service — same paid-status filter as the trends chart above, so the two totals
+    // on this page can't disagree (a booking that's "completed" but never actually paid was
+    // previously counted here and not in Revenue Trends).
     const revenueByService = await Booking.aggregate([
-      { $match: { status: BOOKING_STATUS.COMPLETED, ...zoneFilter } },
+      { $match: { status: BOOKING_STATUS.COMPLETED, paymentStatus: { $in: PAID_PAYMENT_STATUSES }, ...zoneFilter } },
       {
         $lookup: {
           from: 'userservices',

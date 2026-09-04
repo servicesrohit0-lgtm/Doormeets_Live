@@ -539,16 +539,46 @@ const getAllWorkerJobs = async (req, res) => {
  */
 const getWorkerPaymentsSummary = async (req, res) => {
   try {
-    // For now, return workers with non-zero balances or recent job activity
     const workers = await Worker.find({
-      'wallet.balance': { $exists: true }
+      isDeleted: { $ne: true }
     })
-      .select('name phone wallet email serviceCategory approvalStatus')
-      .sort({ 'wallet.balance': -1 });
+      .select('name phone wallet email serviceCategory approvalStatus status')
+      .lean();
+
+    const workerIds = workers.map(w => w._id);
+
+    // Aggregate completed booking earnings per worker
+    const bookingStats = await Booking.aggregate([
+      {
+        $match: {
+          workerId: { $in: workerIds },
+          status: BOOKING_STATUS.COMPLETED
+        }
+      },
+      {
+        $group: {
+          _id: '$workerId',
+          totalEarnings: { $sum: '$finalAmount' }
+        }
+      }
+    ]);
+
+    const statsMap = new Map(bookingStats.map(s => [s._id.toString(), s.totalEarnings]));
+
+    const resultData = workers.map(w => {
+      const totalEarnings = statsMap.get(w._id.toString()) || 0;
+      return {
+        ...w,
+        wallet: {
+          balance: w.wallet?.balance || 0,
+          totalEarnings: totalEarnings
+        }
+      };
+    });
 
     res.status(200).json({
       success: true,
-      data: workers
+      data: resultData
     });
   } catch (error) {
     console.error('Get worker payments summary error:', error);

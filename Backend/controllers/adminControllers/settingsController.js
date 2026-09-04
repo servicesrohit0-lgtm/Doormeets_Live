@@ -48,7 +48,7 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryApiSecret,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
-      platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo,
+      platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo, companySignature,
       // Support Settings
       supportEmail, supportPhone, supportWhatsapp, privacyPolicy, termsAndConditions,
       twitterUrl, instagramUrl, youtubeUrl, linkedinUrl,
@@ -224,6 +224,7 @@ exports.updateSettings = async (req, res, next) => {
       if (invoiceTitle !== undefined) settings.invoiceTitle = invoiceTitle;
       if (partnerInvoiceTitle !== undefined) settings.partnerInvoiceTitle = partnerInvoiceTitle;
       if (companyLogo !== undefined) settings.companyLogo = companyLogo;
+      if (companySignature !== undefined) settings.companySignature = companySignature;
 
       // Support update
       if (supportEmail !== undefined) settings.supportEmail = supportEmail;

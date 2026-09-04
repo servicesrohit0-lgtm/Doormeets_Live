@@ -339,11 +339,9 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
 
   if (booking.vendorId) {
     const { applyVendorWalletSettlement, enforceVendorCashLimit } = require('./commissionService');
-    const vendor = await Vendor.findById(booking.vendorId);
-    if (vendor) {
-      applyVendorWalletSettlement(vendor, { isCash, grossAmount, vendorShareAmount, skipVendorCredit: isWorkerCashJob });
-      await enforceVendorCashLimit(vendor);
-      await vendor.save();
+    const updatedVendor = await applyVendorWalletSettlement(booking.vendorId, { isCash, grossAmount, vendorShareAmount, skipVendorCredit: isWorkerCashJob });
+    if (updatedVendor) {
+      await enforceVendorCashLimit(updatedVendor);
 
       const visitLabel = `Visit ${visit.visitNumber}/${totalVisits} — booking #${booking.bookingNumber}`;
       await Transaction.create({

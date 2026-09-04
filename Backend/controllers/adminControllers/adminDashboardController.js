@@ -5,7 +5,7 @@ const Booking = require('../../models/Booking');
 const Withdrawal = require('../../models/Withdrawal');
 const Settlement = require('../../models/Settlement');
 const Scrap = require('../../models/Scrap');
-const { BOOKING_STATUS, PAYMENT_STATUS, VENDOR_STATUS } = require('../../utils/constants');
+const { BOOKING_STATUS, PAYMENT_STATUS, VENDOR_STATUS, PAID_PAYMENT_STATUSES } = require('../../utils/constants');
 const {
   getVendorQueryFilter,
   getWorkerQueryFilter,
@@ -13,21 +13,6 @@ const {
   getCityOnlyFilter,
   getAggregateMatchFilter
 } = require('../../utils/adminFilterHelper');
-
-// A completed booking is "paid" (counts toward revenue/finance figures) if its paymentStatus is
-// any of these — kept as one list so every place here that filters on it stays in sync, instead
-// of three separate copies quietly drifting apart. PAYMENT_STATUS.COMPLETED ('completed') was
-// missing here even though it's the value processBookingCompletion (services/commissionService.js
-// — the actual, current completion path for every cash AND online booking) sets on every single
-// booking it finishes; every completed booking's revenue/finance figures were invisible on this
-// dashboard as a result, even though the plain status-based counts (which don't filter on
-// paymentStatus at all) showed the right booking counts. 'collected by vendor' (with spaces) is
-// the legacy string an older cash-collection path (vendorWalletController.js#recordCashCollection)
-// used before COLLECTED_BY_VENDOR's underscore form existed.
-const PAID_PAYMENT_STATUSES = [
-  PAYMENT_STATUS.SUCCESS, PAYMENT_STATUS.COLLECTED_BY_VENDOR, PAYMENT_STATUS.COMPLETED,
-  'success', 'collected_by_vendor', 'collected_by_worker', 'collected by vendor', 'paid', 'completed'
-];
 
 /**
  * Get overall dashboard stats

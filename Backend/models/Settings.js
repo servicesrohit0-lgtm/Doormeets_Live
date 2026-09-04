@@ -211,7 +211,7 @@ const settingsSchema = new mongoose.Schema({
   },
   partnerInvoicePrefix: {
     type: String,
-    default: 'PIM'
+    default: 'PART'
   },
   // SAC for the service the partner supplies (e.g. 998539).
   sacCode: {
@@ -233,6 +233,11 @@ const settingsSchema = new mongoose.Schema({
   },
   // Printed at the top of both invoice pages. Falls back to the bundled app logo when unset.
   companyLogo: {
+    type: String,
+    default: ''
+  },
+  // Authorized signature printed on company invoices
+  companySignature: {
     type: String,
     default: ''
   },

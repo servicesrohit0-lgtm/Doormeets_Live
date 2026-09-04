@@ -165,6 +165,21 @@ const PAYMENT_STATUS = {
   PARTIALLY_PAID: 'partially_paid'
 };
 
+// A completed booking is "paid" (counts toward any revenue/finance figure) if its paymentStatus
+// is any of these — one shared list so every admin report/dashboard query filtering on it stays
+// in sync, instead of separate copies quietly drifting apart. PAYMENT_STATUS.COMPLETED
+// ('completed') is the value processBookingCompletion (services/commissionService.js — the
+// actual, current completion path for every cash AND online booking) sets on every single
+// booking it finishes; a filter missing it makes every completed booking's revenue invisible,
+// even though plain status-based counts (which don't filter on paymentStatus at all) look right.
+// 'collected by vendor' (with spaces) is the legacy string an older cash-collection path
+// (vendorWalletController.js#recordCashCollection) used before COLLECTED_BY_VENDOR's underscore
+// form existed.
+const PAID_PAYMENT_STATUSES = [
+  PAYMENT_STATUS.SUCCESS, PAYMENT_STATUS.COLLECTED_BY_VENDOR, PAYMENT_STATUS.COMPLETED,
+  'success', 'collected_by_vendor', 'collected_by_worker', 'collected by vendor', 'paid', 'completed'
+];
+
 // Service Status
 const SERVICE_STATUS = {
   ACTIVE: 'active',
@@ -195,6 +210,7 @@ module.exports = {
   WORKER_STATUS,
   BOOKING_STATUS,
   PAYMENT_STATUS,
+  PAID_PAYMENT_STATUSES,
   SERVICE_STATUS,
   BILL_STATUS,
   TRAINING_LEVELS,

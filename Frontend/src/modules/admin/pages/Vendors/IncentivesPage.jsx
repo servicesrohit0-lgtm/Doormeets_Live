@@ -255,9 +255,17 @@ const IncentivesPage = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
+                          {/* Same figure the vendor's own Wallet page shows as "COD Dues" — vendor.dues
+                              alone is the GROSS cash a vendor is physically holding, not what they
+                              still owe once their own earned share (earnings) is netted out. */}
                           <div className="text-sm font-medium text-red-600 dark:text-red-400">
-                            ₹{vendor.dues.toFixed(2)}
+                            ₹{Math.max(0, vendor.dues - vendor.earnings).toFixed(2)}
                           </div>
+                          {vendor.dues > vendor.earnings && vendor.dues > 0 && (
+                            <div className="text-xs text-gray-400 dark:text-gray-500 leading-snug">
+                              of ₹{vendor.dues.toFixed(2)} collected — ₹{vendor.earnings.toFixed(2)} is their own earned share
+                            </div>
+                          )}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
@@ -285,6 +293,46 @@ const IncentivesPage = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </CardShell>
+
+          {/* Recent Incentives Given — surfaced right here (not only under the separate History
+              tab) so an admin can see what they just awarded without switching views. */}
+          <CardShell icon={FiAward} title="Recent Incentives Given">
+            {historyLoading ? (
+              <div className="flex justify-center py-6">
+                <FiLoader className="w-5 h-5 animate-spin text-blue-600" />
+              </div>
+            ) : history.length === 0 ? (
+              <div className="text-center py-6 text-sm text-gray-500 dark:text-gray-400">
+                No incentives have been awarded yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {history.slice(0, 5).map((tx) => (
+                  <div key={tx.id} className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-gray-50 dark:bg-gray-800/50">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                        {tx.vendor?.businessName || tx.vendor?.name || 'Deleted Vendor'}
+                      </p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate" title={tx.description}>
+                        {tx.description} • {new Date(tx.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </p>
+                    </div>
+                    <span className="text-sm font-bold text-green-600 dark:text-green-400 shrink-0 ml-3">
+                      +₹{tx.amount.toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+                {history.length > 5 && (
+                  <button
+                    onClick={() => setActiveTab('history')}
+                    className="w-full text-center text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline pt-1"
+                  >
+                    View all {history.length} incentives →
+                  </button>
+                )}
               </div>
             )}
           </CardShell>

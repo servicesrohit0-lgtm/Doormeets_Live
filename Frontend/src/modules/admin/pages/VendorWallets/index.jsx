@@ -105,7 +105,7 @@ const VendorWallets = () => {
         <div className="bg-white dark:bg-gray-800 rounded-xl p-4 shadow-sm border border-gray-200 dark:border-gray-700">
           <p className="text-xs text-gray-500 dark:text-gray-400 font-medium uppercase tracking-wide">Total Dues</p>
           <p className="text-2xl font-bold text-orange-500 mt-1">
-            ₹{vendors.reduce((s, v) => s + (v.wallet?.dues || 0), 0).toLocaleString('en-IN')}
+            ₹{vendors.reduce((s, v) => s + Math.max(0, (v.wallet?.dues || 0) - (v.wallet?.earnings || 0)), 0).toLocaleString('en-IN')}
           </p>
         </div>
       </div>
@@ -186,7 +186,13 @@ const VendorWallets = () => {
               ) : vendors.map(vendor => {
                 const isFrozen = vendor.wallet?.isBlocked || false;
                 const earnings = vendor.wallet?.earnings || 0;
-                const dues = vendor.wallet?.dues || 0;
+                const grossDues = vendor.wallet?.dues || 0;
+                // Same figure the vendor's own Wallet page shows as "COD Dues" (see
+                // Wallet/index.jsx's netDue) — wallet.dues alone is the GROSS cash a vendor is
+                // physically holding, not what they still owe once their own earned share
+                // (wallet.earnings) is netted out. Showing the raw gross number here read as a
+                // mismatch against what the vendor sees on their own screen for the same booking.
+                const dues = Math.max(0, grossDues - earnings);
                 const withdrawn = vendor.wallet?.totalWithdrawn || 0;
 
                 return (
@@ -222,6 +228,11 @@ const VendorWallets = () => {
                       <span className={`font-semibold ${dues > 0 ? 'text-orange-500' : 'text-gray-400'}`}>
                         ₹{dues.toLocaleString('en-IN')}
                       </span>
+                      {grossDues > dues && (
+                        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 leading-snug">
+                          of ₹{grossDues.toLocaleString('en-IN')} collected — ₹{earnings.toLocaleString('en-IN')} is their own earned share
+                        </p>
+                      )}
                     </td>
 
                     {/* Withdrawn */}

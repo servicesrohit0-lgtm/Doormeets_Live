@@ -135,19 +135,21 @@ const verifyOTP = async (phone, plainOtp) => {
         if (otpData.attempts >= MAX_ATTEMPTS) {
           await redis.del(key);
           console.log(`[OTP] Max attempts exceeded for ${cleanPhone}`);
-          return { success: false, message: 'Too many attempts. Please request new OTP.' };
+          return { success: false, message: 'Too many failed attempts. Please request a new OTP.' };
         }
 
         // Verify Hash
         if (otpData.hash !== inputHash) {
           otpData.attempts += 1;
-          // Update attempts, keep remaining TTL
           const ttl = await redis.ttl(key);
           if (ttl > 0) {
             await redis.set(key, JSON.stringify(otpData), 'EX', ttl);
           }
-          console.log(`[OTP] Invalid OTP for ${cleanPhone}, attempts: ${otpData.attempts}`);
-          return { success: false, message: 'Invalid OTP' };
+          console.log(`[OTP] Invalid OTP for ${cleanPhone}, attempt ${otpData.attempts}/${MAX_ATTEMPTS}`);
+          const message = otpData.attempts >= MAX_ATTEMPTS 
+            ? 'Too many failed attempts. Please request a new OTP.' 
+            : 'Invalid OTP';
+          return { success: false, message };
         }
 
         // Success
@@ -187,27 +189,26 @@ const verifyOTP = async (phone, plainOtp) => {
     // Check attempts
     if (tokenDoc.attempts >= MAX_ATTEMPTS) {
       await Token.deleteOne({ _id: tokenDoc._id });
-      console.log(`[OTP] Max attempts exceeded in MongoDB for ${phone}`);
-      return { success: false, message: 'Too many attempts. Please request a new one.' };
+      console.log(`[OTP] Max attempts exceeded in MongoDB for ${cleanPhone}`);
+      return { success: false, message: 'Too many failed attempts. Please request a new OTP.' };
     }
 
-    // Verify Hash (Token stores hash in this new design)
-    // Note: Old implementation stored plain OTP. 
-    // This check supports both logic if needed, but we assume new OTPs are hashed.
-    // If migration needed: check length of stored OTP. SHA256 hex is 64 chars.
+    // Verify Hash
     let isMatch = false;
     if (tokenDoc.otp.length === 64) {
       isMatch = tokenDoc.otp === inputHash;
     } else {
-      // Old plain text fallback (for dev/legacy)
       isMatch = tokenDoc.otp === plainOtp;
     }
 
     if (!isMatch) {
       tokenDoc.attempts += 1;
       await tokenDoc.save();
-      console.log(`[OTP] Invalid OTP in MongoDB for ${phone}, attempts: ${tokenDoc.attempts}`);
-      return { success: false, message: 'Invalid OTP' };
+      console.log(`[OTP] Invalid OTP in MongoDB for ${cleanPhone}, attempt ${tokenDoc.attempts}/${MAX_ATTEMPTS}`);
+      const message = tokenDoc.attempts >= MAX_ATTEMPTS 
+        ? 'Too many failed attempts. Please request a new OTP.' 
+        : 'Invalid OTP';
+      return { success: false, message };
     }
 
     // Success

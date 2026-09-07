@@ -38,6 +38,7 @@ const Signup = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [referralCode, setReferralCode] = useState('');
+  const [otpError, setOtpError] = useState('');
 
   // Preload signup illustrations immediately
   useEffect(() => {
@@ -263,6 +264,7 @@ const Signup = () => {
   };
 
   const handleOtpChange = (index, value) => {
+    if (otpError) setOtpError('');
     const cleanValue = value.replace(/\D/g, '').slice(0, 1);
     const newOtp = [...otp];
     newOtp[index] = cleanValue;
@@ -274,6 +276,7 @@ const Signup = () => {
   };
 
   const handleOtpKeyDown = (index, e) => {
+    if (otpError) setOtpError('');
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
       otpInputRefs.current[index - 1]?.focus();
     }
@@ -330,12 +333,20 @@ const Signup = () => {
         fetchCart();
         navigate('/user/home');
       } else {
+        const errMsg = response.message || 'Registration failed';
         setIsLoading(false);
-        toast.error(response.message || 'Registration failed');
+        setOtpError(errMsg);
+        setOtp(['', '', '', '', '', '']);
+        setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+        toast.error(errMsg);
       }
     } catch (error) {
+      const errMsg = error.response?.data?.message || 'Registration failed. Please try again.';
       setIsLoading(false);
-      toast.error(error.response?.data?.message || 'Registration failed. Please try again.');
+      setOtpError(errMsg);
+      setOtp(['', '', '', '', '', '']);
+      setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+      toast.error(errMsg);
     }
   };
 
@@ -623,9 +634,14 @@ const Signup = () => {
                             WebkitTextFillColor: isDark ? '#f87171' : '#B33A35',
                             caretColor: isDark ? '#f87171' : '#B33A35'
                           }}
-                          />
+                        />
                         ))}
                       </div>
+                      {otpError && (
+                        <p className="text-center text-xs font-semibold text-red-500 dark:text-red-400 mt-2">
+                          {otpError}
+                        </p>
+                      )}
                     </div>
 
                     <div className="text-center">

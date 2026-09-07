@@ -29,6 +29,7 @@ const Login = () => {
   const [otpToken, setOtpToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  const [otpError, setOtpError] = useState('');
 
   // Timer countdown effect
   useEffect(() => {
@@ -106,6 +107,7 @@ const Login = () => {
   };
 
   const handleOtpChange = (index, value) => {
+    if (otpError) setOtpError('');
     // Allow only numbers
     if (value && !/^\d+$/.test(value)) return;
 
@@ -132,6 +134,7 @@ const Login = () => {
   };
 
   const handleOtpKeyDown = (index, e) => {
+    if (otpError) setOtpError('');
     if (e.key === 'Backspace' && !otp[index] && index > 0) {
       otpInputRefs.current[index - 1]?.focus();
     }
@@ -149,6 +152,7 @@ const Login = () => {
 
   const handleOtpSubmit = async (e) => {
     if (e) e.preventDefault();
+    setOtpError('');
     const otpValue = otp.join('');
     if (otpValue.length !== 6) {
       toast.error('Please enter complete OTP');
@@ -176,24 +180,26 @@ const Login = () => {
           });
         } else {
           toast.success('Welcome back!');
-          // CartProvider only ever fetches the cart once, on the app's first mount — this is a
-          // client-side SPA navigation (no page reload), so without this the cart/cache shown
-          // right after login was whatever was already in memory: another account's cart/cached
-          // profile-wallet-bookings data if one had been browsing on this same device/tab
-          // before (e.g. logged out and a different person logged in, or the token just expired
-          // and they re-logged in as someone else), not this account's own.
           apiCache.clear();
           fetchCart();
           navigate('/user/home', { replace: true });
         }
       } else {
+        const errMsg = response.message || 'Invalid OTP';
         setIsLoading(false);
-        toast.error(response.message || 'Verification failed');
+        setOtpError(errMsg);
+        setOtp(['', '', '', '', '', '']);
+        setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+        toast.error(errMsg);
       }
 
     } catch (error) {
+      const errMsg = error.response?.data?.message || 'Invalid OTP. Please try again.';
       setIsLoading(false);
-      toast.error(error.response?.data?.message || 'Verification failed. Please try again.');
+      setOtpError(errMsg);
+      setOtp(['', '', '', '', '', '']);
+      setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
+      toast.error(errMsg);
     }
   };
 
@@ -337,6 +343,11 @@ const Login = () => {
                         />
                       ))}
                     </div>
+                    {otpError && (
+                      <p className="text-center text-xs font-semibold text-red-500 dark:text-red-400 mt-2">
+                        {otpError}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between text-xs font-medium">

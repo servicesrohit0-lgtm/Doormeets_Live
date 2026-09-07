@@ -75,10 +75,20 @@ const sendOTP = async (req, res) => {
  */
 const verifyLogin = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg,
+        errors: errors.array()
+      });
+    }
+
     const { phone, otp } = req.body;
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
 
     // 1. Verify OTP
-    const verification = await verifyOTP(phone, otp);
+    const verification = await verifyOTP(cleanPhone, otp);
     if (!verification.success) {
       return res.status(400).json({
         success: false,
@@ -87,7 +97,10 @@ const verifyLogin = async (req, res) => {
     }
 
     // 2. Check if user exists
-    const user = await User.findOne({ phone, isDeleted: { $ne: true } });
+    const user = await User.findOne({ 
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true } 
+    });
 
     if (user) {
       // EXISTING USER -> LOGIN

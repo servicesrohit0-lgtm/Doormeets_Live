@@ -2,9 +2,7 @@ const crypto = require('crypto');
 const { getRedis, isRedisConnected } = require('../services/redisService');
 const Token = require('../models/Token'); // Fallback model
 const { TOKEN_TYPES } = require('./constants'); // Need to ensure constants file is reachable or define types here
-const { DEFAULT_OTP, isDefaultOtpEnabled, isOtpBypassPhone, isGlobalOtpBypass } = require('./otpMode');
-// Note: imports might need adjustment based on directory structure. 
-// constants is in ../utils/constants.js usually, but this file is in utils/ so ./constants
+const { DEFAULT_OTP, isDefaultOtpEnabled, isOtpBypassPhone, isGlobalOtpBypass, normalisePhone } = require('./otpMode');
 
 // Constants if not imported
 const OTP_EXPIRY = parseInt(process.env.OTP_EXPIRY_SECONDS) || 300;
@@ -31,19 +29,16 @@ const hashOTP = (otp) => {
 
 /**
  * Check rate limit for phone number
- * Returns true if allowed, false if limit exceeded
- * NOTE: Rate limiting primarily uses Redis. If Redis is down, we ALLOW the request 
- * to prevent blocking users during outages (fail-open), or we could implement basic memory/mongo limit.
- * For now: Fail-open for simple rate limiting if Redis is down.
  */
 const checkRateLimit = async (phone) => {
+  const cleanPhone = normalisePhone(phone);
   const redis = getRedis();
   if (!isRedisConnected() || !redis) {
     console.warn('[OTP] Redis down, skipping rate limit check (fail-open)');
     return true;
   }
 
-  const key = `rate:otp:${phone}`;
+  const key = `rate:otp:${cleanPhone}`;
   try {
     const current = await redis.incr(key);
     if (current === 1) {
@@ -60,15 +55,16 @@ const checkRateLimit = async (phone) => {
  * Store OTP (Redis Primary -> MongoDB Fallback)
  */
 const storeOTP = async (phone, otpHash) => {
+  const cleanPhone = normalisePhone(phone);
   const redis = getRedis();
 
   // 1. Try Redis
   if (isRedisConnected() && redis) {
     try {
-      const key = `otp:${phone}`;
+      const key = `otp:${cleanPhone}`;
       const data = JSON.stringify({ hash: otpHash, attempts: 0 });
       await redis.set(key, data, 'EX', OTP_EXPIRY);
-      console.log(`[OTP] Stored in Redis for ${phone}`);
+      console.log(`[OTP] Stored in Redis for ${cleanPhone}`);
       return true;
     } catch (err) {
       console.error('[OTP] Redis store failed, falling back to MongoDB:', err);
@@ -78,18 +74,18 @@ const storeOTP = async (phone, otpHash) => {
   // 2. Fallback to MongoDB
   try {
     // Delete existing tokens for this phone & type
-    await Token.deleteMany({ phone, type: 'PHONE_VERIFICATION' });
+    await Token.deleteMany({ phone: cleanPhone, type: 'PHONE_VERIFICATION' });
 
     // Create new token
     await Token.create({
-      phone,
+      phone: cleanPhone,
       type: 'PHONE_VERIFICATION',
       token: otpHash, // Storing hash in token field for compatibility
       otp: otpHash,   // Also storing in otp field (hashed)
       expiresAt: new Date(Date.now() + OTP_EXPIRY * 1000),
       attempts: 0
     });
-    console.log(`[OTP] Stored in MongoDB (Fallback) for ${phone}`);
+    console.log(`[OTP] Stored in MongoDB (Fallback) for ${cleanPhone}`);
     return true;
   } catch (err) {
     console.error('[OTP] MongoDB fallback failed:', err);
@@ -102,23 +98,21 @@ const storeOTP = async (phone, otpHash) => {
  * Returns: { success: true/false, message: string }
  */
 const verifyOTP = async (phone, plainOtp) => {
-  console.log(`[OTP] Verifying OTP for phone: ${phone}`);
+  const cleanPhone = normalisePhone(phone);
+  console.log(`[OTP] Verifying OTP for phone: ${cleanPhone}`);
 
   // Fixed development OTP, everywhere, when explicitly enabled outside production.
   if (isDefaultOtpEnabled() && plainOtp === DEFAULT_OTP) {
-    console.log(`[OTP] Default OTP accepted (non-production) for ${phone}`);
+    console.log(`[OTP] Default OTP accepted (non-production) for ${cleanPhone}`);
     return { success: true };
   }
 
   // Explicitly allowlisted demo/QA numbers may use the fixed OTP even on production.
-  // Scoped to the numbers in OTP_TEST_PHONES only — never platform-wide, which is what the
-  // original hardcoded bypass amounted to. Logged at error level so it is impossible to leave
-  // enabled unnoticed in a live log.
-  if (isOtpBypassPhone(phone) && plainOtp === DEFAULT_OTP) {
+  if (isOtpBypassPhone(cleanPhone) && plainOtp === DEFAULT_OTP) {
     if (isGlobalOtpBypass()) {
-      console.error(`[OTP][SECURITY] Fixed OTP accepted for ${phone} — OTP_TEST_PHONES='*' accepts it for EVERY account. Remove '*' to disable.`);
+      console.error(`[OTP][SECURITY] Fixed OTP accepted for ${cleanPhone} — OTP_TEST_PHONES='*' accepts it for EVERY account. Remove '*' to disable.`);
     } else {
-      console.error(`[OTP][SECURITY] Fixed-OTP bypass used for allowlisted number ${phone}. Remove it from OTP_TEST_PHONES when no longer needed.`);
+      console.error(`[OTP][SECURITY] Fixed-OTP bypass used for allowlisted number ${cleanPhone}. Remove it from OTP_TEST_PHONES when no longer needed.`);
     }
     return { success: true };
   }
@@ -130,17 +124,17 @@ const verifyOTP = async (phone, plainOtp) => {
   // 1. Try Redis
   if (isRedisConnected() && redis) {
     try {
-      const key = `otp:${phone}`;
+      const key = `otp:${cleanPhone}`;
       const data = await redis.get(key);
 
       if (data) {
-        console.log(`[OTP] Found in Redis for ${phone}`);
+        console.log(`[OTP] Found in Redis for ${cleanPhone}`);
         const otpData = JSON.parse(data);
 
         // Check attempts
         if (otpData.attempts >= MAX_ATTEMPTS) {
           await redis.del(key);
-          console.log(`[OTP] Max attempts exceeded for ${phone}`);
+          console.log(`[OTP] Max attempts exceeded for ${cleanPhone}`);
           return { success: false, message: 'Too many attempts. Please request new OTP.' };
         }
 
@@ -152,16 +146,16 @@ const verifyOTP = async (phone, plainOtp) => {
           if (ttl > 0) {
             await redis.set(key, JSON.stringify(otpData), 'EX', ttl);
           }
-          console.log(`[OTP] Invalid OTP for ${phone}, attempts: ${otpData.attempts}`);
+          console.log(`[OTP] Invalid OTP for ${cleanPhone}, attempts: ${otpData.attempts}`);
           return { success: false, message: 'Invalid OTP' };
         }
 
         // Success
         await redis.del(key);
-        console.log(`[OTP] ✅ Verification successful for ${phone}`);
+        console.log(`[OTP] ✅ Verification successful for ${cleanPhone}`);
         return { success: true };
       } else {
-        console.log(`[OTP] Not found in Redis for ${phone}, checking MongoDB...`);
+        console.log(`[OTP] Not found in Redis for ${cleanPhone}, checking MongoDB...`);
       }
     } catch (err) {
       console.error('[OTP] Redis verify failed, trying MongoDB:', err);
@@ -171,22 +165,22 @@ const verifyOTP = async (phone, plainOtp) => {
   // 2. Check MongoDB (Fallback)
   try {
     const tokenDoc = await Token.findOne({
-      phone,
+      phone: cleanPhone,
       type: 'PHONE_VERIFICATION',
       isUsed: false
     });
 
     if (!tokenDoc) {
-      console.log(`[OTP] ❌ Not found in MongoDB for ${phone}`);
+      console.log(`[OTP] ❌ Not found in MongoDB for ${cleanPhone}`);
       return { success: false, message: 'Invalid or expired OTP. Please request a new one.' };
     }
 
-    console.log(`[OTP] Found in MongoDB for ${phone}`);
+    console.log(`[OTP] Found in MongoDB for ${cleanPhone}`);
 
     // Check expiry
     if (tokenDoc.expiresAt < new Date()) {
       await Token.deleteOne({ _id: tokenDoc._id });
-      console.log(`[OTP] Expired in MongoDB for ${phone}`);
+      console.log(`[OTP] Expired in MongoDB for ${cleanPhone}`);
       return { success: false, message: 'OTP expired. Please request a new one.' };
     }
 

@@ -22,29 +22,43 @@ const sendSMS = async (phone, message) => {
       return { success: false, message: 'SMS configuration missing' };
     }
 
-    // Build parameters with multiple possible auth field names
+    // Format phone number to 91XXXXXXXXXX for India SMS India Hub msisdn parameter
+    let formattedPhone = String(phone || '').replace(/\D/g, '');
+    if (formattedPhone.length === 10) {
+      formattedPhone = '91' + formattedPhone;
+    }
+
+    // Build parameters for SMS India Hub
     const params = {
-      // Primary fields (as per docs)
-      user: process.env.SMS_INDIA_HUB_USERNAME,
-      password: process.env.SMS_INDIA_HUB_API_KEY,
-      // Fallback fields for compatibility
-      username: process.env.SMS_INDIA_HUB_USERNAME,
-      apikey: process.env.SMS_INDIA_HUB_API_KEY,
-      msisdn: phone,
+      APIKey: process.env.SMS_INDIA_HUB_API_KEY,
+      msisdn: formattedPhone,
       sid: process.env.SMS_INDIA_HUB_SENDER_ID,
       msg: message,
       fl: 0,
       gwid: 2,
     };
+
     // Add DLT Template ID if available
     if (process.env.SMS_INDIA_HUB_DLT_TEMPLATE_ID) {
       params.TemplateId = process.env.SMS_INDIA_HUB_DLT_TEMPLATE_ID;
     }
 
+    // Add EntityId / PEID if available for DLT compliance
+    if (process.env.SMS_INDIA_HUB_PE_ID) {
+      params.EntityId = process.env.SMS_INDIA_HUB_PE_ID;
+      params.peid = process.env.SMS_INDIA_HUB_PE_ID;
+    }
+
+    // Include username/password only if username is explicitly specified
+    if (process.env.SMS_INDIA_HUB_USERNAME) {
+      params.user = process.env.SMS_INDIA_HUB_USERNAME;
+      params.password = process.env.SMS_INDIA_HUB_API_KEY;
+    }
+
     // Use HTTPS for secure transmission
     const baseUrl = process.env.SMS_BASE_URL || 'https://cloud.smsindiahub.in/vendorsms/pushsms.aspx';
     console.log('[SMS] Sending request to (HTTPS):', baseUrl);
-    console.log('[SMS] Params (masked):', { ...params, password: '***', apikey: '***' });
+    console.log('[SMS] Params (masked):', { ...params, password: '***', apikey: '***', APIKey: '***', ApiKey: '***' });
 
     const response = await axios.get(baseUrl, { params });
 
@@ -64,7 +78,7 @@ const sendSMS = async (phone, message) => {
     } else {
       // Handle String response
       const responseStr = String(data || '');
-      if (responseStr.startsWith('Success')) {
+      if (responseStr.startsWith('Success') || responseStr.includes('000') || responseStr.toLowerCase().includes('success')) {
         isSuccess = true;
       }
     }
@@ -76,7 +90,7 @@ const sendSMS = async (phone, message) => {
       console.error(`[SMS] ❌ SMS Provider Error:`, JSON.stringify(response.data));
       // Parse common string errors if it is a string
       if (typeof data === 'string' && data.includes('Invalid Login')) {
-        console.error('[SMS] ⚠️  Authentication failed - check SMS_INDIA_HUB_USERNAME and SMS_INDIA_HUB_API_KEY');
+        console.error('[SMS] ⚠️  Authentication failed - check SMS_INDIA_HUB_API_KEY');
       }
       return { success: false, error: response.data };
     }
@@ -94,12 +108,12 @@ const sendSMS = async (phone, message) => {
  * Send OTP specific SMS
  * @param {string} phone - Phone number
  * @param {string} otp - OTP code
+ * @param {string} appName - Application name for DLT template variable
  */
-const sendOTP = async (phone, otp) => {
-  // DLT-compliant message format (must match registered template)
-  // Template: "Welcome to the ##var## powered by SMSINDIAHUB. Your OTP for registration is ##var##"
-  const appName = 'HOMECARE';
-  const message = `Welcome to the ${appName} powered by SMSINDIAHUB. Your OTP for registration is ${otp}`;
+const sendOTP = async (phone, otp, appName = 'Doormeets') => {
+  // DLT-compliant message format (must match registered template exactly)
+  // Template: "Welcome to the ##var## powered by Appzeto.Your OTP for registration is ##var##.BGADEC"
+  const message = `Welcome to the ${appName} powered by Appzeto.Your OTP for registration is ${otp}.BGADEC`;
 
   console.log(`[SMS] Attempting to send OTP to ${phone}`);
   console.log(`[SMS] Message: ${message}`);

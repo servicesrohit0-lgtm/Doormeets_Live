@@ -15,12 +15,15 @@ const { isUser } = require('../../middleware/roleMiddleware');
 
 const sendOTPValidation = [
   body('phone').trim().notEmpty().withMessage('Phone number is required')
+    .customSanitizer(val => String(val || '').replace(/\D/g, '').slice(-10))
     .isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits')
 ];
 
 const verifyLoginValidation = [
-  body('phone').trim().notEmpty().withMessage('Phone number is required').isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits'),
-  body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits')
+  body('phone').trim().notEmpty().withMessage('Phone number is required')
+    .customSanitizer(val => String(val || '').replace(/\D/g, '').slice(-10))
+    .isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits'),
+  body('otp').trim().isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits')
 ];
 
 const loginValidation = [

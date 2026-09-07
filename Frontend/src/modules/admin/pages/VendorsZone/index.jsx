@@ -35,6 +35,7 @@ const VendorsZone = () => {
   const [isDrawing, setIsDrawing] = useState(false);
   const [drawnPoints, setDrawnPoints] = useState([]); // [{lat, lng}, {lat, lng}, ...]
   const [newZoneName, setNewZoneName] = useState('');
+  const [editZoneMode, setEditZoneMode] = useState('active'); // 'active' | 'deactive' | 'coming_soon'
   const [savingZone, setSavingZone] = useState(false);
   const [editingZone, setEditingZone] = useState(null); // Zone object being edited
 
@@ -116,6 +117,14 @@ const VendorsZone = () => {
     if (e) e.stopPropagation();
     setEditingZone(zone);
     setNewZoneName(zone.name);
+    // Determine mode status: coming_soon takes priority, otherwise active or deactive
+    if (zone.isComingSoon) {
+      setEditZoneMode('coming_soon');
+    } else if (zone.isActive === false) {
+      setEditZoneMode('deactive');
+    } else {
+      setEditZoneMode('active');
+    }
     setDrawnPoints(ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]));
     setIsDrawing(true);
     setSelectedZone(null);
@@ -129,6 +138,7 @@ const VendorsZone = () => {
   const handleStartNewZone = () => {
     setEditingZone(null);
     setNewZoneName('');
+    setEditZoneMode('active');
     setDrawnPoints([]);
     setSelectedZone(null);
     setIsDrawing(true);
@@ -200,18 +210,25 @@ const VendorsZone = () => {
         [drawnPoints[0].lng, drawnPoints[0].lat] // close polygon
       ];
 
+      const isActiveValue = editZoneMode === 'active';
+      const isComingSoonValue = editZoneMode === 'coming_soon';
+
       let response;
       if (editingZone) {
         // Update existing zone
         response = await api.put(`/admin/zones/${editingZone._id}`, {
           name: newZoneName,
-          coordinates: [geoJsonCoordinates]
+          coordinates: [geoJsonCoordinates],
+          isActive: isActiveValue,
+          isComingSoon: isComingSoonValue
         });
       } else {
         // Create new zone
         response = await api.post('/admin/zones', {
           name: newZoneName,
-          coordinates: [geoJsonCoordinates]
+          coordinates: [geoJsonCoordinates],
+          isActive: isActiveValue,
+          isComingSoon: isComingSoonValue
         });
       }
 
@@ -250,6 +267,26 @@ const VendorsZone = () => {
     } catch (error) {
       console.error('Toggle zone status error:', error);
       toast.error('Failed to update zone status');
+    }
+  };
+
+  // Toggle zone Coming Soon mode
+  const handleToggleComingSoon = async (id, currentCS, e) => {
+    if (e) e.stopPropagation();
+    try {
+      const response = await api.put(`/admin/zones/${id}`, {
+        isComingSoon: !currentCS
+      });
+      if (response.data.success) {
+        toast.success(`Coming Soon mode ${!currentCS ? 'enabled' : 'disabled'}`);
+        fetchZones();
+        if (selectedZone && selectedZone._id === id) {
+          setSelectedZone(prev => ({ ...prev, isComingSoon: !currentCS }));
+        }
+      }
+    } catch (error) {
+      console.error('Toggle coming soon status error:', error);
+      toast.error('Failed to update Coming Soon status');
     }
   };
 
@@ -334,8 +371,14 @@ const VendorsZone = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-2xl font-bold text-slate-900">{selectedZone.name}</h1>
-                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${selectedZone.isActive ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
-                  {selectedZone.isActive ? 'Active' : 'Inactive'}
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase ${
+                  selectedZone.isComingSoon
+                    ? 'bg-purple-100 text-purple-700 border border-purple-200'
+                    : selectedZone.isActive
+                    ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    : 'bg-amber-100 text-amber-700 border border-amber-200'
+                }`}>
+                  {selectedZone.isComingSoon ? '🚀 Coming Soon' : selectedZone.isActive ? '🟢 Active' : '🟠 Deactive'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">Created on {new Date(selectedZone.createdAt).toLocaleDateString()}</p>
@@ -349,6 +392,16 @@ const VendorsZone = () => {
             >
               <FiEdit2 className="w-4 h-4" />
               <span>Edit Zone</span>
+            </button>
+            <button
+              onClick={(e) => handleToggleComingSoon(selectedZone._id, selectedZone.isComingSoon, e)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                selectedZone.isComingSoon
+                  ? 'bg-purple-600 text-white border-purple-600 hover:bg-purple-700'
+                  : 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
+              }`}
+            >
+              {selectedZone.isComingSoon ? '🚀 Coming Soon (Active)' : '✨ Set Coming Soon'}
             </button>
             <button
               onClick={(e) => handleToggleZoneStatus(selectedZone._id, selectedZone.isActive, e)}
@@ -586,6 +639,50 @@ const VendorsZone = () => {
                 className="w-full px-3 py-2 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500 bg-white"
               />
 
+              <div className="space-y-1.5 pt-1">
+                <label className="text-[11px] font-bold text-slate-700 block">Zone Mode & Status:</label>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => setEditZoneMode('active')}
+                    className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                      editZoneMode === 'active'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    🟢 Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditZoneMode('deactive')}
+                    className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                      editZoneMode === 'deactive'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    🟠 Deactive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditZoneMode('coming_soon')}
+                    className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                      editZoneMode === 'coming_soon'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    🚀 Coming Soon
+                  </button>
+                </div>
+                <p className="text-[9.5px] text-slate-500 font-medium">
+                  {editZoneMode === 'active' && '✅ Active: Services will be live for users in this zone.'}
+                  {editZoneMode === 'deactive' && '⚠️ Deactive: Users will see the original "Not in service zone" screen.'}
+                  {editZoneMode === 'coming_soon' && '✨ Coming Soon: Users will see the "Coming Soon to Your City" poster screen.'}
+                </p>
+              </div>
+
               <div className="flex gap-2">
                 <button
                   onClick={handleSaveZone}
@@ -701,8 +798,14 @@ const VendorsZone = () => {
                             <span className="text-[10px] text-slate-400 font-medium">Click to view details</span>
                           </div>
                         </div>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${zone.isActive ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
-                          {zone.isActive ? 'Active' : 'Inactive'}
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          zone.isComingSoon
+                            ? 'bg-purple-100 text-purple-700 border border-purple-200'
+                            : zone.isActive
+                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-100 text-amber-700 border border-amber-200'
+                        }`}>
+                          {zone.isComingSoon ? '🚀 Coming Soon' : zone.isActive ? '🟢 Active' : '🟠 Deactive'}
                         </span>
                       </div>
 
@@ -721,12 +824,18 @@ const VendorsZone = () => {
                     </div>
 
                     <div className="border-t border-slate-100 pt-3 mt-4 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 flex-wrap">
                         <button
                           onClick={(e) => handleToggleZoneStatus(zone._id, zone.isActive, e)}
                           className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
                         >
                           {zone.isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                        <button
+                          onClick={(e) => handleToggleComingSoon(zone._id, zone.isComingSoon, e)}
+                          className={`font-semibold cursor-pointer ${zone.isComingSoon ? 'text-purple-600 font-bold' : 'text-slate-500 hover:text-purple-600'}`}
+                        >
+                          {zone.isComingSoon ? '🚀 Coming Soon' : 'Set Coming Soon'}
                         </button>
                         <button
                           onClick={(e) => handleStartEditZone(zone, e)}

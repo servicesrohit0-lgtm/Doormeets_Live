@@ -67,6 +67,7 @@ const Home = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isLocationSupported, setIsLocationSupported] = useState(true);
   const [outsideZone, setOutsideZone] = useState(false);
+  const [isComingSoonMode, setIsComingSoonMode] = useState(false);
   const [nearestZoneInfo, setNearestZoneInfo] = useState(null);
   const [detectedCityName, setDetectedCityName] = useState(localStorage.getItem('currentCity') || null);
 
@@ -522,6 +523,7 @@ const Home = () => {
         // Check if user is outside all zones
         if (response.outsideZone) {
           setOutsideZone(true);
+          setIsComingSoonMode(!!response.isComingSoonMode);
           setCategories([]);
           if (response.nearestZone) {
             setNearestZoneInfo(response.nearestZone);
@@ -537,6 +539,7 @@ const Home = () => {
         }
 
         setOutsideZone(false);
+        setIsComingSoonMode(false);
         if (response.categories) {
           const mappedCategories = response.categories.map(cat => ({
             id: cat.id,
@@ -907,15 +910,107 @@ const Home = () => {
     return <LogoLoader />;
   }
 
-  // Full-screen "Not in Zone" UI — hides all content
+  // Full-screen "Not in Zone" UI — handles both Coming Soon poster mode and Original out-of-service UI
   if (outsideZone) {
+    if (isComingSoonMode) {
+      // Coming Soon Poster View (Set by Admin coming soon toggle)
+      return (
+        <div className="min-h-screen w-full bg-gradient-to-b from-[#f8fbff] via-[#f3f8fe] to-[#eaf3fd] flex flex-col justify-between relative overflow-x-hidden z-40">
+          {/* Top Header */}
+          <motion.div
+            initial={{ y: -20, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="sticky top-0 z-50 w-full backdrop-blur-md bg-white/90 border-b border-blue-100/80 shadow-xs"
+          >
+            <Header
+              location={address}
+              onLocationClick={handleLocationClick}
+              onSearchClick={() => setIsSearchOpen(true)}
+              categories={[]}
+            />
+          </motion.div>
+
+          {/* Desktop View Layout (md:flex) */}
+          <div className="hidden md:flex flex-1 items-center justify-center py-12 px-8 max-w-6xl mx-auto w-full gap-12 z-10">
+            {/* Left Text & Call-To-Action */}
+            <div className="flex-1 space-y-6 max-w-xl">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-100/80 border border-blue-200 text-blue-800 text-xs font-bold uppercase tracking-wider">
+                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+                Coming Soon
+              </div>
+
+              <h1 className="text-4xl lg:text-5xl font-extrabold text-blue-950 tracking-tight leading-tight">
+                Coming Soon to Your City
+              </h1>
+
+              <p className="text-base text-gray-600 leading-relaxed font-medium">
+                We're working hard to bring trusted, professional home services closer to your doorstep. Stay tuned or change location to explore available services.
+              </p>
+
+              {nearestZoneInfo && (
+                <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-blue-200 shadow-sm text-xs font-semibold text-gray-800">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-ping" />
+                  Nearest active zone: <span className="text-blue-600 font-bold">{nearestZoneInfo.name}</span>
+                  <span className="text-gray-500 font-normal">({nearestZoneInfo.distanceKm} km away)</span>
+                </div>
+              )}
+
+              <div className="pt-2">
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={handleLocationClick}
+                  className="px-8 py-4 text-white rounded-2xl font-bold shadow-xl shadow-blue-700/25 transition-all text-base flex items-center justify-center gap-2.5 cursor-pointer bg-gradient-to-r from-blue-700 via-indigo-600 to-purple-600 hover:brightness-110"
+                >
+                  📍 Change Location
+                </motion.button>
+              </div>
+            </div>
+
+            {/* Right Poster Card */}
+            <div className="flex-1 flex justify-center max-w-md">
+              <div className="relative w-full rounded-3xl overflow-hidden shadow-2xl border border-blue-100 bg-white p-2">
+                <img
+                  src="/assets/images/coming-soon-city.png"
+                  alt="Coming Soon to Your City - Doormeets"
+                  className="w-full h-auto object-contain rounded-2xl"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile View Layout (md:hidden) */}
+          <div className="md:hidden flex-1 relative w-full h-[calc(100dvh-120px)] overflow-hidden">
+            <motion.button
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={handleLocationClick}
+              className="absolute top-3 right-3 z-30 px-3.5 py-1.5 bg-gradient-to-r from-blue-700 to-indigo-600 text-white font-bold text-xs rounded-full shadow-lg border border-white/40 flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+            >
+              📍 Change Location
+            </motion.button>
+
+            <img
+              src="/assets/images/coming-soon-city.png"
+              alt="Coming Soon to Your City - Doormeets"
+              className="absolute top-[5px] left-0 right-0 bottom-0 w-full h-[calc(100%-5px)] object-cover object-top z-0"
+            />
+          </div>
+
+          <BottomNav />
+        </div>
+      );
+    }
+
+    // Original Clean Out-of-Service Page (Deactivated / General Out-of-zone location)
     return (
-      <div className="fixed inset-0 w-full h-[100dvh] bg-gradient-to-b from-[#f8fbff] via-[#f3f8fe] to-[#eaf3fd] overflow-hidden flex flex-col justify-between z-40">
-        {/* Top Navbar overlay */}
+      <div className="min-h-screen w-full bg-gradient-to-b from-slate-50 via-white to-blue-50/30 flex flex-col justify-between relative overflow-x-hidden z-40">
         <motion.div
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="relative z-20 w-full backdrop-blur-md bg-white/80 border-b border-blue-50 shadow-xs"
+          className="sticky top-0 z-50 w-full backdrop-blur-md bg-white/90 border-b border-slate-100 shadow-xs"
         >
           <Header
             location={address}
@@ -925,26 +1020,62 @@ const Home = () => {
           />
         </motion.div>
 
-        {/* Top Right Floating "Change Location" Pill Button */}
-        <motion.button
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={handleLocationClick}
-          className="absolute top-[72px] right-3 z-30 px-3.5 py-1.5 bg-gradient-to-r from-blue-700 to-indigo-600 text-white font-bold text-xs rounded-full shadow-lg border border-white/40 flex items-center gap-1.5 cursor-pointer hover:brightness-110"
-        >
-          📍 Change Location
-        </motion.button>
+        <div className="flex-1 flex flex-col items-center justify-center pt-12 pb-20 px-6 text-center max-w-lg mx-auto w-full">
+          <motion.div
+            initial={{ scale: 0.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="w-24 h-24 bg-red-50 border border-red-100 rounded-3xl flex items-center justify-center mb-6 shadow-sm relative"
+          >
+            <span className="w-4 h-4 rounded-full bg-red-400/30 animate-ping absolute" />
+            <svg className="w-12 h-12 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M3 3l18 18" />
+            </svg>
+          </motion.div>
 
-        {/* Full Screen Edge-to-Edge Poster Image - Offset top by 65px so 'D' logo sits below Header */}
-        <img
-          src="/assets/images/coming-soon-city.png"
-          alt="Coming Soon to Your City - Doormeets"
-          className="absolute top-[65px] left-0 right-0 bottom-0 w-full h-[calc(100%-65px)] object-cover object-top z-0"
-        />
+          <motion.h2
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.1 }}
+            className="text-2xl md:text-3xl font-extrabold text-slate-900 mb-3 tracking-tight"
+          >
+            You are not in a service zone
+          </motion.h2>
 
+          <motion.p
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.15 }}
+            className="text-sm text-slate-500 max-w-sm mx-auto mb-6 leading-relaxed font-medium"
+          >
+            Our doorstep home services are currently not available at your selected location. Please change your address to explore available services in active zones.
+          </motion.p>
 
+          {nearestZoneInfo && (
+            <motion.div
+              initial={{ y: 10, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.2 }}
+              className="mb-8 px-4 py-3 bg-blue-50/80 border border-blue-100 rounded-2xl text-xs font-semibold text-slate-700 flex items-center gap-2"
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse" />
+              <span>Nearest active zone: <strong className="text-blue-700">{nearestZoneInfo.name}</strong> ({nearestZoneInfo.distanceKm} km away)</span>
+            </motion.div>
+          )}
+
+          <motion.button
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.25 }}
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.97 }}
+            onClick={handleLocationClick}
+            className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl shadow-lg shadow-blue-500/25 transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            📍 Change Location
+          </motion.button>
+        </div>
 
         <BottomNav />
       </div>

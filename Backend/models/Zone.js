@@ -30,6 +30,11 @@ const zoneSchema = new mongoose.Schema({
     default: true,
     index: true
   },
+  isComingSoon: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
   displayOrder: {
     type: Number,
     default: 0

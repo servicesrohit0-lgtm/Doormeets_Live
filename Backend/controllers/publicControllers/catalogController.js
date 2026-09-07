@@ -119,14 +119,40 @@ const getPublicCategories = async (req, res) => {
       }
     }
 
-    // If no zone resolved → user is outside all zones → return empty, along with how far the
-    // nearest serviceable zone is so the UI can show a distance instead of a bare message.
+    // If no zone resolved → user is outside active service zones → check if current/nearest zone is in Coming Soon mode
     if (!targetZoneId) {
+      let isComingSoonMode = false;
+      if (lat && lng) {
+        try {
+          const Zone = require('../../models/Zone');
+          const pLng = parseFloat(lng);
+          const pLat = parseFloat(lat);
+          // Check if user is inside a Coming Soon zone (active or inactive)
+          const matchedCSZone = await Zone.findOne({
+            isComingSoon: true,
+            coordinates: {
+              $geoIntersects: {
+                $geometry: {
+                  type: 'Point',
+                  coordinates: [pLng, pLat]
+                }
+              }
+            }
+          }).select('_id').lean();
+          if (matchedCSZone) {
+            isComingSoonMode = true;
+          }
+        } catch (csErr) {
+          console.error('Coming soon zone check error:', csErr);
+        }
+      }
+
       const nearestZone = (lat && lng) ? await findNearestZoneInfo(parseFloat(lat), parseFloat(lng)) : null;
       return res.status(200).json({
         success: true,
         categories: [],
         outsideZone: true,
+        isComingSoonMode,
         nearestZone,
         message: 'You are not in any service zone'
       });

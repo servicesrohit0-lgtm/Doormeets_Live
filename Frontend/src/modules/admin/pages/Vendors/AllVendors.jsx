@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
@@ -19,6 +19,19 @@ const AllVendors = () => {
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [submittingAdd, setSubmittingAdd] = useState(false);
+  const [addFormData, setAddFormData] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    businessName: '',
+    vendorType: 'unregistered',
+    gstin: '',
+    service: [],
+    zoneId: '',
+    isApproved: true
+  });
   const [categories, setCategories] = useState([]);
   const [zones, setZones] = useState([]);
   const [expandedCategory, setExpandedCategory] = useState(null);
@@ -137,6 +150,56 @@ const AllVendors = () => {
       toast.error('Failed to load vendors. Please try again.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAddVendorSubmit = async (e) => {
+    e.preventDefault();
+    if (!addFormData.name || !addFormData.phone) {
+      toast.error('Name and phone number are required');
+      return;
+    }
+    const cleanPhone = addFormData.phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      toast.error('Please enter a valid 10-digit phone number');
+      return;
+    }
+    try {
+      setSubmittingAdd(true);
+      const response = await adminVendorService.createVendor({
+        name: addFormData.name,
+        phone: cleanPhone,
+        email: addFormData.email,
+        businessName: addFormData.businessName,
+        vendorType: addFormData.vendorType,
+        gstin: addFormData.gstin,
+        categories: addFormData.service,
+        zoneId: addFormData.zoneId || undefined,
+        isApproved: addFormData.isApproved
+      });
+      if (response.success) {
+        toast.success('Vendor added successfully!');
+        setIsAddModalOpen(false);
+        setAddFormData({
+          name: '',
+          phone: '',
+          email: '',
+          businessName: '',
+          vendorType: 'unregistered',
+          gstin: '',
+          service: [],
+          zoneId: '',
+          isApproved: true
+        });
+        loadVendors();
+      } else {
+        toast.error(response.message || 'Failed to add vendor');
+      }
+    } catch (error) {
+      console.error('Error adding vendor:', error);
+      toast.error(error.response?.data?.message || 'Failed to add vendor');
+    } finally {
+      setSubmittingAdd(false);
     }
   };
 
@@ -708,6 +771,13 @@ const AllVendors = () => {
                 {status === 'pending' ? 'Signup Only' : status}
               </button>
             ))}
+
+            <button
+              onClick={() => setIsAddModalOpen(true)}
+              className="px-3.5 py-2 rounded-lg text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2"
+            >
+              <FiPlus className="w-4 h-4" /> Add Vendor
+            </button>
           </div>
         </div>
 
@@ -930,10 +1000,10 @@ const AllVendors = () => {
             </table>
           </div>
         </div>
-      </CardShell >
+      </CardShell>
 
       {/* View Vendor Details Modal */}
-      < Modal
+      <Modal
         isOpen={isViewModalOpen}
         onClose={() => {
           setIsViewModalOpen(false);
@@ -1589,7 +1659,201 @@ const AllVendors = () => {
           </div>
         )}
       </Modal>
-    </div >
+
+      {/* Add New Vendor Modal */}
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => {
+          if (!submittingAdd) {
+            setIsAddModalOpen(false);
+          }
+        }}
+        title="Add New Vendor"
+        size="lg"
+      >
+        <form onSubmit={handleAddVendorSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Owner Name */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Owner Full Name <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Enter vendor owner name"
+                value={addFormData.name}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, name: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              />
+            </div>
+
+            {/* Phone Number */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Phone Number <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="10-digit mobile number"
+                value={addFormData.phone}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, phone: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              />
+            </div>
+
+            {/* Email */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                placeholder="vendor@example.com"
+                value={addFormData.email}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, email: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              />
+            </div>
+
+            {/* Business Name */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Business / Agency Name
+              </label>
+              <input
+                type="text"
+                placeholder="Business name"
+                value={addFormData.businessName}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, businessName: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              />
+            </div>
+
+            {/* Vendor Type */}
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Tax Registration Type
+              </label>
+              <select
+                value={addFormData.vendorType}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, vendorType: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              >
+                <option value="unregistered">Unregistered</option>
+                <option value="registered">Registered (GST)</option>
+                <option value="composite">Composite Scheme</option>
+              </select>
+            </div>
+
+            {/* GSTIN */}
+            {addFormData.vendorType !== 'unregistered' && (
+              <div>
+                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                  GSTIN
+                </label>
+                <input
+                  type="text"
+                  placeholder="22AAAAA0000A1Z5"
+                  value={addFormData.gstin}
+                  onChange={(e) => setAddFormData(prev => ({ ...prev, gstin: e.target.value }))}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none uppercase"
+                />
+              </div>
+            )}
+
+            {/* Assigned Zone */}
+            <div className="col-span-1 sm:col-span-2">
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
+                Assign City / Operating Zone
+              </label>
+              <select
+                value={addFormData.zoneId}
+                onChange={(e) => setAddFormData(prev => ({ ...prev, zoneId: e.target.value }))}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs focus:ring-2 focus:ring-green-500/20 focus:border-green-500 outline-none"
+              >
+                <option value="">-- Select Zone / City --</option>
+                {zones.map(z => (
+                  <option key={z._id} value={z._id}>{z.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Service Categories Selection */}
+          <div>
+            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+              Service Categories
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-2 border border-gray-200 rounded-lg bg-gray-50">
+              {categories.map(cat => {
+                const isSelected = addFormData.service.includes(cat._id);
+                return (
+                  <label
+                    key={cat._id}
+                    className={`flex items-center gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                      isSelected ? 'bg-green-50 border-green-300 text-green-800 font-semibold' : 'bg-white border-gray-200 text-gray-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setAddFormData(prev => ({ ...prev, service: [...prev.service, cat._id] }));
+                        } else {
+                          setAddFormData(prev => ({ ...prev, service: prev.service.filter(id => id !== cat._id) }));
+                        }
+                      }}
+                      className="rounded text-green-600 focus:ring-green-500"
+                    />
+                    <span className="truncate">{cat.name || cat.title}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Training & Verification Flow Notice */}
+          <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2">
+            <span className="text-base leading-none">ℹ️</span>
+            <div>
+              <p className="font-bold mb-0.5">Standard Onboarding Flow:</p>
+              <p className="text-blue-800 text-[11px] leading-relaxed">
+                Vendor will be created in <strong>Signup / Verification Pending</strong> state. When the vendor logs into their App, they will complete the <strong>Training Video & Quiz</strong> and select a <strong>Subscription Plan</strong> before receiving customer bookings.
+              </p>
+            </div>
+          </div>
+
+          {/* Buttons */}
+          <div className="flex gap-3 pt-4 border-t border-gray-200">
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(false)}
+              disabled={submittingAdd}
+              className="flex-1 px-4 py-2 bg-gray-100 text-gray-700 rounded-xl font-semibold text-xs hover:bg-gray-200 transition-colors disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submittingAdd}
+              className="flex-1 px-4 py-2 bg-green-600 text-white rounded-xl font-semibold text-xs hover:bg-green-700 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {submittingAdd ? (
+                <>
+                  <FiLoader className="w-4 h-4 animate-spin" />
+                  Creating Vendor...
+                </>
+              ) : (
+                'Create Vendor'
+              )}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
   );
 };
 

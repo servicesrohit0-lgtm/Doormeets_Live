@@ -910,10 +910,12 @@ const Home = () => {
   // Full-screen "Not in Zone" UI — hides all content
   if (outsideZone) {
     return (
-      <div className="w-full relative min-h-screen" style={{ backgroundColor: 'var(--background)' }}>
+      <div className="fixed inset-0 w-full h-[100dvh] bg-gradient-to-b from-[#f8fbff] via-[#f3f8fe] to-[#eaf3fd] overflow-hidden flex flex-col justify-between z-40">
+        {/* Top Navbar overlay */}
         <motion.div
-          className="backdrop-blur-xl fixed top-0 left-0 right-0 z-50 border-b shadow-[0_1px_0px_rgba(255,255,255,0.04)] transition-all duration-300 w-full"
-          style={{ backgroundColor: 'var(--background)', borderBottomColor: 'var(--border)' }}
+          initial={{ y: -20, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          className="relative z-20 w-full backdrop-blur-md bg-white/80 border-b border-blue-50 shadow-xs"
         >
           <Header
             location={address}
@@ -922,70 +924,28 @@ const Home = () => {
             categories={[]}
           />
         </motion.div>
-        <div className="flex flex-col items-center justify-center pt-[120px] pb-20 px-6 text-center min-h-[80vh]">
-          <motion.div
-            initial={{ scale: 0.8, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 120, damping: 14 }}
-            className="flex flex-col items-center"
-          >
-            {/* Animated Location Pin */}
-            <div className="relative w-28 h-28 mb-6">
-              <div className="absolute inset-0 bg-gradient-to-br from-red-100 to-orange-100 rounded-full animate-pulse" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <svg className="w-14 h-14 text-red-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                </svg>
-              </div>
-              {/* Cross overlay */}
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-20 h-0.5 bg-red-400 rotate-45 rounded-full opacity-60" />
-              </div>
-            </div>
 
-            <h2 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
-              You are not in a service zone
-            </h2>
-            <p className="text-sm max-w-xs mx-auto mb-2 font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Our services are currently not available at your location.
-            </p>
+        {/* Top Right Floating "Change Location" Pill Button */}
+        <motion.button
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          whileHover={{ scale: 1.04 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={handleLocationClick}
+          className="absolute top-[72px] right-3 z-30 px-3.5 py-1.5 bg-gradient-to-r from-blue-700 to-indigo-600 text-white font-bold text-xs rounded-full shadow-lg border border-white/40 flex items-center gap-1.5 cursor-pointer hover:brightness-110"
+        >
+          📍 Change Location
+        </motion.button>
 
-            {nearestZoneInfo && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl mb-6 mt-2"
-                style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
-              >
-                <svg className="w-4 h-4 text-blue-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                </svg>
-                <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  Nearest zone: <span className="text-blue-600">{nearestZoneInfo.name}</span>
-                  <span className="text-xs font-normal ml-1" style={{ color: 'var(--text-secondary)' }}>({nearestZoneInfo.distanceKm} km away)</span>
-                </span>
-              </motion.div>
-            )}
+        {/* Full Screen Edge-to-Edge Poster Image - Offset top by 65px so 'D' logo sits below Header */}
+        <img
+          src="/assets/images/coming-soon-city.png"
+          alt="Coming Soon to Your City - Doormeets"
+          className="absolute top-[65px] left-0 right-0 bottom-0 w-full h-[calc(100%-65px)] object-cover object-top z-0"
+        />
 
-            {!nearestZoneInfo && <div className="mb-6" />}
 
-            <motion.button
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={handleLocationClick}
-              className="px-8 py-3.5 text-white rounded-2xl font-bold shadow-lg transition-all text-base"
-              style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}
-            >
-              📍 Change Location
-            </motion.button>
 
-            <p className="text-xs mt-4 max-w-[280px]" style={{ color: 'var(--text-muted)' }}>
-              Move to a service zone or update your location to see available services
-            </p>
-          </motion.div>
-        </div>
         <BottomNav />
       </div>
     );

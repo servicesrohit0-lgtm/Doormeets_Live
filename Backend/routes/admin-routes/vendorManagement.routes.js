@@ -21,6 +21,7 @@ const {
   getVendorWallets,
   toggleVendorWalletFreeze,
   updateVendor,
+  createVendor,
   getVendorLeaderboard
 } = require('../../controllers/adminControllers/adminVendorController');
 
@@ -39,6 +40,7 @@ router.get('/vendors/wallets', authenticate, isAdmin, getVendorWallets);
 router.patch('/vendors/:id/wallet/freeze', authenticate, isAdmin, toggleVendorWalletFreeze);
 
 router.get('/vendors', authenticate, isAdmin, getAllVendors);
+router.post('/vendors', authenticate, isAdmin, createVendor);
 router.get('/vendors/bookings', authenticate, isAdmin, getAllVendorBookings);
 router.get('/vendors/payments', authenticate, isAdmin, getVendorPaymentsSummary);
 router.get('/vendors/leaderboard', authenticate, isAdmin, getVendorLeaderboard);

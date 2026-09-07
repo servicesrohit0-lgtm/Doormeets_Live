@@ -10,6 +10,14 @@ const adminVendorService = {
   },
 
   /**
+   * Create a new vendor directly by Admin
+   */
+  createVendor: async (data) => {
+    const response = await api.post('/admin/vendors', data);
+    return response.data;
+  },
+
+  /**
    * Get specific vendor details
    */
   getVendorDetails: async (id) => {

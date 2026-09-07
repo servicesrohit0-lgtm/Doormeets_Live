@@ -1480,9 +1480,105 @@ const getVendorLeaderboard = async (req, res) => {
   }
 };
 
+/**
+ * Create a new vendor directly by Admin
+ */
+const createVendor = async (req, res) => {
+  try {
+    const {
+      name,
+      phone,
+      email,
+      businessName,
+      categories,
+      zoneId,
+      zoneIds,
+      isApproved = true,
+      vendorType = 'unregistered',
+      gstin
+    } = req.body;
+
+    if (!name || !phone) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name and phone number are required.'
+      });
+    }
+
+    const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid 10-digit phone number.'
+      });
+    }
+
+    // Check if phone number already exists
+    const existing = await Vendor.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    });
+
+    if (existing) {
+      return res.status(400).json({
+        success: false,
+        message: 'A vendor with this phone number already exists.'
+      });
+    }
+
+    // Admin created vendors start in PENDING status, requiring training & subscription completion
+    const approvalStatus = VENDOR_STATUS.PENDING;
+
+    // Handle zone assignment
+    const assignedZoneIds = Array.isArray(zoneIds) && zoneIds.length > 0
+      ? zoneIds
+      : (zoneId ? [zoneId] : []);
+
+    const vendor = await Vendor.create({
+      name: name.trim(),
+      phone: cleanPhone,
+      email: email ? email.trim().toLowerCase() : undefined,
+      businessName: businessName ? businessName.trim() : name.trim(),
+      categories: Array.isArray(categories) ? categories : [],
+      service: Array.isArray(categories) ? categories : [],
+      zoneId: zoneId || (assignedZoneIds[0] || undefined),
+      zoneIds: assignedZoneIds,
+      approvalStatus,
+      vendorType: vendorType || 'unregistered',
+      gstin: gstin ? gstin.trim().toUpperCase() : undefined,
+      isActive: true,
+      isPhoneVerified: true,
+      training: {
+        status: 'not_started'
+      },
+      policeVerification: {
+        status: 'pending'
+      },
+      wallet: {
+        credits: 100,
+        earnings: 0,
+        dues: 0
+      }
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Vendor created successfully',
+      vendor
+    });
+  } catch (error) {
+    console.error('Create vendor error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to create vendor: ' + error.message
+    });
+  }
+};
+
 module.exports = {
   getAllVendors,
   getVendorDetails,
+  createVendor,
   approveVendor,
   rejectVendor,
   suspendVendor,

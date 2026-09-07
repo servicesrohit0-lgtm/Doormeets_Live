@@ -278,6 +278,9 @@ const Dashboard = memo(() => {
       // vendorWalletController.js#getWallet). Backend now computes this genuinely scoped to
       // today (see getDashboardStats).
       todayEarnings: apiStats.todayEarnings || 0,
+      walletBalance: apiStats.walletBalance || 0,
+      walletDues: apiStats.walletDues || 0,
+      walletCredits: apiStats.walletCredits || 0,
       activeJobs: apiStats.inProgressBookings || 0,
       pendingAlerts: mergedPending.length,
       workersOnline: apiStats.workersOnline || 0,

@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiClock, FiBriefcase, FiUsers, FiCheckCircle, FiLock, FiCreditCard, FiBookOpen, FiBell, FiBox } from 'react-icons/fi';
+import { FiClock, FiBriefcase, FiUsers, FiCheckCircle, FiLock, FiCreditCard, FiBookOpen, FiBell, FiBox, FiTrendingUp } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 
 import { vendorTheme as themeColors } from '../../../../../theme';
@@ -10,10 +10,17 @@ const StatsCards = memo(({ stats }) => {
 
   const cards = [
     {
-      title: "Today's Earnings",
-      value: `₹${stats.todayEarnings.toLocaleString()}`,
+      title: "Wallet Balance",
+      value: `₹${(stats.walletBalance || 0).toLocaleString()}`,
       icon: FaWallet,
-      subtext: stats.todayEarnings === 0 ? "No earnings yet" : "Earned today",
+      subtext: "Available Balance",
+      onClick: () => navigate('/vendor/wallet')
+    },
+    {
+      title: "Today's Earnings",
+      value: `₹${(stats.todayEarnings || 0).toLocaleString()}`,
+      icon: FiTrendingUp,
+      subtext: stats.todayEarnings === 0 ? "No earnings today" : "Earned today",
       onClick: () => navigate('/vendor/earnings')
     },
     {

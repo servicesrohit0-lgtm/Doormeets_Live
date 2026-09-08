@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus } from 'react-icons/fi';
@@ -18,6 +18,20 @@ const AllVendors = () => {
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
   const [filterVendorType, setFilterVendorType] = useState('all'); // 'all', 'unregistered', 'registered', 'composite'
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [isPageSizeOpen, setIsPageSizeOpen] = useState(false);
+  const pageSizeRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (pageSizeRef.current && !pageSizeRef.current.contains(event.target)) {
+        setIsPageSizeOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -273,6 +287,16 @@ const AllVendors = () => {
       return matchesStatus && matchesVendorType && matchesSearch;
     });
   }, [vendors, filterStatus, filterVendorType, searchQuery, categories]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filterStatus, filterVendorType, searchQuery]);
+
+  const totalPages = Math.ceil(filteredVendors.length / pageSize) || 1;
+  const paginatedVendors = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredVendors.slice(start, start + pageSize);
+  }, [filteredVendors, currentPage, pageSize]);
 
   const handleApprove = async (vendorId) => {
     const targetVendor = vendors.find(v => (v.id || v._id) === vendorId);
@@ -836,7 +860,7 @@ const AllVendors = () => {
                     <td colSpan="5" className="px-4 py-8 text-center text-xs text-gray-500">No vendors found</td>
                   </tr>
                 ) : (
-                  filteredVendors.map((vendor) => (
+                  paginatedVendors.map((vendor) => (
                     <tr key={vendor.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3">
                         <div>
@@ -1007,6 +1031,99 @@ const AllVendors = () => {
               </tbody>
             </table>
           </div>
+
+          {/* Pagination Controls */}
+          {filteredVendors.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-6 py-3.5 border-t border-gray-100 bg-gray-50/60 rounded-b-2xl">
+              <div className="flex items-center gap-3 text-xs text-gray-600 font-medium">
+                <span>
+                  Showing <strong className="text-gray-900">{Math.min((currentPage - 1) * pageSize + 1, filteredVendors.length)}</strong> to <strong className="text-gray-900">{Math.min(currentPage * pageSize, filteredVendors.length)}</strong> of <strong className="text-gray-900">{filteredVendors.length}</strong> vendors
+                </span>
+                <span className="text-gray-300">|</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-500">Per page:</span>
+                  <div className="relative" ref={pageSizeRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsPageSizeOpen(!isPageSizeOpen)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 border border-gray-300 rounded-2xl bg-white text-xs font-bold text-gray-800 shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-[#B33A35]/20 focus:border-[#B33A35] transition-all cursor-pointer"
+                    >
+                      <span>{pageSize}</span>
+                      <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform duration-200 ${isPageSizeOpen ? 'rotate-180 text-[#B33A35]' : ''}`} />
+                    </button>
+
+                    {isPageSizeOpen && (
+                      <div className="absolute left-0 bottom-full mb-2 w-20 bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden z-30 p-1 animate-fade-in">
+                        {[10, 20, 50, 100].map(size => (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => {
+                              setPageSize(size);
+                              setCurrentPage(1);
+                              setIsPageSizeOpen(false);
+                            }}
+                            className={`w-full text-center px-2 py-1.5 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
+                              pageSize === size
+                                ? 'bg-[#B33A35] text-white shadow-sm'
+                                : 'text-gray-700 hover:bg-red-50 hover:text-[#B33A35]'
+                            }`}
+                          >
+                            {size}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  className="px-3.5 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-sm active:scale-95"
+                >
+                  Previous
+                </button>
+
+                <div className="flex items-center gap-1.5 px-1">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1)
+                    .filter(p => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+                    .map((p, idx, arr) => {
+                      const prevP = arr[idx - 1];
+                      const showEllipsis = prevP && p - prevP > 1;
+                      return (
+                        <React.Fragment key={p}>
+                          {showEllipsis && <span className="px-1 text-gray-400 text-xs font-bold">...</span>}
+                          <button
+                            type="button"
+                            onClick={() => setCurrentPage(p)}
+                            className={`w-8 h-8 text-xs font-bold rounded-xl transition-all cursor-pointer shadow-sm active:scale-95 ${
+                              currentPage === p
+                                ? 'bg-[#B33A35] text-white shadow-[#B33A35]/30'
+                                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100'
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  className="px-3.5 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-sm active:scale-95"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </CardShell>
 

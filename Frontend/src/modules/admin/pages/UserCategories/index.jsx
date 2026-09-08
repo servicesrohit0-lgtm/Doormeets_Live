@@ -64,35 +64,7 @@ const UserCategories = () => {
   return (
     <div className="space-y-4">
 
-      {/* Shared zone picker — every page below (Home, Categories, Sections, Combined Categories,
-          Brands, Popular Services, Vendor Services/Parts, Featured Sections, Templates,
-          Professions, SubCategories) already reads `selectedZone` and re-fetches/saves against
-          that zone's own content when it's set (see e.g. HomePage.jsx's own comment on this same
-          prop). `selectedZone` existed here already, but nothing ever rendered a control to set
-          it, so it stayed '' forever and every page silently kept reading/writing the single
-          global (all-zones) document no matter what an admin intended. */}
-      <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2 shadow-sm">
-        <label className="text-xs font-bold text-gray-700 uppercase tracking-wider whitespace-nowrap">
-          📍 Editing Zone:
-        </label>
-        <select
-          value={selectedZone}
-          onChange={(e) => setSelectedZone(e.target.value)}
-          className="px-3 py-1.5 border border-gray-300 rounded-xl bg-white text-xs font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all shadow-sm"
-        >
-          <option value="">🌐 Default (All Zones)</option>
-          {zones.map((z) => (
-            <option key={z._id || z.id} value={z._id || z.id}>
-              {z.name}
-            </option>
-          ))}
-        </select>
-        {selectedZone && (
-          <span className="text-[11px] text-gray-500">
-            Changes below apply only to this zone — zones with no override of their own still fall back to Default.
-          </span>
-        )}
-      </div>
+
 
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
         <Routes>

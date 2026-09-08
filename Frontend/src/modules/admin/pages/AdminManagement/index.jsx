@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiPlus, FiEdit, FiTrash2, FiX, FiCheck, FiShield, FiMapPin, FiUser, FiAlertCircle, FiClock, FiCheckCircle, FiXCircle, FiEye, FiEyeOff, FiFilter, FiLayers, FiTag } from 'react-icons/fi';
+import { FiPlus, FiEdit, FiTrash2, FiX, FiCheck, FiShield, FiMapPin, FiUser, FiAlertCircle, FiClock, FiCheckCircle, FiXCircle, FiEye, FiEyeOff, FiFilter, FiLayers, FiTag, FiZap } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import adminManagementService from '../../../../services/adminManagementService';
 import * as vendorService from '../../services/vendorService';
@@ -569,7 +569,7 @@ const AdminManagement = () => {
                     {admin.isActive ? 'Active' : 'Inactive'}
                   </span>
                   {admin.role !== 'SUPER_ADMIN' && admin.role !== 'super_admin' && (
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
                       admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false)
                         ? 'bg-purple-100 text-purple-700 border border-purple-200'
                         : admin.zoneAccessMode === 'EDIT' || (admin.canEdit === true && admin.canDelete === false)
@@ -578,13 +578,15 @@ const AdminManagement = () => {
                         ? 'bg-rose-100 text-rose-700 border border-rose-200'
                         : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                     }`}>
-                      {admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false)
-                        ? '👁️ View Only'
-                        : admin.zoneAccessMode === 'EDIT' || (admin.canEdit === true && admin.canDelete === false)
-                        ? '✏️ Edit Only'
-                        : admin.zoneAccessMode === 'DELETE' || (admin.canEdit === false && admin.canDelete === true)
-                        ? '🗑️ Delete Only'
-                        : '⚡ Full Access'}
+                      {admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false) ? (
+                        <><FiEye className="w-3 h-3" /> View Only</>
+                      ) : admin.zoneAccessMode === 'EDIT' || (admin.canEdit === true && admin.canDelete === false) ? (
+                        <><FiEdit className="w-3 h-3" /> Edit Only</>
+                      ) : admin.zoneAccessMode === 'DELETE' || (admin.canEdit === false && admin.canDelete === true) ? (
+                        <><FiTrash2 className="w-3 h-3" /> Delete Only</>
+                      ) : (
+                        <><FiZap className="w-3 h-3" /> Full Access</>
+                      )}
                     </span>
                   )}
                   {admin.bookingControlEnabled && (
@@ -916,21 +918,27 @@ const AdminManagement = () => {
                     {[
                       {
                         mode: 'VIEW',
-                        title: '👁️ View Only',
+                        title: 'View Only',
+                        Icon: FiEye,
                         desc: 'Read-only access. Cannot edit or delete any existing items.',
-                        activeClass: 'border-purple-500 bg-purple-50/50 text-purple-900 ring-2 ring-purple-500/20'
+                        activeClass: 'border-purple-500 bg-purple-50/50 text-purple-900 ring-2 ring-purple-500/20',
+                        iconColor: 'text-purple-600'
                       },
                       {
                         mode: 'EDIT',
-                        title: '✏️ Edit Only',
+                        title: 'Edit Only',
+                        Icon: FiEdit,
                         desc: 'Can view & edit existing items. Cannot delete any item.',
-                        activeClass: 'border-blue-500 bg-blue-50/50 text-blue-900 ring-2 ring-blue-500/20'
+                        activeClass: 'border-blue-500 bg-blue-50/50 text-blue-900 ring-2 ring-blue-500/20',
+                        iconColor: 'text-blue-600'
                       },
                       {
                         mode: 'DELETE',
-                        title: '🗑️ Delete Only',
+                        title: 'Delete Only',
+                        Icon: FiTrash2,
                         desc: 'Can view & delete existing items. Cannot edit any item.',
-                        activeClass: 'border-rose-500 bg-rose-50/50 text-rose-900 ring-2 ring-rose-500/20'
+                        activeClass: 'border-rose-500 bg-rose-50/50 text-rose-900 ring-2 ring-rose-500/20',
+                        iconColor: 'text-rose-600'
                       }
                     ].map(opt => (
                       <div
@@ -948,7 +956,10 @@ const AdminManagement = () => {
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-bold">{opt.title}</span>
+                          <span className="text-xs font-bold flex items-center gap-1.5">
+                            <opt.Icon className={`w-3.5 h-3.5 ${opt.iconColor}`} />
+                            {opt.title}
+                          </span>
                           <input
                             type="radio"
                             name="zoneAccessMode"

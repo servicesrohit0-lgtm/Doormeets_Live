@@ -16,7 +16,7 @@ const AllVendors = () => {
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
-  const [filterVendorType, setFilterVendorType] = useState('all'); // 'all', 'unregistered', 'registered', 'composite'
+  const [filterZone, setFilterZone] = useState('all'); // 'all' or zoneId/zoneName
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -266,6 +266,49 @@ const AllVendors = () => {
     return [...new Set(resolved.filter(Boolean))];
   };
 
+  const isVendorInZone = (vendor, targetZone) => {
+    if (!targetZone || targetZone === 'all') return true;
+
+    if (targetZone === 'unassigned') {
+      const hasZoneIds = Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0;
+      const hasZoneId = !!vendor.zoneId;
+      const hasZoneName = !!vendor.zoneName;
+      return !hasZoneIds && !hasZoneId && !hasZoneName;
+    }
+
+    const tLower = String(targetZone).toLowerCase();
+
+    // 1. Check vendor.zoneIds
+    if (Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0) {
+      const match = vendor.zoneIds.some(z => {
+        if (!z) return false;
+        if (typeof z === 'object') {
+          return String(z._id || z.id) === String(targetZone) || String(z.name || '').toLowerCase() === tLower;
+        }
+        return String(z) === String(targetZone);
+      });
+      if (match) return true;
+    }
+
+    // 2. Check vendor.zoneId
+    if (vendor.zoneId) {
+      if (typeof vendor.zoneId === 'object') {
+        if (String(vendor.zoneId._id || vendor.zoneId.id) === String(targetZone) || String(vendor.zoneId.name || '').toLowerCase() === tLower) {
+          return true;
+        }
+      } else if (String(vendor.zoneId) === String(targetZone)) {
+        return true;
+      }
+    }
+
+    // 3. Check vendor.zoneName
+    if (vendor.zoneName && String(vendor.zoneName).toLowerCase().includes(tLower)) {
+      return true;
+    }
+
+    return false;
+  };
+
   const filteredVendors = useMemo(() => {
     return vendors.map(vendor => ({
       ...vendor,
@@ -276,7 +319,7 @@ const AllVendors = () => {
         : (vendor.resolvedService || '');
 
       const matchesStatus = filterStatus === 'all' || vendor.approvalStatus === filterStatus;
-      const matchesVendorType = filterVendorType === 'all' || (vendor.vendorType || 'unregistered') === filterVendorType;
+      const matchesZone = isVendorInZone(vendor, filterZone);
 
       const matchesSearch =
         (vendor.name && vendor.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
@@ -284,13 +327,13 @@ const AllVendors = () => {
         (vendor.phone && vendor.phone.includes(searchQuery)) ||
         serviceString.toLowerCase().includes(searchQuery.toLowerCase()) ||
         (vendor.businessName && vendor.businessName.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchesStatus && matchesVendorType && matchesSearch;
+      return matchesStatus && matchesZone && matchesSearch;
     });
-  }, [vendors, filterStatus, filterVendorType, searchQuery, categories]);
+  }, [vendors, filterStatus, filterZone, searchQuery, categories]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterStatus, filterVendorType, searchQuery]);
+  }, [filterStatus, filterZone, searchQuery]);
 
   const totalPages = Math.ceil(filteredVendors.length / pageSize) || 1;
   const paginatedVendors = useMemo(() => {
@@ -745,9 +788,16 @@ const AllVendors = () => {
   const pendingCount = vendors.filter(v => v.approvalStatus === 'pending').length;
   const approvedCount = vendors.filter(v => v.approvalStatus === 'approved').length;
   const rejectedCount = vendors.filter(v => v.approvalStatus === 'rejected').length;
-  const unregisteredCount = vendors.filter(v => (v.vendorType || 'unregistered') === 'unregistered').length;
-  const registeredCount = vendors.filter(v => v.vendorType === 'registered').length;
-  const compositeCount = vendors.filter(v => v.vendorType === 'composite').length;
+
+  const zoneVendorCounts = useMemo(() => {
+    const counts = {};
+    zones.forEach(z => {
+      const zKey = String(z._id || z.id);
+      counts[zKey] = vendors.filter(v => isVendorInZone(v, zKey) || isVendorInZone(v, z.name)).length;
+    });
+    const unassignedCount = vendors.filter(v => isVendorInZone(v, 'unassigned')).length;
+    return { counts, unassignedCount };
+  }, [vendors, zones]);
 
   return (
     <div className="space-y-4">
@@ -809,32 +859,54 @@ const AllVendors = () => {
           </div>
         </div>
 
-        {/* Vendor Type (Tax Category) Filter — lets admin see at a glance who's registered vs
-            unregistered vs composite, since that's what drives each vendor's SGST/CGST rate
-            (Settings > Vendor Tax by Registration Type). */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mr-0.5 whitespace-nowrap">Vendor Type:</span>
-          {[
-            { key: 'all', label: `All (${vendors.length})` },
-            { key: 'registered', label: `✓ Registered (${registeredCount})` },
-            { key: 'unregistered', label: `Unregistered (${unregisteredCount})` },
-            { key: 'composite', label: `Composite (${compositeCount})` }
-          ].map((opt) => (
-            <button
-              key={opt.key}
-              onClick={() => setFilterVendorType(opt.key)}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap border ${filterVendorType === opt.key
-                ? (opt.key === 'registered'
-                  ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
-                  : opt.key === 'composite'
-                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                    : 'bg-blue-600 text-white border-blue-600 shadow-sm')
-                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
+        {/* Operating Zone / City Filter */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-1">
+          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mr-1 whitespace-nowrap flex items-center gap-1">
+            📍 Select Zone:
+          </span>
+
+          <button
+            onClick={() => setFilterZone('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-xs ${
+              filterZone === 'all'
+                ? 'bg-[#B33A35] text-white shadow-md shadow-[#B33A35]/20'
+                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+            }`}
+          >
+            All Zones ({vendors.length})
+          </button>
+
+          {zones.map((z) => {
+            const zKey = String(z._id || z.id);
+            const count = zoneVendorCounts.counts[zKey] || 0;
+            const isSelected = filterZone === zKey || filterZone === z.name;
+            return (
+              <button
+                key={zKey}
+                onClick={() => setFilterZone(zKey)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-xs ${
+                  isSelected
+                    ? 'bg-[#B33A35] text-white shadow-md shadow-[#B33A35]/20'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                 }`}
+              >
+                📍 {z.name} ({count})
+              </button>
+            );
+          })}
+
+          {zoneVendorCounts.unassignedCount > 0 && (
+            <button
+              onClick={() => setFilterZone('unassigned')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer shadow-xs ${
+                filterZone === 'unassigned'
+                  ? 'bg-[#B33A35] text-white shadow-md shadow-[#B33A35]/20'
+                  : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+              }`}
             >
-              {opt.label}
+              Unassigned ({zoneVendorCounts.unassignedCount})
             </button>
-          ))}
+          )}
         </div>
 
         {/* Table */}

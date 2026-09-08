@@ -34,9 +34,10 @@ const AboutDoormeets = () => {
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const res = await configService.getSettings();
-        if (res && res.aboutPageConfig) {
-          setAboutConfig(res.aboutPageConfig);
+        const res = await configService.getSettings(true);
+        const cfg = res?.settings?.aboutPageConfig || res?.aboutPageConfig;
+        if (cfg) {
+          setAboutConfig(cfg);
         }
       } catch (err) {
         console.error('Failed to load dynamic about page config', err);

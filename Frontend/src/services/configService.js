@@ -5,10 +5,12 @@ const CONFIG_CACHE_KEY = 'public:config';
 const CONFIG_TTL_SECONDS = 600; // 10 minutes
 
 export const configService = {
-  getSettings: async () => {
+  getSettings: async (forceRefresh = false) => {
     try {
-      const cached = apiCache.get(CONFIG_CACHE_KEY);
-      if (cached) return { success: true, settings: cached };
+      if (!forceRefresh) {
+        const cached = apiCache.get(CONFIG_CACHE_KEY);
+        if (cached) return { success: true, settings: cached };
+      }
 
       const response = await api.get('/public/config');
       if (response.data?.success && response.data?.settings) {

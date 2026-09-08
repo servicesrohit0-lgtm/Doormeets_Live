@@ -1,11 +1,49 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiUsers, FiShield, FiClock, FiAward, FiGlobe, FiSmile, FiSmartphone } from 'react-icons/fi';
+import { FiArrowLeft, FiGlobe } from 'react-icons/fi';
+import * as FiIcons from 'react-icons/fi';
 import { motion } from 'framer-motion';
 import Logo from '../../../../components/common/Logo';
+import { configService } from '../../../../services/configService';
 
 const AboutDoormeets = () => {
   const navigate = useNavigate();
+
+  const [aboutConfig, setAboutConfig] = useState({
+    title: 'Welcome to Doormeets',
+    subtitle: 'Your trusted partner for premium home and personal care services.',
+    happyCustomers: '10K+',
+    servicePartners: '500+',
+    appRating: '4.8',
+    mission: 'Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.',
+    logoUrl: '',
+    features: [
+      { title: 'Expert Providers', description: 'Verified professionals for all your needs', iconName: 'FiUsers' },
+      { title: 'Safe & Secure', description: 'Your safety is our top priority', iconName: 'FiShield' },
+      { title: 'On-Time Service', description: 'Punctual delivery at your convenience', iconName: 'FiClock' },
+      { title: 'Quality Assured', description: 'Service with 100% satisfaction guarantee', iconName: 'FiAward' }
+    ],
+    steps: [
+      { title: 'Book Details', desc: 'Select service & schedule time', iconName: 'FiSmartphone' },
+      { title: 'Get Matched', desc: 'We assign a top-rated pro', iconName: 'FiUsers' },
+      { title: 'Relax', desc: 'Enjoy high-quality service', iconName: 'FiSmile' }
+    ]
+  });
+
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const res = await configService.getSettings(true);
+        const cfg = res?.settings?.aboutPageConfig || res?.aboutPageConfig;
+        if (cfg) {
+          setAboutConfig(cfg);
+        }
+      } catch (err) {
+        console.error('Failed to load dynamic about page config', err);
+      }
+    };
+    fetchSettings();
+  }, []);
 
   // Container animation variants
   const containerVariants = {
@@ -38,34 +76,19 @@ const AboutDoormeets = () => {
     WebkitTextFillColor: 'transparent',
   };
 
-  const features = [
-    {
-      icon: FiUsers,
-      title: 'Expert Providers',
-      description: 'Verified professionals for all your needs'
-    },
-    {
-      icon: FiShield,
-      title: 'Safe & Secure',
-      description: 'Your safety is our top priority'
-    },
-    {
-      icon: FiClock,
-      title: 'On-Time Service',
-      description: 'Punctual delivery at your convenience'
-    },
-    {
-      icon: FiAward,
-      title: 'Quality Assured',
-      description: 'Service with 100% satisfaction guarantee'
-    }
-  ];
-
   const stats = [
-    { number: '10K+', label: 'Happy Customers' },
-    { number: '500+', label: 'Service Partners' },
-    { number: '4.8', label: 'App Rating' },
-  ];
+    { number: aboutConfig.happyCustomers, label: 'Happy Customers' },
+    { number: aboutConfig.servicePartners, label: 'Service Partners' },
+    { number: aboutConfig.appRating, label: 'App Rating' },
+  ].filter(stat => stat.number);
+
+  const renderDynamicIcon = (iconName, className, styleProps = {}) => {
+    const IconComponent = FiIcons[iconName];
+    if (IconComponent) {
+      return <IconComponent className={className} style={styleProps} />;
+    }
+    return <FiIcons.FiCheckCircle className={className} style={styleProps} />;
+  };
 
   return (
     <motion.div
@@ -88,7 +111,7 @@ const AboutDoormeets = () => {
         <div className="px-4 py-4 flex items-center gap-3">
           <button
             onClick={() => navigate(-1)}
-            className="p-2 hover:bg-gray-100 rounded-full transition-colors active:scale-95"
+            className="p-2 hover:bg-gray-100 rounded-full transition-colors active:scale-95 cursor-pointer"
           >
             <FiArrowLeft className="w-5 h-5 text-gray-700" />
           </button>
@@ -97,7 +120,7 @@ const AboutDoormeets = () => {
       </header>
       <div className="h-[74px]" />
 
-      <main className="px-5 py-6 space-y-8">
+      <main className="px-5 py-6 space-y-8 max-w-4xl mx-auto">
         {/* Hero Section */}
         <motion.div variants={itemVariants} className="text-center">
           <div className="relative w-28 h-28 mx-auto mb-6">
@@ -109,33 +132,47 @@ const AboutDoormeets = () => {
                 animation: 'spin 4s linear infinite',
               }}
             />
-            {/* White Background */}
-            <div className="absolute inset-0 bg-white rounded-full shadow-lg flex items-center justify-center">
-              <Logo className="w-16 h-16 object-contain" />
+            {/* Logo Wrapper */}
+            <div className="absolute inset-0 bg-white rounded-full shadow-lg flex items-center justify-center overflow-hidden border p-0.5 border-gray-100">
+              {aboutConfig.logoUrl ? (
+                <img src={aboutConfig.logoUrl} alt="Logo" className="w-full h-full object-cover rounded-full" />
+              ) : (
+                <Logo className="w-16 h-16 object-contain" />
+              )}
             </div>
           </div>
 
           <h1 className="text-3xl font-semibold text-gray-900 mb-2">
-            Welcome to <span style={doormeetsTextGradient}>Doormeets</span>
+            {aboutConfig.title?.includes('Doormeets') ? (
+              <>
+                {aboutConfig.title.split('Doormeets')[0]}
+                <span style={doormeetsTextGradient}>Doormeets</span>
+                {aboutConfig.title.split('Doormeets')[1]}
+              </>
+            ) : (
+              aboutConfig.title || 'Welcome to Doormeets'
+            )}
           </h1>
           <p className="text-gray-500 max-w-xs mx-auto leading-relaxed text-sm">
-            Your trusted partner for premium home and personal care services.
+            {aboutConfig.subtitle}
           </p>
         </motion.div>
 
         {/* Stats Row */}
-        <motion.div variants={itemVariants} className="flex justify-between bg-white rounded-2xl p-6 shadow-sm border border-gray-100 divide-x divide-gray-100">
-          {stats.map((stat, idx) => (
-            <div key={idx} className="flex-1 text-center px-2">
-              <div className="text-xl font-semibold bg-clip-text text-transparent bg-gradient-to-r from-[#FF9F45] to-[#FFB86C]">
-                {stat.number}
+        {stats.length > 0 && (
+          <motion.div variants={itemVariants} className="flex justify-between bg-white rounded-2xl p-6 shadow-sm border border-gray-100 divide-x divide-gray-100">
+            {stats.map((stat, idx) => (
+              <div key={idx} className="flex-1 text-center px-2">
+                <div className="text-xl font-semibold bg-clip-text text-transparent bg-gradient-to-r from-[#FF9F45] to-[#FFB86C]">
+                  {stat.number}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider text-gray-400 font-medium mt-1">
+                  {stat.label}
+                </div>
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-gray-400 font-medium mt-1">
-                {stat.label}
-              </div>
-            </div>
-          ))}
-        </motion.div>
+            ))}
+          </motion.div>
+        )}
 
         {/* Mission Statement */}
         <motion.div variants={itemVariants}>
@@ -145,7 +182,7 @@ const AboutDoormeets = () => {
             </div>
             <h3 className="text-lg font-semibold text-gray-800 mb-3">Our Mission</h3>
             <p className="text-sm text-gray-600 leading-relaxed relative z-10 font-medium">
-              Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.
+              {aboutConfig.mission}
             </p>
           </div>
         </motion.div>
@@ -154,14 +191,14 @@ const AboutDoormeets = () => {
         <motion.div variants={itemVariants}>
           <h3 className="text-lg font-semibold text-gray-800 mb-4 px-1">Why Choose Doormeets?</h3>
           <div className="grid grid-cols-2 gap-3">
-            {features.map((feature, index) => (
+            {(aboutConfig.features || []).map((feature, index) => (
               <div
                 key={index}
                 className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 hover:shadow-md transition-shadow group"
               >
                 <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-3 group-hover:scale-110 transition-transform duration-300"
                   style={{ background: 'linear-gradient(135deg, rgba(255, 159, 69, 0.1), rgba(255, 184, 108, 0.1))' }}>
-                  <feature.icon className="w-5 h-5" style={{ stroke: 'url(#doormeets-about-gradient)' }} />
+                  {renderDynamicIcon(feature.iconName, "w-5 h-5", { stroke: 'url(#doormeets-about-gradient)' })}
                 </div>
                 <h4 className="text-sm font-semibold text-gray-800 mb-1">{feature.title}</h4>
                 <p className="text-xs text-gray-500 leading-relaxed">{feature.description}</p>
@@ -174,18 +211,17 @@ const AboutDoormeets = () => {
         <motion.div variants={itemVariants}>
           <h3 className="text-lg font-semibold text-gray-800 mb-4 px-1">How We Work</h3>
           <div className="bg-white rounded-2xl p-1 shadow-sm border border-gray-100">
-            {[
-              { title: 'Book Details', desc: 'Select service & schedule time', icon: FiSmartphone },
-              { title: 'Get Matched', desc: 'We assign a top-rated pro', icon: FiUsers },
-              { title: 'Relax', desc: 'Enjoy high-quality service', icon: FiSmile },
-            ].map((step, i) => (
+            {(aboutConfig.steps || []).map((step, i) => (
               <div key={i} className="flex items-center p-4 border-b last:border-0 border-gray-50 relative">
                 <div className="w-12 h-12 rounded-full flex items-center justify-center shrink-0 mr-4 shadow-sm text-white font-semibold text-lg relative overflow-hidden">
                   <div className="absolute inset-0 bg-gradient-to-br from-[#FF9F45] to-[#FFB86C]" />
                   <span className="relative z-10">{i + 1}</span>
                 </div>
                 <div>
-                  <h4 className="text-sm font-semibold text-gray-800">{step.title}</h4>
+                  <h4 className="text-sm font-semibold text-gray-800 flex items-center gap-2">
+                    {step.title}
+                    {renderDynamicIcon(step.iconName, "w-3.5 h-3.5 opacity-60")}
+                  </h4>
                   <p className="text-xs text-gray-500">{step.desc}</p>
                 </div>
               </div>

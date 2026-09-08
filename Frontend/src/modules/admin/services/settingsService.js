@@ -1,4 +1,5 @@
 import api from '../../../services/api';
+import { apiCache } from '../../../utils/apiCache';
 
 export const getSettings = async () => {
   try {
@@ -12,6 +13,7 @@ export const getSettings = async () => {
 export const updateSettings = async (settingsData) => {
   try {
     const response = await api.put('/admin/settings', settingsData);
+    apiCache.invalidate('public:config');
     return response.data;
   } catch (error) {
     throw error;

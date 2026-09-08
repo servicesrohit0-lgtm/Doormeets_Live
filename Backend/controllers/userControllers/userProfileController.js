@@ -45,6 +45,7 @@ const getProfile = async (req, res) => {
         settings: user.settings || {},
         wallet: user.wallet || { balance: 0 },
         loyaltyPoints: user.loyaltyPoints || 0,
+        hasPasscode: Boolean(user.hasPasscode),
         createdAt: user.createdAt,
         updatedAt: user.updatedAt
       }
@@ -164,7 +165,8 @@ const updateProfile = async (req, res) => {
         addresses: updatedUser.addresses || [],
         plans: updatedUser.plans || {},
         settings: updatedUser.settings || {},
-        wallet: updatedUser.wallet || { balance: 0 }
+        wallet: updatedUser.wallet || { balance: 0 },
+        hasPasscode: Boolean(updatedUser.hasPasscode)
       }
     });
   } catch (error) {

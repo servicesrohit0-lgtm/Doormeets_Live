@@ -31,9 +31,43 @@ function getPlatformType() {
  * User Authentication Service
  */
 export const userAuthService = {
+  // Check User Status & Passcode Existence
+  checkStatus: async (phone) => {
+    const response = await api.post('/users/auth/check-status', { phone });
+    return response.data;
+  },
+
   // Send OTP
   sendOTP: async (phone, email = null) => {
     const response = await api.post('/users/auth/send-otp', { phone, email });
+    return response.data;
+  },
+
+  // Login with Passcode
+  loginWithPasscode: async (data) => {
+    const response = await api.post('/users/auth/login-with-passcode', data);
+    if (response.data.success && response.data.accessToken) {
+      localStorage.setItem('accessToken', response.data.accessToken);
+      localStorage.setItem('refreshToken', response.data.refreshToken);
+      localStorage.setItem('userData', JSON.stringify(response.data.user));
+      notifyFlutterLogin(response.data);
+      registerFCMToken('user', true).catch(console.error);
+    }
+    return response.data;
+  },
+
+  // Set or Update Passcode
+  setPasscode: async (data) => {
+    const response = await api.post('/users/auth/set-passcode', data);
+    if (response.data.user) {
+      const existing = localStorage.getItem('userData');
+      if (existing) {
+        try {
+          const parsed = JSON.parse(existing);
+          localStorage.setItem('userData', JSON.stringify({ ...parsed, ...response.data.user }));
+        } catch (e) {}
+      }
+    }
     return response.data;
   },
 

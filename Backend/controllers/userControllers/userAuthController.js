@@ -134,7 +134,8 @@ const verifyLogin = async (req, res) => {
           email: user.email,
           phone: user.phone,
           isPhoneVerified: user.isPhoneVerified,
-          isEmailVerified: user.isEmailVerified
+          isEmailVerified: user.isEmailVerified,
+          hasPasscode: Boolean(user.hasPasscode)
         },
         ...tokens
       });
@@ -502,11 +503,176 @@ const refreshToken = async (req, res) => {
   }
 };
 
+/**
+ * Check User Status & Passcode Existence
+ */
+const checkStatus = async (req, res) => {
+  try {
+    const { phone } = req.body;
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Valid 10-digit phone number is required' });
+    }
+
+    const user = await User.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    });
+
+    if (!user) {
+      return res.status(200).json({
+        success: true,
+        exists: false,
+        hasPasscode: false
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      exists: true,
+      hasPasscode: Boolean(user.hasPasscode)
+    });
+  } catch (error) {
+    console.error('Check status error:', error);
+    res.status(500).json({ success: false, message: 'Failed to check status' });
+  }
+};
+
+/**
+ * Login with Passcode
+ */
+const loginWithPasscode = async (req, res) => {
+  try {
+    const { phone, passcode } = req.body;
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+
+    if (!cleanPhone || !passcode) {
+      return res.status(400).json({ success: false, message: 'Phone and Passcode are required' });
+    }
+
+    const user = await User.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    }).select('+passcode');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found. Please sign up.' });
+    }
+
+    if (!user.isActive) {
+      return res.status(403).json({ success: false, message: 'Your account has been deactivated.' });
+    }
+
+    if (!user.hasPasscode || !user.passcode) {
+      return res.status(400).json({ success: false, message: 'No passcode set. Please login via OTP first.' });
+    }
+
+    const isMatch = await user.comparePasscode(passcode);
+    if (!isMatch) {
+      return res.status(400).json({ success: false, message: 'Incorrect passcode. Please try again.' });
+    }
+
+    const loginSessionId = Date.now().toString();
+    await User.findByIdAndUpdate(user._id, {
+      loginSessionId,
+      $set: { fcmTokens: [], fcmTokenMobile: [] }
+    });
+
+    const tokens = generateTokenPair({
+      userId: user._id,
+      role: USER_ROLES.USER,
+      loginSessionId
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Login successful',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        isPhoneVerified: user.isPhoneVerified,
+        isEmailVerified: user.isEmailVerified,
+        hasPasscode: true
+      },
+      ...tokens
+    });
+  } catch (error) {
+    console.error('Login with passcode error:', error);
+    res.status(500).json({ success: false, message: 'Passcode login failed. Please try again.' });
+  }
+};
+
+/**
+ * Set or Update Passcode
+ */
+const setPasscode = async (req, res) => {
+  try {
+    const { passcode, phone, userId } = req.body;
+
+    if (!passcode || String(passcode).trim().length < 4) {
+      return res.status(400).json({ success: false, message: 'Passcode must be at least 4 digits' });
+    }
+
+    let targetUser = null;
+    let reqId = req.userId || req.user?.id || req.user?._id;
+
+    if (!reqId && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      try {
+        const token = req.headers.authorization.split(' ')[1];
+        const decoded = verifyAccessToken(token);
+        if (decoded && decoded.userId) {
+          reqId = decoded.userId;
+        }
+      } catch (e) {}
+    }
+
+    if (reqId) {
+      targetUser = await User.findById(reqId);
+    } else if (userId) {
+      targetUser = await User.findById(userId);
+    } else if (phone) {
+      const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
+      targetUser = await User.findOne({
+        $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+        isDeleted: { $ne: true }
+      });
+    }
+
+    if (!targetUser) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    targetUser.passcode = String(passcode).trim();
+    targetUser.hasPasscode = true;
+    await targetUser.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Passcode set successfully',
+      user: {
+        id: targetUser._id,
+        name: targetUser.name,
+        email: targetUser.email,
+        phone: targetUser.phone,
+        hasPasscode: true
+      }
+    });
+  } catch (error) {
+    console.error('Set passcode error:', error);
+    res.status(500).json({ success: false, message: 'Failed to set passcode' });
+  }
+};
+
 module.exports = {
   sendOTP,
   verifyLogin,
   register,
   login,
   logout,
-  refreshToken
+  refreshToken,
+  checkStatus,
+  loginWithPasscode,
+  setPasscode
 };

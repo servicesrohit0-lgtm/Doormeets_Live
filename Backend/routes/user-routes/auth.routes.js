@@ -6,9 +6,11 @@ const {
   register,
   login,
   logout,
-  verifyLogin
+  verifyLogin,
+  checkStatus,
+  loginWithPasscode,
+  setPasscode
 } = require('../../controllers/userControllers/userAuthController');
-// ...
 
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isUser } = require('../../middleware/roleMiddleware');
@@ -36,16 +38,19 @@ const loginValidation = [
 const registerValidation = [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('email').optional({ nullable: true, checkFalsy: true }).isEmail().withMessage('Please provide a valid email')
-  // Phone/OTP/VerificationToken validation handled in controller logic for flexibility
 ];
 
 // Routes
+router.post('/check-status', checkStatus);
 router.post('/send-otp', sendOTPValidation, sendOTP);
 router.post('/verify-login', verifyLoginValidation, verifyLogin); // New Unified Entry
+router.post('/login-with-passcode', loginWithPasscode);
+router.post('/set-passcode', setPasscode);
 router.post('/register', registerValidation, register);
 router.post('/login', loginValidation, login);
 router.post('/refresh-token', require('../../controllers/userControllers/userAuthController').refreshToken);
 router.post('/logout', authenticate, isUser, logout);
 
 module.exports = router;
+
 

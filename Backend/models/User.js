@@ -28,6 +28,14 @@ const userSchema = new mongoose.Schema({
     type: String,
     select: false
   },
+  passcode: {
+    type: String,
+    select: false
+  },
+  hasPasscode: {
+    type: Boolean,
+    default: false
+  },
   isEmailVerified: {
     type: Boolean,
     default: false
@@ -163,19 +171,30 @@ const userSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Hash password before saving
+// Hash password & passcode before saving
 userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
-    return next();
+  if (this.isModified('password') && this.password) {
+    const salt = await bcrypt.genSalt(10);
+    this.password = await bcrypt.hash(this.password, salt);
   }
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
+  if (this.isModified('passcode') && this.passcode) {
+    const salt = await bcrypt.genSalt(10);
+    this.passcode = await bcrypt.hash(this.passcode, salt);
+    this.hasPasscode = true;
+  }
   next();
 });
 
 // Compare password method
 userSchema.methods.comparePassword = async function (candidatePassword) {
+  if (!this.password) return false;
   return await bcrypt.compare(candidatePassword, this.password);
+};
+
+// Compare passcode method
+userSchema.methods.comparePasscode = async function (candidatePasscode) {
+  if (!this.passcode) return false;
+  return await bcrypt.compare(candidatePasscode, this.passcode);
 };
 
 module.exports = mongoose.model('User', userSchema);

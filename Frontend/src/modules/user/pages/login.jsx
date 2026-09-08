@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { FiPhone, FiArrowRight, FiCheckCircle, FiChevronLeft } from 'react-icons/fi';
+import { FiPhone, FiArrowRight, FiCheckCircle, FiChevronLeft, FiLock, FiKey, FiEye, FiEyeOff, FiShield, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../theme';
 import { userAuthService } from '../../../services/authService';
@@ -23,13 +23,23 @@ const Login = () => {
   const navigate = useNavigate();
   const { isDark } = useTheme();
   const { fetchCart } = useCart();
-  const [step, setStep] = useState('phone'); // 'phone' or 'otp'
+  const [step, setStep] = useState('phone'); // 'phone', 'passcode', 'otp'
   const [phoneNumber, setPhoneNumber] = useState('');
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [otpToken, setOtpToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [otpError, setOtpError] = useState('');
+
+  // Passcode state
+  const [passcode, setPasscodeVal] = useState(['', '', '', '']);
+  const [passcodeError, setPasscodeError] = useState('');
+  const [showSetPasscodeModal, setShowSetPasscodeModal] = useState(false);
+  const [newPasscode, setNewPasscode] = useState(['', '', '', '']);
+  const [confirmPasscode, setConfirmPasscode] = useState(['', '', '', '']);
+  const [verifiedUserData, setVerifiedUserData] = useState(null);
+  const [showNewPasscodeText, setShowNewPasscodeText] = useState(false);
+  const [showConfirmPasscodeText, setShowConfirmPasscodeText] = useState(false);
 
   // Timer countdown effect
   useEffect(() => {
@@ -45,6 +55,9 @@ const Login = () => {
   // Refs for focus management
   const phoneInputRef = useRef(null);
   const otpInputRefs = useRef([]);
+  const passcodeRefs = useRef([]);
+  const newPasscodeRefs = useRef([]);
+  const confirmPasscodeRefs = useRef([]);
 
   // Preload login illustrations immediately
   useEffect(() => {
@@ -56,23 +69,23 @@ const Login = () => {
 
   // Auto-focus logic
   useEffect(() => {
-    // Redirect if already logged in
     if (localStorage.getItem('accessToken')) {
       navigate('/user/home', { replace: true });
       return;
     }
 
     if (step === 'phone' && phoneInputRef.current) {
-      setTimeout(() => phoneInputRef.current.focus(), 100);
+      setTimeout(() => phoneInputRef.current?.focus(), 100);
+    } else if (step === 'passcode' && passcodeRefs.current[0]) {
+      setTimeout(() => passcodeRefs.current[0]?.focus(), 100);
     } else if (step === 'otp' && otpInputRefs.current[0]) {
-      setTimeout(() => otpInputRefs.current[0].focus(), 100);
+      setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
     }
   }, [step, navigate]);
 
   const handlePhoneSubmit = async (e) => {
     e.preventDefault();
 
-    // Zod Validation
     const validationResult = phoneSchema.safeParse({ phone: phoneNumber });
     if (!validationResult.success) {
       toast.error(validationResult.error.errors[0].message);
@@ -81,42 +94,141 @@ const Login = () => {
 
     setIsLoading(true);
     try {
-      // Clean phone number
       const cleanPhone = phoneNumber.replace(/\D/g, '');
-      const response = await userAuthService.sendOTP(cleanPhone);
+      const statusRes = await userAuthService.checkStatus(cleanPhone);
 
-      if (response.success) {
-        setOtpToken(response.token);
+      if (statusRes.success && statusRes.exists && statusRes.hasPasscode) {
         setIsLoading(false);
-        setStep('otp');
-        setResendTimer(120); // Start 2 min timer
-        toast.success(
-          <div className="flex items-center gap-2">
-            <FiCheckCircle className="text-green-500" />
-            <span>OTP sent successfully!</span>
-          </div>
-        );
+        setStep('passcode');
+        setPasscodeVal(['', '', '', '']);
+        setPasscodeError('');
       } else {
-        setIsLoading(false);
-        toast.error(response.message || 'Failed to send OTP');
+        const response = await userAuthService.sendOTP(cleanPhone);
+        if (response.success) {
+          setOtpToken(response.token);
+          setIsLoading(false);
+          setStep('otp');
+          setResendTimer(120);
+          toast.success(
+            <div className="flex items-center gap-2">
+              <FiCheckCircle className="text-green-500" />
+              <span>OTP sent successfully!</span>
+            </div>
+          );
+        } else {
+          setIsLoading(false);
+          toast.error(response.message || 'Failed to send OTP');
+        }
       }
     } catch (error) {
       setIsLoading(false);
-      toast.error(error.response?.data?.message || 'Failed to send OTP. Please try again.');
+      toast.error(error.response?.data?.message || 'Failed to check account. Please try again.');
+    }
+  };
+
+  const handlePasscodeChange = (index, value) => {
+    if (passcodeError) setPasscodeError('');
+    if (value && !/^\d+$/.test(value)) return;
+
+    if (value.length > 1) {
+      if (index === 0 && value.length === 4) {
+        setPasscodeVal(value.split(''));
+        passcodeRefs.current[3]?.focus();
+        return;
+      }
+      return;
+    }
+
+    const updated = [...passcode];
+    updated[index] = value;
+    setPasscodeVal(updated);
+
+    if (value && index < 3) {
+      passcodeRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handlePasscodeKeyDown = (index, e) => {
+    if (passcodeError) setPasscodeError('');
+    if (e.key === 'Backspace' && !passcode[index] && index > 0) {
+      passcodeRefs.current[index - 1]?.focus();
+    }
+  };
+
+  useEffect(() => {
+    const code = passcode.join('');
+    if (code.length === 4 && step === 'passcode' && !isLoading) {
+      handlePasscodeSubmit();
+    }
+  }, [passcode]);
+
+  const handlePasscodeSubmit = async (e) => {
+    if (e) e.preventDefault();
+    setPasscodeError('');
+    const code = passcode.join('');
+    if (code.length !== 4) {
+      toast.error('Please enter complete 4-digit passcode');
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const response = await userAuthService.loginWithPasscode({
+        phone: phoneNumber.replace(/\D/g, ''),
+        passcode: code
+      });
+
+      if (response.success) {
+        toast.success('Welcome back!');
+        apiCache.clear();
+        fetchCart();
+        navigate('/user/home', { replace: true });
+      } else {
+        const errMsg = response.message || 'Incorrect passcode';
+        setIsLoading(false);
+        setPasscodeError(errMsg);
+        setPasscodeVal(['', '', '', '']);
+        setTimeout(() => passcodeRefs.current[0]?.focus(), 50);
+        toast.error(errMsg);
+      }
+    } catch (error) {
+      const errMsg = error.response?.data?.message || 'Incorrect passcode. Please try again.';
+      setIsLoading(false);
+      setPasscodeError(errMsg);
+      setPasscodeVal(['', '', '', '']);
+      setTimeout(() => passcodeRefs.current[0]?.focus(), 50);
+      toast.error(errMsg);
+    }
+  };
+
+  const handleRequestOtpFallback = async () => {
+    setIsLoading(true);
+    try {
+      const cleanPhone = phoneNumber.replace(/\D/g, '');
+      const response = await userAuthService.sendOTP(cleanPhone);
+      if (response.success) {
+        setOtpToken(response.token);
+        setStep('otp');
+        setResendTimer(120);
+        setOtp(['', '', '', '', '', '']);
+        toast.success('OTP sent for verification!');
+      } else {
+        toast.error(response.message || 'Failed to send OTP');
+      }
+    } catch (err) {
+      toast.error('Error sending OTP');
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const handleOtpChange = (index, value) => {
     if (otpError) setOtpError('');
-    // Allow only numbers
     if (value && !/^\d+$/.test(value)) return;
 
     if (value.length > 1) {
-      // Handle paste of full OTP
       if (index === 0 && value.length === 6) {
         const chars = value.split('');
         setOtp(chars);
-        // Focus the last input or verify button
         otpInputRefs.current[5]?.focus();
         return;
       }
@@ -127,7 +239,6 @@ const Login = () => {
     newOtp[index] = value;
     setOtp(newOtp);
 
-    // Auto focus next input
     if (value && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
     }
@@ -142,10 +253,9 @@ const Login = () => {
 
   const [focusedIndex, setFocusedIndex] = useState(null);
 
-  // Auto-verify as last digit enters
   useEffect(() => {
     const otpValue = otp.join('');
-    if (otpValue.length === 6 && !isLoading && otpToken) {
+    if (otpValue.length === 6 && step === 'otp' && !isLoading && otpToken) {
       handleOtpSubmit();
     }
   }, [otp]);
@@ -179,10 +289,17 @@ const Login = () => {
             }
           });
         } else {
-          toast.success('Welcome back!');
-          apiCache.clear();
-          fetchCart();
-          navigate('/user/home', { replace: true });
+          setVerifiedUserData(response.user);
+          // Check if user has passcode set
+          if (!response.user?.hasPasscode) {
+            setIsLoading(false);
+            setShowSetPasscodeModal(true);
+          } else {
+            toast.success('Welcome back!');
+            apiCache.clear();
+            fetchCart();
+            navigate('/user/home', { replace: true });
+          }
         }
       } else {
         const errMsg = response.message || 'Invalid OTP';
@@ -192,7 +309,6 @@ const Login = () => {
         setTimeout(() => otpInputRefs.current[0]?.focus(), 50);
         toast.error(errMsg);
       }
-
     } catch (error) {
       const errMsg = error.response?.data?.message || 'Invalid OTP. Please try again.';
       setIsLoading(false);
@@ -203,8 +319,44 @@ const Login = () => {
     }
   };
 
-  // Brand Colors from theme
-  const brandColor = '#B33A35';
+  const handleSaveNewPasscode = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    const p1 = newPasscode.join('');
+    const p2 = confirmPasscode.join('');
+
+    if (p1.length !== 4 || p2.length !== 4) {
+      toast.error('Please enter 4-digit passcode.');
+      return;
+    }
+    if (p1 !== p2) {
+      toast.error('Passcodes do not match! Please enter correct passcode.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const cleanPhone = phoneNumber.replace(/\D/g, '');
+      const res = await userAuthService.setPasscode({
+        phone: cleanPhone,
+        userId: verifiedUserData?.id,
+        passcode: p1
+      });
+
+      if (res.success) {
+        toast.success('Passcode created successfully!');
+        apiCache.clear();
+        fetchCart();
+        setShowSetPasscodeModal(false);
+        navigate('/user/home', { replace: true });
+      } else {
+        toast.error(res.message || 'Failed to set passcode');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to set passcode');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <div className={`min-h-[100dvh] flex flex-col justify-start md:justify-center md:py-12 md:px-6 lg:px-8 relative overflow-x-hidden font-['Montserrat'] transition-colors ${isDark ? 'bg-zinc-950 text-white' : 'bg-[#F4F5F8] md:bg-gray-100 text-gray-900'}`}>
@@ -212,9 +364,6 @@ const Login = () => {
         
         {/* Top Section: Header Banner with Illustration */}
         <div className={`w-full h-[220px] relative flex items-center justify-center select-none border-b overflow-hidden transition-colors ${isDark ? 'bg-zinc-800/80 border-zinc-800' : 'bg-[#F4F5F8] border-gray-100'}`}>
-
-
-          {/* Preloaded Dual Illustrations for 0ms instant theme switching */}
           <img
             src={loginIllustration}
             alt="Login Illustration Light"
@@ -237,17 +386,19 @@ const Login = () => {
         <div className={`flex-1 px-7 py-6 flex flex-col justify-between transition-colors ${isDark ? 'bg-zinc-900 text-white' : 'bg-white text-gray-900'}`}>
           <div>
             <h2 className={`text-2xl font-semibold tracking-tight ${isDark ? 'text-white' : 'text-gray-900'}`}>
-              {step === 'phone' ? 'Sign in' : 'Verify your phone'}
+              {step === 'phone' ? 'Sign in' : step === 'passcode' ? 'Enter Passcode' : 'Verify your phone'}
             </h2>
             <p className="mt-1.5 text-sm text-gray-500 dark:text-zinc-400 font-normal">
               {step === 'phone'
                 ? 'Please enter below details to continue.'
+                : step === 'passcode'
+                ? `Enter your 4-digit passcode for +91 ${phoneNumber}`
                 : `We've sent a code to +91 ${phoneNumber}`
               }
             </p>
 
             <div className="mt-6">
-              {step === 'phone' ? (
+              {step === 'phone' && (
                 <form className="space-y-6" onSubmit={handlePhoneSubmit}>
                   <div>
                     <label htmlFor="phone" className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-2">
@@ -303,13 +454,87 @@ const Login = () => {
                       <LogoLoader fullScreen={false} inline={true} size="w-5 h-5" />
                     ) : (
                       <>
-                        <span>Get OTP</span>
+                        <span>Continue</span>
                         <FiArrowRight />
                       </>
                     )}
                   </button>
                 </form>
-              ) : (
+              )}
+
+              {step === 'passcode' && (
+                <form className="space-y-6" onSubmit={handlePasscodeSubmit}>
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-3 text-center">
+                      Enter 4-Digit Passcode
+                    </label>
+                    <div className="flex justify-center gap-3 py-2">
+                      {passcode.map((digit, index) => (
+                        <input
+                          key={index}
+                          ref={(el) => (passcodeRefs.current[index] = el)}
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={1}
+                          value={digit}
+                          onChange={(e) => handlePasscodeChange(index, e.target.value)}
+                          onKeyDown={(e) => handlePasscodeKeyDown(index, e)}
+                          className={`w-12 h-14 text-center text-2xl font-bold border rounded-xl outline-none transition-all ${
+                            isDark
+                              ? 'bg-zinc-800 border-zinc-700 text-red-400 focus:bg-zinc-800 focus:border-[#B33A35] focus:ring-1 focus:ring-[#B33A35]'
+                              : 'bg-[#FFF5F5] border-[#FCD7D9] text-[#B33A35] focus:bg-white focus:border-[#B33A35] focus:ring-1 focus:ring-[#B33A35]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    {passcodeError && (
+                      <p className="text-center text-xs font-semibold text-red-500 dark:text-red-400 mt-2">
+                        {passcodeError}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep('phone');
+                        setPasscodeVal(['', '', '', '']);
+                        setPasscodeError('');
+                      }}
+                      className="flex items-center text-gray-500 dark:text-zinc-400 hover:text-[#B33A35] dark:hover:text-red-400 transition-colors gap-0.5 cursor-pointer"
+                    >
+                      <FiChevronLeft /> Change Number
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleRequestOtpFallback}
+                      disabled={isLoading}
+                      className="text-[#B33A35] dark:text-red-400 hover:text-[#9E2E2A] dark:hover:text-red-300 font-semibold transition-colors cursor-pointer"
+                    >
+                      Forgot Passcode? Login via OTP
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading || passcode.join('').length !== 4}
+                    className="w-full py-3.5 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition-all duration-300 text-center flex justify-center items-center gap-2 shadow-lg shadow-[#B33A35]/20 cursor-pointer active:scale-[0.98]"
+                  >
+                    {isLoading ? (
+                      <LogoLoader fullScreen={false} inline={true} size="w-5 h-5" />
+                    ) : (
+                      <>
+                        <span>Login</span>
+                        <FiArrowRight />
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {step === 'otp' && (
                 <form className="space-y-6" onSubmit={handleOtpSubmit}>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-3 text-center">
@@ -431,6 +656,126 @@ const Login = () => {
         </div>
 
       </div>
+
+      {/* Set Passcode Popup Modal */}
+      {showSetPasscodeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+          <div className={`w-full max-w-sm rounded-3xl p-6 shadow-2xl relative transition-colors ${isDark ? 'bg-zinc-900 border border-zinc-800 text-white' : 'bg-white text-gray-900'}`}>
+            <div className="text-center mb-5">
+              <div className="w-12 h-12 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center mx-auto mb-3">
+                <FiLock className="w-6 h-6" />
+              </div>
+              <h3 className="text-xl font-bold">Set Your Passcode</h3>
+              <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1">
+                Create a 4-digit passcode for faster logins next time.
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveNewPasscode} className="space-y-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-1.5 text-center">
+                  Enter 4-Digit Passcode
+                </label>
+                <div className="flex items-center justify-center gap-2.5">
+                  <div className="flex gap-2.5">
+                    {newPasscode.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => (newPasscodeRefs.current[index] = el)}
+                        type={showNewPasscodeText ? "text" : "password"}
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={digit}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val && !/^\d+$/.test(val)) return;
+                          const copy = [...newPasscode];
+                          copy[index] = val;
+                          setNewPasscode(copy);
+                          if (val && index < 3) newPasscodeRefs.current[index + 1]?.focus();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Backspace' && !newPasscode[index] && index > 0) {
+                            newPasscodeRefs.current[index - 1]?.focus();
+                          }
+                        }}
+                        className={`w-11 h-12 text-center text-xl font-bold border rounded-xl outline-none transition-all ${
+                          isDark ? 'bg-zinc-800 border-zinc-700 text-red-400 focus:border-[#B33A35]' : 'bg-[#FFF5F5] border-[#FCD7D9] text-[#B33A35] focus:border-[#B33A35]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPasscodeText(!showNewPasscodeText)}
+                    className="p-1.5 text-gray-400 hover:text-[#B33A35] dark:hover:text-red-400 transition-colors cursor-pointer rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800"
+                    title={showNewPasscodeText ? "Hide Digits" : "Show Digits"}
+                  >
+                    {showNewPasscodeText ? <FiEyeOff className="w-4 h-4 text-[#B33A35]" /> : <FiEye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-zinc-400 mb-1.5 text-center">
+                  Confirm Passcode
+                </label>
+                <div className="flex items-center justify-center gap-2.5">
+                  <div className="flex gap-2.5">
+                    {confirmPasscode.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => (confirmPasscodeRefs.current[index] = el)}
+                        type={showConfirmPasscodeText ? "text" : "password"}
+                        inputMode="numeric"
+                        maxLength={1}
+                        value={digit}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val && !/^\d+$/.test(val)) return;
+                          const copy = [...confirmPasscode];
+                          copy[index] = val;
+                          setConfirmPasscode(copy);
+                          if (val && index < 3) confirmPasscodeRefs.current[index + 1]?.focus();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Backspace' && !confirmPasscode[index] && index > 0) {
+                            confirmPasscodeRefs.current[index - 1]?.focus();
+                          }
+                        }}
+                        className={`w-11 h-12 text-center text-xl font-bold border rounded-xl outline-none transition-all ${
+                          isDark ? 'bg-zinc-800 border-zinc-700 text-red-400 focus:border-[#B33A35]' : 'bg-[#FFF5F5] border-[#FCD7D9] text-[#B33A35] focus:border-[#B33A35]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPasscodeText(!showConfirmPasscodeText)}
+                    className="p-1.5 text-gray-400 hover:text-[#B33A35] dark:hover:text-red-400 transition-colors cursor-pointer rounded-lg hover:bg-gray-100 dark:hover:bg-zinc-800"
+                    title={showConfirmPasscodeText ? "Hide Digits" : "Show Digits"}
+                  >
+                    {showConfirmPasscodeText ? <FiEyeOff className="w-4 h-4 text-[#B33A35]" /> : <FiEye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveNewPasscode}
+                disabled={isLoading}
+                className="w-full py-3 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition-all text-center flex justify-center items-center gap-2 cursor-pointer shadow-lg shadow-[#B33A35]/20 mt-2"
+              >
+                {isLoading ? (
+                  <LogoLoader fullScreen={false} inline={true} size="w-5 h-5" />
+                ) : (
+                  <span>Save Passcode & Login</span>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

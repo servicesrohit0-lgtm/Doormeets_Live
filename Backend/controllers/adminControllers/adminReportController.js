@@ -102,7 +102,8 @@ exports.getBookingReport = async (req, res) => {
 exports.getVendorReport = async (req, res) => {
   try {
     const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
-    const vendorFilter = await getVendorQueryFilter(req.user);
+    const rawVendorFilter = await getVendorQueryFilter(req.user);
+    const vendorFilter = { isDeleted: { $ne: true }, ...rawVendorFilter };
     const bookingFilter = await getBookingQueryFilter(req.user);
     // Registration Trend period toggle — 'week' buckets by ISO week (%G-W%V, so a week never
     // splits across a year boundary the way a plain week-of-year number would), 'month' (default)

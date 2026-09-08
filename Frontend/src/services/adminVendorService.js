@@ -5,7 +5,8 @@ const adminVendorService = {
    * Get all vendors with optional filters
    */
   getAllVendors: async (params = {}) => {
-    const response = await api.get('/admin/vendors', { params });
+    const defaultParams = { limit: 1000, ...params };
+    const response = await api.get('/admin/vendors', { params: defaultParams });
     return response.data;
   },
 

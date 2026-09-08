@@ -49,9 +49,9 @@ const getDashboardStats = async (req, res) => {
     const workerFilter = await getWorkerQueryFilter(req.user);
     const bookingFilter = await getBookingQueryFilter(req.user);
 
-    // Total counts (filtered by creation date if provided)
-    const totalUsers = await User.countDocuments({ isActive: true, ...dateFilter, ...cityFilter });
-    const totalVendors = await Vendor.countDocuments({ isActive: true, ...dateFilter, ...vendorFilter });
+    // Total counts (overall platform totals)
+    const totalUsers = await User.countDocuments({ isDeleted: { $ne: true }, ...cityFilter });
+    const totalVendors = await Vendor.countDocuments({ isDeleted: { $ne: true }, ...vendorFilter });
     const totalWorkers = 0;
     const totalBookings = await Booking.countDocuments({ ...dateFilter, ...bookingFilter });
 
@@ -135,8 +135,8 @@ const getDashboardStats = async (req, res) => {
     };
 
     // Vendor approval stats
-    const pendingVendors = await Vendor.countDocuments({ approvalStatus: VENDOR_STATUS.PENDING, ...dateFilter, ...vendorFilter });
-    const approvedVendors = await Vendor.countDocuments({ approvalStatus: VENDOR_STATUS.APPROVED, ...dateFilter, ...vendorFilter });
+    const pendingVendors = await Vendor.countDocuments({ approvalStatus: { $in: [VENDOR_STATUS.PENDING, 'signup_only'] }, isDeleted: { $ne: true }, ...vendorFilter });
+    const approvedVendors = await Vendor.countDocuments({ approvalStatus: VENDOR_STATUS.APPROVED, isDeleted: { $ne: true }, ...vendorFilter });
 
     // Withdrawal & Settlement stats (Use generic booking filter since it uses vendorId)
     const financialFilter = await getBookingQueryFilter(req.user);

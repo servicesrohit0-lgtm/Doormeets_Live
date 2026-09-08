@@ -21,7 +21,7 @@ const getAllVendors = async (req, res) => {
       categoryId,
       bookingId,
       page = 1,
-      limit = 20
+      limit = 1000
     } = req.query;
 
     // Build query
@@ -1324,7 +1324,7 @@ const giveVendorIncentive = async (req, res) => {
 const getVendorWallets = async (req, res) => {
   try {
     const { search, page = 1, limit = 20, frozenOnly } = req.query;
-    const query = {};
+    const query = { isDeleted: { $ne: true } };
 
     const adminFilter = await getVendorQueryFilter(req.user);
     Object.assign(query, adminFilter);

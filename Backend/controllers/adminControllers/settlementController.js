@@ -25,7 +25,7 @@ const getVendorBalances = async (req, res) => {
 
     // If filtering by vendors who owe money
     if (filterDue === 'true') {
-      matchQuery['wallet.dues'] = { $gt: 0 };
+      matchQuery = { 'wallet.dues': { $gt: 0 }, isDeleted: { $ne: true } };
     }
 
     const adminFilter = await getVendorQueryFilter(req.user);
@@ -41,7 +41,7 @@ const getVendorBalances = async (req, res) => {
 
     // Calculate total amount due to admin
     const totalDueResult = await Vendor.aggregate([
-      { $match: { 'wallet.dues': { $gt: 0 }, ...adminFilter } },
+      { $match: { 'wallet.dues': { $gt: 0 }, isDeleted: { $ne: true }, ...adminFilter } },
       { $group: { _id: null, total: { $sum: '$wallet.dues' } } }
     ]);
 
@@ -69,7 +69,7 @@ const getVendorBalances = async (req, res) => {
       data: vendorData,
       summary: {
         totalDueToAdmin,
-        vendorsWithDue: await Vendor.countDocuments({ 'wallet.dues': { $gt: 0 }, ...adminFilter })
+        vendorsWithDue: await Vendor.countDocuments({ 'wallet.dues': { $gt: 0 }, isDeleted: { $ne: true }, ...adminFilter })
       },
       pagination: {
         page: parseInt(page),

@@ -196,7 +196,7 @@ const AdminDashboard = () => {
       link: '/admin/users/analytics'
     },
     {
-      title: 'New Vendors',
+      title: 'Total Vendors',
       value: (stats.totalVendors || 0).toLocaleString(),
       change: 0,
       icon: FiBriefcase,
@@ -204,7 +204,7 @@ const AdminDashboard = () => {
       bgColor: 'bg-gradient-to-br from-teal-500 to-cyan-600',
       cardBg: 'bg-gradient-to-br from-teal-50 to-cyan-50',
       iconBg: 'bg-white/20',
-      link: '/admin/vendors/analytics'
+      link: '/admin/vendors/all'
     },
   ];
 

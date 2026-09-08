@@ -5,6 +5,8 @@ import { FiMapPin, FiPhone, FiStar, FiLayers, FiTrash2, FiPlus, FiX, FiCheck, Fi
 import { toast } from 'react-hot-toast';
 import { GOOGLE_MAPS_LOADER_OPTIONS } from '../../utils/googleMaps';
 
+import useAdminRole from '../../hooks/useAdminRole';
+
 const MAP_CONTAINER_STYLE = {
   width: '100%',
   height: '100%'
@@ -24,6 +26,7 @@ const MAP_OPTIONS = {
 };
 
 const VendorsZone = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [vendors, setVendors] = useState([]);
   const [zones, setZones] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -386,38 +389,44 @@ const VendorsZone = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={(e) => handleStartEditZone(selectedZone, e)}
-              className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <FiEdit2 className="w-4 h-4" />
-              <span>Edit Zone</span>
-            </button>
-            <button
-              onClick={(e) => handleToggleComingSoon(selectedZone._id, selectedZone.isComingSoon, e)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                selectedZone.isComingSoon
-                  ? 'bg-purple-600 text-white border-purple-600 hover:bg-purple-700'
-                  : 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
-              }`}
-            >
-              {selectedZone.isComingSoon ? '🚀 Coming Soon (Active)' : '✨ Set Coming Soon'}
-            </button>
-            <button
-              onClick={(e) => handleToggleZoneStatus(selectedZone._id, selectedZone.isActive, e)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                selectedZone.isActive ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-              }`}
-            >
-              {selectedZone.isActive ? 'Deactivate Zone' : 'Activate Zone'}
-            </button>
-            <button
-              onClick={(e) => handleDeleteZone(selectedZone._id, e)}
-              className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <FiTrash2 className="w-4 h-4" />
-              <span>Delete Zone</span>
-            </button>
+            {canEdit && (
+              <>
+                <button
+                  onClick={(e) => handleStartEditZone(selectedZone, e)}
+                  className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FiEdit2 className="w-4 h-4" />
+                  <span>Edit Zone</span>
+                </button>
+                <button
+                  onClick={(e) => handleToggleComingSoon(selectedZone._id, selectedZone.isComingSoon, e)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    selectedZone.isComingSoon
+                      ? 'bg-purple-600 text-white border-purple-600 hover:bg-purple-700'
+                      : 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
+                  }`}
+                >
+                  {selectedZone.isComingSoon ? '🚀 Coming Soon (Active)' : '✨ Set Coming Soon'}
+                </button>
+                <button
+                  onClick={(e) => handleToggleZoneStatus(selectedZone._id, selectedZone.isActive, e)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    selectedZone.isActive ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  {selectedZone.isActive ? 'Deactivate Zone' : 'Activate Zone'}
+                </button>
+              </>
+            )}
+            {canDelete && (
+              <button
+                onClick={(e) => handleDeleteZone(selectedZone._id, e)}
+                className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <FiTrash2 className="w-4 h-4" />
+                <span>Delete Zone</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -572,13 +581,15 @@ const VendorsZone = () => {
             </div>
           </div>
 
-          <button
-            onClick={handleStartNewZone}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Zone</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={handleStartNewZone}
+              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <FiPlus className="w-4 h-4" />
+              <span>Add Zone</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -648,10 +659,10 @@ const VendorsZone = () => {
                     className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                       editZoneMode === 'active'
                         ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    🟢 Active
+                    Active
                   </button>
                   <button
                     type="button"
@@ -659,10 +670,10 @@ const VendorsZone = () => {
                     className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                       editZoneMode === 'deactive'
                         ? 'bg-amber-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    🟠 Deactive
+                    Deactive
                   </button>
                   <button
                     type="button"
@@ -670,13 +681,13 @@ const VendorsZone = () => {
                     className={`py-1.5 px-2 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
                       editZoneMode === 'coming_soon'
                         ? 'bg-purple-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    🚀 Coming Soon
+                    Coming Soon
                   </button>
                 </div>
-                <p className="text-[9.5px] text-slate-500 font-medium">
+                <p className="text-[9px] text-slate-500 italic mt-0.5">
                   {editZoneMode === 'active' && '✅ Active: Services will be live for users in this zone.'}
                   {editZoneMode === 'deactive' && '⚠️ Deactive: Users will see the original "Not in service zone" screen.'}
                   {editZoneMode === 'coming_soon' && '✨ Coming Soon: Users will see the "Coming Soon to Your City" poster screen.'}
@@ -768,12 +779,14 @@ const VendorsZone = () => {
               <FiLayers className="w-12 h-12 text-slate-300 mx-auto" />
               <h3 className="font-bold text-slate-700 text-lg">No Service Zones Configured</h3>
               <p className="text-slate-400 text-xs">Create polygon geofences to control category rendering across zones.</p>
-              <button
-                onClick={handleStartNewZone}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl"
-              >
-                + Add First Zone
-              </button>
+              {canEdit && (
+                <button
+                  onClick={handleStartNewZone}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl"
+                >
+                  + Add First Zone
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -823,36 +836,44 @@ const VendorsZone = () => {
                       </div>
                     </div>
 
-                    <div className="border-t border-slate-100 pt-3 mt-4 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-3 flex-wrap">
-                        <button
-                          onClick={(e) => handleToggleZoneStatus(zone._id, zone.isActive, e)}
-                          className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
-                        >
-                          {zone.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                        <button
-                          onClick={(e) => handleToggleComingSoon(zone._id, zone.isComingSoon, e)}
-                          className={`font-semibold cursor-pointer ${zone.isComingSoon ? 'text-purple-600 font-bold' : 'text-slate-500 hover:text-purple-600'}`}
-                        >
-                          {zone.isComingSoon ? '🚀 Coming Soon' : 'Set Coming Soon'}
-                        </button>
-                        <button
-                          onClick={(e) => handleStartEditZone(zone, e)}
-                          className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <FiEdit2 className="w-3.5 h-3.5" /> Edit
-                        </button>
-                      </div>
+                    {(canEdit || canDelete) && (
+                      <div className="border-t border-slate-100 pt-3 mt-4 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          {canEdit && (
+                            <>
+                              <button
+                                onClick={(e) => handleToggleZoneStatus(zone._id, zone.isActive, e)}
+                                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                              >
+                                {zone.isActive ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                onClick={(e) => handleToggleComingSoon(zone._id, zone.isComingSoon, e)}
+                                className={`font-semibold cursor-pointer ${zone.isComingSoon ? 'text-purple-600 font-bold' : 'text-slate-500 hover:text-purple-600'}`}
+                              >
+                                {zone.isComingSoon ? '🚀 Coming Soon' : 'Set Coming Soon'}
+                              </button>
+                              <button
+                                onClick={(e) => handleStartEditZone(zone, e)}
+                                className="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <FiEdit2 className="w-3.5 h-3.5" /> Edit
+                              </button>
+                            </>
+                          )}
+                        </div>
 
-                      <button
-                        onClick={(e) => handleDeleteZone(zone._id, e)}
-                        className="text-slate-400 hover:text-red-500 p-1.5 transition-colors cursor-pointer"
-                        title="Delete Zone"
-                      >
-                        <FiTrash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                        {canDelete && (
+                          <button
+                            onClick={(e) => handleDeleteZone(zone._id, e)}
+                            className="text-slate-400 hover:text-red-500 p-1.5 transition-colors cursor-pointer"
+                            title="Delete Zone"
+                          >
+                            <FiTrash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

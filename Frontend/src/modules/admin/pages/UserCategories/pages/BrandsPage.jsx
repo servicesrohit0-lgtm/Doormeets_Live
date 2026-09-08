@@ -8,6 +8,7 @@ import { ensureIds, saveCatalog, slugify, toAssetUrl } from "../utils";
 import { brandService, categoryService, subCategoryService } from "../../../../../services/catalogService";
 import { z } from "zod";
 import DynamicIcon from "../../../../../components/DynamicIcon";
+import useAdminRole from "../../../hooks/useAdminRole";
 
 // Zod schema for Brand Form
 const brandSchema = z.object({
@@ -20,6 +21,7 @@ const brandSchema = z.object({
 });
 
 const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => {
+  const { canEdit, canDelete } = useAdminRole();
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
 
@@ -365,16 +367,18 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
         <div className="flex items-center justify-between mb-4">
           <div className="text-sm text-gray-600">{services.length} brands in catalog</div>
 
-          <button
-            onClick={() => {
-              reset();
-              setIsModalOpen(true);
-            }}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center gap-2 shadow-sm"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Brand</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => {
+                reset();
+                setIsModalOpen(true);
+              }}
+              className="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors flex items-center gap-2 shadow-sm"
+            >
+              <FiPlus className="w-4 h-4" />
+              <span>Add Brand</span>
+            </button>
+          )}
         </div>
 
         {/* Category Filter */}
@@ -540,23 +544,27 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
                       </td>
                       <td className="py-4 px-4 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => {
-                              setEditingId(s.id);
-                              setIsModalOpen(true);
-                            }}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition-colors"
-                            title="Edit"
-                          >
-                            <FiEdit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => remove(s.id)}
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
-                            title="Delete"
-                          >
-                            <FiTrash2 className="w-4 h-4" />
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => {
+                                setEditingId(s.id);
+                                setIsModalOpen(true);
+                              }}
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                              title="Edit"
+                            >
+                              <FiEdit2 className="w-4 h-4" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => remove(s.id)}
+                              className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
+                              title="Delete"
+                            >
+                              <FiTrash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

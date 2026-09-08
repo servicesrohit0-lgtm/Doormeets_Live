@@ -6,6 +6,7 @@ import api from '../../../../../services/api';
 import { publicCatalogService } from '../../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 import { toAssetUrl } from '../utils';
+import useAdminRole from '../../../hooks/useAdminRole';
 
 // ────────────────────────────────────────────────────────────────────
 // SERVICE TYPE CONFIG
@@ -769,6 +770,7 @@ const ServicePageBuilder = ({ blocks, setBlocks }) => {
 // MAIN SERVICES PAGE COMPONENT
 // ────────────────────────────────────────────────────────────────────
 const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
+  const { canEdit, canDelete } = useAdminRole();
   const [services, setServices] = useState([]);
   const [subCategories, setSubCategories] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -1805,9 +1807,11 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
             <FiGrid className="w-3.5 h-3.5" />
             Showing {displayedServices.length} of {services.length} services
           </span>
-          <button onClick={() => handleOpenWizard(null)} className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95">
-            <FiPlus className="w-4 h-4" /> Add Service
-          </button>
+          {canEdit && (
+            <button onClick={() => handleOpenWizard(null)} className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95">
+              <FiPlus className="w-4 h-4" /> Add Service
+            </button>
+          )}
         </div>
       </div>
 
@@ -1958,8 +1962,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                       <span className={`px-2 py-1 rounded-full text-xs font-bold ${srv.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{srv.status}</span>
                     </td>
                     <td className="p-4 flex justify-end gap-2">
-                      <button onClick={() => handleOpenWizard(srv)} className="p-2 text-indigo-600 hover:bg-indigo-50 rounded flex items-center gap-1 font-bold text-xs"><FiSliders /> Configure</button>
-                      <button onClick={() => handleDelete(srv._id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><FiTrash2 /></button>
+                      {canEdit && <button onClick={() => handleOpenWizard(srv)} className="p-2 text-indigo-600 hover:bg-indigo-50 rounded flex items-center gap-1 font-bold text-xs"><FiSliders /> Configure</button>}
+                      {canDelete && <button onClick={() => handleDelete(srv._id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><FiTrash2 /></button>}
                     </td>
                   </tr>
                 );

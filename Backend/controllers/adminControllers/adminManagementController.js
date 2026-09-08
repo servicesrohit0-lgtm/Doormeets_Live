@@ -48,7 +48,8 @@ const createAdmin = async (req, res) => {
       assignedCities, permissions,
       canApproveVendors, canApproveWorkers,
       assignedVendors,
-      bookingControlEnabled, approvalControlEnabled
+      bookingControlEnabled, approvalControlEnabled,
+      zoneAccessMode, canEdit, canDelete
     } = req.body;
 
     // Check if admin already exists
@@ -63,6 +64,21 @@ const createAdmin = async (req, res) => {
     // Normalize role string
     let normalizedRole = (role || 'ZONE_ADMIN').toUpperCase();
     if (normalizedRole === 'ZONE_ADMIN' || normalizedRole === 'ZONE_ADMIN') normalizedRole = 'ZONE_ADMIN';
+
+    // Derive zoneAccessMode, canEdit, and canDelete
+    const mode = zoneAccessMode || 'FULL';
+    let editAllowed = canEdit !== undefined ? canEdit : (mode === 'EDIT' || mode === 'FULL');
+    let deleteAllowed = canDelete !== undefined ? canDelete : (mode === 'DELETE' || mode === 'FULL');
+    if (mode === 'VIEW') {
+      editAllowed = false;
+      deleteAllowed = false;
+    } else if (mode === 'EDIT') {
+      editAllowed = true;
+      deleteAllowed = false;
+    } else if (mode === 'DELETE') {
+      editAllowed = false;
+      deleteAllowed = true;
+    }
 
     // Build permissions array from provided string or object keys
     const permissionsArray = (permissions || [])
@@ -90,6 +106,9 @@ const createAdmin = async (req, res) => {
       assignedVendors: assignedVendors || [],
       bookingControlEnabled: bookingControlEnabled || false,
       approvalControlEnabled: approvalControlEnabled || false,
+      zoneAccessMode: mode,
+      canEdit: editAllowed,
+      canDelete: deleteAllowed,
       createdBySuperAdmin: true
     });
 
@@ -112,7 +131,10 @@ const createAdmin = async (req, res) => {
         canApproveWorkers: admin.canApproveWorkers,
         assignedVendors: admin.assignedVendors,
         bookingControlEnabled: admin.bookingControlEnabled,
-        approvalControlEnabled: admin.approvalControlEnabled
+        approvalControlEnabled: admin.approvalControlEnabled,
+        zoneAccessMode: admin.zoneAccessMode,
+        canEdit: admin.canEdit,
+        canDelete: admin.canDelete
       }
     });
   } catch (error) {
@@ -221,7 +243,7 @@ const updateAdminRole = async (req, res) => {
   const updateAdminPermissions = async (req, res) => {
     try {
       const { id } = req.params;
-      const { permissions, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled } = req.body;
+      const { permissions, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled, zoneAccessMode, canEdit, canDelete } = req.body;
 
     const admin = await Admin.findById(id);
     if (!admin) {
@@ -260,6 +282,25 @@ const updateAdminRole = async (req, res) => {
       admin.approvalControlEnabled = approvalControlEnabled;
     }
 
+    if (zoneAccessMode !== undefined) {
+      admin.zoneAccessMode = zoneAccessMode;
+      if (zoneAccessMode === 'VIEW') {
+        admin.canEdit = false;
+        admin.canDelete = false;
+      } else if (zoneAccessMode === 'EDIT') {
+        admin.canEdit = true;
+        admin.canDelete = false;
+      } else if (zoneAccessMode === 'DELETE') {
+        admin.canEdit = false;
+        admin.canDelete = true;
+      } else if (zoneAccessMode === 'FULL') {
+        admin.canEdit = true;
+        admin.canDelete = true;
+      }
+    }
+    if (canEdit !== undefined) admin.canEdit = canEdit;
+    if (canDelete !== undefined) admin.canDelete = canDelete;
+
     await admin.save();
     await admin.populate('assignedCities', 'name slug');
 
@@ -276,7 +317,10 @@ const updateAdminRole = async (req, res) => {
         canApproveWorkers: admin.canApproveWorkers,
         assignedVendors: admin.assignedVendors,
         bookingControlEnabled: admin.bookingControlEnabled,
-        approvalControlEnabled: admin.approvalControlEnabled
+        approvalControlEnabled: admin.approvalControlEnabled,
+        zoneAccessMode: admin.zoneAccessMode,
+        canEdit: admin.canEdit,
+        canDelete: admin.canDelete
       }
     });
   } catch (error) {
@@ -298,7 +342,7 @@ module.exports = {
   updateAdmin: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, email, password, role, cityId, cityName, zoneId, zoneName, assignedZones, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled } = req.body;
+      const { name, email, password, role, cityId, cityName, zoneId, zoneName, assignedZones, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled, zoneAccessMode, canEdit, canDelete } = req.body;
 
       // Find admin
       let admin = await Admin.findById(id);
@@ -329,6 +373,25 @@ module.exports = {
       if (assignedVendors !== undefined) admin.assignedVendors = assignedVendors;
       if (bookingControlEnabled !== undefined) admin.bookingControlEnabled = bookingControlEnabled;
       if (approvalControlEnabled !== undefined) admin.approvalControlEnabled = approvalControlEnabled;
+
+      if (zoneAccessMode !== undefined) {
+        admin.zoneAccessMode = zoneAccessMode;
+        if (zoneAccessMode === 'VIEW') {
+          admin.canEdit = false;
+          admin.canDelete = false;
+        } else if (zoneAccessMode === 'EDIT') {
+          admin.canEdit = true;
+          admin.canDelete = false;
+        } else if (zoneAccessMode === 'DELETE') {
+          admin.canEdit = false;
+          admin.canDelete = true;
+        } else if (zoneAccessMode === 'FULL') {
+          admin.canEdit = true;
+          admin.canDelete = true;
+        }
+      }
+      if (canEdit !== undefined) admin.canEdit = canEdit;
+      if (canDelete !== undefined) admin.canDelete = canDelete;
 
       if (req.body.permissions !== undefined) {
         admin.permissions = req.body.permissions.map(p => {
@@ -366,6 +429,9 @@ module.exports = {
           assignedVendors: admin.assignedVendors,
           bookingControlEnabled: admin.bookingControlEnabled,
           approvalControlEnabled: admin.approvalControlEnabled,
+          zoneAccessMode: admin.zoneAccessMode,
+          canEdit: admin.canEdit,
+          canDelete: admin.canDelete,
           isActive: admin.isActive
         }
       });

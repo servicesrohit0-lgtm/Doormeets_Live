@@ -142,6 +142,10 @@ const emptyForm = {
   assignedVendors: [],
   canApproveVendors: false,
   canApproveWorkers: false,
+  // Zone Admin Access Mode: VIEW (Read-Only), EDIT (View & Edit), DELETE (View & Delete), FULL (View, Edit & Delete)
+  zoneAccessMode: 'FULL',
+  canEdit: true,
+  canDelete: true,
   // Booking Control OFF (default): bookings in this admin's zone auto-assign to a vendor as
   // today. ON: every booking in this admin's zone routes to their manual-assign queue instead.
   bookingControlEnabled: false,
@@ -252,6 +256,14 @@ const AdminManagement = () => {
     const presets = ['SUPER_ADMIN', 'CITY_ADMIN', 'MANAGER', 'SUPPORT', 'OPERATIONS'];
     const isPreset = presets.includes(admin.role);
     setRolePreset(isPreset ? admin.role : 'CUSTOM');
+    
+    // Derive mode if not explicitly saved
+    const derivedMode = admin.zoneAccessMode || (
+      admin.canEdit === false && admin.canDelete === false ? 'VIEW' :
+      admin.canEdit === true && admin.canDelete === false ? 'EDIT' :
+      admin.canEdit === false && admin.canDelete === true ? 'DELETE' : 'FULL'
+    );
+
     setFormData({
       name: admin.name,
       email: admin.email,
@@ -263,6 +275,9 @@ const AdminManagement = () => {
       assignedVendors: (admin.assignedVendors || []).map(v => typeof v === 'object' ? v._id : v),
       canApproveVendors: admin.canApproveVendors || false,
       canApproveWorkers: admin.canApproveWorkers || false,
+      zoneAccessMode: derivedMode,
+      canEdit: admin.canEdit !== undefined ? admin.canEdit : (derivedMode === 'EDIT' || derivedMode === 'FULL'),
+      canDelete: admin.canDelete !== undefined ? admin.canDelete : (derivedMode === 'DELETE' || derivedMode === 'FULL'),
       bookingControlEnabled: admin.bookingControlEnabled || false,
       approvalControlEnabled: admin.approvalControlEnabled || false
     });
@@ -296,6 +311,9 @@ const AdminManagement = () => {
         permissions: expandPermissions(formData.permissions),
         canApproveVendors: formData.canApproveVendors,
         canApproveWorkers: formData.canApproveWorkers,
+        zoneAccessMode: formData.zoneAccessMode,
+        canEdit: formData.zoneAccessMode === 'VIEW' ? false : (formData.zoneAccessMode === 'EDIT' || formData.zoneAccessMode === 'FULL'),
+        canDelete: formData.zoneAccessMode === 'VIEW' ? false : (formData.zoneAccessMode === 'DELETE' || formData.zoneAccessMode === 'FULL'),
         bookingControlEnabled: formData.bookingControlEnabled,
         approvalControlEnabled: formData.approvalControlEnabled
       };
@@ -550,6 +568,25 @@ const AdminManagement = () => {
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${admin.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                     {admin.isActive ? 'Active' : 'Inactive'}
                   </span>
+                  {admin.role !== 'SUPER_ADMIN' && admin.role !== 'super_admin' && (
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false)
+                        ? 'bg-purple-100 text-purple-700 border border-purple-200'
+                        : admin.zoneAccessMode === 'EDIT' || (admin.canEdit === true && admin.canDelete === false)
+                        ? 'bg-blue-100 text-blue-700 border border-blue-200'
+                        : admin.zoneAccessMode === 'DELETE' || (admin.canEdit === false && admin.canDelete === true)
+                        ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                        : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    }`}>
+                      {admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false)
+                        ? '👁️ View Only'
+                        : admin.zoneAccessMode === 'EDIT' || (admin.canEdit === true && admin.canDelete === false)
+                        ? '✏️ Edit Only'
+                        : admin.zoneAccessMode === 'DELETE' || (admin.canEdit === false && admin.canDelete === true)
+                        ? '🗑️ Delete Only'
+                        : '⚡ Full Access'}
+                    </span>
+                  )}
                   {admin.bookingControlEnabled && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Booking Control ON</span>
                   )}
@@ -866,6 +903,78 @@ const AdminManagement = () => {
                   <p className="text-[10px] text-gray-500 mt-1 italic">
                     This admin will only see data (bookings, vendors, payments, reports, everything) belonging to the zones checked here. Zero cross-zone access.
                   </p>
+                </div>
+                )}
+
+                {/* Zone Admin Action Permission Mode (3 Options: View Only, Edit Only, Delete Only) */}
+                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                <div>
+                  <label className="block text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
+                    <FiShield className="text-indigo-600" /> Action Permission Mode *
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {[
+                      {
+                        mode: 'VIEW',
+                        title: '👁️ View Only',
+                        desc: 'Read-only access. Cannot edit or delete any existing items.',
+                        activeClass: 'border-purple-500 bg-purple-50/50 text-purple-900 ring-2 ring-purple-500/20'
+                      },
+                      {
+                        mode: 'EDIT',
+                        title: '✏️ Edit Only',
+                        desc: 'Can view & edit existing items. Cannot delete any item.',
+                        activeClass: 'border-blue-500 bg-blue-50/50 text-blue-900 ring-2 ring-blue-500/20'
+                      },
+                      {
+                        mode: 'DELETE',
+                        title: '🗑️ Delete Only',
+                        desc: 'Can view & delete existing items. Cannot edit any item.',
+                        activeClass: 'border-rose-500 bg-rose-50/50 text-rose-900 ring-2 ring-rose-500/20'
+                      }
+                    ].map(opt => (
+                      <div
+                        key={opt.mode}
+                        onClick={() => setFormData(p => ({
+                          ...p,
+                          zoneAccessMode: opt.mode,
+                          canEdit: opt.mode === 'EDIT' || opt.mode === 'FULL',
+                          canDelete: opt.mode === 'DELETE' || opt.mode === 'FULL'
+                        }))}
+                        className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                          formData.zoneAccessMode === opt.mode
+                            ? opt.activeClass
+                            : 'border-gray-200 bg-white hover:border-gray-300 text-gray-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-xs font-bold">{opt.title}</span>
+                          <input
+                            type="radio"
+                            name="zoneAccessMode"
+                            checked={formData.zoneAccessMode === opt.mode}
+                            onChange={() => {}}
+                            className="w-3.5 h-3.5 text-indigo-600"
+                          />
+                        </div>
+                        <p className="text-[10px] opacity-80 leading-normal">{opt.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2 flex items-center justify-between p-2 bg-gray-50 rounded-lg border border-gray-100">
+                    <span className="text-[11px] text-gray-600 font-medium">Or grant full administrative access:</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormData(p => ({ ...p, zoneAccessMode: 'FULL', canEdit: true, canDelete: true }))}
+                      className={`text-xs px-2.5 py-1 rounded-lg font-bold transition-all ${
+                        formData.zoneAccessMode === 'FULL'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100'
+                      }`}
+                    >
+                      ⚡ Full Access (View, Edit & Delete)
+                    </button>
+                  </div>
                 </div>
                 )}
 

@@ -9,6 +9,7 @@ import { categoryService, subCategoryService, brandService } from '../../../../s
 import Modal from '../../components/Modal';
 import CardShell from '../UserCategories/components/CardShell';
 import ToggleSwitch from '../UserCategories/components/ToggleSwitch';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const LINK_TYPES = [
   { key: 'none', label: 'No Action' },
@@ -18,6 +19,7 @@ const LINK_TYPES = [
 ];
 
 const VendorDashboardManager = () => {
+  const { canEdit, canDelete } = useAdminRole();
 
   const [banners, setBanners] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -194,15 +196,17 @@ const VendorDashboardManager = () => {
       <CardShell icon={FiGrid} title="Vendor Home Banners">
         <div className="flex items-center justify-between mb-4">
           <div className="text-sm text-gray-500">Add, edit, or remove banner media shown on vendor app homepage</div>
-          <button
-            type="button"
-            onClick={openAdd}
-            className="px-4 py-2 rounded-xl text-white text-sm font-semibold flex items-center gap-2 shadow-md hover:shadow-lg transition-all"
-            style={{ background: 'linear-gradient(to right, #2874F0, #1e5fd4)' }}
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Banner</span>
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={openAdd}
+              className="px-4 py-2 rounded-xl text-white text-sm font-semibold flex items-center gap-2 shadow-md hover:shadow-lg transition-all"
+              style={{ background: 'linear-gradient(to right, #2874F0, #1e5fd4)' }}
+            >
+              <FiPlus className="w-4 h-4" />
+              <span>Add Banner</span>
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -276,22 +280,26 @@ const VendorDashboardManager = () => {
                     </td>
                     <td className="py-4 px-4 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(b)}
-                          className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-                          title="Edit"
-                        >
-                          <FiEdit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(b._id)}
-                          className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                          title="Delete"
-                        >
-                          <FiTrash2 className="w-4 h-4" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => openEdit(b)}
+                            className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                            title="Edit"
+                          >
+                            <FiEdit2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(b._id)}
+                            className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                            title="Delete"
+                          >
+                            <FiTrash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

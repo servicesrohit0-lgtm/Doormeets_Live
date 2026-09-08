@@ -324,6 +324,80 @@ const canApproveWorkers = async (req, res, next) => {
   }
 };
 
+/**
+ * Zone Admin Edit guard - allows edit only if Super Admin or admin.canEdit !== false
+ */
+const canZoneEdit = async (req, res, next) => {
+  try {
+    const admin = req.admin || req.user;
+    if (!admin) {
+      return res.status(401).json({ success: false, message: 'Admin not found.' });
+    }
+
+    const role = (admin.role || '').toUpperCase();
+    const isSuper = typeof admin.isSuperAdmin === 'function'
+      ? admin.isSuperAdmin()
+      : (role === 'SUPER_ADMIN' || role === 'SUPERADMIN');
+
+    if (isSuper) return next();
+
+    let canEdit = admin.canEdit;
+    if (canEdit === undefined && admin.zoneAccessMode) {
+      canEdit = admin.zoneAccessMode === 'EDIT' || admin.zoneAccessMode === 'FULL';
+    }
+
+    if (canEdit === false || admin.zoneAccessMode === 'VIEW' || admin.zoneAccessMode === 'DELETE') {
+      return res.status(403).json({
+        success: false,
+        code: 'ZONE_EDIT_DENIED',
+        message: 'Access denied. Your Zone Admin account is set to Read-Only or Delete-Only and cannot edit items.'
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error('Zone edit check error:', error);
+    res.status(500).json({ success: false, message: 'Authorization check failed' });
+  }
+};
+
+/**
+ * Zone Admin Delete guard - allows delete only if Super Admin or admin.canDelete !== false
+ */
+const canZoneDelete = async (req, res, next) => {
+  try {
+    const admin = req.admin || req.user;
+    if (!admin) {
+      return res.status(401).json({ success: false, message: 'Admin not found.' });
+    }
+
+    const role = (admin.role || '').toUpperCase();
+    const isSuper = typeof admin.isSuperAdmin === 'function'
+      ? admin.isSuperAdmin()
+      : (role === 'SUPER_ADMIN' || role === 'SUPERADMIN');
+
+    if (isSuper) return next();
+
+    let canDelete = admin.canDelete;
+    if (canDelete === undefined && admin.zoneAccessMode) {
+      canDelete = admin.zoneAccessMode === 'DELETE' || admin.zoneAccessMode === 'FULL';
+    }
+
+    if (canDelete === false || admin.zoneAccessMode === 'VIEW' || admin.zoneAccessMode === 'EDIT') {
+      return res.status(403).json({
+        success: false,
+        code: 'ZONE_DELETE_DENIED',
+        message: 'Access denied. Your Zone Admin account does not have Delete permissions.'
+      });
+    }
+
+    next();
+  } catch (error) {
+    console.error('Zone delete check error:', error);
+    res.status(500).json({ success: false, message: 'Authorization check failed' });
+  }
+};
+
 module.exports = {
   isUser,
   isVendor,
@@ -336,5 +410,7 @@ module.exports = {
   hasPermission,
   canAccessCity,
   canApproveVendors,
-  canApproveWorkers
+  canApproveWorkers,
+  canZoneEdit,
+  canZoneDelete
 };

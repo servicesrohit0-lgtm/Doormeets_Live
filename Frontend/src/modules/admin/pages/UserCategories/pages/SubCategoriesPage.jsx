@@ -4,8 +4,10 @@ import api from '../../../../../services/api';
 import { serviceService } from '../../../../../services/catalogService';
 import DynamicIcon from '../../../../../components/DynamicIcon';
 import { toast } from 'react-hot-toast';
+import useAdminRole from '../../../hooks/useAdminRole';
 
 const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
+  const { canEdit, canDelete } = useAdminRole();
   const [subCategories, setSubCategories] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -183,12 +185,14 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
             <FiLayers className="w-3.5 h-3.5" />
             Showing {displayedSubCategories.length} of {subCategories.length}
           </span>
-          <button 
-            onClick={() => handleOpenModal()} 
-            className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95"
-          >
-            <FiPlus className="w-4 h-4" /> Add SubCategory
-          </button>
+          {canEdit && (
+            <button 
+              onClick={() => handleOpenModal()} 
+              className="px-4 py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-xl flex items-center gap-2 hover:from-blue-700 hover:to-blue-800 font-bold text-xs shadow-md transition-all active:scale-95"
+            >
+              <FiPlus className="w-4 h-4" /> Add SubCategory
+            </button>
+          )}
         </div>
       </div>
 
@@ -317,8 +321,8 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                     </div>
                   </td>
                   <td className="p-4 flex justify-end gap-2">
-                    <button onClick={() => handleOpenModal(sub)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><FiEdit2 /></button>
-                    <button onClick={() => handleDelete(sub._id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><FiTrash2 /></button>
+                    {canEdit && <button onClick={() => handleOpenModal(sub)} className="p-2 text-blue-600 hover:bg-blue-50 rounded" title="Edit SubCategory"><FiEdit2 /></button>}
+                    {canDelete && <button onClick={() => handleDelete(sub._id)} className="p-2 text-red-600 hover:bg-red-50 rounded" title="Delete SubCategory"><FiTrash2 /></button>}
                   </td>
                 </tr>
               ))}

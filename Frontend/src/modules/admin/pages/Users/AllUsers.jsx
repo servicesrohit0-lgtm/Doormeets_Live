@@ -4,7 +4,10 @@ import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiT
 import { toast } from 'react-hot-toast';
 import { adminUserService } from '../../../../services/adminUserService';
 
+import useAdminRole from '../../hooks/useAdminRole';
+
 const AllUsers = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -220,23 +223,27 @@ const AllUsers = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => handleStatusToggle(user._id, user.isActive)}
-                          className={`p-1.5 rounded-lg transition-colors ${user.isActive
-                            ? 'text-red-500 hover:bg-red-50'
-                            : 'text-green-500 hover:bg-green-50'
-                            }`}
-                          title={user.isActive ? 'Block User' : 'Activate User'}
-                        >
-                          {user.isActive ? <FiSlash className="w-3.5 h-3.5" /> : <FiCheck className="w-3.5 h-3.5" />}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteUser(user._id)}
-                          className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete User"
-                        >
-                          <FiTrash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => handleStatusToggle(user._id, user.isActive)}
+                            className={`p-1.5 rounded-lg transition-colors ${user.isActive
+                              ? 'text-red-500 hover:bg-red-50'
+                              : 'text-green-500 hover:bg-green-50'
+                              }`}
+                            title={user.isActive ? 'Block User' : 'Activate User'}
+                          >
+                            {user.isActive ? <FiSlash className="w-3.5 h-3.5" /> : <FiCheck className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDeleteUser(user._id)}
+                            className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                            title="Delete User"
+                          >
+                            <FiTrash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

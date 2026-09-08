@@ -5,8 +5,10 @@ import { categoryService, brandService, serviceService } from '../../../../servi
 import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiList, FiChevronRight, FiBriefcase, FiLayers, FiSave } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import ImageUploader from '../../components/ImageUploader';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const Plans = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -326,7 +328,7 @@ const Plans = () => {
             Plans Page Management
           </button>
         </div>
-        {activeTab === 'plans' && (
+        {activeTab === 'plans' && canEdit && (
           <button
             onClick={openCreateModal}
             className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 flex items-center gap-2 transition-colors shadow-sm"
@@ -444,22 +446,28 @@ const Plans = () => {
                       </div>
                     </div>
 
-                    <div className={`px-4 py-3 flex justify-end gap-2 border-t ${style.footer}`}>
-                      <button
-                        onClick={() => handleEdit(plan)}
-                        className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-full transition-all duration-300"
-                        title="Edit"
-                      >
-                        <FiEdit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(plan._id)}
-                        className="p-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-full transition-all duration-300"
-                        title="Delete"
-                      >
-                        <FiTrash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {(canEdit || canDelete) && (
+                      <div className={`px-4 py-3 flex justify-end gap-2 border-t ${style.footer}`}>
+                        {canEdit && (
+                          <button
+                            onClick={() => handleEdit(plan)}
+                            className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-full transition-all duration-300"
+                            title="Edit"
+                          >
+                            <FiEdit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDelete(plan._id)}
+                            className="p-2 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white rounded-full transition-all duration-300"
+                            title="Delete"
+                          >
+                            <FiTrash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

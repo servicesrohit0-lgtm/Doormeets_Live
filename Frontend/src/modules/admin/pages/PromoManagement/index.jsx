@@ -5,8 +5,11 @@ import api from '../../../../services/api';
 import { adminUserService } from '../../../../services/adminUserService';
 import { toast } from 'react-hot-toast';
 
+import useAdminRole from '../../hooks/useAdminRole';
+
 const PromoManagement = () => {
   const navigate = useNavigate();
+  const { canEdit, canDelete } = useAdminRole();
   const [activeTab, setActiveTab] = useState('list'); // 'list' | 'analytics' | 'history'
   const [promos, setPromos] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -372,7 +375,7 @@ const PromoManagement = () => {
           </h2>
           <p className="text-sm text-gray-500">Create and manage discounts for your services</p>
         </div>
-        {activeTab === 'list' && (
+        {activeTab === 'list' && canEdit && (
           <button
             onClick={() => handleOpenModal()}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors text-sm font-semibold"
@@ -492,8 +495,8 @@ const PromoManagement = () => {
                       </span>
                     </td>
                     <td className="p-4 flex justify-end gap-2">
-                      <button onClick={() => handleOpenModal(promo)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><FiEdit2 /></button>
-                      <button onClick={() => handleDelete(promo._id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><FiTrash2 /></button>
+                      {canEdit && <button onClick={() => handleOpenModal(promo)} className="p-2 text-blue-600 hover:bg-blue-50 rounded" title="Edit Promo"><FiEdit2 /></button>}
+                      {canDelete && <button onClick={() => handleDelete(promo._id)} className="p-2 text-red-600 hover:bg-red-50 rounded" title="Delete Promo"><FiTrash2 /></button>}
                     </td>
                   </tr>
                 );

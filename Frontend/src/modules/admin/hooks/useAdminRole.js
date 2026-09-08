@@ -88,6 +88,28 @@ const useAdminRole = () => {
   const bookingControlEnabled = admin?.bookingControlEnabled || false;
   const approvalControlEnabled = admin?.approvalControlEnabled || false;
 
+  const zoneAccessMode = useMemo(() => {
+    if (admin?.zoneAccessMode) return admin.zoneAccessMode;
+    if (admin?.canEdit === false && admin?.canDelete === false) return 'VIEW';
+    if (admin?.canEdit === true && admin?.canDelete === false) return 'EDIT';
+    if (admin?.canEdit === false && admin?.canDelete === true) return 'DELETE';
+    return isSuperAdmin ? 'FULL' : 'VIEW';
+  }, [admin, isSuperAdmin]);
+
+  const canEdit = useMemo(() => {
+    if (isSuperAdmin) return true;
+    if (admin?.canEdit === false) return false;
+    if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'DELETE') return false;
+    return admin?.canEdit === true || zoneAccessMode === 'EDIT' || zoneAccessMode === 'FULL';
+  }, [isSuperAdmin, admin, zoneAccessMode]);
+
+  const canDelete = useMemo(() => {
+    if (isSuperAdmin) return true;
+    if (admin?.canDelete === false) return false;
+    if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'EDIT') return false;
+    return admin?.canDelete === true || zoneAccessMode === 'DELETE' || zoneAccessMode === 'FULL';
+  }, [isSuperAdmin, admin, zoneAccessMode]);
+
   /**
    * Check if admin can access a specific zone (by ID). Super Admin always returns true.
    */
@@ -119,7 +141,10 @@ const useAdminRole = () => {
     zoneName,
     assignedZones,
     bookingControlEnabled,
-    approvalControlEnabled
+    approvalControlEnabled,
+    zoneAccessMode,
+    canEdit,
+    canDelete
   };
 };
 

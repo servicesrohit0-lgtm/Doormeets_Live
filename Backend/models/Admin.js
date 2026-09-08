@@ -99,6 +99,21 @@ const adminSchema = new mongoose.Schema({
     default: false
   },
 
+  // Access mode for Zone Admin: VIEW (Read-Only), EDIT (View & Edit), DELETE (View & Delete), FULL (View, Edit & Delete)
+  zoneAccessMode: {
+    type: String,
+    enum: ['VIEW', 'EDIT', 'DELETE', 'FULL'],
+    default: 'FULL'
+  },
+  canEdit: {
+    type: Boolean,
+    default: true
+  },
+  canDelete: {
+    type: Boolean,
+    default: true
+  },
+
   // Approval Control: OFF (default) = this admin's approval-gated actions (vendor approval,
   // KYC, category/brand proposals, vendor deletion) create a CityAdminRequest for Super Admin
   // review, exactly as today. ON = those actions apply immediately, no request created. See

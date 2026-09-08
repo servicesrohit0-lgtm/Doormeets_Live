@@ -72,7 +72,10 @@ const login = async (req, res) => {
         canApproveWorkers: admin.canApproveWorkers || false,
         assignedVendors: admin.assignedVendors || [],
         bookingControlEnabled: admin.bookingControlEnabled || false,
-        approvalControlEnabled: admin.approvalControlEnabled || false
+        approvalControlEnabled: admin.approvalControlEnabled || false,
+        zoneAccessMode: admin.zoneAccessMode || 'FULL',
+        canEdit: admin.canEdit !== undefined ? admin.canEdit : (admin.zoneAccessMode === 'EDIT' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode),
+        canDelete: admin.canDelete !== undefined ? admin.canDelete : (admin.zoneAccessMode === 'DELETE' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode)
       },
       ...tokens
     });
@@ -172,7 +175,10 @@ const getProfile = async (req, res) => {
         canApproveWorkers: admin.canApproveWorkers || false,
         assignedVendors: admin.assignedVendors || [],
         bookingControlEnabled: admin.bookingControlEnabled || false,
-        approvalControlEnabled: admin.approvalControlEnabled || false
+        approvalControlEnabled: admin.approvalControlEnabled || false,
+        zoneAccessMode: admin.zoneAccessMode || 'FULL',
+        canEdit: admin.canEdit !== undefined ? admin.canEdit : (admin.zoneAccessMode === 'EDIT' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode),
+        canDelete: admin.canDelete !== undefined ? admin.canDelete : (admin.zoneAccessMode === 'DELETE' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode)
       }
     });
   } catch (error) {

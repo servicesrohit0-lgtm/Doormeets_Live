@@ -9,8 +9,10 @@ import adminVendorService from '../../../../services/adminVendorService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
 import VendorLocationPicker from '../../components/VendorLocationPicker';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const AllVendors = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
@@ -772,12 +774,14 @@ const AllVendors = () => {
               </button>
             ))}
 
-            <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="px-3.5 py-2 rounded-lg text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2"
-            >
-              <FiPlus className="w-4 h-4" /> Add Vendor
-            </button>
+            {canEdit && (
+              <button
+                onClick={() => setIsAddModalOpen(true)}
+                className="px-3.5 py-2 rounded-lg text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2"
+              >
+                <FiPlus className="w-4 h-4" /> Add Vendor
+              </button>
+            )}
           </div>
         </div>
 
@@ -800,8 +804,8 @@ const AllVendors = () => {
                   ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
                   : opt.key === 'composite'
                     ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                    : 'bg-gray-700 text-white border-gray-700 shadow-sm')
-                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                    : 'bg-blue-600 text-white border-blue-600 shadow-sm')
+                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
                 }`}
             >
               {opt.label}
@@ -936,16 +940,18 @@ const AllVendors = () => {
                           </button>
 
                           {/* Edit Vendor */}
-                          <button
-                            onClick={() => handleEditClick(vendor)}
-                            className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Edit Vendor Settings"
-                          >
-                            <FiEdit className="w-3.5 h-3.5" />
-                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => handleEditClick(vendor)}
+                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="Edit Vendor Settings"
+                            >
+                              <FiEdit className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Approve/Reject (Only for pending or training_pending) */}
-                          {(vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
+                          {canEdit && (vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
                             <>
                               <button
                                 onClick={() => handleApprove(vendor.id)}
@@ -965,7 +971,7 @@ const AllVendors = () => {
                           )}
 
                           {/* Activate / Deactivate account */}
-                          {vendor.approvalStatus === 'approved' && (
+                          {canEdit && vendor.approvalStatus === 'approved' && (
                             <button
                               onClick={() => handleToggleActiveClick(vendor)}
                               disabled={togglingVendorId === vendor.id}
@@ -984,13 +990,15 @@ const AllVendors = () => {
                           )}
 
                           {/* Delete Vendor */}
-                          <button
-                            onClick={() => handleDelete(vendor.id)}
-                            className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Delete Vendor"
-                          >
-                            <FiTrash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDelete(vendor.id)}
+                              className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Delete Vendor"
+                            >
+                              <FiTrash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

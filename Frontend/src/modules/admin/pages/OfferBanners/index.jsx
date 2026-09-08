@@ -5,7 +5,10 @@ import adminBannerService from '../../../../services/adminBannerService';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
 
+import useAdminRole from '../../hooks/useAdminRole';
+
 const OfferBanners = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [banners, setBanners] = useState([]);
   const [loading, setLoading] = useState(true);
   const setIsModalOpen = (isOpen) => {
@@ -156,12 +159,14 @@ const OfferBanners = () => {
         subtitle="Manage sliding banners shown below search bar"
         icon={FiImage}
         action={
-          <button
-            onClick={() => openModal()}
-            className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-primary-700 transition-colors"
-          >
-            <FiPlus /> Add Banner
-          </button>
+          canEdit ? (
+            <button
+              onClick={() => openModal()}
+              className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-primary-700 transition-colors"
+            >
+              <FiPlus /> Add Banner
+            </button>
+          ) : null
         }
       >
         {loading ? (
@@ -183,14 +188,16 @@ const OfferBanners = () => {
                       Mobile Version Added
                     </div>
                   )}
-                  <div className="absolute top-2 right-2 flex gap-2">
-                    <button
-                      onClick={() => toggleActive(banner)}
-                      className={`p-1.5 rounded-lg shadow-sm ${banner.isActive ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-500'}`}
-                    >
-                      {banner.isActive ? <FiCheck size={14} /> : <FiX size={14} />}
-                    </button>
-                  </div>
+                  {canEdit && (
+                    <div className="absolute top-2 right-2 flex gap-2">
+                      <button
+                        onClick={() => toggleActive(banner)}
+                        className={`p-1.5 rounded-lg shadow-sm ${banner.isActive ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-500'}`}
+                      >
+                        {banner.isActive ? <FiCheck size={14} /> : <FiX size={14} />}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <div className="p-4">
                   <div className="flex justify-between items-start mb-2">
@@ -201,12 +208,16 @@ const OfferBanners = () => {
                       </p>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={() => openModal(banner)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
-                        <FiEdit2 size={16} />
-                      </button>
-                      <button onClick={() => handleDelete(banner._id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                        <FiTrash2 size={16} />
-                      </button>
+                      {canEdit && (
+                        <button onClick={() => openModal(banner)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit Banner">
+                          <FiEdit2 size={16} />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button onClick={() => handleDelete(banner._id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete Banner">
+                          <FiTrash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </div>
                   {banner.link && (

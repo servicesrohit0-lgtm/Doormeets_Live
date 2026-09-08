@@ -9,6 +9,7 @@ import { ensureIds, saveCatalog, slugify, toAssetUrl } from "../utils";
 
 import { categoryService, serviceService, professionService, publicCatalogService, categoryTemplateService, zoneService } from "../../../../../services/catalogService";
 import { z } from "zod";
+import useAdminRole from "../../../hooks/useAdminRole";
 
 // Define Zod schema
 const categorySchema = z.object({
@@ -41,6 +42,7 @@ const categorySchema = z.object({
 });
 
 const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = [], filterTemplateId, filterTemplateCode }) => {
+  const { canEdit, canDelete } = useAdminRole();
   const [editingId, setEditingId] = useState(null);
   const [templates, setTemplates] = useState([]);
   const [zones, setZones] = useState([]);
@@ -807,67 +809,71 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         <div className="flex items-center justify-between mb-4">
           <div className="text-sm text-gray-600">{filteredCategories.length} categories</div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowReorderModal(true)}
-              disabled={categories.length < 2}
-              className="px-4 py-2 bg-purple-600 text-white rounded-lg font-semibold transition-all flex items-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <FiMove className="w-4 h-4" />
-              <span>Reorder</span>
-            </button>
-            <button
-              onClick={() => {
-                setEditingId(null);
-                setForm({
-                  title: "",
-                  slug: "",
-                  homeIconUrl: "",
-                  bannerImage: "",
-                  description: "",
-                  homeBadge: "",
-                  hasSaleBadge: false,
-                  hasBrands: true,
-                  hasSubCategory: true,
-                  hasBrand: true,
-                  templateId: filterTemplateId || "",
-                  enableBrands: false,
-                  brandRequired: false,
-                  enableConsultantBooking: false,
-                  enableWarranty: false,
-                  enableMultiVisit: false,
-                  enablePricingMatrix: true,
-                  showOnHome: true,
-                  categoryType: "service",
-                  professionId: "",
-                  status: "active",
-                  allZones: !selectedZone,
-                  zoneIds: selectedZone ? [selectedZone] : [],
-                  isGroupCategory: false,
-                  mappedCategories: [],
-                  minWalletBalance: 0,
-                  minCartAmount: 0,
-                  minCartServiceCharge: 0,
-                  minCartServiceChargeAdminShare: 0,
-                  minCartServiceChargeVendorShare: 0,
-                  sacCode: "",
-                });
-                setIsModalOpen(true);
-              }}
-              className="px-4 py-2 text-white rounded-lg font-semibold transition-all flex items-center gap-2 shadow-md hover:shadow-lg relative z-10"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: '#2874F0',
-                border: 'none',
-                cursor: 'pointer'
-              }}
-              onMouseEnter={(e) => e.target.style.backgroundColor = '#1e5fd4'}
-              onMouseLeave={(e) => e.target.style.backgroundColor = '#2874F0'}
-            >
-              <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
-              <span>Add Category</span>
-            </button>
+            {canEdit && (
+              <>
+                <button
+                  onClick={() => setShowReorderModal(true)}
+                  disabled={categories.length < 2}
+                  className="px-4 py-2 bg-purple-600 text-white rounded-lg font-semibold transition-all flex items-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <FiMove className="w-4 h-4" />
+                  <span>Reorder</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setEditingId(null);
+                    setForm({
+                      title: "",
+                      slug: "",
+                      homeIconUrl: "",
+                      bannerImage: "",
+                      description: "",
+                      homeBadge: "",
+                      hasSaleBadge: false,
+                      hasBrands: true,
+                      hasSubCategory: true,
+                      hasBrand: true,
+                      templateId: filterTemplateId || "",
+                      enableBrands: false,
+                      brandRequired: false,
+                      enableConsultantBooking: false,
+                      enableWarranty: false,
+                      enableMultiVisit: false,
+                      enablePricingMatrix: true,
+                      showOnHome: true,
+                      categoryType: "service",
+                      professionId: "",
+                      status: "active",
+                      allZones: !selectedZone,
+                      zoneIds: selectedZone ? [selectedZone] : [],
+                      isGroupCategory: false,
+                      mappedCategories: [],
+                      minWalletBalance: 0,
+                      minCartAmount: 0,
+                      minCartServiceCharge: 0,
+                      minCartServiceChargeAdminShare: 0,
+                      minCartServiceChargeVendorShare: 0,
+                      sacCode: "",
+                    });
+                    setIsModalOpen(true);
+                  }}
+                  className="px-4 py-2 text-white rounded-lg font-semibold transition-all flex items-center gap-2 shadow-md hover:shadow-lg relative z-10"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    backgroundColor: '#2874F0',
+                    border: 'none',
+                    cursor: 'pointer'
+                  }}
+                  onMouseEnter={(e) => e.target.style.backgroundColor = '#1e5fd4'}
+                  onMouseLeave={(e) => e.target.style.backgroundColor = '#2874F0'}
+                >
+                  <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
+                  <span>Add Category</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -1017,23 +1023,27 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => {
-                            setEditingId(c.id);
-                            setIsModalOpen(true);
-                          }}
-                          className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-                          title="Edit"
-                        >
-                          <FiEdit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => remove(c.id)}
-                          className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                          title="Delete"
-                        >
-                          <FiTrash2 className="w-4 h-4" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => {
+                              setEditingId(c.id);
+                              setIsModalOpen(true);
+                            }}
+                            className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                            title="Edit"
+                          >
+                            <FiEdit2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => remove(c.id)}
+                            className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                            title="Delete"
+                          >
+                            <FiTrash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

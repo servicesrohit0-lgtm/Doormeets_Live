@@ -5,7 +5,10 @@ import { toast } from 'react-hot-toast';
 import adminWorkerService from '../../../../services/adminWorkerService';
 import { categoryService } from '../../../../services/catalogService';
 
+import useAdminRole from '../../hooks/useAdminRole';
+
 const AllWorkers = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [workers, setWorkers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -265,14 +268,15 @@ const AllWorkers = () => {
           <div className="px-3 py-2 bg-green-50 rounded-lg border border-green-100">
             <span className="text-xs font-bold text-green-700">{totalWorkers} Workers</span>
           </div>
-
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="px-3 py-2 bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Worker</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="px-3 py-2 bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
+            >
+              <FiPlus className="w-4 h-4" />
+              <span>Add Worker</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -301,59 +305,49 @@ const AllWorkers = () => {
                   <td colSpan="7" className="px-4 py-8 text-center text-xs text-gray-500">No workers found</td>
                 </tr>
               ) : (
-                workers.map((worker) => (
-                  <tr key={worker._id} className="hover:bg-gray-50 transition-colors">
+                workers.map(worker => (
+                  <tr key={worker._id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 overflow-hidden">
-                          {worker.profilePhoto ? (
-                            <img src={worker.profilePhoto} alt={worker.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <FiUser className="w-4 h-4" />
-                          )}
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-full bg-green-100 flex items-center justify-center text-green-700 font-bold text-xs shrink-0">
+                          {worker.name ? worker.name.charAt(0).toUpperCase() : 'W'}
                         </div>
                         <div>
-                          <p className="font-bold text-gray-900 text-xs">{worker.name}</p>
-                          <p className="text-[10px] text-gray-400">ID: {worker._id.slice(-6).toUpperCase()}</p>
+                          <p className="text-xs font-bold text-gray-800">{worker.name}</p>
+                          <p className="text-[10px] text-gray-400">ID: {worker._id ? worker._id.slice(-6) : ''}</p>
                         </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="space-y-0.5">
-                        {worker.email && (
-                          <div className="flex items-center gap-1.5 text-gray-600 text-[11px]">
-                            <FiMail className="w-3 h-3" />
-                            <span>{worker.email}</span>
-                          </div>
-                        )}
                         <div className="flex items-center gap-1.5 text-gray-600 text-[11px]">
-                          <FiPhone className="w-3 h-3" />
+                          <FiPhone className="w-3 h-3 text-gray-400" />
                           <span>{worker.phone}</span>
                         </div>
+                        {worker.email && (
+                          <div className="flex items-center gap-1.5 text-gray-500 text-[10px]">
+                            <FiMail className="w-3 h-3 text-gray-400" />
+                            <span className="truncate max-w-[150px]">{worker.email}</span>
+                          </div>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      {worker.vendorId ? (
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-1.5 text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg text-xs font-bold w-fit shadow-2xs">
-                            <FiBriefcase className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                            <span>
-                              {typeof worker.vendorId === 'object' && (worker.vendorId.name || worker.vendorId.businessName)
-                                ? (worker.vendorId.name || worker.vendorId.businessName)
-                                : 'Vendor-Linked'}
-                            </span>
-                          </div>
-                          {typeof worker.vendorId === 'object' && worker.vendorId.businessName && worker.vendorId.name && (
-                            <span className="text-[10px] text-gray-400 font-semibold pl-1">
-                              {worker.vendorId.businessName}
-                            </span>
+                      {worker.associationType === 'worker' ? (
+                        <div className="space-y-0.5">
+                          <span className="bg-blue-50 text-blue-700 border border-blue-100 rounded-full px-2 py-0.5 text-[9px] font-bold inline-block">
+                            Vendor Worker
+                          </span>
+                          {worker.vendorId && (
+                            <p className="text-[10px] text-gray-500 font-medium truncate max-w-[140px]" title={worker.vendorId.businessName || worker.vendorId.name}>
+                              By: {worker.vendorId.businessName || worker.vendorId.name || 'Vendor'}
+                            </p>
                           )}
                         </div>
                       ) : (
-                        <div className="flex items-center gap-1.5 text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg text-xs font-bold w-fit shadow-2xs">
-                          <FiUser className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
-                          <span>Labour (Independent)</span>
-                        </div>
+                        <span className="bg-purple-50 text-purple-700 border border-purple-100 rounded-full px-2 py-0.5 text-[9px] font-bold inline-block">
+                          Independent Labour
+                        </span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -394,7 +388,7 @@ const AllWorkers = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">
-                        {worker.approvalStatus !== 'approved' && (
+                        {canEdit && worker.approvalStatus !== 'approved' && (
                           <button
                             onClick={() => handleApprovalAction(worker._id, 'approve')}
                             className="p-1.5 bg-green-50 text-green-600 rounded-lg hover:bg-green-100 transition-colors"
@@ -403,7 +397,7 @@ const AllWorkers = () => {
                             <FiCheckCircle className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {worker.approvalStatus === 'pending' && (
+                        {canEdit && worker.approvalStatus === 'pending' && (
                           <button
                             onClick={() => handleApprovalAction(worker._id, 'reject')}
                             className="p-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors"
@@ -412,23 +406,27 @@ const AllWorkers = () => {
                             <FiXCircle className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        <button
-                          onClick={() => handleStatusToggle(worker._id, worker.isActive)}
-                          className={`p-1.5 rounded-lg transition-colors ${worker.isActive
-                            ? 'text-red-500 hover:bg-red-50'
-                            : 'text-green-500 hover:bg-green-50'
-                            }`}
-                          title={worker.isActive ? 'Block Worker' : 'Activate Worker'}
-                        >
-                          {worker.isActive ? <FiSlash className="w-3.5 h-3.5" /> : <FiCheck className="w-3.5 h-3.5" />}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteWorker(worker._id)}
-                          className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete Worker"
-                        >
-                          <FiTrash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => handleStatusToggle(worker._id, worker.isActive)}
+                            className={`p-1.5 rounded-lg transition-colors ${worker.isActive
+                              ? 'text-red-500 hover:bg-red-50'
+                              : 'text-green-500 hover:bg-green-50'
+                              }`}
+                            title={worker.isActive ? 'Block Worker' : 'Activate Worker'}
+                          >
+                            {worker.isActive ? <FiSlash className="w-3.5 h-3.5" /> : <FiCheck className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDeleteWorker(worker._id)}
+                            className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                            title="Delete Worker"
+                          >
+                            <FiTrash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

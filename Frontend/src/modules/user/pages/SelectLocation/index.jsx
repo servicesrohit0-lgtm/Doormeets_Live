@@ -73,14 +73,24 @@ const SelectLocationPage = () => {
       try {
         const { zoneService } = await import('../../../../services/catalogService');
         const res = await zoneService.resolveByCoordinates(targetLoc.lat, targetLoc.lng);
+        const { apiCache } = await import('../../../../utils/apiCache');
+        apiCache.invalidatePrefix('public:');
+
         if (res.success && res.zone && res.zone.id) {
           localStorage.setItem('user_zone_id', res.zone.id);
           localStorage.setItem('user_zone_name', res.zone.name);
           localStorage.removeItem('nearest_zone_info');
-          toast.success(`Active Zone: ${res.zone.name}`);
+          if (res.zone.isComingSoon || res.isComingSoon) {
+            localStorage.setItem('user_zone_coming_soon', 'true');
+            toast(`Zone: ${res.zone.name} (Coming Soon)`, { icon: '🚀' });
+          } else {
+            localStorage.removeItem('user_zone_coming_soon');
+            toast.success(`Active Zone: ${res.zone.name}`);
+          }
         } else {
           localStorage.removeItem('user_zone_id');
           localStorage.removeItem('user_zone_name');
+          localStorage.removeItem('user_zone_coming_soon');
           // Store nearest zone info for "Not in Zone" UI
           if (res.nearestZone) {
             localStorage.setItem('nearest_zone_info', JSON.stringify(res.nearestZone));

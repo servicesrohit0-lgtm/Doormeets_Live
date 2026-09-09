@@ -225,6 +225,13 @@ const createBooking = async (req, res) => {
     // convention established for Category.zoneIds elsewhere — only reject when the admin has
     // explicitly restricted this category/price to zones that exclude the customer's own.
     if (resolvedBookingZone) {
+      if (resolvedBookingZone.isComingSoon) {
+        return res.status(400).json({
+          success: false,
+          message: `Services in ${resolvedBookingZone.name} are coming soon and not yet available for booking.`
+        });
+      }
+
       if (category && Array.isArray(category.zoneIds) && category.zoneIds.length > 0) {
         const categoryCoversZone = category.zoneIds.some(z => z.toString() === resolvedBookingZone._id.toString());
         if (!categoryCoversZone) {

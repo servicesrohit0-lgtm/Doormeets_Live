@@ -302,6 +302,9 @@ export const homeContentService = {
  * Now with caching for faster data retrieval
  */
 export const publicCatalogService = {
+  invalidateCache: () => {
+    apiCache.invalidatePrefix('public:');
+  },
   // Get all active categories (cached for 30 seconds)
   getCategories: async (zoneId) => {
     const lat = localStorage.getItem('user_lat');

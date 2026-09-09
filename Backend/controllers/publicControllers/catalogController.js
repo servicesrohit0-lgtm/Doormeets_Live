@@ -68,68 +68,32 @@ const getPublicCategories = async (req, res) => {
     const { cityId, zoneId, lat, lng } = req.query;
 
     let targetZoneId = zoneId || null;
+    let targetZone = null;
+    const Zone = require('../../models/Zone');
 
-    // Point-in-polygon lookup for user coordinates
-    if (!targetZoneId && lat && lng) {
+    // Ray-Casting Point-in-Polygon helper function
+    const isPointInPolygon = (point, polygonRing) => {
+      const x = point[0], y = point[1];
+      let inside = false;
+      for (let i = 0, j = polygonRing.length - 1; i < polygonRing.length; j = i++) {
+        const xi = polygonRing[i][0], yi = polygonRing[i][1];
+        const xj = polygonRing[j][0], yj = polygonRing[j][1];
+        const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    };
+
+    // 1. If coordinates are provided, resolve targetZone from coordinates (ground truth)
+    if (lat && lng) {
       try {
-        const Zone = require('../../models/Zone');
         const pLng = parseFloat(lng);
         const pLat = parseFloat(lat);
 
-        const matchedZone = await Zone.findOne({
-          isActive: true,
-          coordinates: {
-            $geoIntersects: {
-              $geometry: {
-                type: 'Point',
-                coordinates: [pLng, pLat]
-              }
-            }
-          }
-        }).select('_id').lean();
-
-        if (matchedZone) {
-          targetZoneId = matchedZone._id.toString();
-        } else {
-          // Ray-Casting Fallback
-          const isPointInPolygon = (point, polygonRing) => {
-            const x = point[0], y = point[1];
-            let inside = false;
-            for (let i = 0, j = polygonRing.length - 1; i < polygonRing.length; j = i++) {
-              const xi = polygonRing[i][0], yi = polygonRing[i][1];
-              const xj = polygonRing[j][0], yj = polygonRing[j][1];
-              const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
-              if (intersect) inside = !inside;
-            }
-            return inside;
-          };
-
-          const activeZones = await Zone.find({ isActive: true }).select('_id coordinates').lean();
-          for (const z of activeZones) {
-            if (z.coordinates && z.coordinates.coordinates && z.coordinates.coordinates[0]) {
-              if (isPointInPolygon([pLng, pLat], z.coordinates.coordinates[0])) {
-                targetZoneId = z._id.toString();
-                break;
-              }
-            }
-          }
-        }
-      } catch (zoneErr) {
-        console.error('Zone lookup error:', zoneErr);
-      }
-    }
-
-    // If no zone resolved → user is outside active service zones → check if current/nearest zone is in Coming Soon mode
-    if (!targetZoneId) {
-      let isComingSoonMode = false;
-      if (lat && lng) {
-        try {
-          const Zone = require('../../models/Zone');
-          const pLng = parseFloat(lng);
-          const pLat = parseFloat(lat);
-          // Check if user is inside a Coming Soon zone (active or inactive)
-          const matchedCSZone = await Zone.findOne({
-            isComingSoon: true,
+        if (!isNaN(pLng) && !isNaN(pLat)) {
+          // Try Mongo $geoIntersects first (matches active or coming_soon zones)
+          targetZone = await Zone.findOne({
+            $or: [{ isActive: true }, { isComingSoon: true }],
             coordinates: {
               $geoIntersects: {
                 $geometry: {
@@ -138,21 +102,78 @@ const getPublicCategories = async (req, res) => {
                 }
               }
             }
-          }).select('_id').lean();
-          if (matchedCSZone) {
-            isComingSoonMode = true;
-          }
-        } catch (csErr) {
-          console.error('Coming soon zone check error:', csErr);
-        }
-      }
+          }).select('_id name isActive isComingSoon coordinates').lean();
 
+          // Fallback to Ray-Casting over all candidate zones
+          if (!targetZone) {
+            const candidateZones = await Zone.find({
+              $or: [{ isActive: true }, { isComingSoon: true }]
+            }).select('_id name isActive isComingSoon coordinates').lean();
+
+            for (const z of candidateZones) {
+              if (z.coordinates && z.coordinates.coordinates && z.coordinates.coordinates[0]) {
+                if (isPointInPolygon([pLng, pLat], z.coordinates.coordinates[0])) {
+                  targetZone = z;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (targetZone) {
+            targetZoneId = targetZone._id.toString();
+          } else {
+            targetZoneId = null;
+          }
+        }
+      } catch (zoneErr) {
+        console.error('Zone lookup error:', zoneErr);
+      }
+    } else if (targetZoneId && mongoose.isValidObjectId(targetZoneId)) {
+      // 2. If no coordinates, lookup targetZone by targetZoneId
+      targetZone = await Zone.findById(targetZoneId).select('_id name isActive isComingSoon').lean();
+    }
+
+    // 3. Evaluate targetZone status
+    // Case A: Zone is in Coming Soon mode
+    if (targetZone && targetZone.isComingSoon) {
       const nearestZone = (lat && lng) ? await findNearestZoneInfo(parseFloat(lat), parseFloat(lng)) : null;
       return res.status(200).json({
         success: true,
         categories: [],
         outsideZone: true,
-        isComingSoonMode,
+        isComingSoonMode: true,
+        zone: {
+          id: targetZone._id.toString(),
+          name: targetZone.name,
+          isComingSoon: true
+        },
+        nearestZone,
+        message: `Services in ${targetZone.name} are coming soon!`
+      });
+    }
+
+    // Case B: Zone is inactive (and not coming soon)
+    if (targetZone && !targetZone.isActive) {
+      const nearestZone = (lat && lng) ? await findNearestZoneInfo(parseFloat(lat), parseFloat(lng)) : null;
+      return res.status(200).json({
+        success: true,
+        categories: [],
+        outsideZone: true,
+        isComingSoonMode: false,
+        nearestZone,
+        message: `Services in ${targetZone.name} are currently inactive`
+      });
+    }
+
+    // Case C: User is not in any zone
+    if (!targetZone) {
+      const nearestZone = (lat && lng) ? await findNearestZoneInfo(parseFloat(lat), parseFloat(lng)) : null;
+      return res.status(200).json({
+        success: true,
+        categories: [],
+        outsideZone: true,
+        isComingSoonMode: false,
         nearestZone,
         message: 'You are not in any service zone'
       });
@@ -2370,9 +2391,9 @@ const resolveZoneByCoordinates = async (req, res) => {
       return inside;
     };
 
-    // 1. Try Mongo $geoIntersects
+    // 1. Try Mongo $geoIntersects (matches active or coming_soon zones)
     let zone = await Zone.findOne({
-      isActive: true,
+      $or: [{ isActive: true }, { isComingSoon: true }],
       coordinates: {
         $geoIntersects: {
           $geometry: {
@@ -2381,12 +2402,14 @@ const resolveZoneByCoordinates = async (req, res) => {
           }
         }
       }
-    }).select('_id name isActive').lean();
+    }).select('_id name isActive isComingSoon coordinates').lean();
 
-    // 2. Fallback to Ray-Casting if $geoIntersects returns null
+    // 2. Fallback to Ray-Casting over candidate zones if $geoIntersects returns null
     if (!zone) {
-      const activeZones = await Zone.find({ isActive: true }).select('_id name isActive coordinates').lean();
-      for (const z of activeZones) {
+      const candidateZones = await Zone.find({
+        $or: [{ isActive: true }, { isComingSoon: true }]
+      }).select('_id name isActive isComingSoon coordinates').lean();
+      for (const z of candidateZones) {
         if (z.coordinates && z.coordinates.coordinates && z.coordinates.coordinates[0]) {
           if (isPointInPolygon([parsedLng, parsedLat], z.coordinates.coordinates[0])) {
             zone = z;
@@ -2402,18 +2425,24 @@ const resolveZoneByCoordinates = async (req, res) => {
       return res.status(200).json({
         success: true,
         matched: false,
+        isComingSoon: false,
         zone: null,
         nearestZone: nearestZone,
         message: 'You are not in any service zone'
       });
     }
 
+    const isComingSoon = !!zone.isComingSoon;
+
     res.status(200).json({
       success: true,
       matched: true,
+      isComingSoon,
       zone: {
         id: zone._id.toString(),
-        name: zone.name
+        name: zone.name,
+        isActive: zone.isActive,
+        isComingSoon
       }
     });
   } catch (error) {

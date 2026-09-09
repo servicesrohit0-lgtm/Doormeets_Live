@@ -66,8 +66,8 @@ const Home = () => {
   const [houseNumber, setHouseNumber] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isLocationSupported, setIsLocationSupported] = useState(true);
-  const [outsideZone, setOutsideZone] = useState(false);
-  const [isComingSoonMode, setIsComingSoonMode] = useState(false);
+  const [outsideZone, setOutsideZone] = useState(() => localStorage.getItem('user_zone_coming_soon') === 'true');
+  const [isComingSoonMode, setIsComingSoonMode] = useState(() => localStorage.getItem('user_zone_coming_soon') === 'true');
   const [nearestZoneInfo, setNearestZoneInfo] = useState(null);
   const [detectedCityName, setDetectedCityName] = useState(localStorage.getItem('currentCity') || null);
 
@@ -175,9 +175,15 @@ const Home = () => {
             localStorage.setItem('user_zone_id', zRes.zone.id);
             localStorage.setItem('user_zone_name', zRes.zone.name);
             localStorage.removeItem('nearest_zone_info');
+            if (zRes.zone.isComingSoon || zRes.isComingSoon) {
+              localStorage.setItem('user_zone_coming_soon', 'true');
+            } else {
+              localStorage.removeItem('user_zone_coming_soon');
+            }
           } else {
             localStorage.removeItem('user_zone_id');
             localStorage.removeItem('user_zone_name');
+            localStorage.removeItem('user_zone_coming_soon');
             if (zRes.nearestZone) {
               localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
             }
@@ -284,6 +290,11 @@ const Home = () => {
               localStorage.setItem('user_zone_id', zRes.zone.id);
               localStorage.setItem('user_zone_name', zRes.zone.name);
               localStorage.removeItem('nearest_zone_info');
+              if (zRes.zone.isComingSoon || zRes.isComingSoon) {
+                localStorage.setItem('user_zone_coming_soon', 'true');
+              } else {
+                localStorage.removeItem('user_zone_coming_soon');
+              }
               if (oldZoneId !== zRes.zone.id) {
                 apiCache.invalidatePrefix('public:');
                 setCategories([]);
@@ -291,6 +302,7 @@ const Home = () => {
             } else {
               localStorage.removeItem('user_zone_id');
               localStorage.removeItem('user_zone_name');
+              localStorage.removeItem('user_zone_coming_soon');
               if (zRes.nearestZone) {
                 localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
               }
@@ -351,9 +363,15 @@ const Home = () => {
               localStorage.setItem('user_zone_id', zRes.zone.id);
               localStorage.setItem('user_zone_name', zRes.zone.name);
               localStorage.removeItem('nearest_zone_info');
+              if (zRes.zone.isComingSoon || zRes.isComingSoon) {
+                localStorage.setItem('user_zone_coming_soon', 'true');
+              } else {
+                localStorage.removeItem('user_zone_coming_soon');
+              }
             } else {
               localStorage.removeItem('user_zone_id');
               localStorage.removeItem('user_zone_name');
+              localStorage.removeItem('user_zone_coming_soon');
               if (zRes.nearestZone) {
                 localStorage.setItem('nearest_zone_info', JSON.stringify(zRes.nearestZone));
               }
@@ -520,11 +538,18 @@ const Home = () => {
       ]);
 
       if (response.success) {
-        // Check if user is outside all zones
-        if (response.outsideZone) {
+        // Check if user is outside all zones or in Coming Soon mode
+        if (response.outsideZone || response.isComingSoonMode) {
           setOutsideZone(true);
           setIsComingSoonMode(!!response.isComingSoonMode);
           setCategories([]);
+          setHomeContent(null);
+          setOfferBanners([]);
+          if (response.isComingSoonMode) {
+            localStorage.setItem('user_zone_coming_soon', 'true');
+          } else {
+            localStorage.removeItem('user_zone_coming_soon');
+          }
           if (response.nearestZone) {
             setNearestZoneInfo(response.nearestZone);
             localStorage.setItem('nearest_zone_info', JSON.stringify(response.nearestZone));
@@ -540,6 +565,7 @@ const Home = () => {
 
         setOutsideZone(false);
         setIsComingSoonMode(false);
+        localStorage.removeItem('user_zone_coming_soon');
         if (response.categories) {
           const mappedCategories = response.categories.map(cat => ({
             id: cat.id,

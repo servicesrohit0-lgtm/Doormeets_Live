@@ -208,6 +208,54 @@ export const playAdminBookingAlarm = async () => {
   }
 };
 
+/**
+ * Play vibrant chime alert when a new vendor registers on the platform.
+ * Upbeat 4-note ascending major chord (C5 -> E5 -> G5 -> C6) with dual-chime sequence.
+ */
+export const playVendorRegistrationSound = async () => {
+  try {
+    initAudio();
+    if (audioContext.state === 'suspended') {
+      try { await audioContext.resume(); } catch (e) { /* ignore */ }
+    }
+
+    const now = audioContext.currentTime;
+
+    const notes = [
+      { freq: 523.25, time: 0, dur: 0.35 },   // C5
+      { freq: 659.25, time: 0.12, dur: 0.35 }, // E5
+      { freq: 783.99, time: 0.24, dur: 0.45 }, // G5
+      { freq: 1046.50, time: 0.36, dur: 0.7 },  // C6
+      // Second flourish chime
+      { freq: 659.25, time: 0.75, dur: 0.3 },  // E5
+      { freq: 1046.50, time: 0.88, dur: 0.8 }  // C6
+    ];
+
+    notes.forEach(({ freq, time, dur }) => {
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + time);
+
+      gain.gain.setValueAtTime(0, now + time);
+      gain.gain.linearRampToValueAtTime(0.45, now + time + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.005, now + time + dur);
+
+      osc.connect(gain);
+      gain.connect(audioContext.destination);
+
+      osc.start(now + time);
+      osc.stop(now + time + dur);
+    });
+
+    return true;
+  } catch (error) {
+    console.error('Error playing vendor registration sound:', error);
+    return false;
+  }
+};
+
 // Check if sound is enabled in settings
 export const isSoundEnabled = (userType = 'vendor') => {
   let storageKey = 'vendorData';
@@ -321,6 +369,7 @@ export const stopSirenAlarm = () => {
 
 export default {
   playNotificationSound,
+  playVendorRegistrationSound,
   playSingleBeep,
   playAlertRing,
   playAdminBookingAlarm,

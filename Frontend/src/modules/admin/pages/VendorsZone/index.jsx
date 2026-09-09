@@ -44,6 +44,8 @@ const VendorsZone = () => {
 
   // Search & Map Instance
   const [mapInstance, setMapInstance] = useState(null);
+  const [mapCenter, setMapCenter] = useState(DEFAULT_CENTER);
+  const [mapZoom, setMapZoom] = useState(12);
   const autocompleteRef = useRef(null);
   // Handle to the live <Polygon> instance while a shape is on the map — needed to read its path
   // back out after the admin drags a vertex/midpoint or right-click-deletes one, since Google's
@@ -51,6 +53,42 @@ const VendorsZone = () => {
   const polygonRef = useRef(null);
 
   const { isLoaded, loadError } = useJsApiLoader(GOOGLE_MAPS_LOADER_OPTIONS);
+
+  /**
+   * Fit map viewport to accurately encompass polygon coordinates with padding,
+   * avoiding extreme zoom-in for small or single-point geometries.
+   */
+  const fitMapToBounds = useCallback((map, points) => {
+    if (!map || !window.google?.maps || !Array.isArray(points) || points.length === 0) return;
+    try {
+      const bounds = new window.google.maps.LatLngBounds();
+      let validPointsCount = 0;
+
+      points.forEach((pt) => {
+        const lat = Number(pt.lat);
+        const lng = Number(pt.lng);
+        if (!isNaN(lat) && !isNaN(lng)) {
+          bounds.extend(new window.google.maps.LatLng(lat, lng));
+          validPointsCount++;
+        }
+      });
+
+      if (validPointsCount === 1) {
+        map.panTo(points[0]);
+        map.setZoom(14);
+      } else if (validPointsCount > 1 && !bounds.isEmpty()) {
+        map.fitBounds(bounds, 50);
+        // Cap excessive zoom level when fitting tight polygon bounds
+        const listener = window.google.maps.event.addListenerOnce(map, 'idle', () => {
+          if (map.getZoom() > 16) {
+            map.setZoom(15);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('fitMapToBounds error:', err);
+    }
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -112,10 +150,10 @@ const VendorsZone = () => {
       first[0] === last[0] && first[1] === last[1];
 
     const vertices = isClosed ? ring.slice(0, -1) : ring;
-    return vertices.map((p) => ({ lng: p[0], lat: p[1] }));
+    return vertices.map((p) => ({ lng: Number(p[0]), lat: Number(p[1]) }));
   };
 
-  // Start Editing a Zone — loads its existing shape and name into the drawing canvas.
+  // Start Editing a Zone — loads its existing shape and name into the drawing canvas, and pans/fits map to that zone
   const handleStartEditZone = (zone, e) => {
     if (e) e.stopPropagation();
     setEditingZone(zone);
@@ -128,10 +166,41 @@ const VendorsZone = () => {
     } else {
       setEditZoneMode('active');
     }
-    setDrawnPoints(ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]));
+    const points = ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]);
+    setDrawnPoints(points);
+
+    if (points.length > 0) {
+      let sumLat = 0;
+      let sumLng = 0;
+      points.forEach((p) => {
+        sumLat += p.lat;
+        sumLng += p.lng;
+      });
+      const avgLat = sumLat / points.length;
+      const avgLng = sumLng / points.length;
+      const targetCenter = { lat: avgLat, lng: avgLng };
+      setMapCenter(targetCenter);
+      setMapZoom(13);
+
+      if (mapInstance) {
+        fitMapToBounds(mapInstance, points);
+      }
+    }
+
     setIsDrawing(true);
     setSelectedZone(null);
   };
+
+  /**
+   * Automatically fit map bounds and center whenever entering edit mode
+   * or when mapInstance becomes ready for the active editing zone.
+   */
+  const editingZoneId = editingZone?._id;
+  useEffect(() => {
+    if (isDrawing && mapInstance && drawnPoints.length > 0 && editingZoneId) {
+      fitMapToBounds(mapInstance, drawnPoints);
+    }
+  }, [isDrawing, editingZoneId, mapInstance, fitMapToBounds]);
 
   /**
    * Enter drawing mode for a BRAND NEW zone. Clearing editingZone here is essential: without
@@ -144,7 +213,13 @@ const VendorsZone = () => {
     setEditZoneMode('active');
     setDrawnPoints([]);
     setSelectedZone(null);
+    setMapCenter(DEFAULT_CENTER);
+    setMapZoom(12);
     setIsDrawing(true);
+    if (mapInstance) {
+      mapInstance.panTo(DEFAULT_CENTER);
+      mapInstance.setZoom(12);
+    }
   };
 
   // Leave drawing mode and discard whatever was in progress (edit or new).
@@ -186,8 +261,11 @@ const VendorsZone = () => {
       if (place.geometry && place.geometry.location) {
         const lat = place.geometry.location.lat();
         const lng = place.geometry.location.lng();
+        const newPos = { lat, lng };
+        setMapCenter(newPos);
+        setMapZoom(14);
         if (mapInstance) {
-          mapInstance.panTo({ lat, lng });
+          mapInstance.panTo(newPos);
           mapInstance.setZoom(14);
         }
       }
@@ -446,6 +524,11 @@ const VendorsZone = () => {
                   center={zoneCenter}
                   zoom={13}
                   options={MAP_OPTIONS}
+                  onLoad={(map) => {
+                    if (zonePath.length > 0) {
+                      fitMapToBounds(map, zonePath);
+                    }
+                  }}
                 >
                   {zonePath.length > 0 && (
                     <Polygon
@@ -727,10 +810,15 @@ const VendorsZone = () => {
               ) : (
                 <GoogleMap
                   mapContainerStyle={MAP_CONTAINER_STYLE}
-                  center={DEFAULT_CENTER}
-                  zoom={12}
+                  center={mapCenter}
+                  zoom={mapZoom}
                   options={MAP_OPTIONS}
-                  onLoad={(map) => setMapInstance(map)}
+                  onLoad={(map) => {
+                    setMapInstance(map);
+                    if (drawnPoints.length > 0) {
+                      fitMapToBounds(map, drawnPoints);
+                    }
+                  }}
                   onClick={handleMapClick}
                 >
                   {/* Only shown while there are too few points for the Polygon itself to render

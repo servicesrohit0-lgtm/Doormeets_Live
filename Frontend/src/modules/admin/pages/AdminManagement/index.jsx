@@ -253,7 +253,7 @@ const AdminManagement = () => {
 
   const openEdit = (admin) => {
     setEditingAdmin(admin);
-    const presets = ['SUPER_ADMIN', 'CITY_ADMIN', 'MANAGER', 'SUPPORT', 'OPERATIONS'];
+    const presets = ['SUPER_ADMIN', 'CITY_ADMIN', 'ZONE_ADMIN', 'SUPPORT_ADMIN'];
     const isPreset = presets.includes(admin.role);
     setRolePreset(isPreset ? admin.role : 'CUSTOM');
     
@@ -561,9 +561,11 @@ const AdminManagement = () => {
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${admin.role === 'SUPER_ADMIN' || admin.role === 'super_admin' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
                     {admin.role === 'SUPER_ADMIN' || admin.role === 'super_admin'
                       ? 'Super Admin'
-                      : (admin.role === 'CITY_ADMIN' || admin.role === 'ZONE_ADMIN' || admin.role === 'zone_admin' || admin.role === 'city_admin')
+                      : admin.role === 'ZONE_ADMIN' || admin.role === 'zone_admin' || admin.role === 'CITY_ADMIN' || admin.role === 'city_admin'
                         ? 'Zone Admin'
-                        : admin.role.charAt(0).toUpperCase() + admin.role.slice(1).toLowerCase()}
+                        : admin.role === 'SUPPORT_ADMIN' || admin.role === 'support_admin'
+                          ? 'Support Admin'
+                          : (admin.role || 'Admin').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
                   </span>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${admin.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                     {admin.isActive ? 'Active' : 'Inactive'}
@@ -871,12 +873,32 @@ const AdminManagement = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1">Role *</label>
-                    <input
-                      type="text"
-                      value={formData.role === 'SUPER_ADMIN' ? 'Super Admin' : (formData.role === 'CITY_ADMIN' || formData.role === 'ZONE_ADMIN') ? 'Zone Admin' : formData.role}
-                      disabled
-                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-500 font-semibold cursor-not-allowed"
-                    />
+                    <select
+                      value={rolePreset}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setRolePreset(val);
+                        if (val !== 'CUSTOM') {
+                          setFormData(p => ({ ...p, role: val }));
+                        }
+                      }}
+                      className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                    >
+                      <option value="ZONE_ADMIN">Zone Admin</option>
+                      <option value="SUPPORT_ADMIN">Support Admin</option>
+                      <option value="CITY_ADMIN">City Admin</option>
+                      <option value="SUPER_ADMIN">Super Admin</option>
+                      <option value="CUSTOM">Custom Role / Title...</option>
+                    </select>
+                    {rolePreset === 'CUSTOM' && (
+                      <input
+                        type="text"
+                        value={formData.role}
+                        onChange={e => setFormData(p => ({ ...p, role: e.target.value }))}
+                        placeholder="e.g. Support Admin, Operations Lead"
+                        className="mt-2 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                      />
+                    )}
                   </div>
                 </div>
 

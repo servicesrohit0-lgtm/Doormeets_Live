@@ -7,7 +7,7 @@ import useAdminHeaderHeight from '../../hooks/useAdminHeaderHeight';
 import { useSocket } from '../../../../context/SocketContext';
 import { FiAlertTriangle, FiX, FiMapPin } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
-import { playSirenAlarm, stopSirenAlarm, unlockAudioContext, playNotificationSound, playAdminBookingAlarm } from '../../../../utils/notificationSound';
+import { playSirenAlarm, stopSirenAlarm, unlockAudioContext, playNotificationSound, playAdminBookingAlarm, playVendorRegistrationSound } from '../../../../utils/notificationSound';
 
 const AdminLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -75,6 +75,52 @@ const AdminLayout = () => {
 
   useEffect(() => {
     if (!socket) return;
+
+    const handleNewVendorRegistered = (data) => {
+      console.log('🎉 New Vendor Registered event received in AdminLayout:', data);
+      window.dispatchEvent(new CustomEvent('vendorListUpdated'));
+
+      const vendorName = data.name || (typeof data.message === 'string' ? data.message : 'Vendor');
+      const vendorPhone = data.phone || '';
+      const toastId = `new-vendor-${data.vendorId || data.relatedId || Date.now()}`;
+
+      toast.custom((t) => (
+        <div className="bg-white dark:bg-gray-800 border-2 border-emerald-500 rounded-2xl p-4 shadow-2xl flex items-start gap-3 max-w-sm pointer-events-auto transition-all animate-slide-up">
+          <span className="text-2xl">🎉</span>
+          <div className="flex-1 min-w-0">
+            <h4 className="font-bold text-sm text-gray-900 dark:text-gray-100">New Vendor Registered!</h4>
+            <p className="text-xs text-gray-700 dark:text-gray-300 mt-1 font-semibold">
+              {vendorName} {vendorPhone ? `(${vendorPhone})` : ''}
+            </p>
+            {data.businessName && (
+              <p className="text-[11px] text-gray-400 truncate mt-0.5">{data.businessName}</p>
+            )}
+            <button
+              onClick={() => {
+                toast.dismiss(t.id);
+                navigate('/admin/vendors/all');
+              }}
+              className="mt-2.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold transition-colors shadow-sm cursor-pointer"
+            >
+              Review & Approve Vendor
+            </button>
+          </div>
+          <button onClick={() => toast.dismiss(t.id)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 font-bold">✕</button>
+        </div>
+      ), {
+        id: toastId,
+        duration: 10000,
+        position: 'top-right'
+      });
+
+      playVendorRegistrationSound().catch(e => console.warn('Vendor registration sound failed:', e));
+    };
+
+    const handleGenericNotification = (notif) => {
+      if (notif?.type === 'new_vendor_registration') {
+        handleNewVendorRegistered(notif);
+      }
+    };
 
     const handleSOSAlert = (data) => {
       console.log('🚨 SOS alert received in AdminLayout:', data);
@@ -214,11 +260,15 @@ const AdminLayout = () => {
       playNotificationSound().catch(e => console.warn('Admin notification sound failed:', e));
     };
 
+    socket.on('new_vendor_registered', handleNewVendorRegistered);
+    socket.on('notification', handleGenericNotification);
     socket.on('sos_alert_triggered', handleSOSAlert);
     socket.on('admin_booking_requested', handleAdminBookingRequest);
     socket.on('admin_booking_rejected', handleAdminBookingRejected);
     socket.on('booking_escalation', handleBookingEscalation);
     return () => {
+      socket.off('new_vendor_registered', handleNewVendorRegistered);
+      socket.off('notification', handleGenericNotification);
       socket.off('sos_alert_triggered', handleSOSAlert);
       socket.off('admin_booking_requested', handleAdminBookingRequest);
       socket.off('admin_booking_rejected', handleAdminBookingRejected);

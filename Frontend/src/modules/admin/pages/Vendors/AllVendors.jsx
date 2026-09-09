@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
@@ -35,6 +35,7 @@ const AllVendors = () => {
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [submittingAdd, setSubmittingAdd] = useState(false);
   const [addFormData, setAddFormData] = useState({
@@ -63,6 +64,77 @@ const AllVendors = () => {
   const [docEditForm, setDocEditForm] = useState({});
   const navigate = useNavigate();
 
+  // Calculate vendor subscription status and remaining time
+  const getSubscriptionInfo = (vendor) => {
+    if (!vendor) return { status: 'inactive', planName: 'No Plan', badgeColor: 'bg-gray-100 text-gray-500 border-gray-200', timeText: 'No active plan', isExpired: false };
+
+    const sub = vendor.subscription;
+    const isSubActive = Boolean(vendor.isSubscriptionActive || (sub && sub.status === 'active'));
+
+    // Resolve Plan Name from populated planId or sub object
+    let planName = 'Standard Plan';
+    if (sub?.planId && typeof sub.planId === 'object') {
+      planName = sub.planId.name || sub.planId.planName || planName;
+    } else if (sub?.planName) {
+      planName = sub.planName;
+    } else if (sub?.name) {
+      planName = sub.name;
+    }
+
+    if (!sub || !sub.endDate) {
+      return {
+        status: isSubActive ? 'active' : 'inactive',
+        planName: isSubActive ? planName : 'No Plan',
+        badgeColor: isSubActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-gray-100 text-gray-500 border-gray-200',
+        timeText: isSubActive ? 'Active' : 'No active plan',
+        isExpired: false
+      };
+    }
+
+    const now = new Date();
+    const endDate = new Date(sub.endDate);
+    const diffMs = endDate.getTime() - now.getTime();
+
+    if (diffMs <= 0 || sub.status === 'expired') {
+      const expiredDays = Math.abs(Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+      return {
+        status: 'expired',
+        planName,
+        badgeColor: 'bg-red-50 text-red-700 border-red-200',
+        timeText: expiredDays > 0 ? `Expired ${expiredDays}d ago` : 'Expired today',
+        isExpired: true,
+        endDate
+      };
+    }
+
+    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+
+    let timeText = '';
+    if (days > 0) {
+      timeText = `${days} day${days > 1 ? 's' : ''} left`;
+    } else if (hours > 0) {
+      timeText = `${hours} hr${hours > 1 ? 's' : ''} left`;
+    } else {
+      timeText = 'Expiring soon (< 1h)';
+    }
+
+    const isUrgent = days < 3;
+
+    return {
+      status: 'active',
+      planName,
+      badgeColor: isUrgent
+        ? 'bg-amber-50 text-amber-700 border-amber-200'
+        : 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      timeText: `⏳ ${timeText}`,
+      days,
+      hours,
+      isUrgent,
+      endDate
+    };
+  };
+
   // Custom error toast helper to bypass global toast.error silencing
   const showError = (msg, options = {}) => {
     toast(msg, {
@@ -74,6 +146,12 @@ const AllVendors = () => {
   // Load vendors from backend
   useEffect(() => {
     loadVendors();
+
+    const handleVendorListUpdated = () => {
+      loadVendors();
+    };
+    window.addEventListener('vendorListUpdated', handleVendorListUpdated);
+
     const fetchCategoriesAndZones = async () => {
       try {
         const response = await categoryService.getAll();
@@ -94,6 +172,10 @@ const AllVendors = () => {
       }
     };
     fetchCategoriesAndZones();
+
+    return () => {
+      window.removeEventListener('vendorListUpdated', handleVendorListUpdated);
+    };
   }, []);
 
   const loadVendors = async () => {
@@ -126,10 +208,12 @@ const AllVendors = () => {
             ? vendor.zoneIds.map(z => (typeof z === 'object' ? z?.name : null)).filter(Boolean).join(', ')
             : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
+          profilePhoto: vendor.profilePhoto || null,
           aadhar: typeof vendor.aadhar === 'object' ? (vendor.aadhar?.number || '') : (vendor.aadhar || ''),
           aadharName: (typeof vendor.aadhar === 'object' ? vendor.aadhar?.name : vendor.aadharName) || '',
           pan: typeof vendor.pan === 'object' ? (vendor.pan?.number || '') : (vendor.pan || ''),
           documents: {
+            profilePhoto: vendor.profilePhoto,
             aadhar: typeof vendor.aadhar === 'object' ? vendor.aadhar?.document : vendor.documents?.aadhar,
             aadharBack: typeof vendor.aadhar === 'object' ? vendor.aadhar?.backDocument : vendor.documents?.aadharBack,
             pan: vendor.pan?.document,
@@ -143,6 +227,8 @@ const AllVendors = () => {
           },
           gstin: vendor.gstin || null,
           vendorType: vendor.vendorType || 'unregistered',
+          subscription: vendor.subscription || null,
+          isSubscriptionActive: vendor.isSubscriptionActive || false,
           policeVerification: vendor.policeVerification,
           training: vendor.training,
           currentLevel: vendor.currentLevel,
@@ -514,6 +600,7 @@ const AllVendors = () => {
     // Documents live in this same modal — seeded from the vendor's current values, same as
     // handleViewDetails does for the View modal's document section.
     setDocEditForm({
+      profilePhoto: vendor.profilePhoto || vendor.documents?.profilePhoto || '',
       aadharName: vendor.aadharName || '',
       aadharNumber: vendor.aadhar || '',
       panNumber: vendor.pan || '',
@@ -640,6 +727,7 @@ const AllVendors = () => {
     }
 
     try {
+      setSubmittingEdit(true);
       // Transform zoneLocations map into array format for backend
       const zoneLocationsArray = Object.entries(editFormData.zoneLocations || {})
         .filter(([zid, loc]) => loc && isValidCoord(loc.lat, loc.lng))
@@ -665,13 +753,6 @@ const AllVendors = () => {
 
       const response = await adminVendorService.updateVendor(selectedVendor.id, payload);
       if (response.success) {
-        // Table row's zone badges (below) only render an entry when it's a populated {_id, name}
-        // object — `typeof z === 'object'` — same as what the server's own populated response
-        // already looks like on initial load. editFormData.zoneIds is just the raw id strings the
-        // zone checkboxes store, so writing those straight into vendor.zoneIds here made every
-        // badge fail that check and vanish until the next full vendor-list refetch repopulated
-        // them from the server. Re-resolve to the full zone objects (already loaded in `zones`)
-        // before writing, so the optimistic update matches the server's shape.
         const assignedZoneObjects = zones
           .filter(z => (editFormData.zoneIds || []).includes(z._id || z.id));
         const assignedZoneNames = assignedZoneObjects.map(z => z.name);
@@ -680,6 +761,7 @@ const AllVendors = () => {
           v.id === selectedVendor.id
             ? {
               ...v,
+              profilePhoto: docEditForm.profilePhoto || v.profilePhoto,
               isActive: editFormData.isActive,
               service: editFormData.service,
               subCategories: editFormData.subCategories,
@@ -691,6 +773,10 @@ const AllVendors = () => {
               zoneIds: assignedZoneObjects,
               zoneLocations: zoneLocationsArray,
               zoneName: isAll ? 'All Zones' : (assignedZoneNames.length > 0 ? assignedZoneNames.join(', ') : null),
+              documents: {
+                ...(v.documents || {}),
+                profilePhoto: docEditForm.profilePhoto || v.documents?.profilePhoto
+              },
               address: {
                 ...(v.address || {}),
                 ...(payload.locationAddress ? { fullAddress: payload.locationAddress } : {}),
@@ -707,7 +793,9 @@ const AllVendors = () => {
       }
     } catch (error) {
       console.error('Error updating vendor:', error);
-      toast.error('Failed to update vendor');
+      toast.error(error?.response?.data?.message || 'Failed to update vendor');
+    } finally {
+      setSubmittingEdit(false);
     }
   };
 
@@ -917,6 +1005,7 @@ const AllVendors = () => {
                 <tr className="border-b border-gray-100 bg-gray-50/50">
                   <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Vendor Details</th>
                   <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Business Info</th>
+                  <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Subscription</th>
                   <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">MCQ Level</th>
                   <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Status</th>
                   <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Actions</th>
@@ -925,25 +1014,35 @@ const AllVendors = () => {
               <tbody className="divide-y divide-gray-50">
                 {loading ? (
                   <tr>
-                    <td colSpan="5" className="px-4 py-8 text-center text-xs text-gray-500">Loading vendors...</td>
+                    <td colSpan="6" className="px-4 py-8 text-center text-xs text-gray-500">Loading vendors...</td>
                   </tr>
                 ) : filteredVendors.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="px-4 py-8 text-center text-xs text-gray-500">No vendors found</td>
+                    <td colSpan="6" className="px-4 py-8 text-center text-xs text-gray-500">No vendors found</td>
                   </tr>
                 ) : (
                   paginatedVendors.map((vendor) => (
                     <tr key={vendor.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-gray-900 text-xs">{vendor.name}</span>
-                            <span className={`w-1.5 h-1.5 rounded-full ${vendor.isOnline ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} title={vendor.isOnline ? 'Online' : 'Offline'}></span>
-                            <span className="text-[9px] text-gray-400 font-semibold lowercase">({vendor.isOnline ? 'online' : 'offline'})</span>
+                        <div className="flex items-center gap-2.5">
+                          {vendor.profilePhoto ? (
+                            <img src={vendor.profilePhoto} alt={vendor.name} className="w-8 h-8 rounded-full object-cover border border-gray-200 shrink-0" />
+                          ) : (
+                            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-400 font-bold text-xs shrink-0">
+                              {vendor.name ? vendor.name.charAt(0).toUpperCase() : 'V'}
+                            </div>
+                          )}
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-gray-900 text-xs">{vendor.name}</span>
+                              <span className={`w-1.5 h-1.5 rounded-full ${vendor.isOnline ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} title={vendor.isOnline ? 'Online' : 'Offline'}></span>
+                              <span className="text-[9px] text-gray-400 font-semibold lowercase">({vendor.isOnline ? 'online' : 'offline'})</span>
+                            </div>
+                            <p className="text-[10px] text-gray-500">{vendor.phone}</p>
+                            <p className="text-[10px] text-gray-400">{vendor.email}</p>
                           </div>
-                          <p className="text-[10px] text-gray-500">{vendor.phone}</p>
-                          <p className="text-[10px] text-gray-400">{vendor.email}</p>
-                          <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+                        </div>
+                        <div className="flex items-center gap-1 mt-1 flex-wrap">
                             {Array.isArray(vendor.zoneIds) && vendor.zoneIds.length > 0 ? (
                               vendor.zoneIds.map(z => (typeof z === 'object' ? z : null)).filter(Boolean).map(z => (
                                 <span key={z._id} className="px-1.5 py-0.2 bg-purple-50 text-purple-700 text-[9px] font-bold rounded border border-purple-200">
@@ -956,7 +1055,6 @@ const AllVendors = () => {
                               </span>
                             )}
                           </div>
-                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div>
@@ -980,6 +1078,26 @@ const AllVendors = () => {
                             {vendor.vendorType === 'registered' ? '✓ Registered' : vendor.vendorType === 'composite' ? 'Composite' : 'Unregistered'}
                           </span>
                         </div>
+                      </td>
+                      {/* Subscription Cell */}
+                      <td className="px-4 py-3">
+                        {(() => {
+                          const subInfo = getSubscriptionInfo(vendor);
+                          return (
+                            <div>
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider border ${subInfo.badgeColor}`}>
+                                ⚡ {subInfo.planName}
+                              </span>
+                              <p className={`text-[10px] font-bold mt-1 ${
+                                subInfo.status === 'active'
+                                  ? (subInfo.isUrgent ? 'text-amber-600' : 'text-emerald-600')
+                                  : (subInfo.status === 'expired' ? 'text-red-500' : 'text-gray-400')
+                              }`}>
+                                {subInfo.timeText}
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3">
                         {vendor.training?.status === 'completed' ? (
@@ -1308,7 +1426,52 @@ const AllVendors = () => {
                 </div>
               </div>
             )}
-
+            {/* Subscription & Growth Plan Section */}
+            {selectedVendor && (
+              <div className="bg-gradient-to-r from-amber-50/70 via-orange-50/40 to-yellow-50/70 p-4 rounded-xl border border-amber-200/80 shadow-sm mt-6">
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-sm font-bold text-amber-900 flex items-center gap-2">
+                    <FiZap className="text-amber-600 fill-amber-500" />
+                    Subscription & Growth Plan
+                  </h4>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${getSubscriptionInfo(selectedVendor).badgeColor}`}>
+                    {getSubscriptionInfo(selectedVendor).planName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white/80 p-3 rounded-lg border border-amber-100/80">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5">Plan Status</label>
+                    <div className={`text-xs font-extrabold capitalize ${
+                      getSubscriptionInfo(selectedVendor).status === 'active' ? 'text-emerald-600' : (getSubscriptionInfo(selectedVendor).status === 'expired' ? 'text-red-600' : 'text-gray-500')
+                    }`}>
+                      {getSubscriptionInfo(selectedVendor).status === 'active' ? '● Active' : (getSubscriptionInfo(selectedVendor).status === 'expired' ? '✕ Expired' : 'No Active Plan')}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5">Time Remaining</label>
+                    <div className={`text-xs font-bold ${
+                      getSubscriptionInfo(selectedVendor).status === 'active'
+                        ? (getSubscriptionInfo(selectedVendor).isUrgent ? 'text-amber-600' : 'text-emerald-700')
+                        : (getSubscriptionInfo(selectedVendor).status === 'expired' ? 'text-red-500' : 'text-gray-400')
+                    }`}>
+                      {getSubscriptionInfo(selectedVendor).timeText}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5">Start Date</label>
+                    <div className="text-xs font-medium text-gray-800">
+                      {selectedVendor.subscription?.startDate ? new Date(selectedVendor.subscription.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5">Expiry Date</label>
+                    <div className="text-xs font-medium text-gray-800">
+                      {selectedVendor.subscription?.endDate ? new Date(selectedVendor.subscription.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
@@ -1330,14 +1493,15 @@ const AllVendors = () => {
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
-                  { value: selectedVendor.documents.aadhar, label: 'Aadhar Front', filename: 'Aadhar_Front' },
-                  { value: selectedVendor.documents.aadharBack, label: 'Aadhar Back', filename: 'Aadhar_Back' },
-                  { value: selectedVendor.documents.pan, label: 'PAN Card', filename: 'PAN' },
-                  { value: selectedVendor.documents.other1, label: 'Other Document 1', filename: 'Other_Document_1' },
-                  { value: selectedVendor.documents.other2, label: 'Other Document 2', filename: 'Other_Document_2' },
-                  { value: selectedVendor.documents.other3, label: 'Other Document 3', filename: 'Other_Document_3' },
-                  { value: selectedVendor.documents.other4, label: 'Other Document 4', filename: 'Other_Document_4' },
-                  { value: selectedVendor.documents.gstCertificate, label: `GST Certificate${selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}`, filename: 'GST_Certificate' }
+                  { value: selectedVendor.profilePhoto || selectedVendor.documents?.profilePhoto, label: 'Profile Photo', filename: 'Profile_Photo' },
+                  { value: selectedVendor.documents?.aadhar, label: 'Aadhar Front', filename: 'Aadhar_Front' },
+                  { value: selectedVendor.documents?.aadharBack, label: 'Aadhar Back', filename: 'Aadhar_Back' },
+                  { value: selectedVendor.documents?.pan, label: 'PAN Card', filename: 'PAN' },
+                  { value: selectedVendor.documents?.other1, label: 'Other Document 1', filename: 'Other_Document_1' },
+                  { value: selectedVendor.documents?.other2, label: 'Other Document 2', filename: 'Other_Document_2' },
+                  { value: selectedVendor.documents?.other3, label: 'Other Document 3', filename: 'Other_Document_3' },
+                  { value: selectedVendor.documents?.other4, label: 'Other Document 4', filename: 'Other_Document_4' },
+                  { value: selectedVendor.documents?.gstCertificate, label: `GST Certificate${selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}`, filename: 'GST_Certificate' }
                 ].filter(d => d.value).map(({ value, label, filename }) => (
                   <div key={label}>
                     <label className="block text-xs text-gray-600 mb-2">{label}</label>
@@ -1357,9 +1521,9 @@ const AllVendors = () => {
                   </div>
                 ))}
               </div>
-              {!selectedVendor.documents.aadhar && !selectedVendor.documents.aadharBack && !selectedVendor.documents.pan &&
-                !selectedVendor.documents.other1 && !selectedVendor.documents.other2 && !selectedVendor.documents.other3 && !selectedVendor.documents.other4 &&
-                !selectedVendor.documents.gstCertificate && (
+              {!selectedVendor.documents?.aadhar && !selectedVendor.documents?.aadharBack && !selectedVendor.documents?.pan &&
+                !selectedVendor.documents?.other1 && !selectedVendor.documents?.other2 && !selectedVendor.documents?.other3 && !selectedVendor.documents?.other4 &&
+                !selectedVendor.documents?.gstCertificate && (
                   <p className="text-sm text-gray-400">No documents uploaded yet.</p>
                 )}
             </div>
@@ -1755,6 +1919,7 @@ const AllVendors = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
+                { field: 'profilePhoto', label: 'Profile Photo' },
                 { field: 'aadharDocument', label: 'Aadhar Front' },
                 { field: 'aadharBackDocument', label: 'Aadhar Back' },
                 { field: 'panDocument', label: 'PAN Card' },
@@ -1788,16 +1953,27 @@ const AllVendors = () => {
 
           <div className="flex gap-3 pt-4 border-t border-gray-200">
             <button
+              type="button"
+              disabled={submittingEdit}
               onClick={() => setIsEditModalOpen(false)}
-              className="flex-1 px-4 py-2 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors"
+              className="flex-1 px-4 py-2 bg-gray-100 text-gray-700 rounded-xl font-semibold hover:bg-gray-200 transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
             <button
+              type="button"
+              disabled={submittingEdit}
               onClick={handleUpdateVendor}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition-colors"
+              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              Save Changes
+              {submittingEdit ? (
+                <>
+                  <FiLoader className="w-4 h-4 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                'Save Changes'
+              )}
             </button>
           </div>
         </div>

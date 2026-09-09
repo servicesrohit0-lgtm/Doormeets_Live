@@ -492,12 +492,12 @@ const register = async (req, res) => {
       try {
         const { createNotification } = require('../notificationControllers/notificationController');
         const Admin = require('../../models/Admin');
-        const admins = await Admin.find({ role: 'super_admin' });
+        const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'super_admin', 'ZONE_ADMIN', 'zone_admin', 'CITY_ADMIN', 'city_admin'] } });
         
         const notificationData = {
           type: 'new_vendor_registration',
           title: 'New Vendor Registration',
-          message: `A new vendor ${name} has registered and is awaiting approval.`,
+          message: `A new vendor ${name} (${phone}) has registered and is awaiting approval.`,
           relatedId: vendor._id,
           relatedType: 'vendor'
         };
@@ -505,6 +505,19 @@ const register = async (req, res) => {
         await Promise.all(admins.map(admin => 
           createNotification({ ...notificationData, adminId: admin._id })
         ));
+
+        // Emit real-time socket event to all connected admin clients
+        const { getIO } = require('../../sockets');
+        const io = getIO();
+        if (io) {
+          io.to('all_admins').emit('new_vendor_registered', {
+            vendorId: vendor._id,
+            name: vendor.name,
+            phone: vendor.phone,
+            businessName: vendor.businessName,
+            createdAt: vendor.createdAt
+          });
+        }
       } catch (e) {
         console.error('Non-blocking admin notification error:', e);
       }

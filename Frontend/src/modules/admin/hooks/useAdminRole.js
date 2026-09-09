@@ -42,8 +42,8 @@ const useAdminRole = () => {
   }, [role]);
 
   const isZoneAdmin = useMemo(() => {
-    return role === 'ZONE_ADMIN' || role === 'zone_admin';
-  }, [role]);
+    return role === 'ZONE_ADMIN' || role === 'zone_admin' || (!isSuperAdmin && role !== '');
+  }, [role, isSuperAdmin]);
 
   const isCityAdmin = useMemo(() => {
     return role === 'CITY_ADMIN' || role === 'admin' || isZoneAdmin;

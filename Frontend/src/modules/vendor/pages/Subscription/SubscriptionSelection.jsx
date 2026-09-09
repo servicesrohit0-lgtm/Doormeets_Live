@@ -14,7 +14,7 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
     || (() => { try { return JSON.parse(localStorage.getItem('vendorData') || '{}')?.id; } catch { return null; } })();
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [processingPayment, setProcessingPayment] = useState(false);
+  const [processingPlanId, setProcessingPlanId] = useState(null);
   // Set instead of silently redirecting away when the vendor already has an active subscription —
   // they'd otherwise see the page flash and bounce straight back to the dashboard with no
   // explanation, which looked like the page was just broken.
@@ -86,7 +86,7 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
       return;
     }
 
-    setProcessingPayment(true);
+    setProcessingPlanId(plan._id);
     try {
       const orderRes = await subscriptionService.createOrder(plan._id, vendorId);
       if (orderRes.success) {
@@ -124,6 +124,8 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
               }
             } catch (err) {
               toast.error('Payment verification failed');
+            } finally {
+              setProcessingPlanId(null);
             }
           },
           prefill: {
@@ -135,7 +137,7 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
             color: "#9634f7"
           },
           modal: {
-            ondismiss: () => setProcessingPayment(false)
+            ondismiss: () => setProcessingPlanId(null)
           }
         };
 
@@ -146,7 +148,7 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
       console.error('Payment initiation error:', error);
       const msg = error.response?.data?.error || error.response?.data?.message || 'Failed to initiate payment';
       toast.error(msg);
-      setProcessingPayment(false);
+      setProcessingPlanId(null);
     }
   };
 
@@ -261,10 +263,10 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
 
               <button
                 onClick={() => handleSubscribe(plan)}
-                disabled={processingPayment}
+                disabled={processingPlanId !== null}
                 className="w-full py-2.5 px-4 rounded-xl font-bold text-white text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-1.5 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 cursor-pointer active:scale-95 text-center"
               >
-                {processingPayment ? 'Processing...' : (
+                {processingPlanId === plan._id ? 'Processing...' : (
                   <>
                     Get Started <FiArrowRight className="w-4 h-4" />
                   </>

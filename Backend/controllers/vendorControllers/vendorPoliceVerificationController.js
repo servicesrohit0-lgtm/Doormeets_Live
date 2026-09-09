@@ -19,14 +19,17 @@ const uploadPoliceVerification = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Vendor not found.' });
     }
 
-    // Handle base64 upload if needed, though usually frontend uploads and sends URL
+    // Handle base64 upload to Cloudinary (never save raw base64 data URIs into MongoDB)
     let finalDocUrl = documentUrl;
     if (documentUrl.startsWith('data:')) {
       const uploadRes = await cloudinaryService.uploadFile(documentUrl, { folder: 'vendors/police_verification' });
       if (uploadRes.success) {
         finalDocUrl = uploadRes.url;
       } else {
-        console.warn('[PoliceVerification] Cloudinary upload failed, falling back to raw document data');
+        return res.status(400).json({
+          success: false,
+          message: 'Failed to upload document image to cloud storage. Please try a smaller image or another format.'
+        });
       }
     }
 

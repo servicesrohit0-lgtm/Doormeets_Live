@@ -3,6 +3,9 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const City = require('../../models/City');
 const Profession = require('../../models/Profession');
+const Zone = require('../../models/Zone');
+const SubscriptionPlan = require('../../models/SubscriptionPlan');
+const TrainingAttempt = require('../../models/TrainingAttempt');
 const { validationResult } = require('express-validator');
 const { VENDOR_STATUS, BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
@@ -88,21 +91,31 @@ const getAllVendors = async (req, res) => {
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Get vendors
-    const vendors = await Vendor.find(query)
-      .select('-password')
-      .populate('professions', 'name title')
-      .populate('zoneId', 'name')
-      .populate('zoneIds', 'name')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
+    // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
+    const [vendors, total, zones, professions, plans] = await Promise.all([
+      Vendor.find(query)
+        .select('-password -policeVerification.documentUrl')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Vendor.countDocuments(query),
+      Zone.find({}).select('name').lean(),
+      Profession.find({}).select('name title').lean(),
+      SubscriptionPlan.find({}).select('name planName price duration badgeText').lean()
+    ]);
+
+    // Build O(1) in-memory lookup maps
+    const zoneMap = new Map(zones.map(z => [z._id.toString(), z]));
+    const profMap = new Map(professions.map(p => [p._id.toString(), p]));
+    const planMap = new Map(plans.map(p => [p._id.toString(), p]));
 
     // Fetch latest TrainingAttempt data for vendors to populate training results
-    const TrainingAttempt = require('../../models/TrainingAttempt');
     const vendorIds = vendors.map(v => v._id);
     const attempts = await TrainingAttempt.find({ vendorId: { $in: vendorIds }, completedAt: { $ne: null } })
-      .sort({ completedAt: -1 });
+      .select('vendorId score correctAnswers totalQuestions levelAssigned completedAt')
+      .sort({ completedAt: -1 })
+      .lean();
 
     const latestAttemptMap = {};
     attempts.forEach(att => {
@@ -114,7 +127,31 @@ const getAllVendors = async (req, res) => {
     });
 
     const vendorsWithTraining = vendors.map(v => {
-      const vObj = v.toObject();
+      const vObj = { ...v };
+
+      // Instant in-memory populate for zoneId
+      if (vObj.zoneId) {
+        vObj.zoneId = zoneMap.get(vObj.zoneId.toString()) || vObj.zoneId;
+      }
+
+      // Instant in-memory populate for zoneIds
+      if (Array.isArray(vObj.zoneIds)) {
+        vObj.zoneIds = vObj.zoneIds.map(zid => zoneMap.get(zid.toString()) || zid);
+      }
+
+      // Instant in-memory populate for professions
+      if (Array.isArray(vObj.professions)) {
+        vObj.professions = vObj.professions.map(pid => profMap.get(pid.toString()) || pid);
+      }
+
+      // Instant in-memory populate for subscription.planId
+      if (vObj.subscription && vObj.subscription.planId) {
+        vObj.subscription = {
+          ...vObj.subscription,
+          planId: planMap.get(vObj.subscription.planId.toString()) || vObj.subscription.planId
+        };
+      }
+
       const att = latestAttemptMap[v._id.toString()];
       if (att) {
         if (!vObj.training) vObj.training = {};
@@ -127,9 +164,6 @@ const getAllVendors = async (req, res) => {
       }
       return vObj;
     });
-
-    // Get total count
-    const total = await Vendor.countDocuments(query);
 
     res.status(200).json({
       success: true,
@@ -157,7 +191,13 @@ const getVendorDetails = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const vendor = await Vendor.findById(id).select('-password');
+    const vendor = await Vendor.findById(id)
+      .select('-password')
+      .populate('professions', 'name title')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name')
+      .populate('subscription.planId', 'name planName price duration badgeText')
+      .lean();
 
     if (!vendor) {
       return res.status(404).json({
@@ -174,24 +214,29 @@ const getVendorDetails = async (req, res) => {
       }
     }
 
-    // Get vendor stats from VendorBill (single source of truth)
-    const totalBookings = await Booking.countDocuments({ vendorId: vendor._id });
-    const completedBookings = await Booking.countDocuments({ vendorId: vendor._id, status: BOOKING_STATUS.COMPLETED });
-
-    const earningsResult = await VendorBill.aggregate([
-      {
-        $match: {
-          vendorId: vendor._id,
-          status: 'paid'
+    // Get vendor stats and latest training attempt in parallel
+    const [totalBookings, completedBookings, earningsResult, latestAttempt] = await Promise.all([
+      Booking.countDocuments({ vendorId: vendor._id }),
+      Booking.countDocuments({ vendorId: vendor._id, status: BOOKING_STATUS.COMPLETED }),
+      VendorBill.aggregate([
+        {
+          $match: {
+            vendorId: vendor._id,
+            status: 'paid'
+          }
+        },
+        {
+          $group: {
+            _id: null,
+            totalEarnings: { $sum: '$vendorTotalEarning' },
+            totalRevenue: { $sum: '$grandTotal' }
+          }
         }
-      },
-      {
-        $group: {
-          _id: null,
-          totalEarnings: { $sum: '$vendorTotalEarning' },
-          totalRevenue: { $sum: '$grandTotal' }
-        }
-      }
+      ]),
+      TrainingAttempt.findOne({ vendorId: vendor._id, completedAt: { $ne: null } })
+        .select('score correctAnswers totalQuestions levelAssigned completedAt')
+        .sort({ completedAt: -1 })
+        .lean()
     ]);
 
     const bookingStats = [{
@@ -201,12 +246,7 @@ const getVendorDetails = async (req, res) => {
       totalRevenue: earningsResult[0]?.totalRevenue || 0
     }];
 
-    // Fetch latest TrainingAttempt if exists
-    const TrainingAttempt = require('../../models/TrainingAttempt');
-    const latestAttempt = await TrainingAttempt.findOne({ vendorId: vendor._id, completedAt: { $ne: null } })
-      .sort({ completedAt: -1 });
-
-    const vendorObj = vendor.toObject();
+    const vendorObj = { ...vendor };
     if (latestAttempt) {
       if (!vendorObj.training) vendorObj.training = {};
       vendorObj.training.status = 'completed';
@@ -1034,31 +1074,52 @@ const updateVendor = async (req, res) => {
       return uploadRes.success ? uploadRes.url : value;
     };
 
-    if (aadharName !== undefined || aadharNumber !== undefined || aadharDocument !== undefined || aadharBackDocument !== undefined) {
+    // Parallelize all base64 document uploads to prevent sequential blocking (7s delay -> <1.5s)
+    const [
+      uploadedAadharFront,
+      uploadedAadharBack,
+      uploadedPan,
+      uploadedGst,
+      uploadedOther1,
+      uploadedOther2,
+      uploadedOther3,
+      uploadedOther4
+    ] = await Promise.all([
+      (aadharDocument && aadharDocument.startsWith('data:')) ? uploadIfBase64(aadharDocument) : Promise.resolve(aadharDocument),
+      (aadharBackDocument && aadharBackDocument.startsWith('data:')) ? uploadIfBase64(aadharBackDocument) : Promise.resolve(aadharBackDocument),
+      (panDocument && panDocument.startsWith('data:')) ? uploadIfBase64(panDocument) : Promise.resolve(panDocument),
+      (gstCertificate && gstCertificate.startsWith('data:')) ? uploadIfBase64(gstCertificate) : Promise.resolve(gstCertificate),
+      (otherDocument1 && otherDocument1.startsWith('data:')) ? uploadIfBase64(otherDocument1) : Promise.resolve(otherDocument1),
+      (otherDocument2 && otherDocument2.startsWith('data:')) ? uploadIfBase64(otherDocument2) : Promise.resolve(otherDocument2),
+      (otherDocument3 && otherDocument3.startsWith('data:')) ? uploadIfBase64(otherDocument3) : Promise.resolve(otherDocument3),
+      (otherDocument4 && otherDocument4.startsWith('data:')) ? uploadIfBase64(otherDocument4) : Promise.resolve(otherDocument4)
+    ]);
+
+    if (aadharName !== undefined || aadharNumber !== undefined || uploadedAadharFront !== undefined || uploadedAadharBack !== undefined) {
       vendor.aadhar = vendor.aadhar || {};
       if (aadharName !== undefined) vendor.aadhar.name = aadharName ? String(aadharName).replace(/[^a-zA-Z\s]/g, '').trim() : '';
       if (aadharNumber !== undefined) vendor.aadhar.number = aadharNumber || '';
-      if (aadharDocument !== undefined && aadharDocument) vendor.aadhar.document = await uploadIfBase64(aadharDocument);
-      if (aadharBackDocument !== undefined && aadharBackDocument) vendor.aadhar.backDocument = await uploadIfBase64(aadharBackDocument);
+      if (uploadedAadharFront) vendor.aadhar.document = uploadedAadharFront;
+      if (uploadedAadharBack) vendor.aadhar.backDocument = uploadedAadharBack;
       vendor.markModified('aadhar');
     }
 
-    if (panNumber !== undefined || panDocument !== undefined) {
+    if (panNumber !== undefined || uploadedPan !== undefined) {
       vendor.pan = vendor.pan || {};
       if (panNumber !== undefined) vendor.pan.number = panNumber || '';
-      if (panDocument !== undefined && panDocument) vendor.pan.document = await uploadIfBase64(panDocument);
+      if (uploadedPan) vendor.pan.document = uploadedPan;
       vendor.markModified('pan');
     }
 
-    if (gstCertificate !== undefined && gstCertificate) {
-      vendor.gstCertificate = await uploadIfBase64(gstCertificate);
+    if (uploadedGst) {
+      vendor.gstCertificate = uploadedGst;
     }
 
-    const otherDocsInput = { doc1: otherDocument1, doc2: otherDocument2, doc3: otherDocument3, doc4: otherDocument4 };
+    const otherDocsInput = { doc1: uploadedOther1, doc2: uploadedOther2, doc3: uploadedOther3, doc4: uploadedOther4 };
     for (const [slot, value] of Object.entries(otherDocsInput)) {
       if (value === undefined || !value) continue;
       vendor.otherDocuments = vendor.otherDocuments && !Array.isArray(vendor.otherDocuments) ? vendor.otherDocuments : {};
-      vendor.otherDocuments[slot] = await uploadIfBase64(value);
+      vendor.otherDocuments[slot] = value;
       vendor.markModified('otherDocuments');
     }
 

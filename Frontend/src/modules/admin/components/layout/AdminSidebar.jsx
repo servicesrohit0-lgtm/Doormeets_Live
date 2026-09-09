@@ -324,25 +324,18 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
         return true;
       }
 
-      // For City Admin & Zone Admin, check dynamic permissions
+      // For City Admin & Zone Admin & Custom Roles, check dynamic permissions
       if (isCityAdmin || isZoneAdmin) {
-        // Admin Management (which now includes the Pending Proposals / approvals view) is
-        // NEVER allowed for scoped Admins — Super Admin only.
         if (item.title === 'Admin Management') return false;
 
-        // If there's a mapped permission key, check it
         const requiredPerm = permissionMap[item.title];
         if (requiredPerm) {
           return hasPermission(requiredPerm);
         }
-
-        // Fallback to allowedRoles for items without specific permission mapping
-        const allowedByRole = !item.allowedRoles || item.allowedRoles.includes(role) || item.allowedRoles.includes(role.toLowerCase()) || item.allowedRoles.includes(role.toUpperCase());
-        return allowedByRole;
+        return true;
       }
 
-      const allowedByRole = !item.allowedRoles || item.allowedRoles.includes(role) || item.allowedRoles.includes(role.toLowerCase()) || item.allowedRoles.includes(role.toUpperCase());
-      return allowedByRole;
+      return true;
     });
   }, [role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, panelMode]);
 
@@ -655,8 +648,14 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
                 <h2 className="font-semibold text-white text-base truncate">
                   {admin?.name || 'Admin'}
                 </h2>
-                <p className="text-xs text-gray-400 truncate">
-                  {isSuperAdmin ? '⭐ Super Admin' : 'Admin'}
+                <p className="text-xs text-gray-400 truncate flex items-center gap-1">
+                  {isSuperAdmin ? (
+                    <span className="text-amber-400 font-medium">⭐ Super Admin</span>
+                  ) : (
+                    <span className="text-blue-300 font-medium">
+                      🛡️ {admin?.role ? admin.role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Zone Admin'}
+                    </span>
+                  )}
                 </p>
               </div>
             )}

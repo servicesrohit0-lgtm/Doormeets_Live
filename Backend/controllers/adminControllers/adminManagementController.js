@@ -61,9 +61,8 @@ const createAdmin = async (req, res) => {
       });
     }
 
-    // Normalize role string
-    let normalizedRole = (role || 'ZONE_ADMIN').toUpperCase();
-    if (normalizedRole === 'ZONE_ADMIN' || normalizedRole === 'ZONE_ADMIN') normalizedRole = 'ZONE_ADMIN';
+    // Normalize role string or keep custom role
+    let normalizedRole = role && typeof role === 'string' && role.trim() ? role.trim() : 'ZONE_ADMIN';
 
     // Derive zoneAccessMode, canEdit, and canDelete
     const mode = zoneAccessMode || 'FULL';
@@ -400,12 +399,11 @@ module.exports = {
         }).filter(p => PERMISSION_KEYS.includes(p.key));
       }
 
-      const validRoles = ['SUPER_ADMIN', 'CITY_ADMIN', 'ZONE_ADMIN', 'super_admin', 'admin', 'zone_admin', 'city_admin'];
-      if (role && validRoles.includes(role)) {
-        if (id === req.user.id && role === 'CITY_ADMIN') {
+      if (role && typeof role === 'string' && role.trim()) {
+        if (id === req.user.id && (role === 'CITY_ADMIN' || role === 'ZONE_ADMIN')) {
           return res.status(400).json({ success: false, message: 'Cannot demote yourself' });
         }
-        admin.role = role;
+        admin.role = role.trim();
       }
 
       await admin.save();

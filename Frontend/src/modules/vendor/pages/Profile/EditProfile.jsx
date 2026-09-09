@@ -443,17 +443,15 @@ const EditProfile = () => {
             </div>
           )}
 
-          {/* Profile Photo - Integrated */}
+          {/* Profile Photo - Read Only for Vendor */}
           <div className="flex flex-col items-center justify-center mb-4">
-            <div className="relative group">
+            <div className="relative">
               <div
-                className="w-20 h-20 rounded-full overflow-hidden border-2 border-white shadow-md"
-                style={{ background: '#f0f0f0', cursor: profileLocked ? 'default' : 'pointer' }}
-                onClick={profileLocked ? undefined : () => handleImageClick('photo')}
+                className="w-20 h-20 rounded-full overflow-hidden border-2 border-white shadow-md bg-gray-100"
               >
-                {photoPreview || formData.profilePhoto ? (
+                {formData.profilePhoto ? (
                   <img
-                    src={photoPreview || formData.profilePhoto}
+                    src={formData.profilePhoto}
                     alt="Profile"
                     className="w-full h-full object-cover"
                   />
@@ -463,25 +461,10 @@ const EditProfile = () => {
                   </div>
                 )}
               </div>
-
-              {!profileLocked && (
-                <div
-                  onClick={() => handleImageClick('photo')}
-                  className="absolute bottom-0 right-0 p-1.5 rounded-full cursor-pointer shadow-md transition-transform active:scale-95 hover:scale-105"
-                  style={{ background: themeColors.button }}
-                >
-                  <FiCamera className="w-4 h-4 text-white" />
-                  <input
-                    id="photo-upload"
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handlePhotoChange}
-                  />
-                </div>
-              )}
             </div>
-            {!profileLocked && <p className="text-gray-400 text-[10.5px] mt-1.5 font-medium">Tap icon to change photo</p>}
+            <p className="text-gray-500 text-[11px] mt-2 font-medium text-center">
+              Profile photo can only be updated by Admin.
+            </p>
           </div>
 
           {/* Name */}

@@ -32,7 +32,8 @@ const VerificationPage = () => {
 
   const initialDraft = getInitialDraft();
 
-  // Step 1: Basic Documents state (Aadhaar & PAN)
+  // Step 1: Basic Documents state (Aadhaar, PAN & Profile Photo)
+  const [profilePhoto, setProfilePhoto] = useState(initialDraft.profilePhoto || '');
   const [aadharName, setAadharName] = useState(initialDraft.aadharName || '');
   const [aadharNumber, setAadharNumber] = useState(initialDraft.aadharNumber || '');
   const [aadharFront, setAadharFront] = useState(initialDraft.aadharFront || '');
@@ -65,6 +66,7 @@ const VerificationPage = () => {
   useEffect(() => {
     try {
       const draftObj = {
+        profilePhoto,
         aadharName,
         aadharNumber,
         aadharFront,
@@ -157,6 +159,9 @@ const VerificationPage = () => {
         localStorage.setItem('vendorData', JSON.stringify(vendorData));
 
         // Prepopulate basic documents if they exist, preserving any unsaved user draft entries
+        if (vendorData.profilePhoto) {
+          setProfilePhoto(prev => prev || vendorData.profilePhoto);
+        }
         if (vendorData.aadhar) {
           const formattedName = (vendorData.aadhar.name || '').replace(/[^a-zA-Z\s]/g, '');
           if (formattedName) setAadharName(prev => prev || formattedName);
@@ -191,12 +196,13 @@ const VerificationPage = () => {
         const hasAadhar = vendorData.aadhar?.number && vendorData.aadhar?.document && vendorData.aadhar?.backDocument;
         const hasPan = vendorData.pan?.number && vendorData.pan?.document;
         const hasPV = vendorData.policeVerification?.documentUrl;
+        const hasProfilePhoto = vendorData.profilePhoto;
 
-        // Step 1: Aadhaar or PAN is missing
-        if (!hasAadhar || !hasPan) {
+        // Step 1: Profile photo, Aadhaar or PAN is missing
+        if (!hasProfilePhoto || !hasAadhar || !hasPan) {
           setStep(1);
         }
-        // Step 2: Aadhaar/PAN are done, but Police Verification document is missing or not submitted
+        // Step 2: Aadhaar/PAN/Profile Photo are done, but Police Verification document is missing or not submitted
         else if (!hasPV && currentPvMethod === 'self') {
           setStep(2);
         }
@@ -279,6 +285,11 @@ const VerificationPage = () => {
 
   const validateStep1 = () => {
     const newErrors = {};
+
+    // Profile Photo Validation
+    if (!profilePhoto) {
+      newErrors.profilePhoto = 'Upload your profile photo is required';
+    }
 
     // Aadhaar Name Validation
     const trimmedName = (aadharName || '').trim();
@@ -376,6 +387,7 @@ const VerificationPage = () => {
     setSubmittingDocs(true);
     try {
       const res = await api.put('/vendors/profile', {
+        profilePhoto,
         aadharName: (aadharName || '').trim(),
         aadharNumber,
         aadharDocument: aadharFront,
@@ -514,10 +526,60 @@ const VerificationPage = () => {
             )}
 
             <form onSubmit={handleSubmitBasicDocs} className="space-y-6 text-left">
-              {/* Aadhaar Section */}
+              {/* Profile Photo Section */}
               <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
                 <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">1</span>
+                  Upload Your Profile Photo <span className="text-red-500">*</span>
+                </h3>
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  {profilePhoto ? (
+                    <div className="relative w-28 h-28 rounded-full overflow-hidden border-2 border-[#B33A35] shadow-md shrink-0">
+                      <img src={profilePhoto} alt="Profile Preview" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setProfilePhoto('')}
+                        className="absolute top-1 right-1 p-1 bg-red-600 text-white rounded-full hover:bg-red-700 transition text-xs"
+                        title="Remove Photo"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={`relative border-2 border-dashed rounded-full w-28 h-28 flex flex-col items-center justify-center p-2 text-center cursor-pointer hover:bg-gray-50 transition shrink-0 ${
+                      fieldErrors.profilePhoto ? 'border-red-400 bg-red-50/20' : 'border-gray-300 bg-white'
+                    }`}>
+                      <FiUploadCloud className="text-2xl text-gray-400 mb-1" />
+                      <span className="text-[11px] text-gray-600 font-bold leading-tight">Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          handleFileChange(e, (res) => {
+                            setProfilePhoto(res);
+                            clearFieldError('profilePhoto');
+                          });
+                        }}
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                    </div>
+                  )}
+                  <div className="text-xs text-gray-500 space-y-1 text-center sm:text-left">
+                    <p className="font-semibold text-gray-700">Clear face photo recommended</p>
+                    <p>Upload a clear, front-facing portrait photo of yourself for verification and customer trust. (Max 5MB)</p>
+                    {fieldErrors.profilePhoto && (
+                      <p className="text-red-500 text-xs font-semibold flex items-center gap-1 justify-center sm:justify-start mt-1">
+                        <FiAlertCircle className="w-3.5 h-3.5 shrink-0" /> {fieldErrors.profilePhoto}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Aadhaar Section */}
+              <div className="bg-gray-50/50 p-4 sm:p-6 rounded-2xl border border-gray-100 space-y-4">
+                <h3 className="font-bold text-sm text-gray-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center text-[10px] font-black">2</span>
                   Aadhaar Card Details
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

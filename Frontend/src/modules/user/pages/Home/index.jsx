@@ -740,13 +740,26 @@ const Home = () => {
   const handleServiceClick = (service) => {
     if (!service) return;
 
-    // 0. Try resolving by targetServiceId
+    // 0. If a specific service is targeted by targetServiceId
     if (service.targetServiceId) {
       navigate(`/user/service/${service.targetServiceId}`);
       return;
     }
 
-    // 1. Try resolving by targetCategoryId
+    // 1. If a specific service is targeted by slug
+    if (service.slug) {
+      // Check if this slug actually refers to a category rather than a service
+      // (only when targetCategoryId is not specified and slug matches a category)
+      const matchedCat = categories.find(c => c.slug === service.slug || String(c.id || c._id) === String(service.slug));
+      if (matchedCat && !service.targetCategoryId) {
+        handleCategoryClick(matchedCat);
+        return;
+      }
+      navigate(`/user/service/${service.slug}`);
+      return;
+    }
+
+    // 2. Try resolving by targetCategoryId (when no service slug/ID is selected)
     if (service.targetCategoryId) {
       const targetIdStr = String(service.targetCategoryId);
       const cat = categories.find(c => String(c.id || c._id) === targetIdStr);
@@ -759,18 +772,9 @@ const Home = () => {
       }
     }
 
-    // 2. Try resolving by matching category slug (e.g. salon)
-    if (service.slug) {
-      const cat = categories.find(c => c.slug === service.slug || c.id === service.slug);
-      if (cat) {
-        handleCategoryClick(cat);
-        return;
-      }
-    }
-
     // 3. Fallback to service details page
-    if (service.slug || service.id) {
-      navigate(`/user/service/${service.slug || service.id}`);
+    if (service.id) {
+      navigate(`/user/service/${service.id}`);
     }
   };
 
@@ -1566,7 +1570,8 @@ const Home = () => {
                                   discount: item.discount,
                                   image: toAssetUrl(item.imageUrl),
                                   targetCategoryId: item.targetCategoryId,
-                                  slug: item.slug
+                                  slug: item.slug,
+                                  targetServiceId: item.targetServiceId
                                 }))}
                                 onServiceClick={handleServiceClick}
                                 onAddClick={handleAddClick}
@@ -1617,7 +1622,7 @@ const Home = () => {
                     case 'categorySections':
                       return (
                         homeContent?.isCategorySectionsVisible !== false && (homeContent?.categorySections || []).sort((a, b) => (a.order || 0) - (b.order || 0)).map((section, sIdx) => (
-                          <motion.div key={section._id || `catsec-${sIdx}`} variants={itemVariants}>
+                          <motion.div key={section._id || section.id || `catsec-${sIdx}`} variants={itemVariants}>
                             <Suspense fallback={<div className="h-40 bg-gray-50 animate-pulse rounded-xl mx-4" />}>
                               <ServiceSectionWithRating
                                 title={section.title}
@@ -1625,7 +1630,7 @@ const Home = () => {
                                 services={section.cards?.map((card, cIdx) => {
                                   const processedImage = toAssetUrl(card.imageUrl);
                                   return {
-                                    id: card._id || cIdx,
+                                    id: card._id || card.id || cIdx,
                                     title: card.title,
                                     rating: card.rating || null,
                                     reviews: card.reviews || null,
@@ -1634,9 +1639,23 @@ const Home = () => {
                                     discount: card.discount,
                                     image: processedImage,
                                     targetCategoryId: card.targetCategoryId,
-                                    slug: card.slug
+                                    slug: card.slug,
+                                    targetServiceId: card.targetServiceId
                                   };
                                 }) || []}
+                                onSeeAllClick={() => {
+                                  if (section.seeAllTargetServiceId) {
+                                    navigate(`/user/service/${section.seeAllTargetServiceId}`);
+                                  } else if (section.seeAllSlug) {
+                                    navigate(`/user/service/${section.seeAllSlug}`);
+                                  } else if (section.seeAllTargetCategoryId) {
+                                    const cat = categories.find(c => String(c.id || c._id) === String(section.seeAllTargetCategoryId));
+                                    if (cat) handleCategoryClick(cat);
+                                    else navigate(`/user/category/${section.seeAllTargetCategoryId}`);
+                                  } else {
+                                    navigate('/user/categories');
+                                  }
+                                }}
                                 onServiceClick={(service) => handleServiceClick(service)}
                                 onAddClick={handleAddClick}
                               />

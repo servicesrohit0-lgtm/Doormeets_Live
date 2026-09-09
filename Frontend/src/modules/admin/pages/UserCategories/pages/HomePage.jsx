@@ -12,6 +12,7 @@ import adminBannerService from "../../../../../services/adminBannerService";
 const RedirectionSelector = ({
   targetCategoryId,
   slug,
+  targetServiceId,
   onChange,
   label = "Redirection Target",
   categories = [],
@@ -23,33 +24,26 @@ const RedirectionSelector = ({
 
   // Sync props to state
   useEffect(() => {
-    // 1. Sync the slug (Service selection)
     setSelectedSlug(slug || "");
 
-    // 2. Determine the correctly selected category
-    // If we have a service slug, we try to find its category from the full service list.
-    // This is the most accurate source of truth.
-    const serviceFromSlug = (slug && allServices?.length)
-      ? allServices.find(s => s.slug === slug)
+    // Find service by slug or targetServiceId
+    const serviceFromSlug = (allServices?.length)
+      ? allServices.find(s => (slug && s.slug === slug) || (targetServiceId && String(s.id || s._id) === String(targetServiceId)))
       : null;
 
     if (serviceFromSlug?.categoryId) {
-      // If service found, enforce its category
-      // Handle potential object/string mismatch
-      const catId = serviceFromSlug.categoryId?._id || serviceFromSlug.categoryId;
-      setSelectedCategory(typeof catId === 'object' ? String(catId) : catId);
+      const catId = serviceFromSlug.categoryId?._id || serviceFromSlug.categoryId?.id || serviceFromSlug.categoryId;
+      setSelectedCategory(typeof catId === 'object' ? String(catId) : String(catId || ""));
+      if (!slug && serviceFromSlug.slug) {
+        setSelectedSlug(serviceFromSlug.slug);
+      }
     } else if (targetCategoryId) {
-      // Fallback: If no service found (or no slug), trust the explicit targetCategoryId
-      const catId = targetCategoryId?._id || targetCategoryId;
-      setSelectedCategory(typeof catId === 'object' ? String(catId || "") : (catId || ""));
-    } else if (!slug) {
-      // If no slug and no category, reset (e.g. fresh add)
+      const catId = targetCategoryId?._id || targetCategoryId?.id || targetCategoryId;
+      setSelectedCategory(typeof catId === 'object' ? String(catId || "") : String(catId || ""));
+    } else if (!slug && !targetServiceId) {
       setSelectedCategory("");
     }
-    // Note: If slug exists but service not found AND no targetCategoryId, 
-    // we leave selectedCategory as is (or it might be waiting for services to load).
-
-  }, [slug, targetCategoryId, allServices]);
+  }, [slug, targetCategoryId, targetServiceId, allServices]);
 
   const handleCategoryChange = (e) => {
     const catId = e.target.value;
@@ -57,29 +51,40 @@ const RedirectionSelector = ({
     setSelectedSlug(""); // Reset service when category changes
 
     // Notify parent: Only Category selected
-    onChange({ targetCategoryId: catId, slug: null, targetServiceId: null });
+    onChange({ targetCategoryId: catId || null, slug: null, targetServiceId: null });
   };
 
   const handleServiceChange = (e) => {
     const svcSlug = e.target.value;
     setSelectedSlug(svcSlug);
 
+    if (!svcSlug) {
+      // User selected "-- Entire Category --"
+      onChange({
+        targetCategoryId: selectedCategory || null,
+        slug: null,
+        targetServiceId: null
+      });
+      return;
+    }
+
     // Notify parent: Service selected (Category implied)
-    // We pass the currently selected category as well
-    const svc = allServices.find(s => s.slug === svcSlug);
+    const svc = allServices.find(s => s.slug === svcSlug || String(s.id || s._id) === String(svcSlug));
     onChange({
-      targetCategoryId: selectedCategory,
-      slug: svcSlug || null,
+      targetCategoryId: selectedCategory || null,
+      slug: (svc && svc.slug) ? svc.slug : svcSlug,
       targetServiceId: svc ? (svc.id || svc._id) : null
     });
   };
 
-  const filteredServices = selectedCategory
-    ? allServices.filter(s => {
-      const sCatId = s.categoryId?._id || s.categoryId;
-      return String(sCatId) === String(selectedCategory);
-    })
-    : [];
+  const filteredServices = useMemo(() => {
+    if (!selectedCategory) return [];
+    const selCatStr = String(selectedCategory);
+    return (allServices || []).filter(s => {
+      const sCatId = s.categoryId?._id || s.categoryId?.id || s.categoryId;
+      return sCatId && String(sCatId) === selCatStr;
+    });
+  }, [selectedCategory, allServices]);
 
   return (
     <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
@@ -108,7 +113,7 @@ const RedirectionSelector = ({
         {/* Step 2: Service Selection */}
         <div>
           <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wide">
-            2. Select Service
+            2. Select Service (Optional)
           </label>
           <select
             value={selectedSlug}
@@ -117,21 +122,25 @@ const RedirectionSelector = ({
             className={`w-full px-3 py-2.5 border border-gray-300 rounded-lg bg-white transition-all text-sm ${!selectedCategory ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : 'focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
               }`}
           >
-            <option value="" disabled>-- Select Service --</option>
+            <option value="">-- Entire Category (No specific service) --</option>
             {filteredServices.map((s) => (
-              <option key={s.id || s._id} value={s.slug || ""}>
+              <option key={s.id || s._id} value={s.slug || s.id || s._id}>
                 {s.title || "Untitled Service"}
               </option>
             ))}
             {selectedCategory && filteredServices.length === 0 && (
-              <option disabled>No services found in this category</option>
+              <option value="" disabled>No services found in this category</option>
             )}
           </select>
-          {selectedSlug && (
+          {selectedSlug ? (
             <p className="text-xs text-blue-600 mt-1 font-medium">
               * Will redirect to Service Details page
             </p>
-          )}
+          ) : selectedCategory ? (
+            <p className="text-xs text-green-600 mt-1 font-medium">
+              * Will redirect to Category page
+            </p>
+          ) : null}
         </div>
       </div>
     </div>
@@ -626,7 +635,17 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           ...(hc.curated ? { curatedServices: addIds(hc.curated) } : {}),
           ...(hc.noteworthy ? { newAndNoteworthy: addIds(hc.noteworthy) } : {}),
           ...(hc.booked ? { mostBooked: addIds(hc.booked) } : {}),
-          ...(hc.promos ? { promoCarousel: addIds(hc.promos) } : {})
+          ...(hc.promos ? { promoCarousel: addIds(hc.promos) } : {}),
+          ...(hc.categorySections ? {
+            categorySections: (hc.categorySections || []).map((sec, sIdx) => ({
+              ...sec,
+              id: sec.id || (sec._id ? sec._id.toString() : `hsec-${Date.now()}-${sIdx}`),
+              cards: (sec.cards || []).map((c, cIdx) => ({
+                ...c,
+                id: c.id || (c._id ? c._id.toString() : `hcard-${Date.now()}-${cIdx}`)
+              }))
+            }))
+          } : {})
         };
         const updatedCatalog = { ...next, home: updatedHome };
         setCatalog(updatedCatalog);
@@ -1000,18 +1019,26 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       const title = categorySectionForm.title.trim();
       if (!title) return alert("Section title required");
 
+      const sectionData = {
+        ...categorySectionForm,
+        title,
+        seeAllTargetCategoryId: categorySectionForm.seeAllTargetCategoryId || null,
+        seeAllSlug: categorySectionForm.seeAllSlug || "",
+        seeAllTargetServiceId: categorySectionForm.seeAllTargetServiceId || null
+      };
+
       const sections = home?.categorySections || [];
       if (editingCategorySectionId) {
         await patchHome({
           categorySections: sections.map((s) =>
-            s.id === editingCategorySectionId ? { ...s, ...categorySectionForm } : s
+            s.id === editingCategorySectionId ? { ...s, ...sectionData } : s
           ),
         });
       } else {
         await patchHome({
           categorySections: [
             ...sections,
-            { id: `hsec-${Date.now()}`, ...categorySectionForm },
+            { id: `hsec-${Date.now()}`, ...sectionData },
           ],
         });
       }
@@ -1044,16 +1071,24 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       return;
     }
 
+    const cardData = {
+      ...cardForm,
+      title,
+      targetCategoryId: cardForm.targetCategoryId || null,
+      slug: cardForm.slug || "",
+      targetServiceId: cardForm.targetServiceId || null
+    };
+
     const cards = categorySectionForm.cards || [];
     if (editingCardId) {
       setCategorySectionForm((prev) => ({
         ...prev,
-        cards: cards.map((c) => (c.id === editingCardId ? { ...c, ...cardForm } : c)),
+        cards: (prev.cards || []).map((c) => (c.id === editingCardId ? { ...c, ...cardData } : c)),
       }));
     } else {
       setCategorySectionForm((prev) => ({
         ...prev,
-        cards: [...cards, { id: `hcard-${Date.now()}`, ...cardForm }],
+        cards: [...(prev.cards || []), { id: `hcard-${Date.now()}`, ...cardData }],
       }));
     }
     resetCardForm();
@@ -1687,6 +1722,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                               setCategorySectionForm({
                                 title: sec.title || "",
                                 seeAllTargetCategoryId: sec.seeAllTargetCategoryId || "",
+                                seeAllSlug: sec.seeAllSlug || "",
+                                seeAllTargetServiceId: sec.seeAllTargetServiceId || "",
                                 cards: sec.cards || [],
                                 allZones: !(sec.zoneIds?.length > 0),
                                 zoneIds: sec.zoneIds || []
@@ -3194,10 +3231,12 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             allServices={allServices}
             targetCategoryId={categorySectionForm.seeAllTargetCategoryId}
             slug={categorySectionForm.seeAllSlug}
+            targetServiceId={categorySectionForm.seeAllTargetServiceId}
             onChange={(patch) => setCategorySectionForm((p) => ({
               ...p,
               seeAllTargetCategoryId: patch.targetCategoryId,
-              seeAllSlug: patch.slug
+              seeAllSlug: patch.slug,
+              seeAllTargetServiceId: patch.targetServiceId
             }))}
             label="See All Redirect"
           />
@@ -3242,7 +3281,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                         )}
                         <div className="flex-1">
                           <div className="text-sm font-semibold text-gray-900">{card.title || "Untitled"}</div>
-                          <div className="flex items-center gap-3 mt-1 flex-wrap">
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
                             {card.rating && (
                               <span className="text-xs text-gray-600">⭐ {card.rating}</span>
                             )}
@@ -3258,6 +3297,15 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                             {card.discount && (
                               <span className="text-xs font-semibold text-green-600">{card.discount} off</span>
                             )}
+                            {card.slug ? (
+                              <span className="text-[10px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100 font-semibold">
+                                Service: {allServices.find(s => s.slug === card.slug)?.title || card.slug}
+                              </span>
+                            ) : card.targetCategoryId ? (
+                              <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 font-semibold">
+                                Category: {categories.find(c => String(c.id || c._id) === String(card.targetCategoryId))?.title || "Category"}
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                       </div>
@@ -3275,7 +3323,9 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                               price: card.price || "",
                               originalPrice: card.originalPrice || "",
                               discount: card.discount || "",
-                              targetCategoryId: card.targetCategoryId || ""
+                              targetCategoryId: card.targetCategoryId || "",
+                              slug: card.slug || "",
+                              targetServiceId: card.targetServiceId || ""
                             });
                             setIsCardModalOpen(true);
                           }}
@@ -3514,6 +3564,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             allServices={allServices}
             targetCategoryId={cardForm.targetCategoryId}
             slug={cardForm.slug}
+            targetServiceId={cardForm.targetServiceId}
             onChange={(patch) => setCardForm((p) => ({ ...p, ...patch }))}
             label="Redirect to..."
           />

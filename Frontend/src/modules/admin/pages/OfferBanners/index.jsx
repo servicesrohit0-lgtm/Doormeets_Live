@@ -244,12 +244,11 @@ const OfferBanners = () => {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-bold text-gray-700 mb-1">Banner Title</label>
+            <label className="block text-sm font-bold text-gray-700 mb-1">Banner Title (Optional)</label>
             <input
               type="text"
-              required
               className="w-full px-4 py-2 border rounded-xl outline-none focus:border-primary-500"
-              placeholder="e.g. 50% Off on AC Service"
+              placeholder="e.g. 50% Off on AC Service (leave empty for no text overlay)"
               value={formData.title}
               onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
             />

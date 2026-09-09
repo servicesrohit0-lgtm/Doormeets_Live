@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const offerBannerSchema = new mongoose.Schema({
   title: {
     type: String,
-    required: [true, 'Please provide a title'],
+    default: '',
     trim: true
   },
   imageUrl: {

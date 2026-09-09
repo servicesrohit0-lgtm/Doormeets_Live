@@ -465,7 +465,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             banners: bannerRes.success && bannerRes.data ? bannerRes.data.map(b => ({
               id: b._id || b.id,
               imageUrl: b.imageUrl,
-              text: b.title,
+              text: (b.title && b.title.trim().toLowerCase() !== 'offer banner') ? b.title : '',
               link: b.link || '',
               targetCategoryId: b.targetCategoryId || b.categoryId || null,
               slug: b.slug || null,
@@ -886,7 +886,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       }
 
       const payload = {
-        title: bannerForm.text || 'Offer Banner',
+        title: bannerForm.text ? bannerForm.text.trim() : '',
         link: targetLink,
         targetCategoryId: bannerForm.targetCategoryId || null,
         slug: bannerForm.slug || null,
@@ -912,7 +912,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           next.home.banners = bannerRes.data.map(b => ({
             id: b._id || b.id,
             imageUrl: b.imageUrl,
-            text: b.title,
+            text: (b.title && b.title.trim().toLowerCase() !== 'offer banner') ? b.title : '',
             link: b.link || '',
             targetCategoryId: b.targetCategoryId || b.categoryId || null,
             slug: b.slug || null,
@@ -1243,7 +1243,13 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                           )}
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="text-sm font-semibold text-gray-900">{b.text || "Offer Banner"}</div>
+                          <div className="text-sm font-semibold text-gray-900">
+                            {b.text && b.text.trim().toLowerCase() !== 'offer banner' ? (
+                              b.text
+                            ) : (
+                              <span className="text-xs text-gray-400 font-normal italic">No text</span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="text-xs text-gray-600 font-medium">
@@ -1285,7 +1291,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                               onClick={() => {
                                 setEditingBannerId(b.id);
                                 const existingZoneIds = (b.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
-                                setBannerForm({ ...b, allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds });
+                                const cleanText = (b.text && b.text.trim().toLowerCase() !== 'offer banner') ? b.text : '';
+                                setBannerForm({ ...b, text: cleanText, allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds });
                                 setIsBannerModalOpen(true);
                               }}
                               className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"

@@ -110,13 +110,17 @@ const OfferBannerSlider = ({ banners, noPadding = false }) => {
                 />
               </>
             )}
-            {(banner.text || banner.title || banner.subtitle) && (
-              <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none">
-                <span className="inline-block px-3 py-1.5 bg-black/60 backdrop-blur-md text-white text-xs md:text-sm font-bold rounded-lg border border-white/20 shadow-md">
-                  {banner.text || banner.title || banner.subtitle}
-                </span>
-              </div>
-            )}
+            {(() => {
+              const badgeText = (banner.text || banner.title || banner.subtitle || '').trim();
+              if (!badgeText || badgeText.toLowerCase() === 'offer banner') return null;
+              return (
+                <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none">
+                  <span className="inline-block px-3 py-1.5 bg-black/60 backdrop-blur-md text-white text-xs md:text-sm font-bold rounded-lg border border-white/20 shadow-md">
+                    {badgeText}
+                  </span>
+                </div>
+              );
+            })()}
             </div>
           </SwiperSlide>
         ))}

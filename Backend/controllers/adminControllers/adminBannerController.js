@@ -68,7 +68,7 @@ const addOfferBanner = async (req, res) => {
     }
 
     const banner = await OfferBanner.create({
-      title,
+      title: title || '',
       link,
       targetCategoryId: targetCategoryId || null,
       slug: slug || null,
@@ -101,7 +101,7 @@ const updateOfferBanner = async (req, res) => {
     const { id } = req.params;
     const { title, link, targetCategoryId, slug, priority, isActive, image, mobileImage, mediaType, zoneIds } = req.body;
 
-    let updateData = { title, link, targetCategoryId: targetCategoryId || null, slug: slug || null, priority, isActive, mediaType };
+    let updateData = { title: title !== undefined ? title : '', link, targetCategoryId: targetCategoryId || null, slug: slug || null, priority, isActive, mediaType };
 
     // Same zone-scoping guard as addOfferBanner — a Zone Admin can only (re)assign a banner to
     // their own zone(s), never someone else's or leave it global. Only touch zoneIds when the

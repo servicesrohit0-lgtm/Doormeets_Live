@@ -9,13 +9,16 @@ import {
   FiSave,
   FiDownload,
   FiEye,
-  FiUser
+  FiUser,
+  FiExternalLink,
+  FiFileText
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import adminVendorService from '../../../../services/adminVendorService';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
+import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentViewerModal';
 
 const PoliceVerification = () => {
   const [graceDays, setGraceDays] = useState(7);
@@ -25,6 +28,7 @@ const PoliceVerification = () => {
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [adminUploadedDoc, setAdminUploadedDoc] = useState('');
+  const [previewDoc, setPreviewDoc] = useState(null);
 
   useEffect(() => {
     fetchSettings();
@@ -56,10 +60,17 @@ const PoliceVerification = () => {
     }
   };
 
-  const handleDownloadDocument = async (e, url, filename = 'document.jpg') => {
+  const handleDownloadDocument = async (e, url, defaultFilename = 'document.jpg') => {
     if (e) e.preventDefault();
     if (!url) return;
     try {
+      const isPdf = isPdfDocument(url);
+      let filename = defaultFilename;
+      if (isPdf && filename.toLowerCase().endsWith('.jpg')) {
+        filename = filename.replace(/\.jpg$/i, '.pdf');
+      } else if (!filename.includes('.')) {
+        filename += isPdf ? '.pdf' : '.jpg';
+      }
       const res = await fetch(url);
       const blob = await res.blob();
       const blobUrl = window.URL.createObjectURL(blob);
@@ -339,20 +350,59 @@ const PoliceVerification = () => {
         >
           <div className="space-y-4 text-center">
             {selectedVendor.policeVerification?.documentUrl ? (
-              <div>
-                <img
-                  src={selectedVendor.policeVerification.documentUrl}
-                  alt="PV Certificate"
-                  className="w-full h-80 object-contain rounded-2xl border border-gray-150"
-                />
-                <button
-                  type="button"
-                  onClick={(e) => handleDownloadDocument(e, selectedVendor.policeVerification.documentUrl, `Police_Verification_${selectedVendor.name || 'Vendor'}.jpg`)}
-                  className="mt-3 inline-flex items-center gap-2 text-sm text-red-600 font-bold hover:text-red-700 cursor-pointer"
+              <div className="space-y-3">
+                <div
+                  onClick={() => setPreviewDoc({
+                    url: selectedVendor.policeVerification.documentUrl,
+                    title: `Police Verification Certificate - ${selectedVendor.name || 'Vendor'}`,
+                    filename: `Police_Verification_${selectedVendor.name || 'Vendor'}`
+                  })}
+                  className="w-full h-80 rounded-2xl border border-gray-200 overflow-hidden cursor-pointer group relative bg-gray-50 flex items-center justify-center hover:border-blue-500 hover:shadow-md transition"
+                  title="Click / Tap to view"
                 >
-                  <FiDownload className="w-4 h-4" />
-                  Download Certificate
-                </button>
+                  {isPdfDocument(selectedVendor.policeVerification.documentUrl) ? (
+                    <div className="flex flex-col items-center justify-center p-6 bg-gradient-to-br from-red-50 via-white to-red-50/50 w-full h-full">
+                      <div className="w-16 h-16 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mb-2 shadow-sm group-hover:scale-110 transition-transform">
+                        <FiFileText className="w-8 h-8" />
+                      </div>
+                      <span className="text-sm font-bold text-gray-800">Police Verification Certificate</span>
+                      <span className="text-xs text-red-600 font-semibold mt-1">Tap to View PDF</span>
+                    </div>
+                  ) : (
+                    <img
+                      src={selectedVendor.policeVerification.documentUrl}
+                      alt="PV Certificate"
+                      className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white font-bold text-xs backdrop-blur-[1px]">
+                    <FiEye className="w-4 h-4" /> Tap to View Certificate
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc({
+                      url: selectedVendor.policeVerification.documentUrl,
+                      title: `Police Verification Certificate - ${selectedVendor.name || 'Vendor'}`,
+                      filename: `Police_Verification_${selectedVendor.name || 'Vendor'}`
+                    })}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm text-blue-600 bg-blue-50 hover:bg-blue-600 hover:text-white font-bold transition cursor-pointer"
+                  >
+                    <FiEye className="w-4 h-4" />
+                    See / View
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleDownloadDocument(e, selectedVendor.policeVerification.documentUrl, `Police_Verification_${selectedVendor.name || 'Vendor'}.${isPdfDocument(selectedVendor.policeVerification.documentUrl) ? 'pdf' : 'jpg'}`)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm text-red-600 bg-red-50 hover:bg-red-600 hover:text-white font-bold transition cursor-pointer"
+                  >
+                    <FiDownload className="w-4 h-4" />
+                    Download Certificate
+                  </button>
+                </div>
               </div>
             ) : adminUploadedDoc ? (
               <div className="relative rounded-2xl overflow-hidden border border-gray-250 bg-gray-50 flex flex-col items-center justify-center p-4">
@@ -407,6 +457,13 @@ const PoliceVerification = () => {
           </div>
         </Modal>
       )}
+
+      {/* Fullscreen Document (Image & PDF) Viewer Modal */}
+      <DocumentViewerModal
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        doc={previewDoc}
+      />
     </div>
   );
 };

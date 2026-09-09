@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
+import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentViewerModal';
 import adminVendorService from '../../../../services/adminVendorService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
@@ -35,6 +36,7 @@ const AllVendors = () => {
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [submittingEdit, setSubmittingEdit] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [submittingAdd, setSubmittingAdd] = useState(false);
@@ -305,10 +307,17 @@ const AllVendors = () => {
     }
   };
 
-  const handleDownloadDocument = async (e, url, filename = 'document.jpg') => {
+  const handleDownloadDocument = async (e, url, defaultFilename = 'document.jpg') => {
     if (e) e.preventDefault();
     if (!url) return;
     try {
+      const isPdf = isPdfDocument(url);
+      let filename = defaultFilename;
+      if (isPdf && filename.toLowerCase().endsWith('.jpg')) {
+        filename = filename.replace(/\.jpg$/i, '.pdf');
+      } else if (!filename.includes('.')) {
+        filename += isPdf ? '.pdf' : '.jpg';
+      }
       const res = await fetch(url);
       const blob = await res.blob();
       const blobUrl = window.URL.createObjectURL(blob);
@@ -1501,29 +1510,104 @@ const AllVendors = () => {
                   { value: selectedVendor.documents?.other2, label: 'Other Document 2', filename: 'Other_Document_2' },
                   { value: selectedVendor.documents?.other3, label: 'Other Document 3', filename: 'Other_Document_3' },
                   { value: selectedVendor.documents?.other4, label: 'Other Document 4', filename: 'Other_Document_4' },
-                  { value: selectedVendor.documents?.gstCertificate, label: `GST Certificate${selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}`, filename: 'GST_Certificate' }
-                ].filter(d => d.value).map(({ value, label, filename }) => (
-                  <div key={label}>
-                    <label className="block text-xs text-gray-600 mb-2">{label}</label>
-                    <img
-                      src={value}
-                      alt={label}
-                      className="w-full h-48 object-cover rounded-lg border-2 border-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={(e) => handleDownloadDocument(e, value, `${filename}_${selectedVendor.name || 'Vendor'}.jpg`)}
-                      className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700 cursor-pointer"
-                    >
-                      <FiDownload className="w-4 h-4" />
-                      Download
-                    </button>
-                  </div>
-                ))}
+                  { value: selectedVendor.documents?.gstCertificate, label: `GST Certificate${selectedVendor.gstin ? ` (${selectedVendor.gstin})` : ''}`, filename: 'GST_Certificate' },
+                  { value: selectedVendor.policeVerification?.documentUrl, label: 'Police Verification Certificate', filename: 'Police_Verification' }
+                ].filter(d => Boolean(d.value)).map(({ value, label, filename }) => {
+                  const isPdf = isPdfDocument(value);
+                  const docTitle = `${label} - ${selectedVendor.name || 'Vendor'}`;
+                  return (
+                    <div key={label} className="bg-white p-3 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <label className="block text-xs font-bold text-gray-700 truncate">{label}</label>
+                          <span className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded ${
+                            isPdf ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-blue-50 text-blue-600 border border-blue-200'
+                          }`}>
+                            {isPdf ? 'PDF' : 'IMAGE'}
+                          </span>
+                        </div>
+
+                        {/* Interactive Clickable Thumbnail / Tap-to-view */}
+                        <div
+                          onClick={() => setPreviewDoc({ url: value, title: docTitle, filename: `${filename}_${selectedVendor.name || 'Vendor'}` })}
+                          className="w-full h-48 rounded-lg overflow-hidden border-2 border-gray-200 hover:border-blue-500 hover:shadow-md transition-all cursor-pointer group relative bg-gray-50 flex items-center justify-center"
+                          title="Click / Tap to view"
+                        >
+                          {isPdf ? (
+                            <div className="w-full h-full flex flex-col items-center justify-center p-4 bg-gradient-to-br from-red-50 via-white to-red-50/50">
+                              <div className="w-14 h-14 rounded-2xl bg-red-100/80 text-red-600 flex items-center justify-center mb-2 shadow-sm group-hover:scale-110 transition-transform">
+                                <FiFileText className="w-7 h-7" />
+                              </div>
+                              <span className="text-xs font-bold text-gray-800 line-clamp-1">{label}</span>
+                              <span className="text-[11px] text-red-600 font-semibold mt-1">Tap to View PDF</span>
+                            </div>
+                          ) : (
+                            <>
+                              <img
+                                src={value}
+                                alt={label}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                onError={(e) => {
+                                  e.target.style.display = 'none';
+                                  if (e.target.nextElementSibling) {
+                                    e.target.nextElementSibling.style.display = 'flex';
+                                  }
+                                }}
+                              />
+                              <div style={{ display: 'none' }} className="w-full h-full flex-col items-center justify-center p-4 bg-gray-50 text-gray-600">
+                                <FiFileText className="w-8 h-8 text-gray-400 mb-1" />
+                                <span className="text-xs font-bold">{label}</span>
+                                <span className="text-[10px] text-gray-500 mt-1">Tap to View Document</span>
+                              </div>
+                            </>
+                          )}
+
+                          {/* Hover Overlay */}
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 text-white font-bold text-xs backdrop-blur-[1px]">
+                            <FiEye className="w-4 h-4" /> Tap to View
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Action buttons: See/View and Download */}
+                      <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc({ url: value, title: docTitle, filename: `${filename}_${selectedVendor.name || 'Vendor'}` })}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-600 hover:text-white transition cursor-pointer"
+                          >
+                            <FiEye className="w-3.5 h-3.5" />
+                            See / View
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleDownloadDocument(e, value, `${filename}_${selectedVendor.name || 'Vendor'}.${isPdf ? 'pdf' : 'jpg'}`)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold text-red-600 bg-red-50 hover:bg-red-600 hover:text-white transition cursor-pointer"
+                          >
+                            <FiDownload className="w-3.5 h-3.5" />
+                            Download
+                          </button>
+                        </div>
+
+                        <a
+                          href={value}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"
+                          title="Open in new tab"
+                        >
+                          <FiExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
               {!selectedVendor.documents?.aadhar && !selectedVendor.documents?.aadharBack && !selectedVendor.documents?.pan &&
                 !selectedVendor.documents?.other1 && !selectedVendor.documents?.other2 && !selectedVendor.documents?.other3 && !selectedVendor.documents?.other4 &&
-                !selectedVendor.documents?.gstCertificate && (
+                !selectedVendor.documents?.gstCertificate && !selectedVendor.policeVerification?.documentUrl && !selectedVendor.profilePhoto && (
                   <p className="text-sm text-gray-400">No documents uploaded yet.</p>
                 )}
             </div>
@@ -1934,7 +2018,24 @@ const AllVendors = () => {
                   <div key={field}>
                     <label className="block text-xs text-gray-600 mb-2">{label}</label>
                     {value ? (
-                      <img src={value} alt={label} className="w-full h-40 object-cover rounded-lg border-2 border-gray-200" />
+                      <div
+                        onClick={() => setPreviewDoc({ url: value, title: `${label} (Vendor Settings)`, filename: field })}
+                        className="w-full h-40 rounded-lg overflow-hidden border-2 border-gray-200 hover:border-blue-400 cursor-pointer group relative bg-gray-50 flex items-center justify-center"
+                        title="Click to view full document"
+                      >
+                        {isPdfDocument(value) ? (
+                          <div className="flex flex-col items-center justify-center p-3 text-red-600 bg-red-50/50 w-full h-full">
+                            <FiFileText className="w-8 h-8 mb-1" />
+                            <span className="text-xs font-bold text-gray-800">PDF Document</span>
+                            <span className="text-[10px] text-red-500 font-semibold mt-0.5">Tap to View</span>
+                          </div>
+                        ) : (
+                          <img src={value} alt={label} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
+                        )}
+                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-bold backdrop-blur-[1px]">
+                          <FiEye className="w-4 h-4" /> View
+                        </div>
+                      </div>
                     ) : (
                       <div className="w-full h-40 rounded-lg border-2 border-dashed border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-400">
                         Not uploaded
@@ -1943,7 +2044,7 @@ const AllVendors = () => {
                     <label className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
                       <FiEdit className="w-3.5 h-3.5" />
                       {value ? 'Replace' : 'Upload'}
-                      <input type="file" accept="image/*" className="hidden" onChange={(e) => handleDocFileChange(e, field)} />
+                      <input type="file" accept="image/*,.pdf" className="hidden" onChange={(e) => handleDocFileChange(e, field)} />
                     </label>
                   </div>
                 );
@@ -2226,6 +2327,13 @@ const AllVendors = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Fullscreen Document (Image & PDF) Viewer Modal */}
+      <DocumentViewerModal
+        isOpen={Boolean(previewDoc)}
+        onClose={() => setPreviewDoc(null)}
+        doc={previewDoc}
+      />
     </div>
   );
 };

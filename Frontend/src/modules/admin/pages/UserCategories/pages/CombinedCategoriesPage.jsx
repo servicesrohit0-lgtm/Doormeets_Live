@@ -171,9 +171,24 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
 
       const finalCityIds = form.allCities ? [] : form.cityIds;
 
+      // Determine unique slug for group category so it never collides with standard categories of the same name
+      const baseSlug = slugify(titleVal);
+      let groupSlug = `${baseSlug}-box`;
+      if (editingId && editing?.slug) {
+        groupSlug = (slugify(editing.title) === baseSlug) ? editing.slug : `${baseSlug}-box`;
+      }
+      const otherSlugs = new Set((catalog?.categories || []).filter(c => c.id !== editingId).map(c => c.slug));
+      let counter = 1;
+      let candidateSlug = groupSlug;
+      while (otherSlugs.has(candidateSlug)) {
+        candidateSlug = `${baseSlug}-box-${counter}`;
+        counter++;
+      }
+      groupSlug = candidateSlug;
+
       const categoryData = {
         title: titleVal,
-        slug: slugify(titleVal),
+        slug: groupSlug,
         homeIconUrl: form.homeIconUrl || null,
         homeBadge: form.homeBadge || null,
         hasSaleBadge: Boolean(form.hasSaleBadge),

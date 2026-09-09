@@ -705,8 +705,31 @@ const Home = () => {
       setComingSoonCategory(category);
       return;
     }
-    // If this is a group category, open the bottom sheet instead of navigating
-    if (category.isGroupCategory && Array.isArray(category.mappedCategories) && category.mappedCategories.length > 0) {
+    // If this is a group category:
+    // If it contains only 1 category, navigate directly without showing any popup modal (not even for a fraction of a second)
+    if (category.isGroupCategory) {
+      const mapped = Array.isArray(category.mappedCategories) ? category.mappedCategories : [];
+      if (mapped.length === 1) {
+        const singleCat = mapped[0];
+        const matchedCat = categories.find(c =>
+          (c.id && singleCat.id && String(c.id) === String(singleCat.id)) ||
+          (c._id && singleCat._id && String(c._id) === String(singleCat._id)) ||
+          (c.slug && singleCat.slug && c.slug === singleCat.slug)
+        );
+        const targetCategory = matchedCat || singleCat;
+        if (targetCategory.status === 'coming_soon') {
+          setComingSoonCategory(targetCategory);
+          return;
+        }
+        const isPainting = targetCategory.slug === 'painting' || (targetCategory.title && targetCategory.title.toLowerCase() === 'painting');
+        if (isPainting) {
+          navigate('/user/painting');
+          return;
+        }
+        navigate(`/user/category/${targetCategory.slug || targetCategory.id}`, { state: { category: targetCategory } });
+        return;
+      }
+      // If it contains multiple categories (or 0), open the bottom sheet modal
       setGroupCategorySheet({ open: true, category });
       return;
     }
@@ -1718,7 +1741,10 @@ const Home = () => {
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
         categories={categories}
-        onCategoryClick={handleCategoryClick}
+        onCategoryClick={(cat) => {
+          setIsSearchOpen(false);
+          handleCategoryClick(cat);
+        }}
       />
 
       {/* Address Selection Modal */}

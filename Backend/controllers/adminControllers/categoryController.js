@@ -251,7 +251,22 @@ const createCategory = async (req, res) => {
     // 1. If cityIds provided, check if any existing category with same slug has overlapping cityIds
     // 2. If no cityIds (global), check if global category with same slug exists
 
-    const slugToCheck = slug?.trim().toLowerCase() || title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
+    let slugToCheck = slug?.trim().toLowerCase() || title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
+
+    // If this is a group category (Combined Category box) and collides with an existing category,
+    // auto-generate a unique slug (e.g. slug-box) so an admin can name a box identical to a category
+    if (isGroupCategory) {
+      const collision = await Category.findOne({ slug: slugToCheck });
+      if (collision) {
+        let counter = 1;
+        let candidateSlug = `${slugToCheck}-box`;
+        while (await Category.findOne({ slug: candidateSlug })) {
+          candidateSlug = `${slugToCheck}-box-${counter}`;
+          counter++;
+        }
+        slugToCheck = candidateSlug;
+      }
+    }
 
     // Build query for duplicate check
     const duplicateQuery = {
@@ -361,7 +376,7 @@ const createCategory = async (req, res) => {
 
     const category = await Category.create({
       title: title.trim(),
-      slug: slug?.trim().toLowerCase() || undefined, // Will be auto-generated if not provided
+      slug: slugToCheck,
       homeIconUrl: homeIconUrl || null,
       bannerImage: bannerImage || null,
       homeBadge: homeBadge?.trim() || null,
@@ -544,7 +559,22 @@ const updateCategory = async (req, res) => {
 
     // Check for duplicate slug ONLY within the same cities
     if (title || slug || updateCityIds) {
-      const slugToCheck = slug?.trim().toLowerCase() || (title ? title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-') : category.slug);
+      let slugToCheck = slug?.trim().toLowerCase() || (title ? title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-') : category.slug);
+
+      // If this is a group category and collides with another category's slug, auto-suffix it
+      const effectiveIsGroup = isGroupCategory !== undefined ? Boolean(isGroupCategory) : Boolean(category.isGroupCategory);
+      if (effectiveIsGroup) {
+        const collision = await Category.findOne({ _id: { $ne: id }, slug: slugToCheck });
+        if (collision) {
+          let counter = 1;
+          let candidateSlug = `${slugToCheck}-box`;
+          while (await Category.findOne({ _id: { $ne: id }, slug: candidateSlug })) {
+            candidateSlug = `${slugToCheck}-box-${counter}`;
+            counter++;
+          }
+          slugToCheck = candidateSlug;
+        }
+      }
 
       const duplicateQuery = {
         _id: { $ne: id },
@@ -578,7 +608,8 @@ const updateCategory = async (req, res) => {
 
     // Update fields
     if (title !== undefined) category.title = title.trim();
-    if (slug !== undefined) category.slug = slug.trim().toLowerCase();
+    if (title || slug || updateCityIds) category.slug = slugToCheck;
+    else if (slug !== undefined) category.slug = slug.trim().toLowerCase();
     if (homeIconUrl !== undefined) category.homeIconUrl = homeIconUrl || null;
     if (bannerImage !== undefined) category.bannerImage = bannerImage || null;
     if (homeBadge !== undefined) category.homeBadge = homeBadge?.trim() || null;

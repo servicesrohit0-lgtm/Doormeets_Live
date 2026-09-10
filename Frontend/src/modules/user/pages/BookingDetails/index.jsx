@@ -446,7 +446,7 @@ const BookingDetails = () => {
       case 'visited':
         return <FiMapPin className="w-5 h-5 text-[#9E2E2A]" />;
       case 'completed':
-        return <FiCheckCircle className="w-5 h-5 text-white" />;
+        return <FiCheckCircle className="w-4 h-4 text-green-600" />;
       case 'cancelled':
         return <FiXCircle className="w-5 h-5 text-red-500" />;
       case 'awaiting_payment':
@@ -473,7 +473,7 @@ const BookingDetails = () => {
       case 'visited':
         return { backgroundColor: '#FFF7ED', color: '#C2410C', borderColor: '#FFEDD5' };
       case 'completed':
-        return { backgroundColor: '#B33A35', color: '#FFFFFF', borderColor: 'transparent' };
+        return { backgroundColor: '#F0FDF4', color: '#16A34A', borderColor: '#DCFCE7' };
       case 'cancelled':
         return { backgroundColor: '#FEF2F2', color: '#EF4444', borderColor: '#FEE2E2' };
       case 'awaiting_payment':
@@ -932,38 +932,41 @@ const BookingDetails = () => {
             )}
 
             {/* Visual Progress Stepper */}
-            {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-card-bg rounded-md px-3 py-2.5 shadow-sm border border-border-color overflow-hidden">
-                <div className="flex justify-between relative">
-                  {[
-                    { label: 'Booked', icon: <FiCheckCircle className="w-3.5 h-3.5" />, active: true },
-                    { label: 'Assigned', icon: '2', active: ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                    { label: 'Started', icon: '3', active: ['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                    { label: 'Done', icon: '4', active: ['work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                  ].map((step, idx) => (
-                    <div key={idx} className="flex flex-col items-center gap-1 flex-1">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${step.active ? 'bg-[#B33A35] text-white shadow-sm' : 'bg-divider text-secondary-text'}`}>
-                        {step.icon}
-                      </div>
-                      <p className={`text-[8px] font-bold uppercase tracking-wider text-center transition-colors ${step.active ? 'text-[#B33A35]' : 'text-secondary-text'}`}>{step.label}</p>
+            {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (() => {
+              const steps = [
+                { label: 'Booked', icon: <FiCheckCircle className="w-3.5 h-3.5" />, active: true },
+                { label: 'Assigned', icon: '2', active: ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+                { label: 'Started', icon: '3', active: ['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+                { label: 'Done', icon: '4', active: ['work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+              ];
+              const activeCount = steps.filter(s => s.active).length;
+              const progressPercentage = ((activeCount - 1) / (steps.length - 1)) * 100;
+
+              return (
+                <div className="px-0.5 py-1">
+                  <div className="flex justify-between relative">
+                    {/* Connecting Line Background */}
+                    <div className="absolute top-3 left-[12.5%] right-[12.5%] h-[1.5px] bg-divider -translate-y-1/2 z-0">
+                      <div
+                        className="h-full bg-[#B33A35]/35 transition-all duration-500"
+                        style={{ width: `${progressPercentage}%` }}
+                      ></div>
                     </div>
-                  ))}
+
+                    {steps.map((step, idx) => (
+                      <div key={idx} className="flex flex-col items-center gap-1 flex-1 z-10">
+                        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${step.active ? 'bg-[#B33A35] text-white shadow-sm' : 'bg-divider text-secondary-text border border-white'}`}>
+                          {step.icon}
+                        </div>
+                        <p className={`text-[8px] font-bold uppercase tracking-wider text-center transition-colors ${step.active ? 'text-[#B33A35]' : 'text-secondary-text'}`}>{step.label}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
-
-            {/* Status Badge */}
-            <div className="flex items-center justify-center">
-              <div
-                style={getStatusStyle(booking.status)}
-                className="px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-xs border"
-              >
-                {getStatusIcon(booking.status)}
-                <span className="text-[10px] md:text-xs font-bold uppercase tracking-wider">{getStatusLabel(booking.status)}</span>
-              </div>
-            </div>
 
             {/* Broadcast/Searching State Card */}
             {!booking.workerId && !booking.assignedTo && ['requested', 'searching', 'bidding', 'pending_admin'].includes(booking.status?.toLowerCase()) && (
@@ -1015,150 +1018,100 @@ const BookingDetails = () => {
               </div>
             )}
 
-            {/* Service Partner Card — Enhanced */}
+            {/* Service Partner Display — Clean directly under completed badge (No Box) */}
             {(booking.workerId || booking.assignedTo || booking.vendorId) && ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-card-bg rounded-md shadow-xs md:shadow-sm border border-border-color overflow-hidden">
-                {/* Top bar */}
-                <div className="px-3.5 md:px-5 py-2.5 md:py-3 flex justify-between items-center border-b border-border-color bg-light-bg/50">
-                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) ? (
-                    <div className="flex items-center gap-1.5 md:gap-2">
-                      <span className="flex h-2 w-2 relative">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-                      </span>
-                      <p className="text-[10px] md:text-xs font-bold text-green-600 tracking-wider">LIVE TRACKING ACTIVE</p>
-                    </div>
-                  ) : (
-                    <p className="text-[10px] md:text-xs font-bold text-secondary-text tracking-wider uppercase">Your Professional</p>
-                  )}
-                  <button
-                    onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
-                    className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
-                  >
-                    Map View <FiChevronRight />
-                  </button>
-                </div>
-
-                {/* Provider Info */}
-                <div className="px-3.5 md:px-5 py-3 md:py-4 flex items-center gap-3 md:gap-4">
-                  <div className="relative shrink-0">
-                    <div className="w-10 h-10 md:w-14 md:h-14 rounded-md overflow-hidden bg-divider border border-border-color flex items-center justify-center">
-                      {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
-                        <>
-                          <img
-                            src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
-                            alt="Professional"
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
-                          />
-                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text m-auto fallback-icon hidden" />
-                        </>
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text" />
-                        </div>
-                      )}
-                    </div>
-                    {partnerLevel?.badgeImage && (
-                      <button
-                        type="button"
-                        onClick={() => setShowLevelModal(true)}
-                        className="absolute -bottom-1 -right-1 w-5 h-5 md:w-6 md:h-6 rounded-full bg-white shadow-xs p-0.5 border border-white flex items-center justify-center cursor-pointer hover:scale-110 transition-transform"
-                        title={`${partnerLevel.badge} (Click for details)`}
-                      >
+              <div className="py-2 flex flex-col items-center text-center relative my-2">
+                {/* Circular Partner Image with larger size */}
+                <div className="relative mb-3">
+                  <div className="w-32 h-32 md:w-40 md:h-40 rounded-full overflow-hidden bg-divider border-4 border-white shadow-lg flex items-center justify-center">
+                    {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
+                      <>
                         <img
-                          src={partnerLevel.badgeImage}
-                          alt={partnerLevel.badge}
-                          className="w-full h-full object-contain drop-shadow-2xs"
+                          src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
+                          alt="Professional"
+                          className="w-full h-full object-cover"
+                          onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
                         />
-                      </button>
+                        <FiUser className="w-16 h-16 md:w-20 md:h-20 text-secondary-text m-auto fallback-icon hidden" />
+                      </>
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <FiUser className="w-16 h-16 md:w-20 md:h-20 text-secondary-text" />
+                      </div>
                     )}
                   </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="font-semibold md:font-bold text-dark-text text-sm md:text-base truncate">
-                        {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
-                      </h3>
-                      {partnerLevel && (
-                        <button
-                          type="button"
-                          onClick={() => setShowLevelModal(true)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] md:text-[10px] font-bold tracking-tight shadow-2xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                          style={{
-                            backgroundColor: `${partnerLevel.color}15`,
-                            borderColor: `${partnerLevel.color}40`,
-                            color: partnerLevel.color
-                          }}
-                          title={`${partnerLevel.badge} (Click for details)`}
-                        >
-                          {partnerLevel.badgeImage ? (
-                            <img
-                              src={partnerLevel.badgeImage}
-                              alt={partnerLevel.badge}
-                              className="w-3.5 h-3.5 object-contain shrink-0"
-                            />
-                          ) : (
-                            <FiAward className="w-3 h-3 shrink-0" style={{ color: partnerLevel.color }} />
-                          )}
-                          <span>{partnerLevel.badge}</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-0.5 md:mt-1 flex-wrap">
-                      <div className="flex items-center gap-1 bg-yellow-500/10 px-1.5 md:px-2 py-0.5 rounded-md border border-yellow-500/20">
-                        <FiStar className="w-3 h-3 text-yellow-500 fill-current" />
-                        <span className="text-[10px] md:text-xs font-bold text-yellow-500">
-                          {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
-                        </span>
-                      </div>
-                      <span className="text-[10px] md:text-xs text-secondary-text font-medium flex items-center gap-0.5">
-                        • Verified
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Call Button */}
-                  {(() => {
-                    const cleanPhone = (phoneStr) => {
-                      if (!phoneStr) return '';
-                      const firstNo = String(phoneStr).split(/[,/;\s]+/)[0].trim();
-                      return firstNo.replace(/(?!^\+)[^\d]/g, '');
-                    };
-                    const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
-                    const journeyActive = ['assigned', 'accepted', 'confirmed', 'journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
-                    const vendorPhone = cleanPhone(booking.workerId?.phone || booking.assignedTo?.phone || booking.vendorId?.phone);
-                    if (journeyActive && vendorPhone) {
-                      return (
-                        <a
-                          href={`tel:${vendorPhone}`}
-                          className="w-9 h-9 md:w-11 md:h-11 bg-green-500/10 text-green-500 rounded-md flex items-center justify-center hover:bg-green-500/20 transition-colors active:scale-95 border border-green-500/20"
-                        >
-                          <FiPhone className="w-4 h-4 md:w-5 md:h-5" />
-                        </a>
-                      );
-                    }
-                    const carePhone = cleanPhone(supportInfo.phone || '+919999999999');
-                    return (
-                      <a
-                        href={`tel:${carePhone}`}
-                        className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 md:px-3 md:py-2 bg-amber-500/10 text-amber-600 rounded-md hover:bg-amber-500/20 transition-colors active:scale-95 border border-amber-500/20"
-                        title="Customer Care"
-                      >
-                        <FiPhone className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        <span className="text-[9px] md:text-[10px] font-bold uppercase tracking-wider">CARE</span>
-                      </a>
-                    );
-                  })()}
+                  {partnerLevel?.badgeImage && (
+                    <button
+                      type="button"
+                      onClick={() => setShowLevelModal(true)}
+                      className="absolute bottom-1 right-1 w-8 h-8 md:w-10 md:h-10 rounded-full bg-white shadow-md p-1 border border-white flex items-center justify-center cursor-pointer hover:scale-110 transition-transform"
+                      title={`${partnerLevel.badge} (Click for details)`}
+                    >
+                      <img
+                        src={partnerLevel.badgeImage}
+                        alt={partnerLevel.badge}
+                        className="w-full h-full object-contain drop-shadow-2xs"
+                      />
+                    </button>
+                  )}
                 </div>
 
-                {/* Instant booking arrival promise — mirrors the banner on BookingConfirmation,
-                    reading the same booking.timeSlot.end value reserved at checkout so the
-                    promise stays consistent everywhere it's shown. Hidden once the professional
-                    has actually reached/started, since "arrives within" no longer applies. */}
+                {/* Partner Details Stacked Under Image */}
+                <div className="flex flex-col items-center gap-2 w-full">
+                  {/* Name only */}
+                  <h3 className="font-bold text-dark-text text-lg md:text-xl tracking-[0.12em]">
+                    {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
+                  </h3>
+
+                  {/* Rating & CARE/Call Button below */}
+                  <div className="flex items-center justify-center gap-3 flex-wrap">
+                    {/* Rating Badge */}
+                    <div className="flex items-center gap-1 bg-yellow-500/10 px-2.5 py-1 rounded-full border border-yellow-500/20">
+                      <FiStar className="w-3.5 h-3.5 text-yellow-500 fill-current" />
+                      <span className="text-xs font-bold text-yellow-500">
+                        {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
+                      </span>
+                    </div>
+
+                    {/* Call / Action Button */}
+                    {(() => {
+                      const cleanPhone = (phoneStr) => {
+                        if (!phoneStr) return '';
+                        const firstNo = String(phoneStr).split(/[,/;\s]+/)[0].trim();
+                        return firstNo.replace(/(?!^\+)[^\d]/g, '');
+                      };
+                      const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
+                      const journeyActive = ['assigned', 'accepted', 'confirmed', 'journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
+                      const vendorPhone = cleanPhone(booking.workerId?.phone || booking.assignedTo?.phone || booking.vendorId?.phone);
+                      if (journeyActive && vendorPhone) {
+                        return (
+                          <a
+                            href={`tel:${vendorPhone}`}
+                            className="px-3 py-1 bg-green-500/10 text-green-600 rounded-full flex items-center gap-1 font-bold text-xs hover:bg-green-500/20 transition-colors active:scale-95 border border-green-500/20"
+                          >
+                            <FiPhone className="w-3 h-3" />
+                            <span>Call Partner</span>
+                          </a>
+                        );
+                      }
+                      const carePhone = cleanPhone(supportInfo.phone || '+919999999999');
+                      return (
+                        <a
+                          href={`tel:${carePhone}`}
+                          className="p-1.5 bg-amber-500/10 text-amber-600 rounded-full flex items-center justify-center hover:bg-amber-500/20 transition-colors active:scale-95 border border-amber-500/20"
+                          title="Customer Care"
+                        >
+                          <FiPhone className="w-3.5 h-3.5" />
+                        </a>
+                      );
+                    })()}
+                  </div>
+                </div>
+
+                {/* Instant booking arrival promise */}
                 {booking.bookingType === 'instant' && booking.timeSlot?.end &&
                   !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
-                    <div className="mx-3.5 md:mx-5 mb-3.5 md:mb-4 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
+                    <div className="mt-3 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
                       <span className="text-yellow-500 text-sm">⚡</span>
                       <p className="text-xs font-semibold text-yellow-700">
                         Arrives within {booking.timeSlot.end}
@@ -1664,7 +1617,7 @@ const BookingDetails = () => {
                   onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
                   className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <div className={`p-1.5 rounded-lg ${booking.paymentMethod === 'plan_benefit' ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
                       {booking.paymentMethod === 'plan_benefit' ? (
                         <FiAward className="w-4 h-4" />
@@ -1675,6 +1628,15 @@ const BookingDetails = () => {
                     <h3 className="font-semibold text-xs md:text-sm text-dark-text">
                       {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit' : 'Payment Summary'}
                     </h3>
+                    <div
+                      style={getStatusStyle(booking.status)}
+                      className="ml-1 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs border"
+                    >
+                      {getStatusIcon(booking.status)}
+                      <span className="text-[10px] md:text-xs font-bold uppercase tracking-wider">
+                        Booking {getStatusLabel(booking.status)}
+                      </span>
+                    </div>
                   </div>
                   {isPaymentSummaryExpanded ? (
                     <FiChevronUp className="w-4 h-4 text-gray-400" />

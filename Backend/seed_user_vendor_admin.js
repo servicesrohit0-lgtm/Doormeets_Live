@@ -77,32 +77,39 @@ async function seedCredentials() {
       console.log('Created Admin: admin@Doormeets.com');
     }
 
-    // 4. Seed Admin: admin@harsh.com / harsh123 (Protected)
-    let admin2 = await Admin.findOne({ email: 'admin@harsh.com' });
-    if (admin2) {
-      admin2.password = 'harsh123'; // pre-save hook will hash it
-      admin2.role = 'SUPER_ADMIN';
-      admin2.isActive = true;
-      await admin2.save();
-      console.log('Updated Admin: admin@harsh.com');
-    } else {
-      admin2 = await Admin.create({
-        name: 'Harsh Admin',
-        email: 'admin@harsh.com',
-        password: 'harsh123',
-        role: 'SUPER_ADMIN',
-        isActive: true,
-        canApproveVendors: true,
-        canApproveWorkers: true
-      });
-      console.log('Created Admin: admin@harsh.com');
+    // 4. Optional Root Admin via Environment Variables
+    if (process.env.ROOT_ADMIN_EMAIL && process.env.ROOT_ADMIN_PASSWORD) {
+      const rootEmail = process.env.ROOT_ADMIN_EMAIL.toLowerCase().trim();
+      let admin2 = await Admin.findOne({ email: rootEmail });
+      if (admin2) {
+        admin2.password = process.env.ROOT_ADMIN_PASSWORD;
+        admin2.role = 'SUPER_ADMIN';
+        admin2.isActive = true;
+        admin2.canApproveVendors = true;
+        admin2.canApproveWorkers = true;
+        await admin2.save();
+        console.log(`Updated Root Admin: ${rootEmail}`);
+      } else {
+        await Admin.create({
+          name: process.env.ROOT_ADMIN_NAME || 'Root Admin',
+          email: rootEmail,
+          password: process.env.ROOT_ADMIN_PASSWORD,
+          role: 'SUPER_ADMIN',
+          isActive: true,
+          canApproveVendors: true,
+          canApproveWorkers: true
+        });
+        console.log(`Created Root Admin: ${rootEmail}`);
+      }
     }
 
     console.log('\n--- SEED SUMMARY ---');
     console.log('1. User Phone: 7879363299 | OTP: 123456');
     console.log('2. Vendor Phone: 7879363299 | OTP: 123456');
     console.log('3. Admin Email: admin@Doormeets.com | Password: admin123');
-    console.log('4. Protected Admin Email: admin@harsh.com | Password: harsh123');
+    if (process.env.ROOT_ADMIN_EMAIL) {
+      console.log(`4. Root Admin Email: ${process.env.ROOT_ADMIN_EMAIL} | Password: [Configured via environment variable]`);
+    }
 
     await mongoose.disconnect();
     console.log('DB disconnected. Seeding completed successfully!');

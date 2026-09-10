@@ -102,6 +102,7 @@ const Reassignments = () => {
       (b.bookingNumber || '').toLowerCase().includes(t) ||
       (b.userId?.name || '').toLowerCase().includes(t) ||
       (b.serviceName || '').toLowerCase().includes(t) ||
+      (b.zoneId?.name || b.zoneName || '').toLowerCase().includes(t) ||
       (b.address?.city || '').toLowerCase().includes(t)
     );
   });
@@ -151,8 +152,9 @@ const Reassignments = () => {
     finally { setCancelling(null); }
   };
 
-  // Vendor filtering
-  const bookingCity = (selectedBooking?.address?.city || '').trim().toLowerCase();
+  // Vendor filtering by zone and fallback city
+  const bookingZoneIdStr = (selectedBooking?.zoneId?._id || selectedBooking?.zoneId || '').toString();
+  const bookingCity = (selectedBooking?.zoneId?.city || selectedBooking?.address?.city || '').trim().toLowerCase();
   const allVendorsFiltered = vendors.filter(v => {
     const t = vendorSearch.toLowerCase();
     return (
@@ -161,9 +163,19 @@ const Reassignments = () => {
       (v.phone || '').toLowerCase().includes(t)
     );
   });
-  const nearbyVendors = allVendorsFiltered.filter(v =>
-    bookingCity && (v.address?.city || '').trim().toLowerCase() === bookingCity
-  );
+  const nearbyVendors = allVendorsFiltered.filter(v => {
+    if (bookingZoneIdStr) {
+      const vZoneIdStr = (v.zoneId?._id || v.zoneId || '').toString();
+      if (vZoneIdStr && vZoneIdStr === bookingZoneIdStr) return true;
+      if (Array.isArray(v.zoneIds) && v.zoneIds.some(zid => (zid?._id || zid || '').toString() === bookingZoneIdStr)) return true;
+      if (Array.isArray(v.assignedZones) && v.assignedZones.some(zid => (zid?._id || zid || '').toString() === bookingZoneIdStr)) return true;
+      if (Array.isArray(v.zoneLocations) && v.zoneLocations.some(zl => (zl?.zoneId?._id || zl?.zoneId || '').toString() === bookingZoneIdStr)) return true;
+    }
+    if (bookingCity && bookingCity !== 'city') {
+      return (v.address?.city || '').trim().toLowerCase() === bookingCity;
+    }
+    return false;
+  });
 
   const isActive = (b) => !['cancelled', 'no_vendors', 'completed', 'work_done'].includes(b.status?.toLowerCase());
 
@@ -234,7 +246,7 @@ const Reassignments = () => {
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Order ID</th>
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Customer</th>
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Service</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Location</th>
+                <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Zone</th>
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Total (₹)</th>
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Status</th>
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-500 uppercase tracking-wider">Vendor</th>
@@ -288,11 +300,11 @@ const Reassignments = () => {
                         <p className="text-[10px] text-gray-400 capitalize">{booking.serviceCategory || ''}</p>
                       </td>
 
-                      {/* Location */}
+                      {/* Zone / Location */}
                       <td className="px-4 py-3">
-                        <span className="flex items-center gap-1 text-xs text-gray-600 font-medium">
+                        <span className="flex items-center gap-1 text-xs text-gray-700 font-medium">
                           <FiMapPin className="w-3 h-3 text-orange-400 shrink-0" />
-                          {booking.address?.city || '—'}
+                          {booking.zoneId?.name || booking.zoneName || (booking.address?.city && booking.address?.city.toLowerCase() !== 'city' ? booking.address.city : '—')}
                         </span>
                       </td>
 
@@ -434,7 +446,9 @@ const Reassignments = () => {
                   <h3 className="text-base font-bold text-gray-800">Assign Vendor</h3>
                   <p className="text-xs text-gray-500 mt-0.5">
                     Booking <span className="font-bold text-gray-700">#{selectedBooking.bookingNumber}</span>
-                    {selectedBooking.address?.city && <> — <span className="font-bold text-orange-600">📍 {selectedBooking.address.city}</span></>}
+                    {(selectedBooking.zoneId?.name || selectedBooking.zoneName || (selectedBooking.address?.city && selectedBooking.address?.city.toLowerCase() !== 'city')) && (
+                      <> — <span className="font-bold text-orange-600">📍 {selectedBooking.zoneId?.name || selectedBooking.zoneName || selectedBooking.address.city}</span></>
+                    )}
                   </p>
                   {selectedBooking.cancellationReason && (
                     <div className="mt-2 bg-amber-50 border border-amber-100 rounded-lg px-3 py-1.5 text-[10px] text-amber-700">
@@ -461,7 +475,7 @@ const Reassignments = () => {
                 <div className="flex flex-col border border-orange-100 rounded-xl p-3 bg-orange-50/30">
                   <div className="flex items-center justify-between pb-2 border-b border-orange-100 mb-2">
                     <span className="font-bold text-xs text-orange-700 uppercase tracking-wider flex items-center gap-1">
-                      <FiMapPin className="w-3 h-3" /> Nearby ({selectedBooking.address?.city || 'Same City'})
+                      <FiMapPin className="w-3 h-3" /> Same Zone ({selectedBooking.zoneId?.name || selectedBooking.zoneName || 'Zone'})
                     </span>
                     <span className="bg-orange-100 text-orange-700 text-[10px] font-black px-2 py-0.5 rounded-full">
                       {vendorsLoading ? '…' : nearbyVendors.length}
@@ -469,7 +483,7 @@ const Reassignments = () => {
                   </div>
                   <div className="flex-1 overflow-y-auto divide-y divide-orange-100/50 pr-1 max-h-[350px]">
                     {vendorsLoading ? <div className="flex items-center justify-center py-12"><FiLoader className="w-5 h-5 animate-spin text-orange-500" /></div>
-                      : nearbyVendors.length === 0 ? <p className="text-xs text-gray-400 text-center py-12 italic">No vendors in {selectedBooking.address?.city || 'this city'}.</p>
+                      : nearbyVendors.length === 0 ? <p className="text-xs text-gray-400 text-center py-12 italic">No vendors in {selectedBooking.zoneId?.name || selectedBooking.zoneName || 'this zone'}.</p>
                       : nearbyVendors.map(v => <VendorRow key={v._id} vendor={v} onAssign={handleAssign} assigning={assigning} highlight />)
                     }
                   </div>

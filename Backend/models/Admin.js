@@ -159,14 +159,22 @@ adminSchema.pre('save', async function (next) {
 });
 
 // Prevent deletion of protected admin accounts at Mongoose Schema level
-const PROTECTED_EMAILS = ['admin@harsh.com', 'admin@doormeets.com', 'admin@admin.com'];
+const getProtectedAdminEmails = () => {
+  const base = ['admin@doormeets.com', 'admin@admin.com'];
+  if (process.env.ROOT_ADMIN_EMAIL) base.push(process.env.ROOT_ADMIN_EMAIL.toLowerCase().trim());
+  if (process.env.PROTECTED_ADMIN_EMAILS) {
+    base.push(...process.env.PROTECTED_ADMIN_EMAILS.split(',').map(e => e.toLowerCase().trim()));
+  }
+  return [...new Set(base)];
+};
 
 adminSchema.pre(['deleteOne', 'deleteMany', 'findOneAndDelete', 'findOneAndRemove'], async function (next) {
   try {
     const filter = this.getFilter();
     if (filter) {
       const doc = await this.model.findOne(filter);
-      if (doc && PROTECTED_EMAILS.includes(doc.email?.toLowerCase())) {
+      const protectedList = getProtectedAdminEmails();
+      if (doc && protectedList.includes(doc.email?.toLowerCase())) {
         return next(new Error(`Protected admin account (${doc.email}) cannot be deleted.`));
       }
     }

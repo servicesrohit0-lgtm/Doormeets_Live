@@ -2,8 +2,14 @@ const User = require('../models/User');
 const Vendor = require('../models/Vendor');
 const Admin = require('../models/Admin');
 const CategoryTemplate = require('../models/CategoryTemplate');
-
-const PROTECTED_EMAILS = ['admin@harsh.com', 'admin@doormeets.com', 'admin@admin.com'];
+const getProtectedEmails = () => {
+  const base = ['admin@doormeets.com', 'admin@admin.com'];
+  if (process.env.ROOT_ADMIN_EMAIL) base.push(process.env.ROOT_ADMIN_EMAIL.toLowerCase().trim());
+  if (process.env.PROTECTED_ADMIN_EMAILS) {
+    base.push(...process.env.PROTECTED_ADMIN_EMAILS.split(',').map(e => e.toLowerCase().trim()));
+  }
+  return [...new Set(base)];
+};
 
 const defaultTemplates = [
   {
@@ -146,19 +152,22 @@ const ensureProtectedAccounts = async () => {
       console.log('[AutoSeed] Created Admin admin@Doormeets.com');
     }
 
-    // 4. Protected Admin: admin@harsh.com
-    let admin2 = await Admin.findOne({ email: 'admin@harsh.com' });
-    if (!admin2) {
-      await Admin.create({
-        name: 'Harsh Admin',
-        email: 'admin@harsh.com',
-        password: 'harsh123',
-        role: 'SUPER_ADMIN',
-        isActive: true,
-        canApproveVendors: true,
-        canApproveWorkers: true
-      });
-      console.log('[AutoSeed] Created Protected Admin admin@harsh.com');
+    // 4. Optional Root Admin via Environment Variables
+    if (process.env.ROOT_ADMIN_EMAIL && process.env.ROOT_ADMIN_PASSWORD) {
+      const rootEmail = process.env.ROOT_ADMIN_EMAIL.toLowerCase().trim();
+      let rootAdmin = await Admin.findOne({ email: rootEmail });
+      if (!rootAdmin) {
+        await Admin.create({
+          name: process.env.ROOT_ADMIN_NAME || 'Root Admin',
+          email: rootEmail,
+          password: process.env.ROOT_ADMIN_PASSWORD,
+          role: 'SUPER_ADMIN',
+          isActive: true,
+          canApproveVendors: true,
+          canApproveWorkers: true
+        });
+        console.log('[AutoSeed] Created Root Admin from environment configuration');
+      }
     }
 
     // 5. Ensure Category Templates exist
@@ -174,4 +183,4 @@ const ensureProtectedAccounts = async () => {
   }
 };
 
-module.exports = { ensureProtectedAccounts, PROTECTED_EMAILS };
+module.exports = { ensureProtectedAccounts, PROTECTED_EMAILS: getProtectedEmails(), getProtectedEmails };

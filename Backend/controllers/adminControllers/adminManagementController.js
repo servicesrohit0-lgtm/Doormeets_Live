@@ -2,13 +2,24 @@ const Admin = require('../../models/Admin');
 const { validationResult } = require('express-validator');
 const { PERMISSION_KEYS } = require('../../utils/constants');
 
+const getProtectedEmails = () => {
+  const base = ['admin@admin.com', 'admin@doormeets.com'];
+  if (process.env.ROOT_ADMIN_EMAIL) base.push(process.env.ROOT_ADMIN_EMAIL.toLowerCase().trim());
+  if (process.env.PROTECTED_ADMIN_EMAILS) {
+    base.push(...process.env.PROTECTED_ADMIN_EMAILS.split(',').map(e => e.toLowerCase().trim()));
+  }
+  return [...new Set(base)];
+};
+
 /**
  * Get all admins (Super Admin only)
  */
 const getAllAdmins = async (req, res) => {
   try {
-    // Hide protected root admin account (admin@harsh.com) from admin list view
-    const admins = await Admin.find({ email: { $ne: 'admin@harsh.com' } })
+    // Hide protected root admin accounts from admin list view
+    const protectedList = getProtectedEmails();
+    const query = protectedList.length > 0 ? { email: { $nin: protectedList } } : {};
+    const admins = await Admin.find(query)
       .select('-password')
       .populate('cityId', 'name')
       .populate('zoneId', 'name')
@@ -167,7 +178,7 @@ const deleteAdmin = async (req, res) => {
     }
 
     // Protect primary super admin and protected admins
-    const protectedEmails = ['admin@admin.com', 'admin@harsh.com', 'admin@doormeets.com'];
+    const protectedEmails = getProtectedEmails();
     if (protectedEmails.includes(admin.email?.toLowerCase())) {
       return res.status(400).json({
         success: false,
@@ -456,7 +467,7 @@ module.exports = {
         return res.status(404).json({ success: false, message: 'Admin not found' });
       }
 
-      const protectedEmails = ['admin@admin.com', 'admin@harsh.com', 'admin@doormeets.com'];
+      const protectedEmails = getProtectedEmails();
       if (protectedEmails.includes(admin.email?.toLowerCase())) {
         return res.status(400).json({ success: false, message: 'Cannot deactivate protected admin account' });
       }

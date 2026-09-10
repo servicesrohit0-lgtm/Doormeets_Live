@@ -557,9 +557,10 @@ const updateCategory = async (req, res) => {
       return res.status(400).json({ success: false, message: splitError });
     }
 
+    let slugToCheck = category.slug;
     // Check for duplicate slug ONLY within the same cities
     if (title || slug || updateCityIds) {
-      let slugToCheck = slug?.trim().toLowerCase() || (title ? title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-') : category.slug);
+      slugToCheck = slug?.trim().toLowerCase() || (title ? title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-') : category.slug);
 
       // If this is a group category and collides with another category's slug, auto-suffix it
       const effectiveIsGroup = isGroupCategory !== undefined ? Boolean(isGroupCategory) : Boolean(category.isGroupCategory);

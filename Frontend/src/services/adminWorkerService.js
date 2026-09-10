@@ -18,6 +18,14 @@ const adminWorkerService = {
   },
 
   /**
+   * Update worker profile
+   */
+  updateWorker: async (id, workerData) => {
+    const response = await api.put(`/admin/workers/${id}`, workerData);
+    return response.data;
+  },
+
+  /**
    * Get specific worker details
    */
   getWorkerDetails: async (id) => {

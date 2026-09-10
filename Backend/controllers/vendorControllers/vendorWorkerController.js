@@ -208,7 +208,9 @@ const addWorker = async (req, res) => {
       zoneId: workerZoneId,
       serviceCategories: serviceCategoryIds,
       address: address || {},
-      status: WORKER_STATUS.ACTIVE
+      status: WORKER_STATUS.ACTIVE,
+      approvalStatus: 'pending',
+      isActive: true
     });
 
     res.status(201).json({

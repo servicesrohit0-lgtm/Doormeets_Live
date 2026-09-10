@@ -17,6 +17,7 @@ const {
   toggleWorkerStatus,
   deleteWorker,
   createWorker,
+  updateWorker,
   getVendorCategories
 } = require('../../controllers/adminControllers/adminWorkerController');
 
@@ -34,6 +35,7 @@ const payWorkerValidation = [
 // Routes
 router.get('/workers', authenticate, isAdmin, getAllWorkers);
 router.post('/workers', authenticate, isAdmin, createWorker); // New
+router.put('/workers/:id', authenticate, isAdmin, canApproveWorkers, updateWorker); // Edit/Update Worker
 router.get('/workers/jobs', authenticate, isAdmin, getAllWorkerJobs);
 router.get('/workers/payments', authenticate, isAdmin, getWorkerPaymentsSummary);
 router.get('/workers/vendor/:vendorId/categories', authenticate, isAdmin, getVendorCategories);

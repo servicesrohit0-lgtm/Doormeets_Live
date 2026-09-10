@@ -180,9 +180,9 @@ const AllVendors = () => {
     };
   }, []);
 
-  const loadVendors = async () => {
+  const loadVendors = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await adminVendorService.getAllVendors();
       if (response.success) {
         // Transform backend data to frontend format
@@ -454,10 +454,13 @@ const AllVendors = () => {
     try {
       const response = await adminVendorService.approveVendor(vendorId);
       if (response.success) {
+        // Optimistic local update for instant UI feedback
         setVendors(prev => prev.map(v =>
-          v.id === vendorId ? { ...v, approvalStatus: 'approved' } : v
+          String(v.id || v._id) === String(vendorId) ? { ...v, approvalStatus: 'approved' } : v
         ));
         toast.success('Vendor approved successfully!');
+        // Silent background re-sync to keep local state in line with DB
+        loadVendors(true);
       } else {
         showError(response.message || 'Failed to approve vendor');
       }
@@ -484,10 +487,13 @@ const AllVendors = () => {
     try {
       const response = await adminVendorService.rejectVendor(vendorId);
       if (response.success) {
+        // Optimistic local update for instant UI feedback
         setVendors(prev => prev.map(v =>
-          v.id === vendorId ? { ...v, approvalStatus: 'rejected' } : v
+          String(v.id || v._id) === String(vendorId) ? { ...v, approvalStatus: 'rejected' } : v
         ));
         toast.success('Vendor rejected successfully.');
+        // Silent background re-sync
+        loadVendors(true);
       } else {
         toast.error(response.message || 'Failed to reject vendor');
       }
@@ -797,6 +803,8 @@ const AllVendors = () => {
         ));
         toast.success('Vendor updated successfully');
         setIsEditModalOpen(false);
+        // Silent background re-sync to keep local state in line with DB
+        loadVendors(true);
       } else {
         toast.error(response.message || 'Failed to update vendor');
       }

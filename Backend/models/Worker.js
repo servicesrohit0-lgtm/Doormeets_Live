@@ -46,6 +46,10 @@ const workerSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  zoneIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Zone'
+  }],
   serviceCategories: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Category'
@@ -58,6 +62,17 @@ const workerSchema = new mongoose.Schema({
     city: String,
     state: String,
     pincode: String
+  },
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected', 'suspended'],
+    default: 'pending',
+    index: true
+  },
+  isActive: {
+    type: Boolean,
+    default: true,
+    index: true
   },
   status: {
     type: String,

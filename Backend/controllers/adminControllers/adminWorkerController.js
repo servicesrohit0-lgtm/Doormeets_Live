@@ -75,6 +75,8 @@ const getAllWorkers = async (req, res) => {
       .select('-password')
       .populate('serviceCategories', 'title slug')
       .populate('vendorId', 'name businessName phone email')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -109,8 +111,13 @@ const getVendorCategories = async (req, res) => {
     const { vendorId } = req.params;
     const Vendor = require('../../models/Vendor');
     const Category = require('../../models/Category');
+    const Zone = require('../../models/Zone');
 
-    const vendor = await Vendor.findById(vendorId).select('service categories businessName name zoneId');
+    const vendor = await Vendor.findById(vendorId)
+      .select('service categories businessName name zoneId zoneIds zoneLocations')
+      .populate('zoneIds', 'name')
+      .populate('zoneId', 'name');
+
     if (!vendor) {
       return res.status(404).json({
         success: false,
@@ -118,11 +125,67 @@ const getVendorCategories = async (req, res) => {
       });
     }
 
+    // Resolve vendor's assigned zones
+    const vendorZonesMap = new Map();
+
+    if (Array.isArray(vendor.zoneIds)) {
+      vendor.zoneIds.forEach(z => {
+        if (!z) return;
+        const idStr = String(z._id || z);
+        const nameStr = z.name || null;
+        if (!vendorZonesMap.has(idStr)) {
+          vendorZonesMap.set(idStr, { _id: idStr, name: nameStr });
+        }
+      });
+    }
+
+    if (vendor.zoneId) {
+      const idStr = String(vendor.zoneId._id || vendor.zoneId);
+      const nameStr = vendor.zoneId.name || null;
+      if (!vendorZonesMap.has(idStr)) {
+        vendorZonesMap.set(idStr, { _id: idStr, name: nameStr });
+      }
+    }
+
+    if (Array.isArray(vendor.zoneLocations)) {
+      vendor.zoneLocations.forEach(loc => {
+        if (loc && loc.zoneId) {
+          const idStr = String(loc.zoneId._id || loc.zoneId);
+          if (!vendorZonesMap.has(idStr)) {
+            vendorZonesMap.set(idStr, { _id: idStr, name: null });
+          }
+        }
+      });
+    }
+
+    // Resolve any missing zone names from Zone collection
+    const missingNameIds = [];
+    for (const [idStr, zoneObj] of vendorZonesMap.entries()) {
+      if (!zoneObj.name) {
+        missingNameIds.push(idStr);
+      }
+    }
+    if (missingNameIds.length > 0) {
+      const resolvedZones = await Zone.find({ _id: { $in: missingNameIds } }).select('_id name');
+      resolvedZones.forEach(rz => {
+        const idStr = String(rz._id);
+        if (vendorZonesMap.has(idStr)) {
+          vendorZonesMap.set(idStr, { _id: idStr, name: rz.name });
+        }
+      });
+    }
+
+    const vendorZones = Array.from(vendorZonesMap.values()).map(z => ({
+      _id: z._id,
+      name: z.name || 'Unnamed Zone'
+    }));
+
     const assignedCategories = Array.from(new Set([...(vendor.service || []), ...(vendor.categories || [])]));
     if (assignedCategories.length === 0) {
       return res.status(200).json({
         success: true,
         categories: [],
+        zones: vendorZones,
         vendor: {
           _id: vendor._id,
           name: vendor.businessName || vendor.name
@@ -165,6 +228,7 @@ const getVendorCategories = async (req, res) => {
     res.status(200).json({
       success: true,
       categories,
+      zones: vendorZones,
       vendor: {
         _id: vendor._id,
         name: vendor.businessName || vendor.name
@@ -204,17 +268,64 @@ const createWorker = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This phone number is already registered as a vendor account.' });
     }
 
-    let resolvedZoneId = (req.user && req.user.zoneId) || (req.user?.assignedZones && req.user.assignedZones[0]) || null;
+    let resolvedZoneId = req.body.zoneId || (req.user && req.user.zoneId) || (req.user?.assignedZones && req.user.assignedZones[0]) || null;
+    let resolvedZoneIds = Array.isArray(req.body.zoneIds) && req.body.zoneIds.length > 0 ? req.body.zoneIds : (resolvedZoneId ? [resolvedZoneId] : []);
     let validVendorId = null;
 
     if (vendorId) {
-      const vendorRecord = await Vendor.findById(vendorId).select('_id zoneId');
+      const vendorRecord = await Vendor.findById(vendorId).select('_id zoneId zoneIds zoneLocations');
       if (!vendorRecord) {
         return res.status(400).json({ success: false, message: 'Selected vendor does not exist' });
       }
       validVendorId = vendorRecord._id;
-      if (!resolvedZoneId && vendorRecord.zoneId) {
+
+      // Build list of valid zone IDs for this vendor
+      const vendorZoneSet = new Set([
+        ...(Array.isArray(vendorRecord.zoneIds) ? vendorRecord.zoneIds.map(z => String(z)) : []),
+        ...(vendorRecord.zoneId ? [String(vendorRecord.zoneId)] : []),
+        ...(Array.isArray(vendorRecord.zoneLocations) ? vendorRecord.zoneLocations.map(l => String(l.zoneId)) : [])
+      ]);
+
+      // If requested zone belongs to vendor, keep it; otherwise default to vendor's zone
+      if (req.body.zoneId && vendorZoneSet.has(String(req.body.zoneId))) {
+        resolvedZoneId = req.body.zoneId;
+      } else if (vendorRecord.zoneId) {
         resolvedZoneId = vendorRecord.zoneId;
+      } else if (vendorRecord.zoneIds && vendorRecord.zoneIds.length > 0) {
+        resolvedZoneId = vendorRecord.zoneIds[0];
+      }
+
+      // Filter zoneIds to vendor's zones
+      if (Array.isArray(req.body.zoneIds) && req.body.zoneIds.length > 0) {
+        resolvedZoneIds = req.body.zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
+        if (resolvedZoneIds.length === 0 && resolvedZoneId) {
+          resolvedZoneIds = [resolvedZoneId];
+        }
+      } else {
+        resolvedZoneIds = resolvedZoneId ? [resolvedZoneId] : [];
+      }
+    }
+
+    // Handle profile photo upload if provided
+    const cloudinaryService = require('../../services/cloudinaryService');
+    let profilePhotoUrl = null;
+    if (req.body.profilePhoto) {
+      if (req.body.profilePhoto.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(req.body.profilePhoto, { folder: 'workers/profiles' });
+        if (uploadRes.success) profilePhotoUrl = uploadRes.url;
+      } else {
+        profilePhotoUrl = req.body.profilePhoto;
+      }
+    }
+
+    // Handle aadhar document upload if provided
+    let aadharDocUrl = null;
+    if (req.body.aadhar && req.body.aadhar.document) {
+      if (req.body.aadhar.document.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(req.body.aadhar.document, { folder: 'workers/documents' });
+        if (uploadRes.success) aadharDocUrl = uploadRes.url;
+      } else {
+        aadharDocUrl = req.body.aadhar.document;
       }
     }
 
@@ -223,28 +334,35 @@ const createWorker = async (req, res) => {
       name,
       phone,
       serviceCategories,
-      approvalStatus: 'approved',
-      isActive: true,
-      status: 'OFFLINE',
+      approvalStatus: req.body.approvalStatus || 'approved',
+      isActive: req.body.isActive !== undefined ? Boolean(req.body.isActive) : true,
+      status: req.body.status || 'OFFLINE',
       isPhoneVerified: true, // Admin created, assume verified
       vendorId: validVendorId,
-      // Attribute to the creating Zone Admin's own zone. Super-Admin-created workers get no
-      // zone here (same "zoneless = Super Admin only until assigned" convention as elsewhere).
-      zoneId: resolvedZoneId
+      zoneId: resolvedZoneId,
+      zoneIds: resolvedZoneIds,
+      profilePhoto: profilePhotoUrl,
+      email: req.body.email || null,
+      address: req.body.address || {},
+      aadhar: {
+        number: req.body.aadhar?.number || null,
+        document: aadharDocUrl
+      }
     };
-
-    // Only add email if it was provided (though not in current form)
-    if (req.body.email) {
-      workerData.email = req.body.email;
-    }
 
     const worker = new Worker(workerData);
     await worker.save();
 
+    const createdWorker = await Worker.findById(worker._id)
+      .populate('serviceCategories', 'title slug')
+      .populate('vendorId', 'name businessName phone email')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name');
+
     res.status(201).json({
       success: true,
-      message: 'Account created successfully',
-      data: worker
+      message: 'Worker created successfully',
+      data: createdWorker
     });
   } catch (error) {
     console.error('Create worker error:', error);
@@ -279,7 +397,12 @@ const getWorkerDetails = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const worker = await Worker.findById(id).select('-password');
+    const worker = await Worker.findById(id)
+      .select('-password')
+      .populate('serviceCategories', 'title slug')
+      .populate('vendorId', 'name businessName phone email')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name');
 
     if (!worker) {
       return res.status(404).json({
@@ -331,6 +454,193 @@ const getWorkerDetails = async (req, res) => {
 };
 
 /**
+ * Update worker profile (admin)
+ */
+const updateWorker = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const worker = await Worker.findById(id);
+
+    if (!worker) {
+      return res.status(404).json({
+        success: false,
+        message: 'Worker not found'
+      });
+    }
+
+    const {
+      name,
+      phone,
+      email,
+      vendorId,
+      zoneId,
+      zoneIds,
+      serviceCategories,
+      address,
+      aadhar,
+      profilePhoto,
+      approvalStatus,
+      isActive,
+      status
+    } = req.body;
+
+    // Check phone uniqueness if phone is changed
+    if (phone && phone !== worker.phone) {
+      const existingWorker = await Worker.findOne({ phone, _id: { $ne: id }, isDeleted: { $ne: true } });
+      if (existingWorker) {
+        return res.status(400).json({
+          success: false,
+          message: 'This phone number is already registered to another worker'
+        });
+      }
+      const Vendor = require('../../models/Vendor');
+      const existingVendor = await Vendor.findOne({ phone, isDeleted: { $ne: true } });
+      if (existingVendor) {
+        return res.status(400).json({
+          success: false,
+          message: 'This phone number is already registered as a vendor account'
+        });
+      }
+      worker.phone = phone;
+    }
+
+    if (name) worker.name = name;
+    if (email !== undefined) worker.email = email || null;
+
+    // Handle vendor reassignment / unassignment & zone scoping
+    let currentVendorId = worker.vendorId;
+    if (vendorId !== undefined) {
+      if (vendorId) {
+        const Vendor = require('../../models/Vendor');
+        const vendorRecord = await Vendor.findById(vendorId).select('_id zoneId zoneIds zoneLocations');
+        if (!vendorRecord) {
+          return res.status(400).json({ success: false, message: 'Selected vendor does not exist' });
+        }
+        worker.vendorId = vendorRecord._id;
+        currentVendorId = vendorRecord._id;
+
+        const vendorZoneSet = new Set([
+          ...(Array.isArray(vendorRecord.zoneIds) ? vendorRecord.zoneIds.map(z => String(z)) : []),
+          ...(vendorRecord.zoneId ? [String(vendorRecord.zoneId)] : []),
+          ...(Array.isArray(vendorRecord.zoneLocations) ? vendorRecord.zoneLocations.map(l => String(l.zoneId)) : [])
+        ]);
+
+        if (zoneId && vendorZoneSet.has(String(zoneId))) {
+          worker.zoneId = zoneId;
+        } else if (!worker.zoneId || !vendorZoneSet.has(String(worker.zoneId))) {
+          worker.zoneId = vendorRecord.zoneId || (vendorRecord.zoneIds && vendorRecord.zoneIds[0]) || null;
+        }
+
+        if (Array.isArray(zoneIds) && zoneIds.length > 0) {
+          const filtered = zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
+          worker.zoneIds = filtered.length > 0 ? filtered : (worker.zoneId ? [worker.zoneId] : []);
+        } else if (worker.zoneId) {
+          worker.zoneIds = [worker.zoneId];
+        }
+      } else {
+        worker.vendorId = null;
+        currentVendorId = null;
+      }
+    }
+
+    // If independent labour (no vendor), allow setting zone directly
+    if (!currentVendorId && zoneId !== undefined) {
+      worker.zoneId = zoneId || null;
+      worker.zoneIds = Array.isArray(zoneIds) ? zoneIds : (zoneId ? [zoneId] : []);
+    } else if (currentVendorId && zoneId !== undefined && vendorId === undefined) {
+      // Worker already belongs to a vendor, validate zoneId against vendor's zones
+      const Vendor = require('../../models/Vendor');
+      const vendorRecord = await Vendor.findById(currentVendorId).select('_id zoneId zoneIds zoneLocations');
+      if (vendorRecord) {
+        const vendorZoneSet = new Set([
+          ...(Array.isArray(vendorRecord.zoneIds) ? vendorRecord.zoneIds.map(z => String(z)) : []),
+          ...(vendorRecord.zoneId ? [String(vendorRecord.zoneId)] : []),
+          ...(Array.isArray(vendorRecord.zoneLocations) ? vendorRecord.zoneLocations.map(l => String(l.zoneId)) : [])
+        ]);
+        if (zoneId && vendorZoneSet.has(String(zoneId))) {
+          worker.zoneId = zoneId;
+        }
+        if (Array.isArray(zoneIds)) {
+          const filtered = zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
+          worker.zoneIds = filtered.length > 0 ? filtered : (worker.zoneId ? [worker.zoneId] : []);
+        } else if (worker.zoneId) {
+          worker.zoneIds = [worker.zoneId];
+        }
+      }
+    }
+
+    if (serviceCategories && Array.isArray(serviceCategories)) {
+      worker.serviceCategories = serviceCategories;
+    }
+
+    if (address && typeof address === 'object') {
+      worker.address = {
+        addressLine1: address.addressLine1 !== undefined ? address.addressLine1 : (worker.address?.addressLine1 || ''),
+        city: address.city !== undefined ? address.city : (worker.address?.city || ''),
+        state: address.state !== undefined ? address.state : (worker.address?.state || ''),
+        pincode: address.pincode !== undefined ? address.pincode : (worker.address?.pincode || '')
+      };
+    }
+
+    const cloudinaryService = require('../../services/cloudinaryService');
+
+    // Handle Aadhar
+    if (aadhar) {
+      let aadharDocUrl = aadhar.document !== undefined ? aadhar.document : worker.aadhar?.document;
+      if (aadharDocUrl && aadharDocUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(aadharDocUrl, { folder: 'workers/documents' });
+        if (uploadRes.success) aadharDocUrl = uploadRes.url;
+      }
+      worker.aadhar = {
+        number: aadhar.number !== undefined ? aadhar.number : (worker.aadhar?.number || null),
+        document: aadharDocUrl || null
+      };
+    }
+
+    // Handle Profile Photo
+    if (profilePhoto !== undefined) {
+      let photoUrl = profilePhoto;
+      if (photoUrl && photoUrl.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(photoUrl, { folder: 'workers/profiles' });
+        if (uploadRes.success) photoUrl = uploadRes.url;
+      }
+      worker.profilePhoto = photoUrl || null;
+    }
+
+    if (approvalStatus) worker.approvalStatus = approvalStatus;
+    if (isActive !== undefined) {
+      worker.isActive = Boolean(isActive);
+      if (!worker.isActive) {
+        worker.status = 'inactive';
+      } else if (worker.status === 'inactive') {
+        worker.status = 'active';
+      }
+    }
+    if (status) worker.status = status;
+
+    await worker.save();
+
+    const updatedWorker = await Worker.findById(worker._id)
+      .populate('serviceCategories', 'title slug')
+      .populate('vendorId', 'name businessName phone email')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name');
+
+    res.status(200).json({
+      success: true,
+      message: 'Worker profile updated successfully',
+      data: updatedWorker
+    });
+  } catch (error) {
+    console.error('Update worker error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to update worker profile'
+    });
+  }
+};
+
+/**
  * Approve worker registration
  */
 const approveWorker = async (req, res) => {
@@ -348,24 +658,14 @@ const approveWorker = async (req, res) => {
 
     worker.approvalStatus = 'approved';
     worker.isActive = true;
+    if (worker.status === 'inactive' || worker.status === 'suspended') {
+      worker.status = 'active';
+    }
     await worker.save();
-
-    // Send notification to worker
-    /*
-    // Note: Assuming notification system supports 'worker' type or we treat them as users for now
-    await createNotification({
-      userId: worker._id, // Use userId for workers too? or need separate workerId field in notification
-      type: 'worker_approved',
-      title: 'Worker Registration Approved',
-      message: 'Your worker registration has been approved.',
-      relatedId: worker._id,
-      relatedType: 'worker'
-    });
-    */
 
     res.status(200).json({
       success: true,
-      message: 'Worker approved successfully',
+      message: 'Worker registration approved successfully',
       data: worker
     });
   } catch (error) {
@@ -396,12 +696,12 @@ const rejectWorker = async (req, res) => {
 
     worker.approvalStatus = 'rejected';
     worker.isActive = false;
-    // worker.rejectedReason = reason; // If we want to store reason
+    worker.status = 'inactive';
     await worker.save();
 
     res.status(200).json({
       success: true,
-      message: 'Worker rejected successfully',
+      message: 'Worker registration rejected successfully',
       data: worker
     });
   } catch (error) {
@@ -431,6 +731,7 @@ const suspendWorker = async (req, res) => {
 
     worker.approvalStatus = 'suspended';
     worker.isActive = false;
+    worker.status = 'suspended';
     await worker.save();
 
     res.status(200).json({
@@ -699,12 +1000,18 @@ const toggleWorkerStatus = async (req, res) => {
       });
     }
 
-    worker.isActive = isActive;
+    const activeBool = Boolean(isActive);
+    worker.isActive = activeBool;
+    if (!activeBool) {
+      worker.status = 'inactive';
+    } else if (worker.status === 'inactive') {
+      worker.status = 'active';
+    }
     await worker.save();
 
     res.status(200).json({
       success: true,
-      message: `Worker ${isActive ? 'activated' : 'deactivated'} successfully`,
+      message: `Worker ${activeBool ? 'activated' : 'deactivated'} successfully`,
       data: worker
     });
   } catch (error) {
@@ -766,5 +1073,6 @@ module.exports = {
   toggleWorkerStatus,
   deleteWorker,
   createWorker,
+  updateWorker,
   getVendorCategories
 };

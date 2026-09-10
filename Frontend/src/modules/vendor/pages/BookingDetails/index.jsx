@@ -474,8 +474,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         services: services,
         parts: [...(existingBill?.parts || []).filter(p => !p.catalogId), ...parts],
         customItems: existingBill?.customItems || [],
-        transportCharges: existingBill?.transportCharges || 0,
-        applyPartsGST: existingBill?.applyPartsGST !== undefined ? existingBill?.applyPartsGST : true
+        transportCharges: existingBill?.transportCharges || 0
       });
 
       if (res.success) {
@@ -509,8 +508,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         services: updatedServices,
         parts: existingBill?.parts || [],
         customItems: existingBill?.customItems || [],
-        transportCharges: existingBill?.transportCharges || 0,
-        applyPartsGST: existingBill?.applyPartsGST !== undefined ? existingBill?.applyPartsGST : true
+        transportCharges: existingBill?.transportCharges || 0
       });
 
       toast.dismiss();
@@ -1939,21 +1937,18 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   });
 
   let partsBase = 0;
-  let partsGST = 0;
   parts.forEach(p => {
     const qty = parseFloat(p.quantity) || 1;
     partsBase += ((parseFloat(p.price) || 0) * qty);
-    partsGST += (parseFloat(p.gstAmount) || 0);
   });
   customItems.forEach(c => {
     const qty = parseFloat(c.quantity) || 1;
     partsBase += ((parseFloat(c.price) || 0) * qty);
-    partsGST += (parseFloat(c.gstAmount) || 0);
   });
 
   // Tax Logic — when no bill exists, use the stored tax from booking (GST is already included in customer price)
   const originalGST = bill ? (bill.originalGST || 0) : (parseFloat(booking?.tax) || 0);
-  const totalGST = originalGST + extraServiceGST + partsGST;
+  const totalGST = originalGST + extraServiceGST;
 
   // Instant Booking Markup
   const instantMarkup = parseFloat(booking?.instantMarkupCharged) || 0;

@@ -23,9 +23,14 @@ const AllWorkers = () => {
   const [newWorker, setNewWorker] = useState({
     name: '',
     phone: '',
-    serviceCategories: []
+    serviceCategories: [],
+    vendorId: ''
   });
   const [categories, setCategories] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [vendorsLoading, setVendorsLoading] = useState(false);
+  const [vendorCategories, setVendorCategories] = useState([]);
+  const [loadingVendorCats, setLoadingVendorCats] = useState(false);
 
   // Debounce search
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -33,6 +38,16 @@ const AllWorkers = () => {
     const timer = setTimeout(() => setDebouncedSearch(search), 500);
     return () => clearTimeout(timer);
   }, [search]);
+
+  const resetForm = () => {
+    setNewWorker({
+      name: '',
+      phone: '',
+      serviceCategories: [],
+      vendorId: ''
+    });
+    setVendorCategories([]);
+  };
 
   const fetchWorkers = async () => {
     try {
@@ -80,8 +95,54 @@ const AllWorkers = () => {
         console.error('Error fetching categories:', err);
       }
     };
+
+    const fetchVendors = async () => {
+      try {
+        setVendorsLoading(true);
+        const response = await adminWorkerService.getVendorsForDropdown();
+        if (response.success && Array.isArray(response.data)) {
+          setVendors(response.data);
+        }
+      } catch (err) {
+        console.error('Error fetching vendors for dropdown:', err);
+      } finally {
+        setVendorsLoading(false);
+      }
+    };
+
     fetchCategories();
+    fetchVendors();
   }, []);
+
+  const handleVendorSelect = async (vendorId) => {
+    setNewWorker(prev => ({
+      ...prev,
+      vendorId,
+      serviceCategories: []
+    }));
+
+    if (!vendorId) {
+      setVendorCategories([]);
+      return;
+    }
+
+    try {
+      setLoadingVendorCats(true);
+      const res = await adminWorkerService.getVendorCategories(vendorId);
+      if (res.success) {
+        setVendorCategories(res.categories || []);
+      } else {
+        setVendorCategories([]);
+        toast.error(res.message || 'Failed to load vendor categories');
+      }
+    } catch (err) {
+      console.error('Error fetching vendor categories:', err);
+      setVendorCategories([]);
+      toast.error('Failed to load categories for selected vendor');
+    } finally {
+      setLoadingVendorCats(false);
+    }
+  };
 
   const handleAddWorkerSubmit = async (e) => {
     e.preventDefault();
@@ -100,15 +161,17 @@ const AllWorkers = () => {
 
     try {
       setAddingWorker(true);
-      const response = await adminWorkerService.createWorker(newWorker);
+      const payload = {
+        name: newWorker.name.trim(),
+        phone: newWorker.phone.trim(),
+        serviceCategories: newWorker.serviceCategories,
+        vendorId: newWorker.vendorId || null
+      };
+      const response = await adminWorkerService.createWorker(payload);
       if (response.success) {
         toast.success(response.message || 'Worker created successfully!');
         setShowAddModal(false);
-        setNewWorker({
-          name: '',
-          phone: '',
-          serviceCategories: []
-        });
+        resetForm();
         fetchWorkers();
       }
     } catch (error) {
@@ -333,7 +396,7 @@ const AllWorkers = () => {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      {worker.associationType === 'worker' ? (
+                      {worker.vendorId || worker.associationType === 'worker' ? (
                         <div className="space-y-0.5">
                           <span className="bg-blue-50 text-blue-700 border border-blue-100 rounded-full px-2 py-0.5 text-[9px] font-bold inline-block">
                             Vendor Worker
@@ -464,103 +527,191 @@ const AllWorkers = () => {
 
       {/* Add Worker Modal */}
       <AnimatePresence>
-        {showAddModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-2xl p-5 shadow-2xl border border-gray-100 max-w-md w-full"
-            >
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="font-bold text-gray-800 text-sm">Add New Worker</h3>
-                <button
-                  onClick={() => setShowAddModal(false)}
-                  className="p-1 hover:bg-gray-100 text-gray-400 hover:text-gray-600 rounded-full transition cursor-pointer"
-                >
-                  <FiX className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleAddWorkerSubmit} className="space-y-3.5">
-                <div>
-                  <label htmlFor="workerName" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Full Name</label>
-                  <div className="relative group">
-                    <FiUser className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
-                    <input
-                      id="workerName"
-                      type="text"
-                      required
-                      placeholder="Worker full name"
-                      value={newWorker.name}
-                      onChange={(e) => setNewWorker({ ...newWorker, name: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition"
-                    />
+        {showAddModal && (() => {
+          const activeCategories = newWorker.vendorId ? vendorCategories : categories;
+          return (
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="bg-white rounded-2xl p-5 shadow-2xl border border-gray-100 max-w-lg w-full"
+              >
+                <div className="flex justify-between items-center mb-4">
+                  <div>
+                    <h3 className="font-bold text-gray-800 text-sm">Add New Worker</h3>
+                    <p className="text-[11px] text-gray-400">Create a vendor-linked worker or independent labour</p>
                   </div>
+                  <button
+                    onClick={() => {
+                      resetForm();
+                      setShowAddModal(false);
+                    }}
+                    className="p-1 hover:bg-gray-100 text-gray-400 hover:text-gray-600 rounded-full transition cursor-pointer"
+                  >
+                    <FiX className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div>
-                  <label htmlFor="workerPhone" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Phone Number</label>
-                  <div className="relative group">
-                    <FiPhone className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
-                    <input
-                      id="workerPhone"
-                      type="tel"
-                      required
-                      maxLength="10"
-                      placeholder="10-digit mobile number"
-                      value={newWorker.phone}
-                      onChange={(e) => setNewWorker({ ...newWorker, phone: e.target.value.replace(/\D/g, '') })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition"
-                    />
+                <form onSubmit={handleAddWorkerSubmit} className="space-y-3.5">
+                  <div>
+                    <label htmlFor="workerName" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Full Name</label>
+                    <div className="relative group">
+                      <FiUser className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
+                      <input
+                        id="workerName"
+                        type="text"
+                        required
+                        placeholder="Worker full name"
+                        value={newWorker.name}
+                        onChange={(e) => setNewWorker({ ...newWorker, name: e.target.value })}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Skills / Categories</label>
-                  <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto border border-gray-100 rounded-xl p-2 bg-gray-50">
-                    {categories.map((cat) => {
-                      const catId = cat._id || cat.id;
-                      const isSelected = newWorker.serviceCategories.includes(catId);
-                      return (
+                  <div>
+                    <label htmlFor="workerPhone" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Phone Number</label>
+                    <div className="relative group">
+                      <FiPhone className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
+                      <input
+                        id="workerPhone"
+                        type="tel"
+                        required
+                        maxLength="10"
+                        placeholder="10-digit mobile number"
+                        value={newWorker.phone}
+                        onChange={(e) => setNewWorker({ ...newWorker, phone: e.target.value.replace(/\D/g, '') })}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Vendor Selection Dropdown */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="workerVendor" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+                        Assign to Vendor (Optional)
+                      </label>
+                      {newWorker.vendorId && (
                         <button
-                          key={catId}
                           type="button"
-                          onClick={() => handleCategoryToggle(catId)}
-                          className={`p-2 rounded-lg text-left text-xs font-semibold border transition flex items-center justify-between cursor-pointer ${
-                            isSelected
-                              ? 'bg-green-50 text-green-600 border-green-200'
-                              : 'bg-white text-gray-500 border-gray-200 hover:border-gray-300'
-                          }`}
+                          onClick={() => handleVendorSelect('')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold cursor-pointer"
                         >
-                          <span>{cat.title}</span>
-                          {isSelected && <FiCheck className="w-3.5 h-3.5 text-green-600" />}
+                          Reset to Independent
                         </button>
-                      );
-                    })}
+                      )}
+                    </div>
+                    <div className="relative group">
+                      <FiBriefcase className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5 pointer-events-none" />
+                      <select
+                        id="workerVendor"
+                        value={newWorker.vendorId}
+                        onChange={(e) => handleVendorSelect(e.target.value)}
+                        disabled={vendorsLoading}
+                        className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition cursor-pointer"
+                      >
+                        <option value="">— Independent Labour (No Vendor) —</option>
+                        {vendors.map((v) => (
+                          <option key={v._id} value={v._id}>
+                            {v.businessName || v.name} {v.phone ? `(${v.phone})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {newWorker.vendorId ? (
+                      <p className="mt-1 text-[10px] text-blue-600 font-medium flex items-center gap-1">
+                        <FiCheckCircle className="w-3 h-3 text-blue-500 shrink-0" />
+                        <span>Showing only this vendor's assigned services</span>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[10px] text-gray-400">
+                        Select a vendor to restrict skills to that vendor's services, or leave unassigned for independent labour.
+                      </p>
+                    )}
                   </div>
-                </div>
 
-                <div className="pt-2 flex justify-end space-x-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddModal(false)}
-                    className="px-4 py-2 border border-gray-200 text-gray-600 font-semibold rounded-lg hover:bg-gray-50 transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={addingWorker}
-                    className="px-4 py-2 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer"
-                  >
-                    {addingWorker ? 'Adding...' : 'Add Worker'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
+                  {/* Skills / Categories Selection */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+                        Skills / Categories {newWorker.vendorId ? '(Vendor Services)' : '(All Services)'}
+                      </label>
+                      {activeCategories.length > 0 && (
+                        <span className="text-[10px] text-gray-500 font-medium">
+                          {newWorker.serviceCategories.length} selected
+                        </span>
+                      )}
+                    </div>
+
+                    {loadingVendorCats ? (
+                      <div className="p-4 border border-gray-100 rounded-xl bg-gray-50 flex items-center justify-center gap-2 text-xs text-gray-500">
+                        <div className="w-3.5 h-3.5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                        <span>Loading vendor services...</span>
+                      </div>
+                    ) : activeCategories.length === 0 ? (
+                      <div className="p-3.5 border border-amber-200 bg-amber-50 rounded-xl text-center">
+                        <p className="text-xs text-amber-800 font-semibold">
+                          {newWorker.vendorId
+                            ? 'No active services configured for this vendor.'
+                            : 'No service categories found.'}
+                        </p>
+                        {newWorker.vendorId && (
+                          <p className="text-[10px] text-amber-600 mt-1">
+                            Please configure services for this vendor first, or create as Independent Labour.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto border border-gray-100 rounded-xl p-2 bg-gray-50">
+                        {activeCategories.map((cat) => {
+                          const catId = cat._id || cat.id;
+                          const isSelected = newWorker.serviceCategories.includes(catId);
+                          return (
+                            <button
+                              key={catId}
+                              type="button"
+                              onClick={() => handleCategoryToggle(catId)}
+                              className={`p-2 rounded-lg text-left text-xs font-semibold border transition flex items-center justify-between cursor-pointer ${
+                                isSelected
+                                  ? 'bg-green-50 text-green-600 border-green-200 shadow-xs'
+                                  : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                              }`}
+                            >
+                              <span className="truncate pr-1">{cat.title}</span>
+                              {isSelected && <FiCheck className="w-3.5 h-3.5 text-green-600 shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 flex justify-end space-x-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetForm();
+                        setShowAddModal(false);
+                      }}
+                      className="px-4 py-2 border border-gray-200 text-gray-600 font-semibold rounded-lg hover:bg-gray-50 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={addingWorker || loadingVendorCats || (newWorker.vendorId && activeCategories.length === 0)}
+                      className="px-4 py-2 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition disabled:opacity-50 cursor-pointer"
+                    >
+                      {addingWorker ? 'Adding...' : 'Add Worker'}
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

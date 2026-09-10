@@ -83,7 +83,7 @@ const pickLevelCommission = (configObj, currentLevel, fallback) => {
 const createOrUpdateBill = async (req, res) => {
   try {
     const { bookingId } = req.params;
-    const { services, parts, customItems, transportCharges, applyPartsGST = true, note } = req.body;
+    const { services, parts, customItems, transportCharges, note } = req.body;
 
     const booking = await Booking.findById(bookingId);
     if (!booking) {
@@ -122,7 +122,7 @@ const createOrUpdateBill = async (req, res) => {
     const serviceSplitPct = settings?.servicePayoutPercentage ?? 70;
     const partsSplitPct = settings?.partsPayoutPercentage ?? 10;
     const serviceGstPct = settings?.serviceGstPercentage ?? 18;
-    const partsGstPct = settings?.partsGstPercentage ?? 18;
+    const partsGstPct = 0;
     const globalPlatformCommPct = settings?.commissionPercentage ?? 0;
     const globalLevelDefaults = {
       l1Commission: settings?.commissionRates?.level1 ?? 10,
@@ -272,7 +272,7 @@ const createOrUpdateBill = async (req, res) => {
     // ═══════════════════════════════════════
     const processedParts = [];
     let totalPartsBase = 0;
-    let partsGST = 0;
+    const partsGST = 0;
 
     if (parts && Array.isArray(parts)) {
       for (const item of parts) {
@@ -284,25 +284,19 @@ const createOrUpdateBill = async (req, res) => {
         const name = catalogItem ? catalogItem.name : item.name;
         const unitBasePrice = catalogItem ? catalogItem.price : (Number(item.price) || 0);
         const quantity = Number(item.quantity) || 1;
-        const pGstPct = catalogItem ? (catalogItem.gstPercentage || partsGstPct) : (Number(item.gstPercentage) || partsGstPct);
-
         const base = unitBasePrice * quantity;
-        // Honour the worker's GST toggle — if applyPartsGST=false, force zero GST
-        const effectivePGstPct = applyPartsGST ? pGstPct : 0;
-        const gst = applyPartsGST ? parseFloat(((base * pGstPct) / 100).toFixed(2)) : 0;
 
         processedParts.push({
           catalogId: item.catalogId,
           name,
           price: unitBasePrice,
-          gstPercentage: effectivePGstPct,
+          gstPercentage: 0,
           quantity,
-          gstAmount: gst,
-          total: parseFloat((base + gst).toFixed(2))
+          gstAmount: 0,
+          total: parseFloat(base.toFixed(2))
         });
 
         totalPartsBase += base;
-        partsGST += gst;
       }
     }
 
@@ -316,28 +310,21 @@ const createOrUpdateBill = async (req, res) => {
         const name = item.name || 'Custom Item';
         const unitBasePrice = Number(item.price) || 0;
         const quantity = Number(item.quantity) || 1;
-        // Default custom items to parts GST % if not provided (usually from settings)
-        const cGstPct = Number(item.gstPercentage) || partsGstPct;
-
         const base = unitBasePrice * quantity;
-        // Honour the worker's GST toggle — if applyPartsGST=false, force zero GST on custom items too
-        const effectiveCGstPct = applyPartsGST ? cGstPct : 0;
-        const gst = applyPartsGST ? parseFloat(((base * cGstPct) / 100).toFixed(2)) : 0;
 
         processedCustomItems.push({
           name,
           price: unitBasePrice,
-          gstPercentage: effectiveCGstPct,
+          gstPercentage: 0,
           quantity,
-          gstAmount: gst,
-          total: parseFloat((base + gst).toFixed(2)),
+          gstAmount: 0,
+          total: parseFloat(base.toFixed(2)),
           hsnCode: item.hsnCode || '',
-          gstApplicable: applyPartsGST
+          gstApplicable: false
         });
 
         // Add to PARTS totals
         totalPartsBase += base;
-        partsGST += gst;
       }
     }
 
@@ -348,7 +335,7 @@ const createOrUpdateBill = async (req, res) => {
     const totalServiceBaseForEarnings = parseFloat((originalServiceBaseForEarnings + vendorServiceBase).toFixed(2));
     totalPartsBase = parseFloat(totalPartsBase.toFixed(2));
 
-    const totalGST = parseFloat((originalGST + vendorServiceGST + partsGST).toFixed(2));
+    const totalGST = parseFloat((originalGST + vendorServiceGST).toFixed(2));
     const finalTransportCharges = Number(transportCharges) || 0;
     const instantMarkup = booking.bookingType === 'instant' ? (parseFloat(booking.instantMarkupCharged) || 0) : 0;
 
@@ -524,13 +511,8 @@ const createOrUpdateBill = async (req, res) => {
     const totalServiceCharge = originalServiceBaseForBill;
     // GST-INCLUSIVE — this is the customer-facing "extra services added" figure: it feeds
     // booking.extraChargesTotal (which the user's booking-details screen shows and adds straight
-    // into what the customer owes) and the "Extra services worth ₹X" push notification below. It
-    // used to be base-only (vendorServiceBase + totalPartsBase, excluding vendorServiceGST/
-    // partsGST), so the amount shown was always short by the GST portion — e.g. an addon whose
-    // real price is ₹118 (₹100 + 18% GST) showed as "₹100 added", then the very same
-    // notification's "Please pay ₹Y" (pendingAddonAmount, always GST-inclusive) said ₹118 —
-    // two different amounts for the one addon, on every single addon notification.
-    const totalAddonCharge = parseFloat((vendorServiceBase + vendorServiceGST + totalPartsBase + partsGST).toFixed(2));
+    // into what the customer owes) and the "Extra services worth ₹X" push notification below.
+    const totalAddonCharge = parseFloat((vendorServiceBase + vendorServiceGST + totalPartsBase).toFixed(2));
 
     // ═══════════════════════════════════════
     // 6. ALL SERVICES (original + vendor-added)
@@ -570,7 +552,7 @@ const createOrUpdateBill = async (req, res) => {
       totalPartsBase,
       originalGST,
       vendorServiceGST: parseFloat(vendorServiceGST.toFixed(2)),
-      partsGST: parseFloat(partsGST.toFixed(2)),
+      partsGST: 0,
       totalGST,
       visitingCharges,
       transportCharges: finalTransportCharges,
@@ -579,7 +561,7 @@ const createOrUpdateBill = async (req, res) => {
         serviceSplitPercentage: serviceSplitPct,
         partsSplitPercentage: partsSplitPct,
         serviceGstPercentage: serviceGstPct,
-        partsGstPercentage: partsGstPct
+        partsGstPercentage: 0
       },
       vendorServiceEarning,
       vendorPartsEarning,
@@ -596,7 +578,7 @@ const createOrUpdateBill = async (req, res) => {
       adminMarginNet,
       totalServiceCharge,
       totalAddonCharge,
-      applyPartsGST,
+      applyPartsGST: false,
       status: BILL_STATUS.GENERATED,
       generatedAt: new Date(),
       note: note !== undefined ? note : (bill ? bill.note : null)

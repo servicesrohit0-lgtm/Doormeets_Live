@@ -949,7 +949,7 @@ const PaymentOverview = () => {
             ) : !gstOverview ? (
               <p className="text-sm text-gray-500 py-6 text-center">Failed to load GST overview.</p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
                   <div>
                     <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Vendor Tax Withheld</p>
@@ -965,15 +965,6 @@ const PaymentOverview = () => {
                     <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.platformMarginGst)}</h3>
                   </div>
                   <div className="h-10 w-10 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 shrink-0">
-                    <FiPercent className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between">
-                  <div>
-                    <p className="text-gray-500 text-xs font-medium uppercase tracking-wider">Parts GST</p>
-                    <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.partsGst)}</h3>
-                  </div>
-                  <div className="h-10 w-10 rounded-full bg-purple-100 flex items-center justify-center text-purple-600 shrink-0">
                     <FiPercent className="w-5 h-5" />
                   </div>
                 </div>

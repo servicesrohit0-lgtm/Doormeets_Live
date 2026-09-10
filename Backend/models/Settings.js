@@ -19,7 +19,7 @@ const settingsSchema = new mongoose.Schema({
   },
   partsGstPercentage: {
     type: Number,
-    default: 18,
+    default: 0,
     min: 0,
     max: 100
   },

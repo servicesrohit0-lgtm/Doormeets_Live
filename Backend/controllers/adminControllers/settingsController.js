@@ -108,7 +108,7 @@ exports.updateSettings = async (req, res, next) => {
         type: 'global',
         visitedCharges: visitedCharges !== undefined ? Number(visitedCharges) : 29,
         serviceGstPercentage: serviceGstPercentage !== undefined ? Number(serviceGstPercentage) : 18,
-        partsGstPercentage: partsGstPercentage !== undefined ? Number(partsGstPercentage) : 18,
+        partsGstPercentage: partsGstPercentage !== undefined ? Number(partsGstPercentage) : 0,
         servicePayoutPercentage: servicePayoutPercentage !== undefined ? Number(servicePayoutPercentage) : 80,
         partsPayoutPercentage: partsPayoutPercentage !== undefined ? Number(partsPayoutPercentage) : 80,
         tdsPercentage: tdsPercentage !== undefined ? Number(tdsPercentage) : 1,
@@ -363,7 +363,7 @@ exports.getPublicSettings = async (req, res, next) => {
 
     // Default if not found (fallback values)
     if (!settings) {
-      settings = { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18, commissionPercentage: 20, referralRewardReferrer: 100, referralRewardReferee: 100, maxWalletUsagePercentage: 30, aboutPageConfig: { title: 'Welcome to Doormeets', subtitle: 'Your trusted partner for premium home and personal care services.', happyCustomers: '10K+', servicePartners: '500+', appRating: '4.8', mission: 'Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.' } };
+      settings = { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 0, commissionPercentage: 20, referralRewardReferrer: 100, referralRewardReferee: 100, maxWalletUsagePercentage: 30, aboutPageConfig: { title: 'Welcome to Doormeets', subtitle: 'Your trusted partner for premium home and personal care services.', happyCustomers: '10K+', servicePartners: '500+', appRating: '4.8', mission: 'Doormeets is dedicated to revolutionizing how you experience home services. We connect you with top-tier professionals to deliver safe, reliable, and high-quality services right at your doorstep. We believe in making life simpler, one service at a time.' } };
     }
 
     res.status(200).json({

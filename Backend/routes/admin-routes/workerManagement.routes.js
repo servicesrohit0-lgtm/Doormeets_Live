@@ -16,7 +16,8 @@ const {
   getWorkerPaymentsSummary,
   toggleWorkerStatus,
   deleteWorker,
-  createWorker
+  createWorker,
+  getVendorCategories
 } = require('../../controllers/adminControllers/adminWorkerController');
 
 // Validation rules
@@ -35,6 +36,7 @@ router.get('/workers', authenticate, isAdmin, getAllWorkers);
 router.post('/workers', authenticate, isAdmin, createWorker); // New
 router.get('/workers/jobs', authenticate, isAdmin, getAllWorkerJobs);
 router.get('/workers/payments', authenticate, isAdmin, getWorkerPaymentsSummary);
+router.get('/workers/vendor/:vendorId/categories', authenticate, isAdmin, getVendorCategories);
 router.get('/workers/:id', authenticate, isAdmin, getWorkerDetails);
 router.post('/workers/:id/approve', authenticate, isAdmin, canApproveWorkers, approveWorker);
 router.post('/workers/:id/reject', authenticate, isAdmin, canApproveWorkers, rejectWorkerValidation, rejectWorker);

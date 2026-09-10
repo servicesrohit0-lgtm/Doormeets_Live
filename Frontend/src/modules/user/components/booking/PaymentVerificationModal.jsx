@@ -60,23 +60,20 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
   const customItems = bill?.customItems || [];
 
   let partsBase = 0;
-  let partsGST = 0;
 
   parts.forEach(p => {
     const qty = parseFloat(p.quantity) || 1;
     partsBase += ((parseFloat(p.price) || 0) * qty);
-    partsGST += (parseFloat(p.gstAmount) || 0);
   });
 
   customItems.forEach(c => {
     const qty = parseFloat(c.quantity) || 1;
     partsBase += ((parseFloat(c.price) || 0) * qty);
-    partsGST += (parseFloat(c.gstAmount) || 0);
   });
 
   // Tax Logic — when no bill exists, use the stored tax from booking (GST is already included in customer price)
   const originalGST = bill ? (bill.originalGST || 0) : (parseFloat(booking.tax) || 0);
-  const totalGST = originalGST + extraServiceGST + partsGST;
+  const totalGST = originalGST + extraServiceGST;
 
   // Instant Booking Markup
   const instantMarkup = parseFloat(booking.instantMarkupCharged) || 0;
@@ -243,13 +240,9 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                         <span className="font-medium font-mono">₹{(c.price * c.quantity).toFixed(2)}</span>
                       </div>
                     ))}
-                    <div className="flex justify-between text-[11px] md:text-xs text-secondary-text border-t border-dashed border-border-color pt-1 mt-1">
-                      <span>GST (18%)</span>
-                      <span className="font-mono">₹{partsGST.toFixed(2)}</span>
-                    </div>
                     <div className="flex justify-between text-[11px] md:text-xs font-bold text-dark-text pt-1">
                       <span>Total Parts</span>
-                      <span>₹{(partsBase + partsGST).toFixed(2)}</span>
+                      <span>₹{partsBase.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>

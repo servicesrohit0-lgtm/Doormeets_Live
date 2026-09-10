@@ -210,7 +210,7 @@ const getCheckoutData = async (req, res) => {
         wallet: user.wallet || { balance: 0 }
       },
       cartItems: cart ? cart.items : [],
-      settings: settings || { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 18, commissionPercentage: 20 }
+      settings: settings || { visitedCharges: 29, serviceGstPercentage: 18, partsGstPercentage: 0, commissionPercentage: 20 }
     });
   } catch (error) {
     console.error('Get checkout data error:', error);

@@ -2440,14 +2440,14 @@ const approveInspectionEstimate = async (req, res) => {
       });
 
       const estimateParts = (booking.inspectionEstimate.parts || []).map(p => {
-        const gst = parseFloat(((p.price * p.quantity * serviceGstPct) / 100).toFixed(2));
+        const base = p.price * p.quantity;
         return {
           name: p.name,
           price: p.price,
-          gstPercentage: serviceGstPct,
+          gstPercentage: 0,
           quantity: p.quantity,
-          gstAmount: gst,
-          total: parseFloat((p.price * p.quantity + gst).toFixed(2))
+          gstAmount: 0,
+          total: parseFloat(base.toFixed(2))
         };
       });
 

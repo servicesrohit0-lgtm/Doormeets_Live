@@ -2266,7 +2266,7 @@ const completeSelfJob = async (req, res) => {
       const serviceSplitPct = settings?.servicePayoutPercentage ?? 70;
       const partsSplitPct = settings?.partsPayoutPercentage ?? 10;
       const serviceGstPct = settings?.serviceGstPercentage ?? 18;
-      const partsGstPct = settings?.partsGstPercentage ?? 18;
+      const partsGstPct = 0;
 
       // ═══════════════════════════════════════════
       // STEP 1: BUILD LINE ITEMS
@@ -2300,17 +2300,15 @@ const completeSelfJob = async (req, res) => {
       billParts = (billDetails?.parts || []).map(part => {
         const price = Number(part.price) || 0;
         const qty = Number(part.quantity) || 1;
-        const pGstPct = (part.gstPercentage != null) ? Number(part.gstPercentage) : partsGstPct;
         const base = price * qty;
-        const gst = parseFloat(((base * pGstPct) / 100).toFixed(2));
         return {
           catalogId: part.catalogId || undefined,
           name: part.name || 'Part',
           price,
-          gstPercentage: pGstPct,
+          gstPercentage: 0,
           quantity: qty,
-          gstAmount: gst,
-          total: parseFloat((base + gst).toFixed(2))
+          gstAmount: 0,
+          total: parseFloat(base.toFixed(2))
         };
       });
 
@@ -2327,8 +2325,8 @@ const completeSelfJob = async (req, res) => {
       // ═══════════════════════════════════════════
 
       const vendorServiceGST = parseFloat(billServices.reduce((s, sv) => s + sv.gstAmount, 0).toFixed(2));
-      const partsGST = parseFloat(billParts.reduce((s, p) => s + p.gstAmount, 0).toFixed(2));
-      const totalGST = parseFloat((originalGST + vendorServiceGST + partsGST).toFixed(2));
+      const partsGST = 0;
+      const totalGST = parseFloat((originalGST + vendorServiceGST).toFixed(2));
 
       // ═══════════════════════════════════════════
       // STEP 4: FINAL BILL (what user pays)

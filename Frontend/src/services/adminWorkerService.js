@@ -111,6 +111,22 @@ const adminWorkerService = {
   getWorkerPayments: async (params = {}) => {
     const response = await api.get('/admin/workers/payments', { params });
     return response.data;
+  },
+
+  /**
+   * Get categories available for a specific vendor
+   */
+  getVendorCategories: async (vendorId) => {
+    const response = await api.get(`/admin/workers/vendor/${vendorId}/categories`);
+    return response.data;
+  },
+
+  /**
+   * Get vendors list for selection dropdown
+   */
+  getVendorsForDropdown: async (params = {}) => {
+    const response = await api.get('/admin/vendors', { params: { limit: 500, page: 1, ...params } });
+    return response.data;
   }
 };
 

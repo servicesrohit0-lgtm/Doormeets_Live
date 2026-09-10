@@ -611,7 +611,7 @@ exports.confirmCashCollection = async (req, res) => {
 
       // Sync booking fields from bill to ensure data consistency
       booking.basePrice = bill.originalServiceBase;
-      booking.tax = bill.originalGST + bill.vendorServiceGST + bill.partsGST;
+      booking.tax = bill.originalGST + bill.vendorServiceGST;
       booking.visitingCharges = bill.visitingCharges;
       booking.finalAmount = bill.grandTotal;
       booking.userPayableAmount = bill.grandTotal;
@@ -849,7 +849,7 @@ exports.verifyOnlinePayment = async (req, res) => {
         if (bill) {
           // Sync booking fields from bill to ensure data consistency
           booking.basePrice = bill.originalServiceBase;
-          booking.tax = bill.originalGST + bill.vendorServiceGST + bill.partsGST;
+          booking.tax = bill.originalGST + bill.vendorServiceGST;
           booking.visitingCharges = bill.visitingCharges;
           booking.finalAmount = bill.grandTotal;
           booking.userPayableAmount = bill.grandTotal;
@@ -1006,7 +1006,7 @@ exports.confirmManualOnlinePayment = async (req, res) => {
     if (bill) {
       // Sync booking fields from bill to ensure data consistency
       booking.basePrice = bill.originalServiceBase;
-      booking.tax = bill.originalGST + bill.vendorServiceGST + bill.partsGST;
+      booking.tax = bill.originalGST + bill.vendorServiceGST;
       booking.visitingCharges = bill.visitingCharges;
       booking.finalAmount = bill.grandTotal;
       booking.userPayableAmount = bill.grandTotal;

@@ -102,11 +102,89 @@ const getAllWorkers = async (req, res) => {
 };
 
 /**
+ * Get categories assigned to a specific vendor
+ */
+const getVendorCategories = async (req, res) => {
+  try {
+    const { vendorId } = req.params;
+    const Vendor = require('../../models/Vendor');
+    const Category = require('../../models/Category');
+
+    const vendor = await Vendor.findById(vendorId).select('service categories businessName name zoneId');
+    if (!vendor) {
+      return res.status(404).json({
+        success: false,
+        message: 'Vendor not found'
+      });
+    }
+
+    const assignedCategories = Array.from(new Set([...(vendor.service || []), ...(vendor.categories || [])]));
+    if (assignedCategories.length === 0) {
+      return res.status(200).json({
+        success: true,
+        categories: [],
+        vendor: {
+          _id: vendor._id,
+          name: vendor.businessName || vendor.name
+        }
+      });
+    }
+
+    const objectIds = [];
+    const strings = [];
+    assignedCategories.forEach(cat => {
+      if (!cat) return;
+      const str = String(cat).trim();
+      if (/^[0-9a-fA-F]{24}$/.test(str)) {
+        objectIds.push(str);
+      } else {
+        strings.push(str);
+      }
+    });
+
+    const conditions = [];
+    if (objectIds.length > 0) {
+      conditions.push({ _id: { $in: objectIds } });
+    }
+    if (strings.length > 0) {
+      conditions.push({
+        slug: { $in: strings.map(s => s.toLowerCase()) }
+      });
+      conditions.push({
+        title: { $in: strings.map(s => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')) }
+      });
+    }
+
+    const query = {
+      status: 'active',
+      ...(conditions.length > 0 ? { $or: conditions } : {})
+    };
+
+    const categories = await Category.find(query).select('_id title slug');
+
+    res.status(200).json({
+      success: true,
+      categories,
+      vendor: {
+        _id: vendor._id,
+        name: vendor.businessName || vendor.name
+      }
+    });
+  } catch (error) {
+    console.error('Get vendor categories error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch vendor categories'
+    });
+  }
+};
+
+/**
  * Create a new worker (labour) manually
  */
 const createWorker = async (req, res) => {
   try {
-    const { name, phone, serviceCategories } = req.body;
+    const { name, phone, serviceCategories, vendorId } = req.body;
 
     if (!name || !phone || !serviceCategories || serviceCategories.length === 0) {
       return res.status(400).json({ success: false, message: 'Name, phone, and at least one skill are required' });
@@ -126,6 +204,20 @@ const createWorker = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This phone number is already registered as a vendor account.' });
     }
 
+    let resolvedZoneId = (req.user && req.user.zoneId) || (req.user?.assignedZones && req.user.assignedZones[0]) || null;
+    let validVendorId = null;
+
+    if (vendorId) {
+      const vendorRecord = await Vendor.findById(vendorId).select('_id zoneId');
+      if (!vendorRecord) {
+        return res.status(400).json({ success: false, message: 'Selected vendor does not exist' });
+      }
+      validVendorId = vendorRecord._id;
+      if (!resolvedZoneId && vendorRecord.zoneId) {
+        resolvedZoneId = vendorRecord.zoneId;
+      }
+    }
+
     // Prepare worker data
     const workerData = {
       name,
@@ -135,9 +227,10 @@ const createWorker = async (req, res) => {
       isActive: true,
       status: 'OFFLINE',
       isPhoneVerified: true, // Admin created, assume verified
+      vendorId: validVendorId,
       // Attribute to the creating Zone Admin's own zone. Super-Admin-created workers get no
       // zone here (same "zoneless = Super Admin only until assigned" convention as elsewhere).
-      zoneId: (req.user && req.user.zoneId) || (req.user?.assignedZones && req.user.assignedZones[0]) || null
+      zoneId: resolvedZoneId
     };
 
     // Only add email if it was provided (though not in current form)
@@ -672,5 +765,6 @@ module.exports = {
   getWorkerPaymentsSummary,
   toggleWorkerStatus,
   deleteWorker,
-  createWorker
+  createWorker,
+  getVendorCategories
 };

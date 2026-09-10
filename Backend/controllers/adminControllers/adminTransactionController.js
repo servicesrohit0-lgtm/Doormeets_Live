@@ -359,7 +359,7 @@ const getTransactionStats = async (req, res) => {
       // silently disagreeing with the money actually moved and the per-booking breakdown.
       const VendorBill = require('../../models/VendorBill');
       const billIds = bookingsForTaxes.map(b => b.vendorBillId).filter(Boolean);
-      const bills = billIds.length > 0 ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst partsGST').lean() : [];
+      const bills = billIds.length > 0 ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst').lean() : [];
       const billMap = {};
       bills.forEach(b => { billMap[b._id.toString()] = b; });
 
@@ -368,7 +368,7 @@ const getTransactionStats = async (req, res) => {
         if (bill) {
           const vendorSgstAmount = bill.vendorServiceSgst || 0;
           const vendorCgstAmount = bill.vendorServiceCgst || 0;
-          totalGST += (bill.adminMarginGst || 0) + vendorSgstAmount + vendorCgstAmount + (bill.partsGST || 0);
+          totalGST += (bill.adminMarginGst || 0) + vendorSgstAmount + vendorCgstAmount;
           totalCGST += vendorCgstAmount;
           totalSGST += vendorSgstAmount;
           return;
@@ -567,8 +567,8 @@ const getEarningsBreakdown = async (req, res) => {
           platformGstAmount: bill.adminMarginGst || 0,
           vendorSgstAmount: bill.vendorServiceSgst || 0,
           vendorCgstAmount: bill.vendorServiceCgst || 0,
-          partsGstAmount: bill.partsGST || 0,
-          totalGstCalculated: parseFloat(((bill.adminMarginGst || 0) + (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0) + (bill.partsGST || 0)).toFixed(2)),
+          partsGstAmount: 0,
+          totalGstCalculated: parseFloat(((bill.adminMarginGst || 0) + (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0)).toFixed(2)),
 
           // Commissions
           platformCommissionAmount: bill.platformCommissionAmount || 0,
@@ -596,7 +596,6 @@ const getEarningsBreakdown = async (req, res) => {
           if (taxType === 'gst' && row.platformGstAmount <= 0) return;
           if (taxType === 'cgst' && row.vendorCgstAmount <= 0) return;
           if (taxType === 'sgst' && row.vendorSgstAmount <= 0) return;
-          if (taxType === 'parts' && row.partsGstAmount <= 0) return;
           // "Vendor Tax Withheld" GST Overview card = vendorServiceSgst + vendorServiceCgst
           // combined — either one being present qualifies the booking for that card's drill-down.
           if (taxType === 'vendor_withheld' && row.vendorSgstAmount <= 0 && row.vendorCgstAmount <= 0) return;
@@ -780,21 +779,19 @@ const getGstOverview = async (req, res) => {
 
     const billIds = bookingsForTaxes.map(b => b.vendorBillId).filter(Boolean);
     const bills = billIds.length > 0
-      ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst partsGST').lean()
+      ? await VendorBill.find({ _id: { $in: billIds } }).select('vendorServiceSgst vendorServiceCgst adminMarginGst').lean()
       : [];
     const billMap = {};
     bills.forEach(b => { billMap[b._id.toString()] = b; });
 
     let vendorTaxWithheld = 0;
     let platformMarginGst = 0;
-    let partsGst = 0;
 
     bookingsForTaxes.forEach(booking => {
       const bill = booking.vendorBillId ? billMap[booking.vendorBillId.toString()] : null;
       if (bill) {
         vendorTaxWithheld += (bill.vendorServiceSgst || 0) + (bill.vendorServiceCgst || 0);
         platformMarginGst += (bill.adminMarginGst || 0);
-        partsGst += (bill.partsGST || 0);
         return;
       }
 
@@ -831,16 +828,15 @@ const getGstOverview = async (req, res) => {
     const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
     vendorTaxWithheld = r2(vendorTaxWithheld);
     platformMarginGst = r2(platformMarginGst);
-    partsGst = r2(partsGst);
 
     res.status(200).json({
       success: true,
       data: {
         vendorTaxWithheld,
         platformMarginGst,
-        partsGst,
+        partsGst: 0,
         creditPurchaseGst: r2(creditPurchaseGst),
-        overallGst: r2(vendorTaxWithheld + platformMarginGst + partsGst + creditPurchaseGst)
+        overallGst: r2(vendorTaxWithheld + platformMarginGst + creditPurchaseGst)
       }
     });
   } catch (error) {

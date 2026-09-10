@@ -27,14 +27,14 @@ const GstOverview = () => {
   const [gstOverview, setGstOverview] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Which source's drill-down is open, if any: 'credit' | 'vendor_withheld' | 'gst' | 'parts'.
+  // Which source's drill-down is open, if any: 'credit' | 'vendor_withheld' | 'gst'.
   // 'credit' pulls from the credit-purchase history endpoint (its rows aren't bookings at all).
-  // The other three all come from VendorBill rows tied to a booking, so they share one fetch via
+  // The other two come from VendorBill rows tied to a booking, so they share one fetch via
   // the same earnings-breakdown endpoint the "Tax Earnings" tab uses, filtered by taxType.
   const [openSource, setOpenSource] = useState(null);
   const [creditRows, setCreditRows] = useState([]);
   const [creditLoading, setCreditLoading] = useState(false);
-  const [bookingRows, setBookingRows] = useState({}); // keyed by source: vendor_withheld | gst | parts
+  const [bookingRows, setBookingRows] = useState({}); // keyed by source: vendor_withheld | gst
   const [bookingRowsLoading, setBookingRowsLoading] = useState(false);
 
   useEffect(() => {
@@ -100,8 +100,7 @@ const GstOverview = () => {
 
   const SOURCE_AMOUNT_FIELD = {
     vendor_withheld: (row) => (row.vendorSgstAmount || 0) + (row.vendorCgstAmount || 0),
-    gst: (row) => row.platformGstAmount || 0,
-    parts: (row) => row.partsGstAmount || 0
+    gst: (row) => row.platformGstAmount || 0
   };
 
   return (
@@ -123,7 +122,7 @@ const GstOverview = () => {
         ) : !gstOverview ? (
           <p className="text-sm text-gray-500 py-8 text-center">Failed to load GST overview.</p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div
               onClick={() => toggleBookingSource('vendor_withheld')}
               className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'vendor_withheld' ? 'border-red-300 ring-1 ring-red-200' : 'border-gray-100 hover:border-red-300'}`}
@@ -157,22 +156,6 @@ const GstOverview = () => {
               </div>
             </div>
             <div
-              onClick={() => toggleBookingSource('parts')}
-              className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'parts' ? 'border-purple-300 ring-1 ring-purple-200' : 'border-gray-100 hover:border-purple-300'}`}
-            >
-              <div>
-                <p className="text-gray-500 text-xs font-medium uppercase tracking-wider flex items-center gap-1">
-                  Parts GST
-                  <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${openSource === 'parts' ? 'rotate-180' : ''}`} />
-                </p>
-                <h3 className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(gstOverview.partsGst)}</h3>
-                <p className="text-[10px] text-gray-400 mt-1 leading-snug">On vendor-added parts/custom items — kept fully by admin</p>
-              </div>
-              <div className="h-10 w-10 rounded-full bg-purple-100 flex items-center justify-center text-purple-600 shrink-0">
-                <FiPercent className="w-5 h-5" />
-              </div>
-            </div>
-            <div
               onClick={toggleCreditSource}
               className={`bg-white p-4 rounded-xl shadow-sm border flex items-center justify-between cursor-pointer hover:shadow-md transition-all ${openSource === 'credit' ? 'border-amber-300 ring-1 ring-amber-200' : 'border-gray-100 hover:border-amber-300'}`}
             >
@@ -192,7 +175,7 @@ const GstOverview = () => {
               <div>
                 <p className="text-blue-600 text-xs font-bold uppercase tracking-wider">Overall GST</p>
                 <h3 className="text-xl font-bold text-blue-700 mt-1">{formatCurrency(gstOverview.overallGst)}</h3>
-                <p className="text-[10px] text-blue-400 mt-1 leading-snug">Sum of all four sources — the platform's full GST footprint</p>
+                <p className="text-[10px] text-blue-400 mt-1 leading-snug">Sum of all three sources — the platform's full GST footprint</p>
               </div>
               <div className="h-10 w-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 shrink-0">
                 <FiPercent className="w-5 h-5" />
@@ -274,7 +257,7 @@ const GstOverview = () => {
             booking that contributed to that card's total, same per-booking rows the "Tax
             Earnings" tab's table shows, filtered to just this source. */}
         <AnimatePresence>
-          {['vendor_withheld', 'gst', 'parts'].includes(openSource) && (
+          {['vendor_withheld', 'gst'].includes(openSource) && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
@@ -284,7 +267,7 @@ const GstOverview = () => {
             >
               <div className="mt-4 border-t border-dashed border-gray-200 pt-4">
                 <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                  Where {openSource === 'vendor_withheld' ? 'Vendor Tax Withheld' : openSource === 'gst' ? 'Platform Margin GST' : 'Parts GST'} came from
+                  Where {openSource === 'vendor_withheld' ? 'Vendor Tax Withheld' : 'Platform Margin GST'} came from
                 </p>
                 <div className="overflow-x-auto border border-gray-100 rounded-xl">
                   <table className="w-full text-left border-collapse">

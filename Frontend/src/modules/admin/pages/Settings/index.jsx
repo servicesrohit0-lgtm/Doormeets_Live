@@ -25,7 +25,7 @@ const AdminSettings = () => {
     // that the rate depends on which vendor (registered/unregistered/composite), not which
     // service they perform.
     vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 },
-    partsGstPercentage: 18,
+    partsGstPercentage: 0,
     servicePayoutPercentage: 90,
     partsPayoutPercentage: 100,
     vendorCashLimit: 10000,
@@ -271,7 +271,7 @@ const AdminSettings = () => {
               registered: res.settings.vendorTaxRatesByType?.registered ?? 5,
               composite: res.settings.vendorTaxRatesByType?.composite ?? 5
             },
-            partsGstPercentage: res.settings.partsGstPercentage ?? 18,
+            partsGstPercentage: 0,
             servicePayoutPercentage: res.settings.servicePayoutPercentage ?? 90,
             partsPayoutPercentage: res.settings.partsPayoutPercentage ?? 100,
             tdsPercentage: res.settings.tdsPercentage || 1,

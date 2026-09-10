@@ -839,21 +839,18 @@ const BookingDetails = () => {
   });
 
   let partsBase = 0;
-  let partsGST = 0;
   parts.forEach(p => {
     const qty = parseFloat(p.quantity) || 1;
     partsBase += ((parseFloat(p.price) || 0) * qty);
-    partsGST += (parseFloat(p.gstAmount) || 0);
   });
   customItems.forEach(c => {
     const qty = parseFloat(c.quantity) || 1;
     partsBase += ((parseFloat(c.price) || 0) * qty);
-    partsGST += (parseFloat(c.gstAmount) || 0);
   });
 
   // Use bill.originalGST if available — when no bill, use stored tax (GST already included in customer price)
   const originalGST = bill ? (bill.originalGST || 0) : (parseFloat(booking.tax) || 0);
-  const totalGST = originalGST + extraServiceGST + partsGST;
+  const totalGST = originalGST + extraServiceGST;
 
   // Instant Booking Markup
   const instantMarkup = parseFloat(booking.instantMarkupCharged) || 0;
@@ -1767,17 +1764,10 @@ const BookingDetails = () => {
                                     </div>
                                   ))}
 
-                                  {partsGST > 0 && (
-                                    <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
-                                      <span>Taxes & Platform Charges</span>
-                                      <span className="font-mono">₹{partsGST.toFixed(2)}</span>
-                                    </div>
-                                  )}
-
                                   {/* Parts Subtotal */}
                                   <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
                                     <span>Total Parts</span>
-                                    <span>₹{(partsBase + partsGST).toFixed(2)}</span>
+                                    <span>₹{partsBase.toFixed(2)}</span>
                                   </div>
                                 </div>
                               </div>

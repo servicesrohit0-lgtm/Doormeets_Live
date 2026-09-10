@@ -64,15 +64,24 @@ const subCategorySchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Generate slug from title before validation
+// Generate slug from title before validation, ensuring uniqueness if same title exists
 subCategorySchema.pre('validate', async function (next) {
-  if (this.isModified('title') && !this.slug) {
-    this.slug = this.title
+  if (this.isModified('title') && (!this.slug || this.isNew)) {
+    const baseSlug = this.title
       .toLowerCase()
       .replace(/[^a-z0-9\s-]/g, '')
       .replace(/\s+/g, '-')
       .replace(/-+/g, '-')
       .replace(/(^-|-$)/g, '');
+
+    let candidateSlug = baseSlug;
+    let counter = 1;
+    const SubCategoryModel = this.constructor;
+    while (await SubCategoryModel.findOne({ _id: { $ne: this._id }, slug: candidateSlug })) {
+      candidateSlug = `${baseSlug}-${counter}`;
+      counter++;
+    }
+    this.slug = candidateSlug;
   }
   next();
 });

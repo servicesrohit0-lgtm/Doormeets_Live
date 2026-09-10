@@ -75,7 +75,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
       try {
         await api.delete(`/admin/subcategories/${id}`);
         fetchData();
-      } catch (error) {
+      } catch {
         alert('Error deleting subcategory');
       }
     }
@@ -101,11 +101,14 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
 
     try {
       await api.put('/admin/subcategories/reorder', { order: orderPayload });
-    } catch (error) {
+    } catch {
       toast.error('Failed to save new order');
       fetchData();
     }
   };
+
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   let filteredSubCategories = subCategories;
   if (filterTemplateId) {
@@ -146,9 +149,6 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
     return true;
   });
 
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-
   let displayedSubCategories = filteredSubCategories;
   if (selectedCategoryFilter !== 'all') {
     displayedSubCategories = displayedSubCategories.filter(sub => {
@@ -183,7 +183,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200">
             <FiLayers className="w-3.5 h-3.5" />
-            Showing {displayedSubCategories.length} of {subCategories.length}
+            Showing {displayedSubCategories.length} of {filteredSubCategories.length}
           </span>
           {canEdit && (
             <button 
@@ -407,7 +407,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                             } else {
                               toast.error("Upload failed");
                             }
-                          } catch (error) {
+                          } catch {
                             toast.error("Failed to upload image");
                           } finally {
                             setUploadingIcon(false);

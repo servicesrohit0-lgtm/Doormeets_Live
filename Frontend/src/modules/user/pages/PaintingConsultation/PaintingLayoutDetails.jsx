@@ -413,7 +413,7 @@ const PaintingLayoutDetails = () => {
       
       toast.success(`${layout.name} added to checkout!`);
       setIsTypeModalOpen(false);
-      navigate('/user/checkout');
+      navigate('/user/cart');
     } catch (error) {
       console.error(error);
       toast.error('Failed to prepare checkout');

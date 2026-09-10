@@ -70,7 +70,7 @@ const Home = lazyLoad(() => import('../pages/Home'));
 const Rewards = lazyLoad(() => import('../pages/Rewards'));
 const Account = lazyLoad(() => import('../pages/Account'));
 const Native = lazyLoad(() => import('../pages/Native'));
-const Cart = lazyLoad(() => import('../pages/PremiumCartPage'));
+const Cart = lazyLoad(() => import('../pages/Checkout'));
 const Checkout = lazyLoad(() => import('../pages/Checkout'));
 const MyBookings = lazyLoad(() => import('../pages/MyBookings'));
 const BookingDetails = lazyLoad(() => import('../pages/BookingDetails'));
@@ -162,7 +162,7 @@ const UserRoutes = () => {
   }, [socket]);
 
   // Pages where BottomNav should be shown
-  const bottomNavPages = ['/user/home', '/user/my-bookings', '/user/cart', '/user/account'];
+  const bottomNavPages = ['/user/home', '/user/my-bookings', '/user/account'];
   
   // Normalize path by removing trailing slash (except for root /user)
   const normalizedPath = location.pathname.length > 5 && location.pathname.endsWith('/') 
@@ -206,7 +206,7 @@ const UserRoutes = () => {
                 <Route path="/rewards" element={<ProtectedRoute userType="user"><Rewards /></ProtectedRoute>} />
                 <Route path="/account" element={<ProtectedRoute userType="user"><Account /></ProtectedRoute>} />
                 <Route path="/cart" element={<ProtectedRoute userType="user"><Cart /></ProtectedRoute>} />
-                <Route path="/checkout" element={<ProtectedRoute userType="user"><Checkout /></ProtectedRoute>} />
+                <Route path="/checkout" element={<Navigate to="/user/cart" replace />} />
                 <Route path="/my-bookings" element={<ProtectedRoute userType="user"><MyBookings /></ProtectedRoute>} />
                 <Route path="/booking/:id" element={<ProtectedRoute userType="user"><BookingDetails /></ProtectedRoute>} />
                 <Route path="/booking/:id/track" element={<ProtectedRoute userType="user"><BookingTrack /></ProtectedRoute>} />

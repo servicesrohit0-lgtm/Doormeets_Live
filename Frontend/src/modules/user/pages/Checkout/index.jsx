@@ -501,14 +501,6 @@ const Checkout = () => {
     fetchData();
   }, [category, plan]);
 
-  useEffect(() => {
-    // Only redirect if there's no fetch error and cart is genuinely empty
-    if (!loading && !fetchError && cartItems.length === 0 && currentStep === 'details' && !searchingVendors && !showVendorModal) {
-      toast.error('Your cart is empty. Please add items before checking out.');
-      navigate('/user/home', { replace: true });
-    }
-  }, [loading, fetchError, cartItems.length, currentStep, searchingVendors, showVendorModal, navigate]);
-
   const loadCart = async () => {
     try {
       setLoading(true);
@@ -2141,10 +2133,18 @@ const Checkout = () => {
           <div className="border-b" style={{ borderColor: 'var(--border)' }}></div>
         </header>
         <main className="px-4 py-4">
-          <div className="flex flex-col items-center justify-center py-20">
-            <FiShoppingCart className="w-16 h-16 mb-4" style={{ color: 'var(--text-muted)' }} />
-            <p className="text-base font-normal" style={{ color: 'var(--text-secondary)' }}>Your cart is empty</p>
-            <p className="text-sm mt-2" style={{ color: 'var(--text-muted)' }}>Add services to get started</p>
+          <div className="flex flex-col items-center justify-center py-20 text-center">
+            <FiShoppingCart className="w-16 h-16 mb-4 text-gray-300" style={{ color: 'var(--text-muted)' }} />
+            <p className="text-base font-bold mb-1" style={{ color: 'var(--text-primary)' }}>Your cart is empty</p>
+            <p className="text-sm font-medium mb-5" style={{ color: 'var(--text-secondary)' }}>Looks like you haven't added anything yet — let's find something for you.</p>
+            <button
+              type="button"
+              onClick={() => navigate('/user/home')}
+              className="px-6 py-2.5 rounded-xl text-sm font-bold text-white transition-all active:scale-95 hover:opacity-90 shadow-md cursor-pointer"
+              style={{ backgroundColor: 'var(--primary)' }}
+            >
+              Browse services
+            </button>
           </div>
         </main>
       </div>
@@ -3198,7 +3198,7 @@ const Checkout = () => {
       </main>
 
       {/* Bottom Action Button (Mobile View Only) */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+      <div className="fixed bottom-0 left-0 right-0 z-50 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
 
         <div className="p-2.5">
           <button

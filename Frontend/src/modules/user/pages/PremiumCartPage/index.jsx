@@ -151,7 +151,7 @@ const PremiumCartPage = () => {
       toast.error('Your cart is empty');
       return;
     }
-    navigate('/user/checkout', { state: { category: null } });
+    navigate('/user/cart', { state: { category: null } });
   };
 
   return (

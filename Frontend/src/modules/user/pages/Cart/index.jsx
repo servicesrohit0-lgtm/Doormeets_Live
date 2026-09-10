@@ -116,7 +116,7 @@ const Cart = () => {
   };
 
   const handleCategoryCheckout = (category) => {
-    navigate('/user/checkout', { state: { category: category } });
+    navigate('/user/cart', { state: { category: category } });
   };
 
   const handleCartClick = () => {

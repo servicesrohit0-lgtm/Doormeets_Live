@@ -31,6 +31,66 @@ const toAssetUrl = (url) => {
   return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
 };
 
+const getPartnerLevelInfo = (booking, levelConfig) => {
+  if (!booking) return null;
+  const vendorObj = booking.workerId?.vendorId || booking.vendorId || booking.assignedTo || {};
+  const rawCurrentLevel = vendorObj.currentLevel || booking.vendorLevel;
+  let levelKey = 'L3';
+  if (rawCurrentLevel && ['L1', 'L2', 'L3'].includes(String(rawCurrentLevel).toUpperCase())) {
+    levelKey = String(rawCurrentLevel).toUpperCase();
+  } else if (vendorObj.level === 1) {
+    levelKey = 'L1';
+  } else if (vendorObj.level === 2) {
+    levelKey = 'L2';
+  } else if (vendorObj.level === 3) {
+    levelKey = 'L3';
+  }
+
+  const fallbackConfig = {
+    L1: {
+      key: 'L1',
+      badge: 'Gold Elite Partner',
+      name: 'Level 1 (Expert)',
+      color: '#EAB308',
+      levelNum: 1,
+      desc: 'Top-tier certified expert with proven elite track record and priority dispatch qualification.',
+      badgeImage: ''
+    },
+    L2: {
+      key: 'L2',
+      badge: 'Silver Partner',
+      name: 'Level 2 (Professional)',
+      color: '#0D9488',
+      levelNum: 2,
+      desc: 'Certified professional partner with verified experience and high customer satisfaction ratings.',
+      badgeImage: ''
+    },
+    L3: {
+      key: 'L3',
+      badge: 'Bronze Partner',
+      name: 'Level 3 (Beginner)',
+      color: '#D97706',
+      levelNum: 3,
+      desc: 'Verified service partner committed to providing high-quality doorstep service.',
+      badgeImage: ''
+    }
+  };
+
+  const dynamicInfo = levelConfig?.[levelKey];
+  const base = fallbackConfig[levelKey] || fallbackConfig.L3;
+  const badgeTitle = dynamicInfo?.badge || base.badge;
+
+  return {
+    key: levelKey,
+    levelNum: base.levelNum,
+    badge: badgeTitle,
+    name: dynamicInfo?.name || base.name,
+    color: dynamicInfo?.color || base.color,
+    badgeImage: dynamicInfo?.badgeImage || base.badgeImage,
+    desc: dynamicInfo?.desc || base.desc
+  };
+};
+
 const BookingDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -98,6 +158,15 @@ const BookingDetails = () => {
 
   const [cancellationTimeLeft, setCancellationTimeLeft] = useState(true);
   const [cancelCountdown, setCancelCountdown] = useState(null);
+  const [levelConfig, setLevelConfig] = useState(() => {
+    try {
+      const cached = apiCache.get('public:config');
+      return cached?.levelConfig || null;
+    } catch (e) {
+      return null;
+    }
+  });
+  const [showLevelModal, setShowLevelModal] = useState(false);
 
   const handleDownloadInvoice = async () => {
     downloadInvoice(booking, companyDetails);
@@ -132,6 +201,9 @@ const BookingDetails = () => {
         const result = await configService.getSettings();
         const settings = result?.settings;
         if (settings) {
+          if (settings.levelConfig) {
+            setLevelConfig(settings.levelConfig);
+          }
           const { supportEmail, supportPhone } = settings;
           setSupportInfo({
             email: supportEmail || 'help@doormeets.com',
@@ -799,6 +871,7 @@ const BookingDetails = () => {
   // Resolved once so the guard and the .toFixed() call below cannot drift apart.
   const partnerRating =
     booking.workerId?.rating || booking.assignedTo?.rating || booking.vendorId?.rating || 0;
+  const partnerLevel = getPartnerLevelInfo(booking, levelConfig);
 
   // --------------------------------------
 
@@ -971,36 +1044,80 @@ const BookingDetails = () => {
 
                 {/* Provider Info */}
                 <div className="px-3.5 md:px-5 py-3 md:py-4 flex items-center gap-3 md:gap-4">
-                  <div className="w-10 h-10 md:w-14 md:h-14 rounded-md overflow-hidden bg-divider border border-border-color shrink-0 flex items-center justify-center">
-                    {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
-                      <>
+                  <div className="relative shrink-0">
+                    <div className="w-10 h-10 md:w-14 md:h-14 rounded-md overflow-hidden bg-divider border border-border-color flex items-center justify-center">
+                      {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
+                        <>
+                          <img
+                            src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
+                            alt="Professional"
+                            className="w-full h-full object-cover"
+                            onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
+                          />
+                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text m-auto fallback-icon hidden" />
+                        </>
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text" />
+                        </div>
+                      )}
+                    </div>
+                    {partnerLevel?.badgeImage && (
+                      <button
+                        type="button"
+                        onClick={() => setShowLevelModal(true)}
+                        className="absolute -bottom-1 -right-1 w-5 h-5 md:w-6 md:h-6 rounded-full bg-white shadow-xs p-0.5 border border-white flex items-center justify-center cursor-pointer hover:scale-110 transition-transform"
+                        title={`${partnerLevel.badge} (Click for details)`}
+                      >
                         <img
-                          src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
-                          alt="Professional"
-                          className="w-full h-full object-cover"
-                          onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
+                          src={partnerLevel.badgeImage}
+                          alt={partnerLevel.badge}
+                          className="w-full h-full object-contain drop-shadow-2xs"
                         />
-                        <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text m-auto fallback-icon hidden" />
-                      </>
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text" />
-                      </div>
+                      </button>
                     )}
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold md:font-bold text-dark-text text-sm md:text-base truncate">
-                      {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
-                    </h3>
-                    <div className="flex items-center gap-1.5 mt-0.5 md:mt-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <h3 className="font-semibold md:font-bold text-dark-text text-sm md:text-base truncate">
+                        {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
+                      </h3>
+                      {partnerLevel && (
+                        <button
+                          type="button"
+                          onClick={() => setShowLevelModal(true)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] md:text-[10px] font-bold tracking-tight shadow-2xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                          style={{
+                            backgroundColor: `${partnerLevel.color}15`,
+                            borderColor: `${partnerLevel.color}40`,
+                            color: partnerLevel.color
+                          }}
+                          title={`${partnerLevel.badge} (Click for details)`}
+                        >
+                          {partnerLevel.badgeImage ? (
+                            <img
+                              src={partnerLevel.badgeImage}
+                              alt={partnerLevel.badge}
+                              className="w-3.5 h-3.5 object-contain shrink-0"
+                            />
+                          ) : (
+                            <FiAward className="w-3 h-3 shrink-0" style={{ color: partnerLevel.color }} />
+                          )}
+                          <span>{partnerLevel.badge}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-0.5 md:mt-1 flex-wrap">
                       <div className="flex items-center gap-1 bg-yellow-500/10 px-1.5 md:px-2 py-0.5 rounded-md border border-yellow-500/20">
                         <FiStar className="w-3 h-3 text-yellow-500 fill-current" />
                         <span className="text-[10px] md:text-xs font-bold text-yellow-500">
                           {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
                         </span>
                       </div>
-                      <span className="text-[10px] md:text-xs text-secondary-text font-medium">• Verified</span>
+                      <span className="text-[10px] md:text-xs text-secondary-text font-medium flex items-center gap-0.5">
+                        • Verified
+                      </span>
                     </div>
                   </div>
 
@@ -2017,6 +2134,89 @@ const BookingDetails = () => {
                   Keep both
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Partner Level Certification Modal */}
+        {showLevelModal && partnerLevel && (
+          <div 
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            onClick={() => setShowLevelModal(false)}
+          >
+            <div 
+              className="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl relative border border-gray-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setShowLevelModal(false)}
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <FiX className="w-4 h-4" />
+              </button>
+
+              {partnerLevel.badgeImage ? (
+                <div className="w-20 h-20 mx-auto mb-3.5 drop-shadow-md flex items-center justify-center">
+                  <img
+                    src={partnerLevel.badgeImage}
+                    alt={partnerLevel.badge}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div 
+                  className="w-16 h-16 rounded-full mx-auto mb-3.5 flex items-center justify-center text-white shadow-md"
+                  style={{ backgroundColor: partnerLevel.color }}
+                >
+                  <FiAward className="w-8 h-8" />
+                </div>
+              )}
+
+              <div 
+                className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider mb-1"
+                style={{
+                  backgroundColor: `${partnerLevel.color}15`,
+                  color: partnerLevel.color
+                }}
+              >
+                Verified Partner Tier
+              </div>
+
+              <h3 className="text-lg font-black text-gray-900 mb-0.5">
+                {partnerLevel.badge}
+              </h3>
+              <p className="text-xs font-semibold text-gray-500 mb-3">
+                DoorMeets Certified Partner
+              </p>
+
+              <div className="bg-gray-50 rounded-xl p-3 text-left border border-gray-100 mb-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                  <FiCheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Identity & Police background verified</span>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                  <FiCheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>DoorMeets certified & skill assessed</span>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-medium text-gray-700">
+                  <FiCheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>High customer rating & safety compliant</span>
+                </div>
+              </div>
+
+              {partnerLevel.desc && (
+                <p className="text-[11px] text-gray-400 italic mb-4">
+                  "{partnerLevel.desc}"
+                </p>
+              )}
+
+              <button
+                onClick={() => setShowLevelModal(false)}
+                className="w-full py-2.5 rounded-xl font-bold text-xs text-white shadow-md transition-all active:scale-98 cursor-pointer"
+                style={{ backgroundColor: partnerLevel.color }}
+              >
+                Got it
+              </button>
             </div>
           </div>
         )}

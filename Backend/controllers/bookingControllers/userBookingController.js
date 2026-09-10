@@ -1495,7 +1495,7 @@ const getUserBookings = async (req, res) => {
     // Get bookings
     const bookings = await Booking.find(query)
       .select('-workPhotos -reachedPhotos -serviceImages -reviewImages -potentialVendors -workDoneDetails')
-      .populate('vendorId', 'name businessName profilePhoto')
+      .populate('vendorId', 'name businessName profilePhoto level currentLevel rating')
       .populate('serviceId', 'title iconUrl')
       .populate('categoryId', 'title slug')
       .populate('workerId', 'name profilePhoto')
@@ -1557,10 +1557,14 @@ const getBookingById = async (req, res) => {
       .select('+visitOtp +paymentOtp') // Include secure OTPs for the user
       .populate('userId', 'name phone email')
       // `gstin` is needed by the partner tax invoice the customer downloads from this screen.
-      .populate('vendorId', 'name businessName phone email address profilePhoto gstin')
+      .populate('vendorId', 'name businessName phone email address profilePhoto gstin level currentLevel rating')
       .populate('serviceId', 'title description iconUrl images')
       .populate('categoryId', 'title slug sacCode')
-      .populate('workerId', 'name phone rating totalJobs location profilePhoto')
+      .populate({
+        path: 'workerId',
+        select: 'name phone rating totalJobs location profilePhoto vendorId',
+        populate: { path: 'vendorId', select: 'name businessName profilePhoto level currentLevel rating' }
+      })
       .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } })
       .lean();
 

@@ -417,7 +417,7 @@ const BookingDetails = () => {
   useEffect(() => {
     if (!id || !booking) return;
     const isCompletedOrCancelled = ['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
-    
+
     // Poll every 5 seconds if booking is active. Silent, and — critically — no cache
     // invalidation: invalidating here defeated getById's own stale-while-revalidate short
     // circuit, forcing a real network round-trip (and a fresh response object) on every single
@@ -446,7 +446,7 @@ const BookingDetails = () => {
       case 'visited':
         return <FiMapPin className="w-5 h-5 text-[#9E2E2A]" />;
       case 'completed':
-        return <FiCheckCircle className="w-5 h-5 text-white" />;
+        return <FiCheckCircle className="w-4 h-4 text-green-600" />;
       case 'cancelled':
         return <FiXCircle className="w-5 h-5 text-red-500" />;
       case 'awaiting_payment':
@@ -473,7 +473,7 @@ const BookingDetails = () => {
       case 'visited':
         return { backgroundColor: '#FFF7ED', color: '#C2410C', borderColor: '#FFEDD5' };
       case 'completed':
-        return { backgroundColor: '#B33A35', color: '#FFFFFF', borderColor: 'transparent' };
+        return { backgroundColor: '#F0FDF4', color: '#16A34A', borderColor: '#DCFCE7' };
       case 'cancelled':
         return { backgroundColor: '#FEF2F2', color: '#EF4444', borderColor: '#FEE2E2' };
       case 'awaiting_payment':
@@ -932,38 +932,41 @@ const BookingDetails = () => {
             )}
 
             {/* Visual Progress Stepper */}
-            {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-card-bg rounded-md px-3 py-2.5 shadow-sm border border-border-color overflow-hidden">
-                <div className="flex justify-between relative">
-                  {[
-                    { label: 'Booked', icon: <FiCheckCircle className="w-3.5 h-3.5" />, active: true },
-                    { label: 'Assigned', icon: '2', active: ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                    { label: 'Started', icon: '3', active: ['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                    { label: 'Done', icon: '4', active: ['work_done', 'completed'].includes(booking.status?.toLowerCase()) },
-                  ].map((step, idx) => (
-                    <div key={idx} className="flex flex-col items-center gap-1 flex-1">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${step.active ? 'bg-[#B33A35] text-white shadow-sm' : 'bg-divider text-secondary-text'}`}>
-                        {step.icon}
-                      </div>
-                      <p className={`text-[8px] font-bold uppercase tracking-wider text-center transition-colors ${step.active ? 'text-[#B33A35]' : 'text-secondary-text'}`}>{step.label}</p>
+            {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (() => {
+              const steps = [
+                { label: 'Booked', icon: <FiCheckCircle className="w-3.5 h-3.5" />, active: true },
+                { label: 'Assigned', icon: '2', active: ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+                { label: 'Started', icon: '3', active: ['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+                { label: 'Done', icon: '4', active: ['work_done', 'completed'].includes(booking.status?.toLowerCase()) },
+              ];
+              const activeCount = steps.filter(s => s.active).length;
+              const progressPercentage = ((activeCount - 1) / (steps.length - 1)) * 100;
+
+              return (
+                <div className="px-0.5 py-1">
+                  <div className="flex justify-between relative">
+                    {/* Connecting Line Background */}
+                    <div className="absolute top-3 left-[12.5%] right-[12.5%] h-[1.5px] bg-divider -translate-y-1/2 z-0">
+                      <div
+                        className="h-full bg-[#B33A35]/35 transition-all duration-500"
+                        style={{ width: `${progressPercentage}%` }}
+                      ></div>
                     </div>
-                  ))}
+
+                    {steps.map((step, idx) => (
+                      <div key={idx} className="flex flex-col items-center gap-1 flex-1 z-10">
+                        <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${step.active ? 'bg-[#B33A35] text-white shadow-sm' : 'bg-divider text-secondary-text border border-white'}`}>
+                          {step.icon}
+                        </div>
+                        <p className={`text-[8px] font-bold uppercase tracking-wider text-center transition-colors ${step.active ? 'text-[#B33A35]' : 'text-secondary-text'}`}>{step.label}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
-
-            {/* Status Badge */}
-            <div className="flex items-center justify-center">
-              <div
-                style={getStatusStyle(booking.status)}
-                className="px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-xs border"
-              >
-                {getStatusIcon(booking.status)}
-                <span className="text-[10px] md:text-xs font-bold uppercase tracking-wider">{getStatusLabel(booking.status)}</span>
-              </div>
-            </div>
 
             {/* Broadcast/Searching State Card */}
             {!booking.workerId && !booking.assignedTo && ['requested', 'searching', 'bidding', 'pending_admin'].includes(booking.status?.toLowerCase()) && (
@@ -987,8 +990,8 @@ const BookingDetails = () => {
                     {booking.status?.toLowerCase() === 'pending_admin'
                       ? "No immediate experts were available to accept your booking. We have routed your request to our admin team who will manually assign a professional to you shortly."
                       : booking.status?.toLowerCase() === 'bidding'
-                      ? "Vendors are now submitting their best prices for your request. View the quotes below and pick the best one!"
-                      : "We've sent your request to all verified experts in your area. You'll be notified automatically as soon as someone accepts."}
+                        ? "Vendors are now submitting their best prices for your request. View the quotes below and pick the best one!"
+                        : "We've sent your request to all verified experts in your area. You'll be notified automatically as soon as someone accepts."}
                   </p>
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-2 text-xs text-secondary-text bg-light-bg rounded-md p-3 border border-border-color">
@@ -1015,7 +1018,7 @@ const BookingDetails = () => {
               </div>
             )}
 
-            {/* Service Partner Card — Enhanced */}
+            {/* Service Partner Display — Clean directly under completed badge (No Box) */}
             {(booking.workerId || booking.assignedTo || booking.vendorId) && ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
               <div className="bg-card-bg rounded-md shadow-xs md:shadow-sm border border-border-color overflow-hidden">
                 {/* Top bar */}
@@ -1031,14 +1034,12 @@ const BookingDetails = () => {
                   ) : (
                     <p className="text-[10px] md:text-xs font-bold text-secondary-text tracking-wider uppercase">Your Professional</p>
                   )}
-                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
-                    <button
-                      onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
-                      className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
-                    >
-                      Map View <FiChevronRight />
-                    </button>
-                  )}
+                  <button
+                    onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
+                    className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                  >
+                    Map View <FiChevronRight />
+                  </button>
                 </div>
 
                 {/* Provider Info */}
@@ -1077,990 +1078,971 @@ const BookingDetails = () => {
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="font-semibold md:font-bold text-dark-text text-sm md:text-base truncate">
-                        {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
-                      </h3>
-                      {partnerLevel && (
-                        <button
-                          type="button"
-                          onClick={() => setShowLevelModal(true)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] md:text-[10px] font-bold tracking-tight shadow-2xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                          style={{
-                            backgroundColor: `${partnerLevel.color}15`,
-                            borderColor: `${partnerLevel.color}40`,
-                            color: partnerLevel.color
-                          }}
-                          title={`${partnerLevel.badge} (Click for details)`}
-                        >
-                          {partnerLevel.badgeImage ? (
-                            <img
-                              src={partnerLevel.badgeImage}
-                              alt={partnerLevel.badge}
-                              className="w-3.5 h-3.5 object-contain shrink-0"
-                            />
-                          ) : (
-                            <FiAward className="w-3 h-3 shrink-0" style={{ color: partnerLevel.color }} />
-                          )}
-                          <span>{partnerLevel.badge}</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-0.5 md:mt-1 flex-wrap">
-                      <div className="flex items-center gap-1 bg-yellow-500/10 px-1.5 md:px-2 py-0.5 rounded-md border border-yellow-500/20">
-                        <FiStar className="w-3 h-3 text-yellow-500 fill-current" />
-                        <span className="text-[10px] md:text-xs font-bold text-yellow-500">
+                  {/* Partner Details Stacked Under Image */}
+                  <div className="flex flex-col items-center gap-2 w-full">
+                    {/* Name only */}
+                    <h3 className="font-bold text-dark-text text-lg md:text-xl tracking-[0.12em]">
+                      {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
+                    </h3>
+
+                    {/* Rating & CARE/Call Button below */}
+                    <div className="flex items-center justify-center gap-3 flex-wrap">
+                      {/* Rating Badge */}
+                      <div className="flex items-center gap-1 bg-yellow-500/10 px-2.5 py-1 rounded-full border border-yellow-500/20">
+                        <FiStar className="w-3.5 h-3.5 text-yellow-500 fill-current" />
+                        <span className="text-xs font-bold text-yellow-500">
                           {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
                         </span>
                       </div>
-                      <span className="text-[10px] md:text-xs text-secondary-text font-medium flex items-center gap-0.5">
-                        • Verified
-                      </span>
+
+                      {/* Call / Action Button */}
+                      {(() => {
+                        const cleanPhone = (phoneStr) => {
+                          if (!phoneStr) return '';
+                          const firstNo = String(phoneStr).split(/[,/;\s]+/)[0].trim();
+                          return firstNo.replace(/(?!^\+)[^\d]/g, '');
+                        };
+                        const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
+                        const journeyActive = ['assigned', 'accepted', 'confirmed', 'journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
+                        const vendorPhone = cleanPhone(booking.workerId?.phone || booking.assignedTo?.phone || booking.vendorId?.phone);
+                        if (journeyActive && vendorPhone) {
+                          return (
+                            <a
+                              href={`tel:${vendorPhone}`}
+                              className="px-3 py-1 bg-green-500/10 text-green-600 rounded-full flex items-center gap-1 font-bold text-xs hover:bg-green-500/20 transition-colors active:scale-95 border border-green-500/20"
+                            >
+                              <FiPhone className="w-3 h-3" />
+                              <span>Call Partner</span>
+                            </a>
+                          );
+                        }
+                        const carePhone = cleanPhone(supportInfo.phone || '+919999999999');
+                        return (
+                          <a
+                            href={`tel:${carePhone}`}
+                            className="p-1.5 bg-amber-500/10 text-amber-600 rounded-full flex items-center justify-center hover:bg-amber-500/20 transition-colors active:scale-95 border border-amber-500/20"
+                            title="Customer Care"
+                          >
+                            <FiPhone className="w-3.5 h-3.5" />
+                          </a>
+                        );
+                      })()}
                     </div>
                   </div>
 
-                  {/* Call Button */}
-                  {(() => {
-                    const cleanPhone = (phoneStr) => {
-                      if (!phoneStr) return '';
-                      const firstNo = String(phoneStr).split(/[,/;\s]+/)[0].trim();
-                      return firstNo.replace(/(?!^\+)[^\d]/g, '');
-                    };
-                    const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
-                    const journeyActive = ['assigned', 'accepted', 'confirmed', 'journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
-                    const vendorPhone = cleanPhone(booking.workerId?.phone || booking.assignedTo?.phone || booking.vendorId?.phone);
-                    if (journeyActive && vendorPhone) {
-                      return (
-                        <a
-                          href={`tel:${vendorPhone}`}
-                          className="w-9 h-9 md:w-11 md:h-11 bg-green-500/10 text-green-500 rounded-md flex items-center justify-center hover:bg-green-500/20 transition-colors active:scale-95 border border-green-500/20"
-                        >
-                          <FiPhone className="w-4 h-4 md:w-5 md:h-5" />
-                        </a>
-                      );
-                    }
-                    const carePhone = cleanPhone(supportInfo.phone || '+919999999999');
-                    return (
-                      <a
-                        href={`tel:${carePhone}`}
-                        className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 md:px-3 md:py-2 bg-amber-500/10 text-amber-600 rounded-md hover:bg-amber-500/20 transition-colors active:scale-95 border border-amber-500/20"
-                        title="Customer Care"
-                      >
-                        <FiPhone className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        <span className="text-[9px] md:text-[10px] font-bold uppercase tracking-wider">CARE</span>
-                      </a>
-                    );
-                  })()}
-                </div>
-
-                {/* Instant booking arrival promise — mirrors the banner on BookingConfirmation,
-                    reading the same booking.timeSlot.end value reserved at checkout so the
-                    promise stays consistent everywhere it's shown. Hidden once the professional
-                    has actually reached/started, since "arrives within" no longer applies. */}
-                {booking.bookingType === 'instant' && booking.timeSlot?.end &&
-                  !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
-                    <div className="mx-3.5 md:mx-5 mb-3.5 md:mb-4 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
-                      <span className="text-yellow-500 text-sm">⚡</span>
-                      <p className="text-xs font-semibold text-yellow-700">
-                        Arrives within {booking.timeSlot.end}
-                      </p>
-                    </div>
-                )}
-              </div>
-            )}
-
-            {/* Arrival OTP Card - Show during early stages until verified (Highly Compact & Non-Colorful) */}
-            {(booking.arrivalOTP || booking.visitOtp) && !booking.adminNoOtp && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
-              <div className="relative overflow-hidden rounded-md border border-gray-100 bg-white p-4 mb-4 shadow-sm">
-                <div className="flex flex-col items-center">
-                  <div className="flex items-center gap-2.5 w-full mb-3">
-                    <div className="w-9 h-9 rounded-md bg-teal-50 flex items-center justify-center border border-teal-100 shrink-0">
-                      <FiMapPin className="w-5 h-5 text-teal-600" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-gray-800 tracking-tight">Verification OTP</h3>
-                      <p className="text-[10px] text-gray-400 font-medium">Share when professional reaches</p>
-                    </div>
-                  </div>
-
-                  {/* OTP Display */}
-                  <div className="flex justify-center gap-2 mb-3">
-                    {String(booking.arrivalOTP || booking.visitOtp).split('').map((digit, idx) => (
-                      <div
-                        key={idx}
-                        className="w-10 h-12 bg-gray-50 rounded-md flex items-center justify-center border border-gray-200 shadow-xs"
-                      >
-                        <span className="text-xl font-extrabold text-teal-600">{digit}</span>
+                  {/* Instant booking arrival promise */}
+                  {booking.bookingType === 'instant' && booking.timeSlot?.end &&
+                    !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
+                      <div className="mt-3 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
+                        <span className="text-yellow-500 text-sm">⚡</span>
+                        <p className="text-xs font-semibold text-yellow-700">
+                          Arrives within {booking.timeSlot.end}
+                        </p>
                       </div>
-                    ))}
-                  </div>
+                    )}
+                </div>
+            )}
 
-                  <div className="w-full bg-gray-50 rounded-lg py-2 px-3 border border-gray-100">
-                    <div className="flex items-center justify-center gap-1.5 text-gray-500 text-xs">
-                      <span className="w-1.5 h-1.5 bg-teal-500 rounded-full animate-pulse"></span>
-                      <p className="font-semibold text-[10px]">Waiting for professional to reach your location</p>
+                {/* Arrival OTP Card - Show during early stages until verified (Highly Compact & Non-Colorful) */}
+                {(booking.arrivalOTP || booking.visitOtp) && !booking.adminNoOtp && ['confirmed', 'assigned', 'journey_started'].includes(booking.status?.toLowerCase()) && (
+                  <div className="relative overflow-hidden rounded-md border border-gray-100 bg-white p-4 mb-4 shadow-sm">
+                    <div className="flex flex-col items-center">
+                      <div className="flex items-center gap-2.5 w-full mb-3">
+                        <div className="w-9 h-9 rounded-md bg-teal-50 flex items-center justify-center border border-teal-100 shrink-0">
+                          <FiMapPin className="w-5 h-5 text-teal-600" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-bold text-gray-800 tracking-tight">Verification OTP</h3>
+                          <p className="text-[10px] text-gray-400 font-medium">Share when professional reaches</p>
+                        </div>
+                      </div>
+
+                      {/* OTP Display */}
+                      <div className="flex justify-center gap-2 mb-3">
+                        {String(booking.arrivalOTP || booking.visitOtp).split('').map((digit, idx) => (
+                          <div
+                            key={idx}
+                            className="w-10 h-12 bg-gray-50 rounded-md flex items-center justify-center border border-gray-200 shadow-xs"
+                          >
+                            <span className="text-xl font-extrabold text-teal-600">{digit}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="w-full bg-gray-50 rounded-lg py-2 px-3 border border-gray-100">
+                        <div className="flex items-center justify-center gap-1.5 text-gray-500 text-xs">
+                          <span className="w-1.5 h-1.5 bg-teal-500 rounded-full animate-pulse"></span>
+                          <p className="font-semibold text-[10px]">Waiting for professional to reach your location</p>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
+                )}
 
-            {/* Professional Arrived Notification - Only after OTP verified */}
-            {booking?.status?.toLowerCase() === 'visited' && (
-              <div className="relative overflow-hidden rounded-md border border-emerald-200 bg-emerald-50 active:scale-[0.98] transition-all">
-                <div className="p-5 flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-md bg-emerald-100 flex items-center justify-center border border-emerald-200 shrink-0">
-                    <FiCheckCircle className="w-6 h-6 text-emerald-600" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-emerald-800 tracking-tight">Professional Arrived</h3>
-                    <p className="text-sm text-emerald-600 font-medium">Expert is at your location and starting the work.</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Waiting for Vendor to initiate Payment */}
-            {!booking.customerConfirmationOTP && ['work_done'].includes(booking.status?.toLowerCase()) && !booking.cashCollected && (
-              <div className="bg-card-bg rounded-md p-6 shadow-lg border border-border-color mb-6 flex items-center gap-4 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 bg-brand/5 rounded-full -translate-y-12 translate-x-12 blur-2xl"></div>
-                <div className="w-12 h-12 rounded-md bg-brand/10 flex items-center justify-center shrink-0 border border-brand/20">
-                  <FiLoader className="w-6 h-6 text-brand animate-spin" />
-                </div>
-                <div className="relative z-10">
-                  <h3 className="font-bold text-dark-text">Finalizing Bill</h3>
-                  <p className="text-sm text-secondary-text">Professional is finalizing payment details. Please wait a moment...</p>
-                </div>
-              </div>
-            )}
-
-            {/* Plan Covered Card - Show for plan_benefit bookings (before OTP is sent) */}
-            {(booking.paymentStatus === 'plan_covered' || (booking.paymentMethod === 'plan_benefit' && booking.paymentStatus !== 'success')) &&
-              ['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) &&
-              !booking.customerConfirmationOTP && (
-                <div className="relative overflow-hidden rounded-md shadow-lg border border-emerald-100 mb-6">
-                  <div className="absolute inset-0 bg-linear-to-br from-emerald-500 via-teal-600 to-green-700 opacity-95"></div>
-                  <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(255,255,255,0.15)_0%,transparent_50%)]"></div>
-
-                  <div className="relative z-10 p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-12 h-12 rounded-md bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30">
-                        <FiCheckCircle className="w-6 h-6 text-white" />
+                {/* Professional Arrived Notification - Only after OTP verified */}
+                {booking?.status?.toLowerCase() === 'visited' && (
+                  <div className="relative overflow-hidden rounded-md border border-emerald-200 bg-emerald-50 active:scale-[0.98] transition-all">
+                    <div className="p-5 flex items-center gap-4">
+                      <div className="w-12 h-12 rounded-md bg-emerald-100 flex items-center justify-center border border-emerald-200 shrink-0">
+                        <FiCheckCircle className="w-6 h-6 text-emerald-600" />
                       </div>
                       <div>
-                        <h3 className="text-xl font-bold text-white tracking-tight">
-                          {booking.status?.toLowerCase() === 'work_done' ? 'Finalizing Bill' : 'Plan Benefit Active'}
-                        </h3>
-                        <p className="text-xs font-medium text-emerald-100">
-                          {booking.status?.toLowerCase() === 'work_done' ? 'Vendor preparing final bill' : 'Base service covered by your plan'}
-                        </p>
+                        <h3 className="text-base font-bold text-emerald-800 tracking-tight">Professional Arrived</h3>
+                        <p className="text-sm text-emerald-600 font-medium">Expert is at your location and starting the work.</p>
                       </div>
                     </div>
+                  </div>
+                )}
 
-                    <div className="bg-white/15 backdrop-blur-sm rounded-md p-4 border border-white/20">
-                      <div className="flex items-center gap-3 mb-2">
-                        <FiCheckCircle className="w-5 h-5 text-emerald-200" />
-                        <span className="font-bold text-white">Base Service Covered</span>
-                      </div>
-                      <p className="text-sm text-emerald-100 leading-relaxed">
-                        Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The vendor is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
-                      </p>
+                {/* Waiting for Vendor to initiate Payment */}
+                {!booking.customerConfirmationOTP && ['work_done'].includes(booking.status?.toLowerCase()) && !booking.cashCollected && (
+                  <div className="bg-card-bg rounded-md p-6 shadow-lg border border-border-color mb-6 flex items-center gap-4 relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-24 h-24 bg-brand/5 rounded-full -translate-y-12 translate-x-12 blur-2xl"></div>
+                    <div className="w-12 h-12 rounded-md bg-brand/10 flex items-center justify-center shrink-0 border border-brand/20">
+                      <FiLoader className="w-6 h-6 text-brand animate-spin" />
                     </div>
-
-                    {booking.status?.toLowerCase() === 'work_done' && (
-                      <div className="mt-4 flex items-center justify-center gap-2 text-white/80">
-                        <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                        <span className="text-xs font-medium">Waiting for vendor to finalize...</span>
-                      </div>
-                    )}
+                    <div className="relative z-10">
+                      <h3 className="font-bold text-dark-text">Finalizing Bill</h3>
+                      <p className="text-sm text-secondary-text">Professional is finalizing payment details. Please wait a moment...</p>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
-            {/* Payment Card - Show when work is done AND bill is finalized (OTP exists), paid, if online payment is pending, or if an addon is pending */}
-            {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
-              <div
-                onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
-                className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
-                style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
-              >
-                <div className="flex items-center gap-2.5 mb-2.5">
-                  <div className={`w-8 h-8 rounded-md flex items-center justify-center border shrink-0 ${booking.paymentStatus === 'success'
-                    ? 'bg-green-500/10 border-green-500/20 text-green-600'
-                    : 'bg-teal-500/10 border-teal-500/20 text-teal-600'
-                    }`}>
-                    {booking.paymentStatus === 'success' ? (
-                      <FiCheckCircle className="w-4 h-4" />
-                    ) : (
-                      <FaRupeeSign className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div>
-                    <h3 className="text-xs md:text-sm font-bold text-dark-text tracking-tight">
-                      {booking.paymentStatus === 'success' ? 'Payment Received' : 'Online Payment'}
-                    </h3>
-                    <p className="text-[11px] text-secondary-text font-medium leading-tight">
-                      {booking.paymentStatus === 'success' ? 'Transaction verified successfully' : 'Complete your online payment'}
-                    </p>
-                  </div>
-                </div>
+                {/* Plan Covered Card - Show for plan_benefit bookings (before OTP is sent) */}
+                {(booking.paymentStatus === 'plan_covered' || (booking.paymentMethod === 'plan_benefit' && booking.paymentStatus !== 'success')) &&
+                  ['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) &&
+                  !booking.customerConfirmationOTP && (
+                    <div className="relative overflow-hidden rounded-md shadow-lg border border-emerald-100 mb-6">
+                      <div className="absolute inset-0 bg-linear-to-br from-emerald-500 via-teal-600 to-green-700 opacity-95"></div>
+                      <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(255,255,255,0.15)_0%,transparent_50%)]"></div>
 
-                {/* Action Button for Online Payment - Only show if not paid and booking is not completed */}
-                {booking.paymentStatus !== 'success' && booking.status?.toLowerCase() !== 'completed' && (
-                  <>
-                    <button
-                      onClick={handleOnlinePayment}
-                      className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
-                    >
-                      <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
-                      Pay Online Now
-                      <FiChevronRight className="w-3.5 h-3.5" />
-                    </button>
-
-                    {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
-                      <div className="flex flex-col items-center mb-2.5">
-                        <p className="text-[9px] font-bold text-secondary-text uppercase tracking-widest mb-1.5">Verification Code</p>
-                        <div className="flex justify-center gap-1.5">
-                          {String(booking.customerConfirmationOTP).split('').map((digit, idx) => (
-                            <div
-                              key={idx}
-                              className="w-8 h-9 rounded-[4px] flex items-center justify-center border shadow-xs"
-                              style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
-                            >
-                              <span className="text-base font-bold text-dark-text">{digit}</span>
-                            </div>
-                          ))}
+                      <div className="relative z-10 p-6">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-12 h-12 rounded-md bg-white/20 backdrop-blur-sm flex items-center justify-center border border-white/30">
+                            <FiCheckCircle className="w-6 h-6 text-white" />
+                          </div>
+                          <div>
+                            <h3 className="text-xl font-bold text-white tracking-tight">
+                              {booking.status?.toLowerCase() === 'work_done' ? 'Finalizing Bill' : 'Plan Benefit Active'}
+                            </h3>
+                            <p className="text-xs font-medium text-emerald-100">
+                              {booking.status?.toLowerCase() === 'work_done' ? 'Vendor preparing final bill' : 'Base service covered by your plan'}
+                            </p>
+                          </div>
                         </div>
-                        <p className="text-[8px] text-secondary-text mt-1.5 font-medium border px-2.5 py-0.5 rounded-[4px]" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                          Share this code with the professional ONLY after your satisfaction
-                        </p>
+
+                        <div className="bg-white/15 backdrop-blur-sm rounded-md p-4 border border-white/20">
+                          <div className="flex items-center gap-3 mb-2">
+                            <FiCheckCircle className="w-5 h-5 text-emerald-200" />
+                            <span className="font-bold text-white">Base Service Covered</span>
+                          </div>
+                          <p className="text-sm text-emerald-100 leading-relaxed">
+                            Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The vendor is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
+                          </p>
+                        </div>
+
+                        {booking.status?.toLowerCase() === 'work_done' && (
+                          <div className="mt-4 flex items-center justify-center gap-2 text-white/80">
+                            <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
+                            <span className="text-xs font-medium">Waiting for vendor to finalize...</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </>
-                )}
-
-                <div className="rounded-md p-2.5 border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                  <div className="flex items-center gap-2 text-dark-text">
-                    {booking.paymentStatus === 'success' ? (
-                      <FiCheckCircle className="w-4 h-4 text-green-500 shrink-0" />
-                    ) : (
-                      <FiClock className="w-4 h-4 text-teal-500 shrink-0" />
-                    )}
-                    <div className="text-[11px] leading-tight">
-                      {booking.paymentStatus === 'success'
-                        ? (
-                          booking.paymentMethod === 'plan_benefit'
-                            ? <p className="font-semibold">Covered by your Membership Plan</p>
-                            // paymentStatus flips to 'success' the moment payment clears — for an
-                            // upfront/confirmation payment that's often long before the job itself
-                            // is done, so this used to claim "Booking completed" while the booking
-                            // was still sitting at 'confirmed'/'assigned'/etc. Only say the booking
-                            // is complete when it actually is; otherwise this is just a payment
-                            // receipt.
-                            : booking.status?.toLowerCase() === 'completed'
-                              ? <p className="font-semibold">Booking completed successfully. Thank you for choosing us!</p>
-                              : <p className="font-semibold">Your payment has been received successfully.</p>
-                        )
-                        : <p className="font-semibold">Total Amount: <span className="text-xs font-bold text-brand ml-1">₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}</span></p>
-                      }
-                      {booking.paymentStatus !== 'success' && <p className="text-[9px] text-secondary-text mt-0.5">Pay online above or prepare cash for the professional.</p>}
                     </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Location & Time Section */}
-            <section className="space-y-3">
-              {/* Dedicated Track Button - Only visible when journey started */}
-              {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
-                <button
-                  onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
-                  className="w-full py-2.5 bg-linear-to-r from-gray-900 to-gray-800 text-white rounded-md font-bold text-xs shadow-md active:scale-95 transition-all flex items-center justify-center gap-2"
-                >
-                  <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
-                    <FiMapPin className="w-3.5 h-3.5 text-white" />
-                  </div>
-                  Track Service Agent
-                </button>
-              )}
-
-              <div className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
-                <div
-                  onClick={() => setIsLocationExpanded(!isLocationExpanded)}
-                  className="px-3.5 py-2.5 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
-                >
-                  <h3 className="font-semibold text-xs md:text-sm text-dark-text">Location & Schedule</h3>
-                  {isLocationExpanded ? (
-                    <FiChevronUp className="w-4 h-4 text-gray-400" />
-                  ) : (
-                    <FiChevronDown className="w-4 h-4 text-gray-400" />
                   )}
-                </div>
-                {isLocationExpanded && (
-                  <div className="p-3.5 space-y-3">
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20">
-                        <FiMapPin className="w-4 h-4 text-teal-500" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Service Address</p>
-                        <p className="text-xs font-medium text-dark-text leading-snug">{getAddressString(booking.address)}</p>
-                      </div>
-                    </div>
-                    <div className="w-full h-px bg-divider"></div>
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center shrink-0 border border-indigo-500/20">
-                        <FiCalendar className="w-4 h-4 text-indigo-500" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Slot</p>
-                        <p className="text-xs font-medium text-dark-text">{formatDate(booking.scheduledDate)}</p>
-                        <p className="text-xs text-secondary-text">{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
 
-
-
-            {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}
-            {!(['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
-              <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
-                <div
-                  onClick={() => setIsOrderSummaryExpanded(!isOrderSummaryExpanded)}
-                  className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
-                >
-                  <h3 className="font-semibold text-xs md:text-sm text-dark-text">Order Summary</h3>
-                  <div className="flex items-center gap-2">
-                    {booking.bookingType === 'instant' ? (
-                      <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
-                        ⚡ Instant
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
-                        📅 Scheduled
-                      </span>
-                    )}
-                    {isOrderSummaryExpanded ? (
-                      <FiChevronUp className="w-4 h-4 text-gray-400" />
-                    ) : (
-                      <FiChevronDown className="w-4 h-4 text-gray-400" />
-                    )}
-                  </div>
-                </div>
-
-                {isOrderSummaryExpanded && (
-                  <div className="p-3 md:p-5 space-y-2.5 md:space-y-4 animate-in fade-in duration-200">
-                    {/* 1. Service Category */}
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20 overflow-hidden">
-                        {booking.categoryIcon ? (
-                          <img src={booking.categoryIcon} alt="" className="w-6 h-6 object-contain" />
+                {/* Payment Card - Show when work is done AND bill is finalized (OTP exists), paid, if online payment is pending, or if an addon is pending */}
+                {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+                  <div
+                    onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
+                    className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
+                    style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
+                  >
+                    <div className="flex items-center gap-2.5 mb-2.5">
+                      <div className={`w-8 h-8 rounded-md flex items-center justify-center border shrink-0 ${booking.paymentStatus === 'success'
+                        ? 'bg-green-500/10 border-green-500/20 text-green-600'
+                        : 'bg-teal-500/10 border-teal-500/20 text-teal-600'
+                        }`}>
+                        {booking.paymentStatus === 'success' ? (
+                          <FiCheckCircle className="w-4 h-4" />
                         ) : (
-                          <FiPackage className="w-5 h-5 text-teal-400" />
+                          <FaRupeeSign className="w-4 h-4" />
                         )}
                       </div>
                       <div>
-                        <p className="text-[10px] font-semibold text-secondary-text uppercase tracking-widest">Service Category</p>
-                        <p className="text-sm font-semibold text-dark-text">
-                          {/* booking.serviceCategory is always just one category (it also drives
+                        <h3 className="text-xs md:text-sm font-bold text-dark-text tracking-tight">
+                          {booking.paymentStatus === 'success' ? 'Payment Received' : 'Online Payment'}
+                        </h3>
+                        <p className="text-[11px] text-secondary-text font-medium leading-tight">
+                          {booking.paymentStatus === 'success' ? 'Transaction verified successfully' : 'Complete your online payment'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Action Button for Online Payment - Only show if not paid and booking is not completed */}
+                    {booking.paymentStatus !== 'success' && booking.status?.toLowerCase() !== 'completed' && (
+                      <>
+                        <button
+                          onClick={handleOnlinePayment}
+                          className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
+                        >
+                          <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
+                          Pay Online Now
+                          <FiChevronRight className="w-3.5 h-3.5" />
+                        </button>
+
+                        {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
+                          <div className="flex flex-col items-center mb-2.5">
+                            <p className="text-[9px] font-bold text-secondary-text uppercase tracking-widest mb-1.5">Verification Code</p>
+                            <div className="flex justify-center gap-1.5">
+                              {String(booking.customerConfirmationOTP).split('').map((digit, idx) => (
+                                <div
+                                  key={idx}
+                                  className="w-8 h-9 rounded-[4px] flex items-center justify-center border shadow-xs"
+                                  style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}
+                                >
+                                  <span className="text-base font-bold text-dark-text">{digit}</span>
+                                </div>
+                              ))}
+                            </div>
+                            <p className="text-[8px] text-secondary-text mt-1.5 font-medium border px-2.5 py-0.5 rounded-[4px]" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                              Share this code with the professional ONLY after your satisfaction
+                            </p>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    <div className="rounded-md p-2.5 border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                      <div className="flex items-center gap-2 text-dark-text">
+                        {booking.paymentStatus === 'success' ? (
+                          <FiCheckCircle className="w-4 h-4 text-green-500 shrink-0" />
+                        ) : (
+                          <FiClock className="w-4 h-4 text-teal-500 shrink-0" />
+                        )}
+                        <div className="text-[11px] leading-tight">
+                          {booking.paymentStatus === 'success'
+                            ? (
+                              booking.paymentMethod === 'plan_benefit'
+                                ? <p className="font-semibold">Covered by your Membership Plan</p>
+                                // paymentStatus flips to 'success' the moment payment clears — for an
+                                // upfront/confirmation payment that's often long before the job itself
+                                // is done, so this used to claim "Booking completed" while the booking
+                                // was still sitting at 'confirmed'/'assigned'/etc. Only say the booking
+                                // is complete when it actually is; otherwise this is just a payment
+                                // receipt.
+                                : booking.status?.toLowerCase() === 'completed'
+                                  ? <p className="font-semibold">Booking completed successfully. Thank you for choosing us!</p>
+                                  : <p className="font-semibold">Your payment has been received successfully.</p>
+                            )
+                            : <p className="font-semibold">Total Amount: <span className="text-xs font-bold text-brand ml-1">₹{(booking.finalAmount || booking.totalAmount || 0).toLocaleString('en-IN')}</span></p>
+                          }
+                          {booking.paymentStatus !== 'success' && <p className="text-[9px] text-secondary-text mt-0.5">Pay online above or prepare cash for the professional.</p>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Location & Time Section */}
+                <section className="space-y-3">
+                  {/* Dedicated Track Button - Only visible when journey started */}
+                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
+                    <button
+                      onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
+                      className="w-full py-2.5 bg-linear-to-r from-gray-900 to-gray-800 text-white rounded-md font-bold text-xs shadow-md active:scale-95 transition-all flex items-center justify-center gap-2"
+                    >
+                      <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center">
+                        <FiMapPin className="w-3.5 h-3.5 text-white" />
+                      </div>
+                      Track Service Agent
+                    </button>
+                  )}
+
+                  <div className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
+                    <div
+                      onClick={() => setIsLocationExpanded(!isLocationExpanded)}
+                      className="px-3.5 py-2.5 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                    >
+                      <h3 className="font-semibold text-xs md:text-sm text-dark-text">Location & Schedule</h3>
+                      {isLocationExpanded ? (
+                        <FiChevronUp className="w-4 h-4 text-gray-400" />
+                      ) : (
+                        <FiChevronDown className="w-4 h-4 text-gray-400" />
+                      )}
+                    </div>
+                    {isLocationExpanded && (
+                      <div className="p-3.5 space-y-3">
+                        <div className="flex items-start gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20">
+                            <FiMapPin className="w-4 h-4 text-teal-500" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Service Address</p>
+                            <p className="text-xs font-medium text-dark-text leading-snug">{getAddressString(booking.address)}</p>
+                          </div>
+                        </div>
+                        <div className="w-full h-px bg-divider"></div>
+                        <div className="flex items-start gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center shrink-0 border border-indigo-500/20">
+                            <FiCalendar className="w-4 h-4 text-indigo-500" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Slot</p>
+                            <p className="text-xs font-medium text-dark-text">{formatDate(booking.scheduledDate)}</p>
+                            <p className="text-xs text-secondary-text">{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+
+
+                {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}
+                {!(['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
+                  <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
+                    <div
+                      onClick={() => setIsOrderSummaryExpanded(!isOrderSummaryExpanded)}
+                      className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                    >
+                      <h3 className="font-semibold text-xs md:text-sm text-dark-text">Order Summary</h3>
+                      <div className="flex items-center gap-2">
+                        {booking.bookingType === 'instant' ? (
+                          <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
+                            ⚡ Instant
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
+                            📅 Scheduled
+                          </span>
+                        )}
+                        {isOrderSummaryExpanded ? (
+                          <FiChevronUp className="w-4 h-4 text-gray-400" />
+                        ) : (
+                          <FiChevronDown className="w-4 h-4 text-gray-400" />
+                        )}
+                      </div>
+                    </div>
+
+                    {isOrderSummaryExpanded && (
+                      <div className="p-3 md:p-5 space-y-2.5 md:space-y-4 animate-in fade-in duration-200">
+                        {/* 1. Service Category */}
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20 overflow-hidden">
+                            {booking.categoryIcon ? (
+                              <img src={booking.categoryIcon} alt="" className="w-6 h-6 object-contain" />
+                            ) : (
+                              <FiPackage className="w-5 h-5 text-teal-400" />
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold text-secondary-text uppercase tracking-widest">Service Category</p>
+                            <p className="text-sm font-semibold text-dark-text">
+                              {/* booking.serviceCategory is always just one category (it also drives
                               vendor zone-dispatch matching, so it can't be widened) — for a
                               multi-category booking (e.g. Electrician + Plumber items in one
                               cart) it only ever named the first one. allServiceCategories has
                               the full, distinct list computed from bookedItems. */}
-                          {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                            ? booking.allServiceCategories.join(' + ')
-                            : (booking.serviceCategory || booking.serviceName || 'Service')}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* 2. Brand */}
-                    {(() => {
-                      const brandName = booking.brandName || booking.bookedItems?.[0]?.brandName;
-                      const brandIcon = booking.brandIcon || booking.bookedItems?.[0]?.brandIcon;
-                      if (!brandName) return null;
-                      return (
-                        <div className="flex items-center gap-3 pt-3 border-t border-dashed border-border-color">
-                          <div className="w-10 h-10 rounded-xl bg-divider flex items-center justify-center shrink-0 border border-border-color overflow-hidden">
-                            {brandIcon ? (
-                              <img src={brandIcon} alt={brandName} className="w-7 h-7 object-contain" />
-                            ) : (
-                              <span className="text-lg font-black text-secondary-text">{brandName.charAt(0)}</span>
-                            )}
-                          </div>
-                          <div>
-                            <p className="text-[10px] font-semibold text-secondary-text uppercase tracking-widest">Brand</p>
-                            <p className="text-sm font-semibold text-dark-text">{brandName}</p>
+                              {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
+                                ? booking.allServiceCategories.join(' + ')
+                                : (booking.serviceCategory || booking.serviceName || 'Service')}
+                            </p>
                           </div>
                         </div>
-                      );
-                    })()}
 
-                    {/* 3. Service Cards */}
-                    {booking.bookedItems && booking.bookedItems.length > 0 && (
-                      <div className="pt-3 border-t border-dashed border-border-color space-y-2">
-                        <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Services Booked</p>
-                        {booking.bookedItems.map((item, idx) => {
-                          const itemVariants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                        {/* 2. Brand */}
+                        {(() => {
+                          const brandName = booking.brandName || booking.bookedItems?.[0]?.brandName;
+                          const brandIcon = booking.brandIcon || booking.bookedItems?.[0]?.brandIcon;
+                          if (!brandName) return null;
                           return (
-                            <div key={idx} className="flex justify-between items-start bg-light-bg rounded-xl p-3">
-                              <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-teal-600 bg-teal-500/10 px-1.5 py-0.5 rounded border border-teal-500/20">×{item.quantity}</span>
-                                  <span className="text-sm font-semibold text-dark-text truncate">{item.card?.title || 'Service'}</span>
-                                </div>
-                                {/* For a customized/variant selection (e.g. "Inverter Installation
+                            <div className="flex items-center gap-3 pt-3 border-t border-dashed border-border-color">
+                              <div className="w-10 h-10 rounded-xl bg-divider flex items-center justify-center shrink-0 border border-border-color overflow-hidden">
+                                {brandIcon ? (
+                                  <img src={brandIcon} alt={brandName} className="w-7 h-7 object-contain" />
+                                ) : (
+                                  <span className="text-lg font-black text-secondary-text">{brandName.charAt(0)}</span>
+                                )}
+                              </div>
+                              <div>
+                                <p className="text-[10px] font-semibold text-secondary-text uppercase tracking-widest">Brand</p>
+                                <p className="text-sm font-semibold text-dark-text">{brandName}</p>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* 3. Service Cards */}
+                        {booking.bookedItems && booking.bookedItems.length > 0 && (
+                          <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                            <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Services Booked</p>
+                            {booking.bookedItems.map((item, idx) => {
+                              const itemVariants = Array.isArray(item.selectedVariants) ? item.selectedVariants : [];
+                              return (
+                                <div key={idx} className="flex justify-between items-start bg-light-bg rounded-xl p-3">
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-bold text-teal-600 bg-teal-500/10 px-1.5 py-0.5 rounded border border-teal-500/20">×{item.quantity}</span>
+                                      <span className="text-sm font-semibold text-dark-text truncate">{item.card?.title || 'Service'}</span>
+                                    </div>
+                                    {/* For a customized/variant selection (e.g. "Inverter Installation
                                     - Customized Items"), card.subtitle is just the parent
                                     service's generic description — it never mentions which
                                     specific option (e.g. "Double Battery") the customer actually
                                     picked. That's on selectedVariants, which this card never read. */}
-                                {itemVariants.length > 0 ? (
-                                  <div className="mt-1 ml-8 space-y-0.5">
-                                    {itemVariants.map((v, vi) => (
-                                      <div key={vi} className="flex items-center gap-1.5 text-xs text-secondary-text">
-                                        <span className="w-1 h-1 rounded-full bg-teal-500 shrink-0" />
-                                        <span className="truncate">{v.title || 'Selected option'}</span>
-                                        {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                    {itemVariants.length > 0 ? (
+                                      <div className="mt-1 ml-8 space-y-0.5">
+                                        {itemVariants.map((v, vi) => (
+                                          <div key={vi} className="flex items-center gap-1.5 text-xs text-secondary-text">
+                                            <span className="w-1 h-1 rounded-full bg-teal-500 shrink-0" />
+                                            <span className="truncate">{v.title || 'Selected option'}</span>
+                                            {Number(v.quantity) > 1 && <span className="font-semibold shrink-0">×{v.quantity}</span>}
+                                          </div>
+                                        ))}
                                       </div>
-                                    ))}
+                                    ) : (
+                                      item.card?.subtitle && <p className="text-xs text-secondary-text mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>
+                                    )}
+                                    {item.card?.duration && <p className="text-xs text-secondary-text mt-0.5 ml-8">⏱ {item.card.duration}</p>}
                                   </div>
-                                ) : (
-                                  item.card?.subtitle && <p className="text-xs text-secondary-text mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>
-                                )}
-                                {item.card?.duration && <p className="text-xs text-secondary-text mt-0.5 ml-8">⏱ {item.card.duration}</p>}
-                              </div>
-                              <span className="text-sm font-bold text-dark-text ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                                  <span className="text-sm font-bold text-dark-text ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
 
-                    {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
+                        {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
                         uploaded, shown back so it's clear what the vendor will see (see
                         ConsultantProductPicker.jsx where these are staged before checkout). */}
-                    {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
-                      (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
-                      <div className="pt-3 border-t border-dashed border-border-color space-y-2">
-                        <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Your Selections</p>
-                        {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
-                          <div className="space-y-1.5">
-                            {booking.selectedConsultantProducts.map((p, idx) => (
-                              <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
-                                {p.image ? (
-                                  <img src={p.image} alt="" className="w-8 h-8 rounded-lg object-cover border border-border-color shrink-0" />
-                                ) : null}
-                                <span className="text-sm font-semibold text-dark-text truncate flex-1">{p.name}</span>
-                                {p.price > 0 && <span className="text-sm font-bold text-dark-text shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
-                              </div>
-                            ))}
+                        {((booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0) ||
+                          (booking.customerUploadedImages && booking.customerUploadedImages.length > 0)) && (
+                            <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                              <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Your Selections</p>
+                              {booking.selectedConsultantProducts && booking.selectedConsultantProducts.length > 0 && (
+                                <div className="space-y-1.5">
+                                  {booking.selectedConsultantProducts.map((p, idx) => (
+                                    <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
+                                      {p.image ? (
+                                        <img src={p.image} alt="" className="w-8 h-8 rounded-lg object-cover border border-border-color shrink-0" />
+                                      ) : null}
+                                      <span className="text-sm font-semibold text-dark-text truncate flex-1">{p.name}</span>
+                                      {p.price > 0 && <span className="text-sm font-bold text-dark-text shrink-0">₹{p.price.toLocaleString('en-IN')}</span>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
+                                <div className="grid grid-cols-4 gap-2">
+                                  {booking.customerUploadedImages.map((url, idx) => (
+                                    <img
+                                      key={idx}
+                                      src={url}
+                                      alt="Your upload"
+                                      className="w-full aspect-square object-cover rounded-lg border border-border-color cursor-pointer hover:opacity-90"
+                                      onClick={() => window.open(url, '_blank')}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                        {/* 4. Detailed Pricing & Billing Info (Always show in dropdown) */}
+                        <div className="pt-4 border-t border-dashed border-border-color space-y-2 text-xs">
+                          <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Billing Breakdown</p>
+
+                          <div className="flex justify-between text-secondary-text">
+                            <span>Base Amount</span>
+                            <span className="font-semibold text-dark-text">₹{(booking.basePrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                           </div>
-                        )}
-                        {booking.customerUploadedImages && booking.customerUploadedImages.length > 0 && (
-                          <div className="grid grid-cols-4 gap-2">
-                            {booking.customerUploadedImages.map((url, idx) => (
-                              <img
-                                key={idx}
-                                src={url}
-                                alt="Your upload"
-                                className="w-full aspect-square object-cover rounded-lg border border-border-color cursor-pointer hover:opacity-90"
-                                onClick={() => window.open(url, '_blank')}
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
 
-                    {/* 4. Detailed Pricing & Billing Info (Always show in dropdown) */}
-                    <div className="pt-4 border-t border-dashed border-border-color space-y-2 text-xs">
-                      <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Billing Breakdown</p>
+                          {/* Instant Booking Fee Markup */}
+                          {(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup) > 0 && (
+                            <div className="flex justify-between text-secondary-text">
+                              <span>Instant Booking Fee</span>
+                              <span className="font-semibold text-dark-text">₹{(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                            </div>
+                          )}
 
-                      <div className="flex justify-between text-secondary-text">
-                        <span>Base Amount</span>
-                        <span className="font-semibold text-dark-text">₹{(booking.basePrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                      </div>
-
-                      {/* Instant Booking Fee Markup */}
-                      {(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup) > 0 && (
-                        <div className="flex justify-between text-secondary-text">
-                          <span>Instant Booking Fee</span>
-                          <span className="font-semibold text-dark-text">₹{(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      )}
-
-                      {booking.paymentMethod === 'plan_benefit' ? (
-                        <div className="flex justify-between text-secondary-text">
-                          <span>Visiting Charges</span>
-                          <span className="text-emerald-500 font-bold text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">FREE</span>
-                        </div>
-                      ) : (() => {
-                        const baseAmt = Number(booking.basePrice || 0);
-                        const instantFee = Number(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup || 0);
-                        const taxAmt = Number(booking.tax || ((booking.cgst || 0) + (booking.sgst || 0)) || 0);
-                        const discountAmt = Number(booking.discount || 0);
-                        const grandTotal = Number(booking.finalAmount || 0);
-
-                        // Direct database key or mathematically derived remainder
-                        const directValue = Number(booking.visitingCharges || booking.visitationFee || booking.visitingFee || booking.visitationCharges || 0);
-                        const derivedValue = grandTotal - (baseAmt + instantFee + taxAmt - discountAmt);
-
-                        if (directValue > 0) {
-                          return (
+                          {booking.paymentMethod === 'plan_benefit' ? (
                             <div className="flex justify-between text-secondary-text">
                               <span>Visiting Charges</span>
-                              <span className="font-semibold text-dark-text">₹{directValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                              <span className="text-emerald-500 font-bold text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">FREE</span>
                             </div>
-                          );
-                        } else if (derivedValue > 0.01) {
-                          return (
+                          ) : (() => {
+                            const baseAmt = Number(booking.basePrice || 0);
+                            const instantFee = Number(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup || 0);
+                            const taxAmt = Number(booking.tax || ((booking.cgst || 0) + (booking.sgst || 0)) || 0);
+                            const discountAmt = Number(booking.discount || 0);
+                            const grandTotal = Number(booking.finalAmount || 0);
+
+                            // Direct database key or mathematically derived remainder
+                            const directValue = Number(booking.visitingCharges || booking.visitationFee || booking.visitingFee || booking.visitationCharges || 0);
+                            const derivedValue = grandTotal - (baseAmt + instantFee + taxAmt - discountAmt);
+
+                            if (directValue > 0) {
+                              return (
+                                <div className="flex justify-between text-secondary-text">
+                                  <span>Visiting Charges</span>
+                                  <span className="font-semibold text-dark-text">₹{directValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                                </div>
+                              );
+                            } else if (derivedValue > 0.01) {
+                              return (
+                                <div className="flex justify-between text-secondary-text">
+                                  <span>Additional Charges</span>
+                                  <span className="font-semibold text-dark-text">₹{derivedValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                                </div>
+                              );
+                            }
+                            return null;
+                          })()}
+
+                          {(booking.tax || booking.cgst || booking.sgst) > 0 && (
                             <div className="flex justify-between text-secondary-text">
-                              <span>Additional Charges</span>
-                              <span className="font-semibold text-dark-text">₹{derivedValue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                              <span>Taxes & GST</span>
+                              <span className="font-semibold text-dark-text">₹{(booking.tax || ((booking.cgst || 0) + (booking.sgst || 0))).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                             </div>
-                          );
-                        }
-                        return null;
-                      })()}
+                          )}
 
-                      {(booking.tax || booking.cgst || booking.sgst) > 0 && (
-                        <div className="flex justify-between text-secondary-text">
-                          <span>Taxes & GST</span>
-                          <span className="font-semibold text-dark-text">₹{(booking.tax || ((booking.cgst || 0) + (booking.sgst || 0))).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                          {booking.discount > 0 && (
+                            <div className="flex justify-between text-emerald-600 font-medium">
+                              <span>Discount Coupon</span>
+                              <span>-₹{(booking.discount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                            </div>
+                          )}
+
+                          <div className="flex justify-between text-secondary-text pt-1 border-t border-gray-100">
+                            <span>Payment Method</span>
+                            <span className="font-bold text-dark-text uppercase text-[10px] tracking-wider">
+                              {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit (Free)' : (booking.paymentMethod || 'Online')}
+                            </span>
+                          </div>
+
+                          <div className="flex justify-between text-dark-text pt-2.5 mt-1 border-t-2 border-border-color text-sm">
+                            <span className="font-bold">Grand Total</span>
+                            <span className="font-black text-brand text-base">₹{(booking.finalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                          </div>
                         </div>
-                      )}
-
-                      {booking.discount > 0 && (
-                        <div className="flex justify-between text-emerald-600 font-medium">
-                          <span>Discount Coupon</span>
-                          <span>-₹{(booking.discount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      )}
-
-                      <div className="flex justify-between text-secondary-text pt-1 border-t border-gray-100">
-                        <span>Payment Method</span>
-                        <span className="font-bold text-dark-text uppercase text-[10px] tracking-wider">
-                          {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit (Free)' : (booking.paymentMethod || 'Online')}
-                        </span>
                       </div>
-
-                      <div className="flex justify-between text-dark-text pt-2.5 mt-1 border-t-2 border-border-color text-sm">
-                        <span className="font-bold">Grand Total</span>
-                        <span className="font-black text-brand text-base">₹{(booking.finalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                      </div>
-                    </div>
-                  </div>
+                    )}
+                  </section>
                 )}
-              </section>
-            )}
 
-            {/* Payment Summary - Only show if payment is completed/collected, if a payment request is active (Work Done), or if a bill exists (e.g. addons added) */}
-            {(hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
-              <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
-                <div
-                  onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
-                  className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <div className={`p-1.5 rounded-lg ${booking.paymentMethod === 'plan_benefit' ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
-                      {booking.paymentMethod === 'plan_benefit' ? (
-                        <FiAward className="w-4 h-4" />
+                {/* Payment Summary - Only show if payment is completed/collected, if a payment request is active (Work Done), or if a bill exists (e.g. addons added) */}
+                {(hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
+                  <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
+                    <div
+                      onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
+                      className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className={`p-1.5 rounded-lg ${booking.paymentMethod === 'plan_benefit' ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                          {booking.paymentMethod === 'plan_benefit' ? (
+                            <FiAward className="w-4 h-4" />
+                          ) : (
+                            <FaRupeeSign className="w-4 h-4" />
+                          )}
+                        </div>
+                        <h3 className="font-semibold text-xs md:text-sm text-dark-text">
+                          {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit' : 'Payment Summary'}
+                        </h3>
+                        <div
+                          style={getStatusStyle(booking.status)}
+                          className="ml-1 px-2 py-0.5 rounded-full flex items-center gap-1 shadow-xs border"
+                        >
+                          {getStatusIcon(booking.status)}
+                          <span className="text-[10px] md:text-xs font-bold uppercase tracking-wider">
+                            Booking {getStatusLabel(booking.status)}
+                          </span>
+                        </div>
+                      </div>
+                      {isPaymentSummaryExpanded ? (
+                        <FiChevronUp className="w-4 h-4 text-gray-400" />
                       ) : (
-                        <FaRupeeSign className="w-4 h-4" />
+                        <FiChevronDown className="w-4 h-4 text-gray-400" />
                       )}
                     </div>
-                    <h3 className="font-semibold text-xs md:text-sm text-dark-text">
-                      {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit' : 'Payment Summary'}
-                    </h3>
-                  </div>
-                  {isPaymentSummaryExpanded ? (
-                    <FiChevronUp className="w-4 h-4 text-gray-400" />
-                  ) : (
-                    <FiChevronDown className="w-4 h-4 text-gray-400" />
-                  )}
-                </div>
-                {isPaymentSummaryExpanded && (
-                  <>
-                    <div className="p-3 md:p-5">
+                    {isPaymentSummaryExpanded && (
+                      <>
+                        <div className="p-3 md:p-5">
 
-                      <div className="space-y-2.5 md:space-y-3 text-xs md:text-sm">
-                        {hasBill ? (
-                          // NEW DETAILED BREAKDOWN
-                          <div className="space-y-2.5 md:space-y-4">
-                            {/* Services Section */}
-                            <div>
-                              <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2">
-                                <FiCheckCircle className="w-3.5 h-3.5" /> Services
-                              </h4>
-                              <div className="space-y-1.5 md:space-y-2 pl-1">
-                                {/* Original Base */}
+                          <div className="space-y-2.5 md:space-y-3 text-xs md:text-sm">
+                            {hasBill ? (
+                              // NEW DETAILED BREAKDOWN
+                              <div className="space-y-2.5 md:space-y-4">
+                                {/* Services Section */}
+                                <div>
+                                  <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2">
+                                    <FiCheckCircle className="w-3.5 h-3.5" /> Services
+                                  </h4>
+                                  <div className="space-y-1.5 md:space-y-2 pl-1">
+                                    {/* Original Base */}
+                                    <div className="flex justify-between items-center text-secondary-text">
+                                      <span>Original Booking : {originalServiceFromBill?.name || booking.serviceName || 'Service'}</span>
+                                      {isPlanBenefit ? (
+                                        <div className="flex items-center gap-2">
+                                          <span className="line-through text-secondary-text opacity-50 text-xs">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                          <span className="text-emerald-500 font-bold text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">FREE</span>
+                                        </div>
+                                      ) : (
+                                        <span className="font-medium text-dark-text">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                      )}
+                                    </div>
+
+                                    {/* Extra Services */}
+                                    {services.map((s, i) => (
+                                      <div key={i} className="flex justify-between items-center text-secondary-text">
+                                        <span>{s.name} <span className="text-secondary-text opacity-50 text-xs">x{s.quantity}</span></span>
+                                        <span className="font-mono text-xs text-dark-text">₹{(parseFloat(s.total) || ((parseFloat(s.price) || 0) * (parseFloat(s.quantity) || 1))).toFixed(2)}</span>
+                                      </div>
+                                    ))}
+
+                                    {(originalGST + extraServiceGST) > 0 && (
+                                      <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
+                                        {/* Approved customer-facing billing format — the actual GST
+                                        calculation underneath is unchanged, this is a label only. */}
+                                        <span>Taxes & Platform Charges</span>
+                                        <span className="font-mono">₹{(originalGST + extraServiceGST).toFixed(2)}</span>
+                                      </div>
+                                    )}
+
+                                    {/* Service Subtotal */}
+                                    <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
+                                      <span>Total Service</span>
+                                      <span>₹{(originalBase + extraServiceBase + originalGST + extraServiceGST).toFixed(2)}</span>
+                                    </div>
+
+                                    {instantMarkup > 0 && (
+                                      <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
+                                        <span className="flex items-center gap-1 text-xs">⚡ Instant Booking Fee</span>
+                                        <span className="font-bold text-dark-text">₹{instantMarkup.toFixed(2)}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* Parts Section */}
+                                {(parts.length > 0 || customItems.length > 0) && (
+                                  <div>
+                                    <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2 mt-3 md:mt-4">
+                                      <FiPackage className="w-3.5 h-3.5 text-orange-500" /> Parts & Material
+                                    </h4>
+                                    <div className="space-y-1.5 md:space-y-2 pl-1">
+                                      {parts.map((p, i) => (
+                                        <div key={`p-${i}`} className="flex justify-between items-center text-secondary-text">
+                                          <span>{p.name} <span className="text-secondary-text opacity-50 text-xs">x{p.quantity}</span></span>
+                                          <span className="font-mono text-xs text-dark-text">₹{(p.price * p.quantity).toFixed(2)}</span>
+                                        </div>
+                                      ))}
+                                      {customItems.map((c, i) => (
+                                        <div key={`c-${i}`} className="flex justify-between items-center text-secondary-text">
+                                          <div>
+                                            <span>{c.name} <span className="text-secondary-text opacity-50 text-xs">x{c.quantity}</span></span>
+                                            {c.hsnCode && <span className="block text-[9px] text-secondary-text">HSN: {c.hsnCode}</span>}
+                                          </div>
+                                          <span className="font-mono text-xs text-dark-text">₹{(c.price * c.quantity).toFixed(2)}</span>
+                                        </div>
+                                      ))}
+
+                                      {/* Parts Subtotal */}
+                                      <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
+                                        <span>Total Parts</span>
+                                        <span>₹{partsBase.toFixed(2)}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Transport Charges */}
+                                {bill?.transportCharges > 0 && (
+                                  <div className="mt-1.5 pt-1.5 border-t border-border-color">
+                                    <div className="flex justify-between text-xs font-bold text-secondary-text">
+                                      <span className="flex items-center gap-2 uppercase tracking-wide">
+                                        <FiPackage className="w-3.5 h-3.5 text-blue-400" /> Transport Charges
+                                      </span>
+                                      <span className="font-mono">₹{(bill.transportCharges).toFixed(2)}</span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {(booking.paymentMethod || booking.paymentStatus === 'success') && (
+                                  <div className="mt-1.5 pt-1.5 border-t border-border-color">
+                                    <div className="flex justify-between text-xs font-bold text-secondary-text">
+                                      <span className="flex items-center gap-2 uppercase tracking-wide">
+                                        {booking.paymentMethod === 'cash collected' ? <FaRupeeSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
+                                        Payment Method
+                                      </span>
+                                      <span className={`${booking.paymentMethod === 'cash collected' ? 'text-emerald-500' : 'text-blue-500'} uppercase`}>
+                                        {booking.paymentMethod === 'cash collected' ? 'Cash Collected' :
+                                          booking.paymentMethod === 'Qr online' ? 'QR Online' :
+                                            booking.paymentMethod === 'online' ? 'Online Paid' :
+                                              booking.paymentMethod === 'plan_benefit' ? 'Plan Benefit' :
+                                                booking.paymentMethod || 'Online'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+
+                                <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t-2 border-border-color flex justify-between items-center">
+                                  <span className="font-bold text-dark-text text-sm md:text-lg">Grand Total</span>
+                                  <span className="font-black text-brand text-base md:text-2xl">
+                                    ₹{finalTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                </div>
+                                {booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0 && (
+                                  <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
+                                    <div className="flex justify-between items-center text-green-600">
+                                      <span>Paid COD Advance</span>
+                                      <span>-₹{booking.codAdvanceAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-[#B33A35] font-bold text-sm">
+                                      <span>Amount Left (Pay at Home)</span>
+                                      <span>₹{Math.max(0, finalTotal - booking.codAdvanceAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              // OLD SIMPLE BREAKDOWN (Fallback)
+                              <>
+                                {/* Base Items */}
                                 <div className="flex justify-between items-center text-secondary-text">
-                                  <span>Original Booking : {originalServiceFromBill?.name || booking.serviceName || 'Service'}</span>
-                                  {isPlanBenefit ? (
+                                  <span>Base Price</span>
+                                  {booking.paymentMethod === 'plan_benefit' ? (
                                     <div className="flex items-center gap-2">
-                                      <span className="line-through text-secondary-text opacity-50 text-xs">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                      <span className="text-emerald-500 font-bold text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">FREE</span>
+                                      <span className="line-through text-secondary-text opacity-50 text-xs">₹{(booking.basePrice || 0).toLocaleString('en-IN')}</span>
+                                      <span className="text-emerald-500 font-bold text-xs bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">FREE ✓</span>
                                     </div>
                                   ) : (
-                                    <span className="font-medium text-dark-text">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    <span className="font-medium text-dark-text">₹{(booking.basePrice || 0).toLocaleString('en-IN')}</span>
                                   )}
                                 </div>
 
-                                {/* Extra Services */}
-                                {services.map((s, i) => (
-                                  <div key={i} className="flex justify-between items-center text-secondary-text">
-                                    <span>{s.name} <span className="text-secondary-text opacity-50 text-xs">x{s.quantity}</span></span>
-                                    <span className="font-mono text-xs text-dark-text">₹{(parseFloat(s.total) || ((parseFloat(s.price) || 0) * (parseFloat(s.quantity) || 1))).toFixed(2)}</span>
-                                  </div>
-                                ))}
-
-                                {(originalGST + extraServiceGST) > 0 && (
-                                  <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
-                                    {/* Approved customer-facing billing format — the actual GST
-                                        calculation underneath is unchanged, this is a label only. */}
-                                    <span>Taxes & Platform Charges</span>
-                                    <span className="font-mono">₹{(originalGST + extraServiceGST).toFixed(2)}</span>
+                                {booking.paymentMethod !== 'plan_benefit' && booking.discount > 0 && (
+                                  <div className="flex justify-between text-sm">
+                                    <span className="text-green-500">Discount</span>
+                                    <span className="font-medium text-green-500">-₹{booking.discount.toLocaleString('en-IN')}</span>
                                   </div>
                                 )}
-
-                                {/* Service Subtotal */}
-                                <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
-                                  <span>Total Service</span>
-                                  <span>₹{(originalBase + extraServiceBase + originalGST + extraServiceGST).toFixed(2)}</span>
-                                </div>
 
                                 {instantMarkup > 0 && (
-                                  <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
+                                  <div className="flex justify-between items-center text-secondary-text pt-2 mt-2 border-t border-dashed border-border-color">
                                     <span className="flex items-center gap-1 text-xs">⚡ Instant Booking Fee</span>
-                                    <span className="font-bold text-dark-text">₹{instantMarkup.toFixed(2)}</span>
+                                    <span className="font-bold text-dark-text">₹{instantMarkup.toLocaleString('en-IN')}</span>
                                   </div>
                                 )}
-                              </div>
-                            </div>
 
-                            {/* Parts Section */}
-                            {(parts.length > 0 || customItems.length > 0) && (
-                              <div>
-                                <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2 mt-3 md:mt-4">
-                                  <FiPackage className="w-3.5 h-3.5 text-orange-500" /> Parts & Material
-                                </h4>
-                                <div className="space-y-1.5 md:space-y-2 pl-1">
-                                  {parts.map((p, i) => (
-                                    <div key={`p-${i}`} className="flex justify-between items-center text-secondary-text">
-                                      <span>{p.name} <span className="text-secondary-text opacity-50 text-xs">x{p.quantity}</span></span>
-                                      <span className="font-mono text-xs text-dark-text">₹{(p.price * p.quantity).toFixed(2)}</span>
-                                    </div>
-                                  ))}
-                                  {customItems.map((c, i) => (
-                                    <div key={`c-${i}`} className="flex justify-between items-center text-secondary-text">
-                                      <div>
-                                        <span>{c.name} <span className="text-secondary-text opacity-50 text-xs">x{c.quantity}</span></span>
-                                        {c.hsnCode && <span className="block text-[9px] text-secondary-text">HSN: {c.hsnCode}</span>}
+                                {/* Extra Charges Section */}
+                                {booking.extraCharges && booking.extraCharges.length > 0 && (
+                                  <div className="mt-3 pt-3 border-t border-border-color">
+                                    <p className="text-xs font-bold text-secondary-text uppercase tracking-wide mb-2">Extra Charges</p>
+                                    <div className="bg-light-bg rounded-lg p-3 space-y-2 border border-border-color">
+                                      {booking.extraCharges.map((item, idx) => (
+                                        <div key={idx} className="flex justify-between text-secondary-text text-sm">
+                                          <span className="flex items-center gap-2">
+                                            <span className="text-xs font-bold bg-card-bg border border-border-color px-1.5 rounded text-secondary-text">x{item.quantity || 1}</span>
+                                            <span>{item.name}</span>
+                                          </span>
+                                          <span className="font-medium">+₹{(item.total || item.price || 0).toLocaleString('en-IN')}</span>
+                                        </div>
+                                      ))}
+                                      <div className="flex justify-between font-bold text-blue-500 pt-2 mt-2 border-t border-border-color">
+                                        <span>Total Extras</span>
+                                        <span>+₹{(booking.extraChargesTotal || 0).toLocaleString('en-IN')}</span>
                                       </div>
-                                      <span className="font-mono text-xs text-dark-text">₹{(c.price * c.quantity).toFixed(2)}</span>
                                     </div>
-                                  ))}
-
-                                  {/* Parts Subtotal */}
-                                  <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">
-                                    <span>Total Parts</span>
-                                    <span>₹{partsBase.toFixed(2)}</span>
                                   </div>
-                                </div>
-                              </div>
-                            )}
+                                )}
 
-                            {/* Transport Charges */}
-                            {bill?.transportCharges > 0 && (
-                              <div className="mt-1.5 pt-1.5 border-t border-border-color">
-                                <div className="flex justify-between text-xs font-bold text-secondary-text">
-                                  <span className="flex items-center gap-2 uppercase tracking-wide">
-                                    <FiPackage className="w-3.5 h-3.5 text-blue-400" /> Transport Charges
-                                  </span>
-                                  <span className="font-mono">₹{(bill.transportCharges).toFixed(2)}</span>
-                                </div>
-                              </div>
-                            )}
-
-                            {(booking.paymentMethod || booking.paymentStatus === 'success') && (
-                              <div className="mt-1.5 pt-1.5 border-t border-border-color">
-                                <div className="flex justify-between text-xs font-bold text-secondary-text">
-                                  <span className="flex items-center gap-2 uppercase tracking-wide">
-                                    {booking.paymentMethod === 'cash collected' ? <FaRupeeSign className="text-emerald-500" /> : <MdQrCode className="text-blue-500" />}
-                                    Payment Method
-                                  </span>
-                                  <span className={`${booking.paymentMethod === 'cash collected' ? 'text-emerald-500' : 'text-blue-500'} uppercase`}>
-                                    {booking.paymentMethod === 'cash collected' ? 'Cash Collected' :
-                                      booking.paymentMethod === 'Qr online' ? 'QR Online' :
-                                        booking.paymentMethod === 'online' ? 'Online Paid' :
-                                          booking.paymentMethod === 'plan_benefit' ? 'Plan Benefit' :
-                                            booking.paymentMethod || 'Online'}
+                                <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t border-border-color flex justify-between items-center">
+                                  <span className="font-bold text-dark-text text-sm md:text-lg">Total Payable</span>
+                                  <span className="font-black text-dark-text text-base md:text-xl">
+                                    ₹{(booking.paymentMethod === 'plan_benefit'
+                                      ? (booking.userPayableAmount || booking.extraChargesTotal || 0)
+                                      : (booking.basePrice - booking.discount + (booking.extraChargesTotal || 0) + instantMarkup)
+                                    ).toLocaleString('en-IN')}
                                   </span>
                                 </div>
-                              </div>
-                            )}
-
-                            <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t-2 border-border-color flex justify-between items-center">
-                              <span className="font-bold text-dark-text text-sm md:text-lg">Grand Total</span>
-                              <span className="font-black text-brand text-base md:text-2xl">
-                                ₹{finalTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </span>
-                            </div>
-                            {booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0 && (
-                              <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
-                                <div className="flex justify-between items-center text-green-600">
-                                  <span>Paid COD Advance</span>
-                                  <span>-₹{booking.codAdvanceAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                </div>
-                                <div className="flex justify-between items-center text-[#B33A35] font-bold text-sm">
-                                  <span>Amount Left (Pay at Home)</span>
-                                  <span>₹{Math.max(0, finalTotal - booking.codAdvanceAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                </div>
-                              </div>
+                                {booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0 && (
+                                  <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
+                                    <div className="flex justify-between items-center text-green-600">
+                                      <span>Paid COD Advance</span>
+                                      <span>-₹{booking.codAdvanceAmount.toLocaleString('en-IN')}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center text-[#B33A35] font-bold text-sm">
+                                      <span>Amount Left (Pay at Home)</span>
+                                      <span>₹{Math.max(0, (booking.basePrice - booking.discount + (booking.extraChargesTotal || 0)) - booking.codAdvanceAmount).toLocaleString('en-IN')}</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </>
                             )}
                           </div>
-                        ) : (
-                          // OLD SIMPLE BREAKDOWN (Fallback)
-                          <>
-                            {/* Base Items */}
-                            <div className="flex justify-between items-center text-secondary-text">
-                              <span>Base Price</span>
-                              {booking.paymentMethod === 'plan_benefit' ? (
-                                <div className="flex items-center gap-2">
-                                  <span className="line-through text-secondary-text opacity-50 text-xs">₹{(booking.basePrice || 0).toLocaleString('en-IN')}</span>
-                                  <span className="text-emerald-500 font-bold text-xs bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">FREE ✓</span>
-                                </div>
-                              ) : (
-                                <span className="font-medium text-dark-text">₹{(booking.basePrice || 0).toLocaleString('en-IN')}</span>
-                              )}
-                            </div>
+                        </div>
 
-                            {booking.paymentMethod !== 'plan_benefit' && booking.discount > 0 && (
-                              <div className="flex justify-between text-sm">
-                                <span className="text-green-500">Discount</span>
-                                <span className="font-medium text-green-500">-₹{booking.discount.toLocaleString('en-IN')}</span>
-                              </div>
-                            )}
-
-                            {instantMarkup > 0 && (
-                              <div className="flex justify-between items-center text-secondary-text pt-2 mt-2 border-t border-dashed border-border-color">
-                                <span className="flex items-center gap-1 text-xs">⚡ Instant Booking Fee</span>
-                                <span className="font-bold text-dark-text">₹{instantMarkup.toLocaleString('en-IN')}</span>
-                              </div>
-                            )}
-
-                            {/* Extra Charges Section */}
-                            {booking.extraCharges && booking.extraCharges.length > 0 && (
-                              <div className="mt-3 pt-3 border-t border-border-color">
-                                <p className="text-xs font-bold text-secondary-text uppercase tracking-wide mb-2">Extra Charges</p>
-                                <div className="bg-light-bg rounded-lg p-3 space-y-2 border border-border-color">
-                                  {booking.extraCharges.map((item, idx) => (
-                                    <div key={idx} className="flex justify-between text-secondary-text text-sm">
-                                      <span className="flex items-center gap-2">
-                                        <span className="text-xs font-bold bg-card-bg border border-border-color px-1.5 rounded text-secondary-text">x{item.quantity || 1}</span>
-                                        <span>{item.name}</span>
-                                      </span>
-                                      <span className="font-medium">+₹{(item.total || item.price || 0).toLocaleString('en-IN')}</span>
-                                    </div>
-                                  ))}
-                                  <div className="flex justify-between font-bold text-blue-500 pt-2 mt-2 border-t border-border-color">
-                                    <span>Total Extras</span>
-                                    <span>+₹{(booking.extraChargesTotal || 0).toLocaleString('en-IN')}</span>
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-
-                            <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t border-border-color flex justify-between items-center">
-                              <span className="font-bold text-dark-text text-sm md:text-lg">Total Payable</span>
-                              <span className="font-black text-dark-text text-base md:text-xl">
-                                ₹{(booking.paymentMethod === 'plan_benefit'
-                                  ? (booking.userPayableAmount || booking.extraChargesTotal || 0)
-                                  : (booking.basePrice - booking.discount + (booking.extraChargesTotal || 0) + instantMarkup)
-                                ).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-                            {booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0 && (
-                              <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
-                                <div className="flex justify-between items-center text-green-600">
-                                  <span>Paid COD Advance</span>
-                                  <span>-₹{booking.codAdvanceAmount.toLocaleString('en-IN')}</span>
-                                </div>
-                                <div className="flex justify-between items-center text-[#B33A35] font-bold text-sm">
-                                  <span>Amount Left (Pay at Home)</span>
-                                  <span>₹{Math.max(0, (booking.basePrice - booking.discount + (booking.extraChargesTotal || 0)) - booking.codAdvanceAmount).toLocaleString('en-IN')}</span>
-                                </div>
-                              </div>
-                            )}
-                          </>
+                        {/* Payment Status Footer */}
+                        <div className="bg-light-bg px-3.5 md:px-5 py-2 md:py-3 border-t border-border-color flex justify-between items-center">
+                          <span className="text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide">Payment Status</span>
+                          <span className={`px-2 md:px-2.5 py-0.5 md:py-1 rounded-md text-[10px] md:text-xs font-bold capitalize ${['success', 'collected_by_vendor', 'paid'].includes(booking.paymentStatus?.toLowerCase()) ? 'bg-green-500/10 text-green-500 border border-green-500/20' :
+                            booking.paymentStatus === 'pending' || booking.paymentStatus === 'plan_covered' ? 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'
+                            }`}>
+                            {['success', 'collected_by_vendor', 'paid', 'paid_online'].includes(booking.paymentStatus?.toLowerCase()) ? 'Paid' :
+                              booking.paymentStatus === 'plan_covered' ? 'Processing Bill' :
+                                booking.paymentStatus?.replace(/_/g, ' ') || 'Pending'}
+                          </span>
+                        </div>
+                        {['completed', 'work_done'].includes(booking.status?.toLowerCase()) && !isAddonPending && (
+                          <div className="bg-card-bg px-3 md:px-5 pb-3 md:pb-5 pt-2 md:pt-3 flex justify-center">
+                            <button
+                              onClick={handleDownloadInvoice}
+                              className="w-full py-2 md:py-3 rounded-md font-bold text-xs md:text-sm text-white bg-green-600 hover:bg-green-700 flex items-center justify-center gap-1.5 md:gap-2 shadow-xs md:shadow-md active:scale-95 transition-transform"
+                            >
+                              <FiFileText className="w-4 h-4 md:w-5 md:h-5" />
+                              Download Tax Invoice (PDF)
+                            </button>
+                          </div>
                         )}
-                      </div>
-                    </div>
-
-                    {/* Payment Status Footer */}
-                    <div className="bg-light-bg px-3.5 md:px-5 py-2 md:py-3 border-t border-border-color flex justify-between items-center">
-                      <span className="text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide">Payment Status</span>
-                      <span className={`px-2 md:px-2.5 py-0.5 md:py-1 rounded-md text-[10px] md:text-xs font-bold capitalize ${['success', 'collected_by_vendor', 'paid'].includes(booking.paymentStatus?.toLowerCase()) ? 'bg-green-500/10 text-green-500 border border-green-500/20' :
-                        booking.paymentStatus === 'pending' || booking.paymentStatus === 'plan_covered' ? 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'
-                        }`}>
-                        {['success', 'collected_by_vendor', 'paid', 'paid_online'].includes(booking.paymentStatus?.toLowerCase()) ? 'Paid' :
-                          booking.paymentStatus === 'plan_covered' ? 'Processing Bill' :
-                            booking.paymentStatus?.replace(/_/g, ' ') || 'Pending'}
-                      </span>
-                    </div>
-                    {['completed', 'work_done'].includes(booking.status?.toLowerCase()) && !isAddonPending && (
-                      <div className="bg-card-bg px-3 md:px-5 pb-3 md:pb-5 pt-2 md:pt-3 flex justify-center">
-                        <button
-                          onClick={handleDownloadInvoice}
-                          className="w-full py-2 md:py-3 rounded-md font-bold text-xs md:text-sm text-white bg-green-600 hover:bg-green-700 flex items-center justify-center gap-1.5 md:gap-2 shadow-xs md:shadow-md active:scale-95 transition-transform"
-                        >
-                          <FiFileText className="w-4 h-4 md:w-5 md:h-5" />
-                          Download Tax Invoice (PDF)
-                        </button>
-                      </div>
+                      </>
                     )}
-                  </>
+                  </section>
                 )}
-              </section>
-            )}
 
-            {/* Action Card for Awaiting Payment */}
-            {(booking.status === 'awaiting_payment' || isAddonPending) && (
-              <div className="bg-card-bg rounded-md shadow-sm border border-border-color p-6 space-y-4">
-                <div className="text-center mb-4">
-                  <div className="w-16 h-16 bg-brand/10 rounded-full flex items-center justify-center mx-auto mb-3 border border-brand/20">
-                    <FaRupeeSign className="w-8 h-8 text-brand" />
+                {/* Action Card for Awaiting Payment */}
+                {(booking.status === 'awaiting_payment' || isAddonPending) && (
+                  <div className="bg-card-bg rounded-md shadow-sm border border-border-color p-6 space-y-4">
+                    <div className="text-center mb-4">
+                      <div className="w-16 h-16 bg-brand/10 rounded-full flex items-center justify-center mx-auto mb-3 border border-brand/20">
+                        <FaRupeeSign className="w-8 h-8 text-brand" />
+                      </div>
+                      <h3 className="text-lg font-bold text-dark-text">
+                        {isAddonPending ? 'Addon Payment Pending' : (['online', 'razorpay'].includes(booking.paymentMethod) ? 'Payment Required to Confirm' : 'Payment Required')}
+                      </h3>
+                      <p className="text-sm text-secondary-text">
+                        {isAddonPending
+                          ? `An addon of ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} has been added to your service. Please pay online below, or hand over the cash directly to the professional.`
+                          : (['online', 'razorpay'].includes(booking.paymentMethod)
+                            ? 'The professional has accepted your booking request. Please complete the online payment to confirm the slot and start the service.'
+                            : 'The professional has completed the work. Please choose a payment method to verify and close your booking.')}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3">
+                      <button
+                        onClick={handleOnlinePayment}
+                        className="w-full py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
+                      >
+                        <FaRupeeSign className="w-5 h-5" />
+                        {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
+                      </button>
+
+                      {isAddonPending ? (
+                        <button
+                          onClick={() => {
+                            toast.success("You selected Cash. Please hand over the extra amount to the professional.");
+                          }}
+                          className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
+                        >
+                          <FiHome className="w-5 h-5" />
+                          Pay Cash to Professional
+                        </button>
+                      ) : !['online', 'razorpay'].includes(booking.paymentMethod) && (
+                        <button
+                          onClick={handlePayAtHome}
+                          className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
+                        >
+                          <FiHome className="w-5 h-5" />
+                          Pay at Home (After Service)
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <h3 className="text-lg font-bold text-dark-text">
-                    {isAddonPending ? 'Addon Payment Pending' : (['online', 'razorpay'].includes(booking.paymentMethod) ? 'Payment Required to Confirm' : 'Payment Required')}
-                  </h3>
-                  <p className="text-sm text-secondary-text">
-                    {isAddonPending
-                      ? `An addon of ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} has been added to your service. Please pay online below, or hand over the cash directly to the professional.`
-                      : (['online', 'razorpay'].includes(booking.paymentMethod)
-                        ? 'The professional has accepted your booking request. Please complete the online payment to confirm the slot and start the service.'
-                        : 'The professional has completed the work. Please choose a payment method to verify and close your booking.')}
-                  </p>
-                </div>
+                )}
 
-                <div className="grid grid-cols-1 gap-3">
+                {/* Action Buttons */}
+                <div className="grid grid-cols-2 gap-2.5 md:gap-4">
+                  {/* Support */}
                   <button
-                    onClick={handleOnlinePayment}
-                    className="w-full py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
+                    onClick={() => {
+                      const phone = getCleanSupportPhone(supportInfo.phone);
+                      if (phone) {
+                        const link = document.createElement('a');
+                        link.href = `tel:${phone}`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                      } else {
+                        toast.error('Support phone number not available');
+                      }
+                    }}
+                    className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
                   >
-                    <FaRupeeSign className="w-5 h-5" />
-                    {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
+                    <FiPhone className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
+                    <span className="text-xs md:text-sm font-bold">Call Support</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      const email = supportInfo.email || 'help@doormeets.com';
+                      const link = document.createElement('a');
+                      link.href = `mailto:${email}`;
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                    }}
+                    className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
+                  >
+                    <FiMail className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
+                    <span className="text-xs md:text-sm font-bold">Email Help</span>
                   </button>
 
-                  {isAddonPending ? (
-                    <button
-                      onClick={() => {
-                        toast.success("You selected Cash. Please hand over the extra amount to the professional.");
-                      }}
-                      className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
-                    >
-                      <FiHome className="w-5 h-5" />
-                      Pay Cash to Professional
-                    </button>
-                  ) : !['online', 'razorpay'].includes(booking.paymentMethod) && (
-                    <button
-                      onClick={handlePayAtHome}
-                      className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
-                    >
-                      <FiHome className="w-5 h-5" />
-                      Pay at Home (After Service)
-                    </button>
+                  {/* Cancel */}
+                  {!['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
+                    <div className="col-span-2 space-y-2">
+                      {booking.bookingType === 'scheduled' ? (
+                        cancelCountdown > 0 ? (
+                          <button
+                            onClick={handleCancelBooking}
+                            className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
+                          >
+                            Cancel Booking ({formatTime(cancelCountdown)})
+                          </button>
+                        ) : booking.hasBeenRescheduled ? (
+                          null
+                        ) : booking.rescheduleRequest?.status !== 'pending' ? (
+                          <button
+                            onClick={() => navigate(`/user/reschedule-booking/${booking._id || booking.id}`)}
+                            className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-brand bg-brand/10 border border-brand/20 hover:bg-brand/20 active:scale-95"
+                          >
+                            Reschedule Booking
+                          </button>
+                        ) : (
+                          <div className="w-full py-4 rounded-2xl font-bold text-sm text-center text-amber-600 bg-amber-50 border border-amber-100">
+                            Reschedule Request Pending Approval
+                          </div>
+                        )
+                      ) : (
+                        cancelCountdown > 0 && (
+                          <button
+                            onClick={handleCancelBooking}
+                            className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
+                          >
+                            Cancel Booking ({formatTime(cancelCountdown)})
+                          </button>
+                        )
+                      )}
+                    </div>
                   )}
                 </div>
+
+                {/* Rate & Review (Conditional) */}
+                <ReviewCard
+                  booking={booking}
+                  onWriteReview={() => setShowRatingModal(true)}
+                />
               </div>
-            )}
-
-            {/* Action Buttons */}
-            <div className="grid grid-cols-2 gap-2.5 md:gap-4">
-              {/* Support */}
-              <button
-                onClick={() => {
-                  const phone = getCleanSupportPhone(supportInfo.phone);
-                  if (phone) {
-                    const link = document.createElement('a');
-                    link.href = `tel:${phone}`;
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                  } else {
-                    toast.error('Support phone number not available');
-                  }
-                }}
-                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
-              >
-                <FiPhone className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
-                <span className="text-xs md:text-sm font-bold">Call Support</span>
-              </button>
-              <button
-                onClick={() => {
-                  const email = supportInfo.email || 'help@doormeets.com';
-                  const link = document.createElement('a');
-                  link.href = `mailto:${email}`;
-                  document.body.appendChild(link);
-                  link.click();
-                  document.body.removeChild(link);
-                }}
-                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
-              >
-                <FiMail className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
-                <span className="text-xs md:text-sm font-bold">Email Help</span>
-              </button>
-
-              {/* Cancel */}
-              {!['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
-                <div className="col-span-2 space-y-2">
-                  {booking.bookingType === 'scheduled' ? (
-                    cancelCountdown > 0 ? (
-                      <button
-                        onClick={handleCancelBooking}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
-                      >
-                        Cancel Booking ({formatTime(cancelCountdown)})
-                      </button>
-                    ) : booking.hasBeenRescheduled ? (
-                      null
-                    ) : booking.rescheduleRequest?.status !== 'pending' ? (
-                      <button
-                        onClick={() => navigate(`/user/reschedule-booking/${booking._id || booking.id}`)}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-brand bg-brand/10 border border-brand/20 hover:bg-brand/20 active:scale-95"
-                      >
-                        Reschedule Booking
-                      </button>
-                    ) : (
-                      <div className="w-full py-4 rounded-2xl font-bold text-sm text-center text-amber-600 bg-amber-50 border border-amber-100">
-                        Reschedule Request Pending Approval
-                      </div>
-                    )
-                  ) : (
-                    cancelCountdown > 0 && (
-                      <button
-                        onClick={handleCancelBooking}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
-                      >
-                        Cancel Booking ({formatTime(cancelCountdown)})
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Rate & Review (Conditional) */}
-            <ReviewCard
-              booking={booking}
-              onWriteReview={() => setShowRatingModal(true)}
-            />
-          </div>
 
         </main>
 
@@ -2076,7 +2058,7 @@ const BookingDetails = () => {
           workerName={booking.workerId?.name || (booking.assignedTo?.name === 'You (Self)' ? 'Service Provider' : (booking.assignedTo?.name || 'Worker'))}
         />
 
-  {/* Payment Verification Modal */ }
+        {/* Payment Verification Modal */}
         <PaymentVerificationModal
           isOpen={showPaymentModal}
           onClose={() => setShowPaymentModal(false)}
@@ -2132,11 +2114,11 @@ const BookingDetails = () => {
 
         {/* Partner Level Certification Modal */}
         {showLevelModal && partnerLevel && (
-          <div 
+          <div
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
             onClick={() => setShowLevelModal(false)}
           >
-            <div 
+            <div
               className="bg-white rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl relative border border-gray-100"
               onClick={(e) => e.stopPropagation()}
             >
@@ -2156,7 +2138,7 @@ const BookingDetails = () => {
                   />
                 </div>
               ) : (
-                <div 
+                <div
                   className="w-16 h-16 rounded-full mx-auto mb-3.5 flex items-center justify-center text-white shadow-md"
                   style={{ backgroundColor: partnerLevel.color }}
                 >
@@ -2164,7 +2146,7 @@ const BookingDetails = () => {
                 </div>
               )}
 
-              <div 
+              <div
                 className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider mb-1"
                 style={{
                   backgroundColor: `${partnerLevel.color}15`,

@@ -1,6 +1,94 @@
 const Category = require('../../models/Category');
+const CategoryTemplate = require('../../models/CategoryTemplate');
 const { validationResult } = require('express-validator');
 const { SERVICE_STATUS } = require('../../utils/constants');
+
+/**
+ * Generate a guaranteed unique slug for a category or category box.
+ * If slug already exists in DB, appends a smart suffix:
+ * - For group category (Category Box): base-box, base-box-2, base-box-3...
+ * - For minute based template: base-minute, base-minute-2...
+ * - For multi visit template: base-multi-visit, base-multi-visit-2...
+ * - Otherwise: base-2, base-3...
+ */
+const generateUniqueCategorySlug = async (title, preferredSlug, isGroup, templateCodeOrId, excludeId = null) => {
+  let base = (preferredSlug?.trim() || title?.trim() || 'category')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/(^-|-$)/g, '');
+
+  if (!base) base = 'category';
+
+  // Determine template code if templateId is an ObjectId
+  let templateCode = '';
+  if (templateCodeOrId) {
+    if (typeof templateCodeOrId === 'string' && templateCodeOrId.length === 24 && /^[0-9a-fA-F]{24}$/.test(templateCodeOrId)) {
+      try {
+        const tpl = await CategoryTemplate.findById(templateCodeOrId).select('code').lean();
+        if (tpl) templateCode = tpl.code;
+      } catch (err) {}
+    } else {
+      templateCode = String(templateCodeOrId);
+    }
+  }
+
+  let initialCandidate = base;
+  if (isGroup) {
+    initialCandidate = base.endsWith('-box') ? base : `${base}-box`;
+  }
+
+  // Check if initial candidate is available
+  const query = { slug: initialCandidate };
+  if (excludeId) query._id = { $ne: excludeId };
+  const existing = await Category.findOne(query).select('_id isGroupCategory templateId status').lean();
+
+  if (!existing) {
+    return initialCandidate;
+  }
+
+  // Suffix determination based on template / group type
+  let suffixPrefix = '-box';
+  if (!isGroup) {
+    const code = String(templateCode || '').toUpperCase();
+    if (code.includes('MINUTE')) {
+      suffixPrefix = '-minute';
+    } else if (code.includes('MULTI') || code.includes('VISIT')) {
+      suffixPrefix = '-multi-visit';
+    } else {
+      suffixPrefix = '';
+    }
+  }
+
+  // Clean base if it already ends with the suffixPrefix
+  let cleanBase = base;
+  if (suffixPrefix && cleanBase.endsWith(suffixPrefix)) {
+    cleanBase = cleanBase.slice(0, -suffixPrefix.length);
+  }
+
+  // Try candidate with suffixPrefix
+  let candidate = suffixPrefix ? `${cleanBase}${suffixPrefix}` : `${cleanBase}-2`;
+  const candQuery = { slug: candidate };
+  if (excludeId) candQuery._id = { $ne: excludeId };
+  if (!(await Category.findOne(candQuery).select('_id').lean())) {
+    return candidate;
+  }
+
+  // Counter loop: base-box-2, base-box-3, or base-2, base-3...
+  let counter = 2;
+  while (true) {
+    const nextCandidate = suffixPrefix ? `${cleanBase}${suffixPrefix}-${counter}` : `${cleanBase}-${counter}`;
+    const nextQuery = { slug: nextCandidate };
+    if (excludeId) nextQuery._id = { $ne: excludeId };
+    const hit = await Category.findOne(nextQuery).select('_id').lean();
+    if (!hit) {
+      return nextCandidate;
+    }
+    counter++;
+  }
+};
+
 
 /**
  * Admin's + vendor's share of minCartServiceCharge must sum to the total charge (floating-point
@@ -246,63 +334,121 @@ const createCategory = async (req, res) => {
       return res.status(400).json({ success: false, message: splitError });
     }
 
-    // Check for duplicate slug ONLY within the same cities
-    // Logic:
-    // 1. If cityIds provided, check if any existing category with same slug has overlapping cityIds
-    // 2. If no cityIds (global), check if global category with same slug exists
+    const effectiveIsGroup = Boolean(isGroupCategory);
+    const slugToCheck = await generateUniqueCategorySlug(title, slug, effectiveIsGroup, templateId);
 
-    let slugToCheck = slug?.trim().toLowerCase() || title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
-
-    // If this is a group category (Combined Category box) and collides with an existing category,
-    // auto-generate a unique slug (e.g. slug-box) so an admin can name a box identical to a category
-    if (isGroupCategory) {
-      const collision = await Category.findOne({ slug: slugToCheck });
-      if (collision) {
-        let counter = 1;
-        let candidateSlug = `${slugToCheck}-box`;
-        while (await Category.findOne({ slug: candidateSlug })) {
-          candidateSlug = `${slugToCheck}-box-${counter}`;
-          counter++;
-        }
-        slugToCheck = candidateSlug;
-      }
-    }
-
-    // Build query for duplicate check
+    // Check for duplicate ONLY if identical title, identical group-type, AND identical template scope
+    const normalizedTitle = title.trim();
     const duplicateQuery = {
-      $or: [
-        { slug: slugToCheck }
-      ]
+      title: { $regex: new RegExp(`^${normalizedTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      isGroupCategory: effectiveIsGroup,
+      templateId: templateId || null,
+      status: { $ne: SERVICE_STATUS.DELETED }
     };
 
     const existingCategory = await Category.findOne(duplicateQuery);
 
     let isDuplicate = false;
     if (existingCategory) {
-      // If found, check city overlap
-      const existingCities = existingCategory.cityIds.map(id => id.toString());
+      const existingCities = (existingCategory.cityIds || []).map(id => id.toString());
       const newCities = (cityIds || []).map(id => id.toString());
 
       if (newCities.length === 0) {
-        // Trying to create Global. Duplicate if existing is also Global
         if (existingCities.length === 0) isDuplicate = true;
       } else {
-        // Trying to create City-specific. Duplicate if ANY overlap
         const hasOverlap = newCities.some(cityId => existingCities.includes(cityId));
         if (hasOverlap) isDuplicate = true;
-
-        // Also duplicate if existing is Global (Global covers all cities)
         if (existingCities.length === 0) isDuplicate = true;
       }
     }
 
     if (isDuplicate && existingCategory) {
-      if (existingCategory.status === SERVICE_STATUS.DELETED) {
-        // Revive deleted category
-        existingCategory.title = title.trim();
-        existingCategory.homeIconUrl = homeIconUrl || null;
-        existingCategory.bannerImage = bannerImage || null;
-        existingCategory.homeBadge = homeBadge?.trim() || null;
+      return res.status(400).json({
+        success: false,
+        message: effectiveIsGroup 
+          ? 'A category box with this title already exists'
+          : 'Category with this title already exists for this template'
+      });
+    }
+
+    // Check if there is a soft-deleted category with this slug/title that can be revived
+    const deletedCategory = await Category.findOne({
+      title: { $regex: new RegExp(`^${normalizedTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      isGroupCategory: effectiveIsGroup,
+      templateId: templateId || null,
+      status: SERVICE_STATUS.DELETED
+    });
+
+    if (deletedCategory) {
+      const existingCategory = deletedCategory;
+      existingCategory.title = title.trim();
+      existingCategory.slug = slugToCheck;
+      existingCategory.homeIconUrl = homeIconUrl || null;
+      existingCategory.bannerImage = bannerImage || null;
+      existingCategory.homeBadge = homeBadge?.trim() || null;
+      existingCategory.hasSaleBadge = Boolean(hasSaleBadge);
+      existingCategory.hasBrands = hasBrands !== undefined ? Boolean(hasBrands) : true;
+      existingCategory.hasSubCategory = hasSubCategory !== undefined ? Boolean(hasSubCategory) : true;
+      existingCategory.hasBrand = hasBrand !== undefined ? Boolean(hasBrand) : true;
+      existingCategory.showOnHome = showOnHome !== false;
+      existingCategory.homeOrder = Number(homeOrder) || 0;
+      existingCategory.description = description?.trim() || null;
+      existingCategory.imageUrl = imageUrl || null;
+      existingCategory.status = status || SERVICE_STATUS.ACTIVE;
+      existingCategory.isPopular = Boolean(isPopular);
+      existingCategory.metaTitle = metaTitle?.trim() || null;
+      existingCategory.metaDescription = metaDescription?.trim() || null;
+      existingCategory.cityIds = cityIds || [];
+      existingCategory.categoryType = categoryType || 'service';
+      existingCategory.templateId = templateId || null;
+      existingCategory.enableBrands = enableBrands !== undefined ? Boolean(enableBrands) : false;
+      existingCategory.brandRequired = brandRequired !== undefined ? Boolean(brandRequired) : false;
+      existingCategory.enableConsultantBooking = enableConsultantBooking !== undefined ? Boolean(enableConsultantBooking) : false;
+      existingCategory.enableWarranty = enableWarranty !== undefined ? Boolean(enableWarranty) : false;
+      existingCategory.enableMultiVisit = enableMultiVisit !== undefined ? Boolean(enableMultiVisit) : false;
+      existingCategory.enablePricingMatrix = enablePricingMatrix !== undefined ? Boolean(enablePricingMatrix) : true;
+      existingCategory.createdBy = req.user.id;
+      existingCategory.minWalletBalance = minWalletBalance !== undefined ? Number(minWalletBalance) : 0;
+      existingCategory.minCartAmount = minCartAmount !== undefined ? Number(minCartAmount) : 0;
+      existingCategory.minCartServiceCharge = minCartServiceCharge !== undefined ? Number(minCartServiceCharge) : 0;
+      existingCategory.minCartServiceChargeAdminShare = minCartServiceChargeAdminShare !== undefined ? Number(minCartServiceChargeAdminShare) : 0;
+      existingCategory.minCartServiceChargeVendorShare = minCartServiceChargeVendorShare !== undefined ? Number(minCartServiceChargeVendorShare) : 0;
+      if (sacCode !== undefined) existingCategory.sacCode = sacCode || null;
+      
+      await existingCategory.save();
+      
+      return res.status(201).json({
+        success: true,
+        message: 'Category revived successfully',
+        category: {
+          id: existingCategory._id,
+          title: existingCategory.title,
+          slug: existingCategory.slug,
+          homeIconUrl: existingCategory.homeIconUrl,
+          bannerImage: existingCategory.bannerImage,
+          homeBadge: existingCategory.homeBadge,
+          hasSaleBadge: existingCategory.hasSaleBadge,
+          hasBrands: existingCategory.hasBrands ?? true,
+          hasSubCategory: existingCategory.hasSubCategory ?? true,
+          hasBrand: existingCategory.hasBrand ?? true,
+          showOnHome: existingCategory.showOnHome,
+          homeOrder: existingCategory.homeOrder,
+          description: existingCategory.description,
+          imageUrl: existingCategory.imageUrl,
+          status: existingCategory.status,
+          isPopular: existingCategory.isPopular,
+          categoryType: existingCategory.categoryType,
+          sacCode: existingCategory.sacCode || null,
+          createdAt: existingCategory.createdAt,
+          updatedAt: existingCategory.updatedAt,
+          minWalletBalance: existingCategory.minWalletBalance,
+          minCartAmount: existingCategory.minCartAmount || 0,
+          minCartServiceCharge: existingCategory.minCartServiceCharge || 0,
+          minCartServiceChargeAdminShare: existingCategory.minCartServiceChargeAdminShare || 0,
+          minCartServiceChargeVendorShare: existingCategory.minCartServiceChargeVendorShare || 0
+        }
+      });
+    }
         existingCategory.hasSaleBadge = Boolean(hasSaleBadge);
         existingCategory.hasBrands = hasBrands !== undefined ? Boolean(hasBrands) : true;
         existingCategory.hasSubCategory = hasSubCategory !== undefined ? Boolean(hasSubCategory) : true;
@@ -559,37 +705,33 @@ const updateCategory = async (req, res) => {
 
     let slugToCheck = category.slug;
     // Check for duplicate slug ONLY within the same cities
+    const effectiveIsGroup = isGroupCategory !== undefined ? Boolean(isGroupCategory) : Boolean(category.isGroupCategory);
+    const effectiveTemplateId = templateId !== undefined ? templateId : category.templateId;
+
     if (title || slug || updateCityIds) {
-      slugToCheck = slug?.trim().toLowerCase() || (title ? title.trim().toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-') : category.slug);
+      slugToCheck = await generateUniqueCategorySlug(
+        title || category.title,
+        slug || category.slug,
+        effectiveIsGroup,
+        effectiveTemplateId,
+        id
+      );
 
-      // If this is a group category and collides with another category's slug, auto-suffix it
-      const effectiveIsGroup = isGroupCategory !== undefined ? Boolean(isGroupCategory) : Boolean(category.isGroupCategory);
-      if (effectiveIsGroup) {
-        const collision = await Category.findOne({ _id: { $ne: id }, slug: slugToCheck });
-        if (collision) {
-          let counter = 1;
-          let candidateSlug = `${slugToCheck}-box`;
-          while (await Category.findOne({ _id: { $ne: id }, slug: candidateSlug })) {
-            candidateSlug = `${slugToCheck}-box-${counter}`;
-            counter++;
-          }
-          slugToCheck = candidateSlug;
-        }
-      }
-
+      // Duplicate check: only if another active category has identical title, group-type, AND template
+      const normalizedTitle = (title || category.title).trim();
       const duplicateQuery = {
         _id: { $ne: id },
-        slug: slugToCheck
+        title: { $regex: new RegExp(`^${normalizedTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        isGroupCategory: effectiveIsGroup,
+        templateId: effectiveTemplateId || null,
+        status: { $ne: SERVICE_STATUS.DELETED }
       };
 
       const existingCategory = await Category.findOne(duplicateQuery);
-
       if (existingCategory) {
+        const existingCities = (existingCategory.cityIds || []).map(cid => cid.toString());
+        const newCities = (updateCityIds ? updateCityIds : category.cityIds).map(cid => cid.toString());
         let isDuplicate = false;
-        const existingCities = existingCategory.cityIds.map(id => id.toString());
-        // For update, if updateCityIds provided use it, else use existing category.cityIds
-        const newCities = (updateCityIds ? updateCityIds : category.cityIds).map(id => id.toString());
-
         if (newCities.length === 0) {
           if (existingCities.length === 0) isDuplicate = true;
         } else {
@@ -597,11 +739,12 @@ const updateCategory = async (req, res) => {
           if (hasOverlap) isDuplicate = true;
           if (existingCities.length === 0) isDuplicate = true;
         }
-
         if (isDuplicate) {
           return res.status(400).json({
             success: false,
-            message: 'Category with this title or slug already exists'
+            message: effectiveIsGroup 
+              ? 'A category box with this title already exists'
+              : 'Category with this title already exists for this template'
           });
         }
       }

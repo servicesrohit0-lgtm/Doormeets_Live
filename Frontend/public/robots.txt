@@ -1,0 +1,43 @@
+# Robots.txt for Doormeets
+# Website: https://doormeets.com
+
+User-agent: *
+
+# Allow crawling of public user-facing pages
+Allow: /
+Allow: /user/home
+Allow: /user/categories
+Allow: /user/category/
+Allow: /user/service/
+Allow: /user/brand/
+Allow: /user/about
+Allow: /user/contact
+Allow: /user/about-cleaning-expert
+Allow: /user/privacy-policy
+Allow: /user/terms-and-conditions
+Allow: /user/cancellation-policy
+
+# Disallow private user authenticated routes
+Disallow: /user/account
+Disallow: /user/cart
+Disallow: /user/checkout
+Disallow: /user/my-bookings
+Disallow: /user/booking/
+Disallow: /user/wallet
+Disallow: /user/settings
+Disallow: /user/notifications
+Disallow: /user/manage-addresses
+Disallow: /user/manage-payment-methods
+Disallow: /user/support-tickets
+Disallow: /user/update-profile
+Disallow: /user/rewards
+Disallow: /user/painting
+
+# Disallow internal admin & vendor/worker portals
+Disallow: /admin/
+Disallow: /vendor/
+Disallow: /worker/
+Disallow: /shop/
+
+# XML Sitemap
+Sitemap: https://doormeets.com/sitemap.xml

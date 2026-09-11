@@ -1073,7 +1073,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
               maxLength={50}
               value={form.title}
               onChange={(e) => {
-                const title = e.target.value.replace(/[^a-zA-Z\s]/g, '').slice(0, 50);
+                const title = e.target.value.replace(/[^a-zA-Z0-9\s&/.-]/g, '').slice(0, 50);
                 setForm((p) => ({ ...p, title, slug: slugify(title) }));
               }}
               placeholder="e.g. Electricity, Salon for Women"

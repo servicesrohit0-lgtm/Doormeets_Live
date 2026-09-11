@@ -177,9 +177,7 @@ const UserRoutes = () => {
 
   const isPublicPage = location.pathname.includes('/login') || location.pathname.includes('/signup') || location.pathname === '/user' || location.pathname === '/user/';
 
-  const hasSeenWelcome = localStorage.getItem('hasSeenWelcome') === 'true';
-  const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
-  if ((location.pathname === '/user' || location.pathname === '/user/') && hasSeenWelcome) {
+  if (location.pathname === '/user' || location.pathname === '/user/') {
     return <Navigate to="/user/home" replace />;
   }
 
@@ -191,18 +189,29 @@ const UserRoutes = () => {
           <Suspense fallback={<LoadingFallback />}>
             <PageTransition>
               <Routes>
-                {/* Public routes */}
-                <Route path="/" element={<PublicRoute userType="user"><Welcome /></PublicRoute>} />
-                <Route path="/login" element={<PublicRoute userType="user"><Login /></PublicRoute>} />
-                <Route path="/signup" element={<PublicRoute userType="user"><Signup /></PublicRoute>} />
+                {/* Public & Guest Browsing routes */}
+                <Route path="/" element={<Navigate to="/user/home" replace />} />
+                <Route path="/home" element={<Home />} />
+                <Route path="/home/:slug" element={<HomeSlugRedirect />} />
+                <Route path="/categories" element={<CategoriesPage />} />
+                <Route path="/category/:slug" element={<CategoryPage />} />
+                <Route path="/brand/:slug" element={<BrandPage />} />
+                <Route path="/service/:slug" element={<ServiceDetailPage />} />
+                <Route path="/select-location" element={<SelectLocation />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/contact" element={<Contact />} />
+                <Route path="/about-cleaning-expert" element={<AboutCleaningExpert />} />
+                <Route path="/cancellation-policy" element={<CancellationPolicy />} />
+                <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
+                <Route path="/welcome" element={<PublicRoute userType="user"><Welcome /></PublicRoute>} />
 
-                {/* Protected routes */}
-                <Route path="/home" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><Home /></ProtectedRoute>} />
-                <Route path="/home/:slug" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><HomeSlugRedirect /></ProtectedRoute>} />
+                {/* Auth routes */}
+                <Route path="/login" element={<PublicRoute userType="user"><Login /></PublicRoute>} />
+                <Route path="/signup" element={<PublicRoute userType="user"><Signup /></PublicRoute>} />
+
+                {/* Protected routes (require user login) */}
                 <Route path="/native" element={<ProtectedRoute userType="user"><Native /></ProtectedRoute>} />
-
                 <Route path="/rewards" element={<ProtectedRoute userType="user"><Rewards /></ProtectedRoute>} />
                 <Route path="/account" element={<ProtectedRoute userType="user"><Account /></ProtectedRoute>} />
                 <Route path="/cart" element={<ProtectedRoute userType="user"><Cart /></ProtectedRoute>} />
@@ -218,22 +227,13 @@ const UserRoutes = () => {
                 <Route path="/wallet" element={<ProtectedRoute userType="user"><Wallet /></ProtectedRoute>} />
                 <Route path="/my-plan" element={<ProtectedRoute userType="user"><MyPlan /></ProtectedRoute>} />
                 <Route path="/my-plan/:id" element={<ProtectedRoute userType="user"><PlanDetails /></ProtectedRoute>} />
-                <Route path="/categories" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><CategoriesPage /></ProtectedRoute>} />
-                <Route path="/category/:slug" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><CategoryPage /></ProtectedRoute>} />
-                <Route path="/brand/:slug" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><BrandPage /></ProtectedRoute>} />
-                <Route path="/service/:slug" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><ServiceDetailPage /></ProtectedRoute>} />
                 <Route path="/my-rating" element={<ProtectedRoute userType="user"><MyRating /></ProtectedRoute>} />
-                <Route path="/about-cleaning-expert" element={<ProtectedRoute userType="user"><AboutCleaningExpert /></ProtectedRoute>} />
                 <Route path="/update-profile" element={<ProtectedRoute userType="user"><UpdateProfile /></ProtectedRoute>} />
                 <Route path="/notifications" element={<ProtectedRoute userType="user"><Notifications /></ProtectedRoute>} />
                 <Route path="/help-support" element={<ProtectedRoute userType="user"><HelpSupport /></ProtectedRoute>} />
                 <Route path="/support-tickets" element={<ProtectedRoute userType="user"><SupportTickets /></ProtectedRoute>} />
-                <Route path="/cancellation-policy" element={<ProtectedRoute userType="user"><CancellationPolicy /></ProtectedRoute>} />
                 <Route path="/painting" element={<ProtectedRoute userType="user"><PaintingConsultation /></ProtectedRoute>} />
                 <Route path="/painting/:layoutId" element={<ProtectedRoute userType="user"><PaintingLayoutDetails /></ProtectedRoute>} />
-                <Route path="/select-location" element={<ProtectedRoute userType="user" allowDesktopGuest={true}><SelectLocation /></ProtectedRoute>} />
-                <Route path="/privacy-policy" element={<PublicRoute userType="user"><PrivacyPolicy /></PublicRoute>} />
-                <Route path="/terms-and-conditions" element={<PublicRoute userType="user"><TermsAndConditions /></PublicRoute>} />
               </Routes>
             </PageTransition>
           </Suspense>

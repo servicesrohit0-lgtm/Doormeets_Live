@@ -86,6 +86,11 @@ const Home = () => {
 
   const fetchPendingQuotes = async () => {
     try {
+      const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
+      if (!token) {
+        setPendingQuotes([]);
+        return;
+      }
       const response = await getMyConsultations();
       if (response.success && response.data) {
         const quotes = response.data.filter(c => c.status === 'QUOTE_GENERATED');

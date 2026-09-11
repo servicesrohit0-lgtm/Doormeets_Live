@@ -16,9 +16,9 @@ img.src = loginIllustration;
 const AppRoutes = () => {
   return (
     <Routes>
-      {/* Landing Page redirect to user */}
-      <Route path="/" element={<Navigate to="/user" replace />} />
-      <Route path="/Home" element={<Navigate to="/user" replace />} />
+      {/* Landing Page redirect to user home */}
+      <Route path="/" element={<Navigate to="/user/home" replace />} />
+      <Route path="/Home" element={<Navigate to="/user/home" replace />} />
 
       {/* User Routes */}
       <Route path="/user/*" element={<UserRoutes />} />

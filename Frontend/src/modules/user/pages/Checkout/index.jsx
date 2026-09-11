@@ -77,6 +77,7 @@ const Checkout = () => {
   // Custom Contact State (for this booking only)
   const [contactDetails, setContactDetails] = useState({ name: '', phone: '' });
   const [showContactModal, setShowContactModal] = useState(false);
+  const [cancellationPolicyConfig, setCancellationPolicyConfig] = useState(null);
 
   // Optional GST Number State
   const [userGstNumber, setUserGstNumber] = useState('');
@@ -488,6 +489,16 @@ const Checkout = () => {
             setFetchError(true);
             toast.error(response.message || 'Failed to load checkout data');
           }
+        }
+
+        // Fetch dynamic cancellation page / checkout note config
+        try {
+          const configRes = await configService.getSettings();
+          if (configRes?.success && configRes?.settings?.cancellationPageConfig) {
+            setCancellationPolicyConfig(configRes.settings.cancellationPageConfig);
+          }
+        } catch (cfgErr) {
+          console.error('Error loading cancellation config in Checkout:', cfgErr);
         }
       } catch (error) {
         console.error('Failed to load checkout data', error);
@@ -3134,9 +3145,11 @@ const Checkout = () => {
             <FiInfo className="w-5 h-5 text-blue-600" />
           </div>
           <div>
-            <h4 className="text-sm font-normal text-blue-600 mb-1">Note</h4>
+            <h4 className="text-sm font-normal text-blue-600 mb-1">
+              {cancellationPolicyConfig?.checkoutNoteTitle || 'Note'}
+            </h4>
             <p className="text-sm leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
-              This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.
+              {cancellationPolicyConfig?.checkoutNoteDesc || 'This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.'}
             </p>
           </div>
         </div>
@@ -3159,20 +3172,27 @@ const Checkout = () => {
           </div>
         )}
 
-        {/* Cancellation Policy */}
-        <div className="border rounded-md p-2.5 sm:p-3 mb-2.5 sm:mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-          <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>Cancellation policy</h3>
-          <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
-            Free cancellations if done more than 12 hrs before the service or if a professional isn't assigned. A fee will be charged otherwise.
-          </p>
-          <button
-            onClick={() => navigate('/user/cancellation-policy')}
-            className="text-sm font-medium hover:underline"
-            style={{ color: themeColors.button }}
-          >
-            Read full policy
-          </button>
-        </div>
+        {/* Dynamic Cancellation Policy (Only if enabled and set by admin) */}
+        {cancellationPolicyConfig?.showCheckoutPolicy && cancellationPolicyConfig?.checkoutPolicyText?.trim() && (
+          <div className="border rounded-md p-2.5 sm:p-3 mb-2.5 sm:mb-3" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+            <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>
+              {cancellationPolicyConfig?.checkoutPolicyTitle || 'Cancellation policy'}
+            </h3>
+            <p className="text-xs mb-2 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              {cancellationPolicyConfig?.checkoutPolicyText}
+            </p>
+            {cancellationPolicyConfig?.checkoutPolicyShowLink !== false && (
+              <button
+                type="button"
+                onClick={() => navigate('/user/cancellation-policy')}
+                className="text-sm font-medium hover:underline cursor-pointer"
+                style={{ color: themeColors.button }}
+              >
+                Read cancellation policy
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Desktop Direct Action Button inside Sidebar */}
         <div className="hidden lg:block">

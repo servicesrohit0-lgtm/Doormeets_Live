@@ -8,8 +8,10 @@ import adminSettlementService from '../../../../services/adminSettlementService'
 import { getSettings } from '../../services/settingsService';
 import { exportToCSV } from '../../../../utils/csvExport';
 import { FaRupeeSign } from 'react-icons/fa';
+import { useAdminRole } from '../../hooks/useAdminRole';
 
 const SettlementManagement = () => {
+  const { canEdit } = useAdminRole();
   const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('pending');
@@ -585,18 +587,24 @@ const SettlementManagement = () => {
                     View Proof
                   </a>
                 )}
-                <button
-                  onClick={() => openApproveSettlement(settlement)}
-                  className="px-4 py-2 bg-green-600 text-white rounded-lg text-xs font-bold uppercase hover:bg-green-700 shadow-sm transition-all"
-                >
-                  Approve
-                </button>
-                <button
-                  onClick={() => openRejectSettlement(settlement)}
-                  className="px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-xs font-bold uppercase hover:bg-red-50 transition-all"
-                >
-                  Reject
-                </button>
+                {canEdit ? (
+                  <>
+                    <button
+                      onClick={() => openApproveSettlement(settlement)}
+                      className="px-4 py-2 bg-green-600 text-white rounded-lg text-xs font-bold uppercase hover:bg-green-700 shadow-sm transition-all"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => openRejectSettlement(settlement)}
+                      className="px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg text-xs font-bold uppercase hover:bg-red-50 transition-all"
+                    >
+                      Reject
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-[10px] text-gray-400 italic text-center py-2">View Only</span>
+                )}
               </div>
             </div>
             {settlement.vendorNotes && (
@@ -669,27 +677,31 @@ const SettlementManagement = () => {
                     >
                       <FiEye className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={() => openUpdateLimit(vendor)}
-                      className="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
-                      title="Update Limit"
-                    >
-                      <FaRupeeSign className="w-4 h-4" />
-                    </button>
-                    {vendor.isBlocked ? (
-                      <button
-                        onClick={() => openUnblockVendor(vendor)}
-                        className="px-3 py-1.5 bg-orange-100 text-orange-700 rounded-lg text-xs font-bold uppercase hover:bg-orange-200 transition-colors"
-                      >
-                        Unblock
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => openBlockVendor(vendor)}
-                        className="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-bold uppercase hover:bg-red-100 transition-colors"
-                      >
-                        Block
-                      </button>
+                    {canEdit && (
+                      <>
+                        <button
+                          onClick={() => openUpdateLimit(vendor)}
+                          className="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+                          title="Update Limit"
+                        >
+                          <FaRupeeSign className="w-4 h-4" />
+                        </button>
+                        {vendor.isBlocked ? (
+                          <button
+                            onClick={() => openUnblockVendor(vendor)}
+                            className="px-3 py-1.5 bg-orange-100 text-orange-700 rounded-lg text-xs font-bold uppercase hover:bg-orange-200 transition-colors"
+                          >
+                            Unblock
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => openBlockVendor(vendor)}
+                            className="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-bold uppercase hover:bg-red-100 transition-colors"
+                          >
+                            Block
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </td>
@@ -817,22 +829,28 @@ const SettlementManagement = () => {
                 )}
               </div>
 
-              <div className="flex gap-2">
-                <button
-                  onClick={() => openApproveWithdrawal(request)}
-                  disabled={isInsufficient}
-                  title={isInsufficient ? 'Vendor does not have enough available earnings for this amount' : undefined}
-                  className="flex-1 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm shadow-sm hover:bg-green-700 hover:shadow transform active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-green-600 disabled:active:scale-100"
-                >
-                  Approve & Pay
-                </button>
-                <button
-                  onClick={() => openRejectWithdrawal(request)}
-                  className="flex-1 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg font-bold text-sm hover:bg-red-50 active:scale-95 transition-all"
-                >
-                  Reject
-                </button>
-              </div>
+              {canEdit ? (
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => openApproveWithdrawal(request)}
+                    disabled={isInsufficient}
+                    title={isInsufficient ? 'Vendor does not have enough available earnings for this amount' : undefined}
+                    className="flex-1 py-2.5 bg-green-600 text-white rounded-lg font-bold text-sm shadow-sm hover:bg-green-700 hover:shadow transform active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-green-600 disabled:active:scale-100"
+                  >
+                    Approve & Pay
+                  </button>
+                  <button
+                    onClick={() => openRejectWithdrawal(request)}
+                    className="flex-1 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg font-bold text-sm hover:bg-red-50 active:scale-95 transition-all"
+                  >
+                    Reject
+                  </button>
+                </div>
+              ) : (
+                <div className="py-2.5 bg-gray-50 border border-gray-200 text-center rounded-lg text-xs text-gray-400 font-medium">
+                  View Only (Approval Disabled)
+                </div>
+              )}
               {request.adminNotes && (
                 <p className="mt-3 text-xs text-gray-500 italic text-center">"{request.adminNotes}"</p>
               )}

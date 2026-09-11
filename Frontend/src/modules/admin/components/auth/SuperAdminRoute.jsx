@@ -13,14 +13,18 @@ import useAdminRole from '../../hooks/useAdminRole';
  *     <SuperAdminRoute><AdminManagement /></SuperAdminRoute>
  *   } />
  */
-const SuperAdminRoute = ({ children }) => {
-  const { isSuperAdmin } = useAdminRole();
+const SuperAdminRoute = ({ children, permissionKey }) => {
+  const { isSuperAdmin, hasPermission } = useAdminRole();
 
-  if (!isSuperAdmin) {
-    return <Navigate to="/admin/dashboard" replace />;
+  if (isSuperAdmin) {
+    return children;
   }
 
-  return children;
+  if (permissionKey && hasPermission(permissionKey)) {
+    return children;
+  }
+
+  return <Navigate to="/admin/dashboard" replace />;
 };
 
 export default SuperAdminRoute;

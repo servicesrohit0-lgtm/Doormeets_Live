@@ -134,7 +134,13 @@ const AdminSettings = () => {
     whyChargeDetails: 'Our service partners reserve their time exclusively for your booking and may travel significant distances. The cancellation fee compensates them for their lost time and travel expenses if a confirmed booking is cancelled last minute.',
     rescheduleTitle: 'Need to change plans?',
     rescheduleDesc: 'Instead of cancelling, you can reschedule your booking for free up to 2 hours before the service time.',
-    rescheduleButtonLabel: 'Go Back to Booking'
+    rescheduleButtonLabel: 'Go Back to Booking',
+    checkoutNoteTitle: 'Note',
+    checkoutNoteDesc: 'This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.',
+    showCheckoutPolicy: false,
+    checkoutPolicyTitle: 'Cancellation policy',
+    checkoutPolicyText: '',
+    checkoutPolicyShowLink: true
   });
   const [cancellationLoading, setCancellationLoading] = useState(false);
 
@@ -374,7 +380,13 @@ const AdminSettings = () => {
               whyChargeDetails: res.settings.cancellationPageConfig.whyChargeDetails || 'Our service partners reserve their time exclusively for your booking and may travel significant distances. The cancellation fee compensates them for their lost time and travel expenses if a confirmed booking is cancelled last minute.',
               rescheduleTitle: res.settings.cancellationPageConfig.rescheduleTitle || 'Need to change plans?',
               rescheduleDesc: res.settings.cancellationPageConfig.rescheduleDesc || 'Instead of cancelling, you can reschedule your booking for free up to 2 hours before the service time.',
-              rescheduleButtonLabel: res.settings.cancellationPageConfig.rescheduleButtonLabel || 'Go Back to Booking'
+              rescheduleButtonLabel: res.settings.cancellationPageConfig.rescheduleButtonLabel || 'Go Back to Booking',
+              checkoutNoteTitle: res.settings.cancellationPageConfig.checkoutNoteTitle || 'Note',
+              checkoutNoteDesc: res.settings.cancellationPageConfig.checkoutNoteDesc || 'This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.',
+              showCheckoutPolicy: res.settings.cancellationPageConfig.showCheckoutPolicy || false,
+              checkoutPolicyTitle: res.settings.cancellationPageConfig.checkoutPolicyTitle || 'Cancellation policy',
+              checkoutPolicyText: res.settings.cancellationPageConfig.checkoutPolicyText || '',
+              checkoutPolicyShowLink: res.settings.cancellationPageConfig.checkoutPolicyShowLink !== undefined ? res.settings.cancellationPageConfig.checkoutPolicyShowLink : true
             });
           }
           if (res.settings.levelConfig) {

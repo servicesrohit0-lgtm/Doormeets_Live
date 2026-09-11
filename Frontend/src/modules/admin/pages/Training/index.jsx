@@ -13,6 +13,7 @@ import {
 import { getSettings, updateSettings } from '../../services/settingsService';
 import { uploadToCloudinaryFull } from '../../../../utils/cloudinaryUpload';
 import { zoneService } from '../../../../services/catalogService';
+import useAdminRole from '../../hooks/useAdminRole';
 
 // ────────────────────── CONSTANTS ──────────────────────
 const TABS = [
@@ -112,7 +113,7 @@ const StatsTab = ({ stats }) => {
 };
 
 // ────────────────────── VIDEOS TAB ──────────────────────
-const VideosTab = () => {
+const VideosTab = ({ canEdit = true, canDelete = true }) => {
   const [videos, setVideos] = useState([]);
   const [zones, setZones] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -237,9 +238,11 @@ const VideosTab = () => {
     <div>
       <div className="flex justify-between items-center mb-2">
         <p className="text-gray-500 text-sm">{videos.length} training videos</p>
-        <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
-          <FiPlus size={16} /> Add Video
-        </button>
+        {canEdit && (
+          <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
+            <FiPlus size={16} /> Add Video
+          </button>
+        )}
       </div>
       <p className="text-gray-400 text-xs mb-6">
         Vendors watch these in strict order (by Sequence position) — a video stays locked until the one before it is finished and its checkpoint quiz, if any, is submitted. Add checkpoint questions from the MCQ Questions tab and link them to a video.
@@ -278,14 +281,20 @@ const VideosTab = () => {
                 )}
               </div>
             </div>
-            <div className="flex gap-2 flex-shrink-0">
-              <button onClick={() => openEdit(video)} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors">
-                <FiEdit2 size={16} />
-              </button>
-              <button onClick={() => handleDelete(video._id)} className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 text-red-600 rounded-lg transition-colors">
-                <FiTrash2 size={16} />
-              </button>
-            </div>
+            {(canEdit || canDelete) && (
+              <div className="flex gap-2 flex-shrink-0">
+                {canEdit && (
+                  <button onClick={() => openEdit(video)} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors" title="Edit Video">
+                    <FiEdit2 size={16} />
+                  </button>
+                )}
+                {canDelete && (
+                  <button onClick={() => handleDelete(video._id)} className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 text-red-600 rounded-lg transition-colors" title="Delete Video">
+                    <FiTrash2 size={16} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
         {videos.length === 0 && <div className="bg-gray-50 border border-dashed border-gray-300 rounded-2xl text-gray-500 text-center py-12">No videos yet. Add your first training video.</div>}
@@ -516,7 +525,7 @@ const VideosTab = () => {
 };
 
 // ────────────────────── QUESTIONS TAB ──────────────────────
-const QuestionsTab = () => {
+const QuestionsTab = ({ canEdit = true, canDelete = true }) => {
   const [questions, setQuestions] = useState([]);
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -614,9 +623,11 @@ const QuestionsTab = () => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <p className="text-gray-500 text-sm font-medium">{questions.length} questions total</p>
-        <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
-          <FiPlus size={16} /> Add Question
-        </button>
+        {canEdit && (
+          <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
+            <FiPlus size={16} /> Add Question
+          </button>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -645,12 +656,16 @@ const QuestionsTab = () => {
                 </div>
               </div>
               <div className="flex items-center gap-2 pt-1">
-                <button type="button" onClick={e => { e.stopPropagation(); openEdit(q); }} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors cursor-pointer">
-                  <FiEdit2 size={14} />
-                </button>
-                <button type="button" onClick={e => { e.stopPropagation(); handleDelete(q._id); }} className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 text-red-600 rounded-lg transition-colors cursor-pointer">
-                  <FiTrash2 size={14} />
-                </button>
+                {canEdit && (
+                  <button type="button" onClick={e => { e.stopPropagation(); openEdit(q); }} className="p-2 bg-blue-50 hover:bg-blue-100 border border-blue-100 text-blue-600 rounded-lg transition-colors cursor-pointer" title="Edit Question">
+                    <FiEdit2 size={14} />
+                  </button>
+                )}
+                {canDelete && (
+                  <button type="button" onClick={e => { e.stopPropagation(); handleDelete(q._id); }} className="p-2 bg-red-50 hover:bg-red-100 border border-red-100 text-red-600 rounded-lg transition-colors cursor-pointer" title="Delete Question">
+                    <FiTrash2 size={14} />
+                  </button>
+                )}
                 <div className="ml-2 w-8 h-8 flex items-center justify-center rounded-full bg-gray-50 text-gray-400">
                   {expandedQ === q._id ? <FiChevronUp size={20} /> : <FiChevronDown size={20} />}
                 </div>
@@ -779,7 +794,7 @@ const QuestionsTab = () => {
 };
 
 // ────────────────────── ATTEMPTS TAB ──────────────────────
-const AttemptsTab = () => {
+const AttemptsTab = ({ canEdit = true, canDelete = true }) => {
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [freezeModal, setFreezeModal] = useState(null);
@@ -875,14 +890,16 @@ const AttemptsTab = () => {
             placeholder="Reason (optional)"
             className="flex-1 bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
           />
-          <button
-            onClick={handleZoneRetraining}
-            disabled={zoneRetraining || !zoneRetrainId}
-            className="px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-transform hover:-translate-y-0.5 shadow-md disabled:opacity-50 disabled:hover:translate-y-0 whitespace-nowrap"
-            style={{ backgroundColor: '#347989' }}
-          >
-            {zoneRetraining ? 'Assigning…' : 'Retrain Zone'}
-          </button>
+          {canEdit && (
+            <button
+              onClick={handleZoneRetraining}
+              disabled={zoneRetraining || !zoneRetrainId}
+              className="px-5 py-2.5 rounded-xl text-white font-bold text-sm transition-transform hover:-translate-y-0.5 shadow-md disabled:opacity-50 disabled:hover:translate-y-0 whitespace-nowrap"
+              style={{ backgroundColor: '#347989' }}
+            >
+              {zoneRetraining ? 'Assigning…' : 'Retrain Zone'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -933,29 +950,31 @@ const AttemptsTab = () => {
                 </div>
 
                 {/* Actions */}
-                <div className="flex flex-row sm:flex-col gap-2">
-                  <button
-                    onClick={() => handleRetraining(vendor._id)}
-                    className="flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-bold hover:bg-gray-50 hover:text-[#347989] hover:border-[#347989]/30 transition-colors shadow-sm"
-                  >
-                    <FiRefreshCw size={14} /> Retrain
-                  </button>
-                  {vendor.isFrozen ? (
+                {canEdit && (
+                  <div className="flex flex-row sm:flex-col gap-2">
                     <button
-                      onClick={() => handleUnfreeze(vendor._id)}
-                      className="flex items-center justify-center gap-1.5 px-4 py-2 bg-green-50 border border-green-200 text-green-700 rounded-xl text-sm font-bold hover:bg-green-100 transition-colors shadow-sm"
+                      onClick={() => handleRetraining(vendor._id)}
+                      className="flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-bold hover:bg-gray-50 hover:text-[#347989] hover:border-[#347989]/30 transition-colors shadow-sm"
                     >
-                      <FiZap size={14} /> Unfreeze
+                      <FiRefreshCw size={14} /> Retrain
                     </button>
-                  ) : (
-                    <button
-                      onClick={() => setFreezeModal(vendor)}
-                      className="flex items-center justify-center gap-1.5 px-4 py-2 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-bold hover:bg-red-100 transition-colors shadow-sm"
-                    >
-                      <FiAlertTriangle size={14} /> Freeze
-                    </button>
-                  )}
-                </div>
+                    {vendor.isFrozen ? (
+                      <button
+                        onClick={() => handleUnfreeze(vendor._id)}
+                        className="flex items-center justify-center gap-1.5 px-4 py-2 bg-green-50 border border-green-200 text-green-700 rounded-xl text-sm font-bold hover:bg-green-100 transition-colors shadow-sm"
+                      >
+                        <FiZap size={14} /> Unfreeze
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setFreezeModal(vendor)}
+                        className="flex items-center justify-center gap-1.5 px-4 py-2 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm font-bold hover:bg-red-100 transition-colors shadow-sm"
+                      >
+                        <FiAlertTriangle size={14} /> Freeze
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -994,6 +1013,7 @@ const AttemptsTab = () => {
 
 // ────────────────────── MAIN PAGE ──────────────────────
 const AdminTrainingPage = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [activeTab, setActiveTab] = useState('stats');
   const [stats, setStats] = useState(null);
   const [timeLimit, setTimeLimit] = useState(30);
@@ -1147,21 +1167,23 @@ const AdminTrainingPage = () => {
             <p className="text-gray-400 text-[10px] font-medium">
               * Vendors scoring below L2 Min Score will be assigned L3 (Basic) and must retake after 24 hrs.
             </p>
-            <button
-              onClick={saveMcqSettings}
-              disabled={savingSettings}
-              className="px-6 py-2.5 rounded-xl text-white font-bold text-sm transition-all hover:opacity-90 disabled:opacity-50 shadow-md"
-              style={{ backgroundColor: '#347989' }}
-            >
-              {savingSettings ? 'Saving...' : 'Save Configuration'}
-            </button>
+            {canEdit && (
+              <button
+                onClick={saveMcqSettings}
+                disabled={savingSettings}
+                className="px-6 py-2.5 rounded-xl text-white font-bold text-sm transition-all hover:opacity-90 disabled:opacity-50 shadow-md"
+                style={{ backgroundColor: '#347989' }}
+              >
+                {savingSettings ? 'Saving...' : 'Save Configuration'}
+              </button>
+            )}
           </div>
         </div>
 
         {activeTab === 'stats' && <StatsTab stats={stats} />}
-        {activeTab === 'videos' && <VideosTab />}
-        {activeTab === 'questions' && <QuestionsTab />}
-        {activeTab === 'attempts' && <AttemptsTab />}
+        {activeTab === 'videos' && <VideosTab canEdit={canEdit} canDelete={canDelete} />}
+        {activeTab === 'questions' && <QuestionsTab canEdit={canEdit} canDelete={canDelete} />}
+        {activeTab === 'attempts' && <AttemptsTab canEdit={canEdit} canDelete={canDelete} />}
       </div>
     </div>
   );

@@ -124,14 +124,14 @@ const AdminRoutes = () => {
           <Route path="settings/*" element={<Settings />} />
           {/* Static segments rank above the "settings/*" wildcard above regardless of
               declaration order (React Router v6), so these always win for their own paths. */}
-          <Route path="settings/financial" element={<SuperAdminRoute><FinancialInfo /></SuperAdminRoute>} />
-          <Route path="settings/credits" element={<SuperAdminRoute><CreditPackagesPage /></SuperAdminRoute>} />
-          <Route path="settings/levels" element={<SuperAdminRoute><LevelSettings /></SuperAdminRoute>} />
-          <Route path="settings/user-tickets" element={<SuperAdminRoute><UserTicketsSettings /></SuperAdminRoute>} />
-          <Route path="settings/deleted-accounts" element={<SuperAdminRoute><DeletedAccountsPage /></SuperAdminRoute>} />
-          <Route path="settings/about" element={<SuperAdminRoute><AboutPageSettings /></SuperAdminRoute>} />
-          <Route path="settings/cancellation-policy" element={<SuperAdminRoute><CancellationPolicySettings /></SuperAdminRoute>} />
-          <Route path="settings/privacy" element={<SuperAdminRoute><PrivacySettings /></SuperAdminRoute>} />
+          <Route path="settings/financial" element={<SuperAdminRoute permissionKey="view_financial_info"><FinancialInfo /></SuperAdminRoute>} />
+          <Route path="settings/credits" element={<SuperAdminRoute permissionKey="view_credit_packages"><CreditPackagesPage /></SuperAdminRoute>} />
+          <Route path="settings/levels" element={<SuperAdminRoute permissionKey="view_level_settings"><LevelSettings /></SuperAdminRoute>} />
+          <Route path="settings/user-tickets" element={<SuperAdminRoute permissionKey="view_user_tickets"><UserTicketsSettings /></SuperAdminRoute>} />
+          <Route path="settings/deleted-accounts" element={<SuperAdminRoute permissionKey="view_deleted_accounts"><DeletedAccountsPage /></SuperAdminRoute>} />
+          <Route path="settings/about" element={<SuperAdminRoute permissionKey="manage_about_page"><AboutPageSettings /></SuperAdminRoute>} />
+          <Route path="settings/cancellation-policy" element={<SuperAdminRoute permissionKey="manage_cancellation_policy"><CancellationPolicySettings /></SuperAdminRoute>} />
+          <Route path="settings/privacy" element={<SuperAdminRoute permissionKey="manage_privacy_policy"><PrivacySettings /></SuperAdminRoute>} />
           <Route path="support/*" element={<AdminSupport />} />
           <Route path="help-categories" element={<HelpCategories />} />
           <Route path="sos-alerts" element={<SOSAlerts />} />
@@ -157,7 +157,7 @@ const AdminRoutes = () => {
           <Route path="commission" element={<Commission />} />
           <Route path="vendor-wallets" element={<VendorWallets />} />
           <Route path="vendor-dashboard" element={<VendorDashboardManager />} />
-          <Route path="dev-settings" element={<SuperAdminRoute><DeveloperSettings /></SuperAdminRoute>} />
+          <Route path="dev-settings" element={<SuperAdminRoute permissionKey="manage_dev_settings"><DeveloperSettings /></SuperAdminRoute>} />
            <Route path="website/*" element={<WebsiteManagement />} />
           <Route path="admin-management/*" element={
             <SuperAdminRoute><AdminManagement /></SuperAdminRoute>

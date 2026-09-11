@@ -5,6 +5,7 @@ import {
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import vendorRequestService from '../../services/vendorRequestService';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const STATUS_TABS = [
   { key: '', label: 'All' },
@@ -30,6 +31,7 @@ const StatusBadge = ({ status }) => {
 };
 
 const VendorRequests = () => {
+  const { canEdit } = useAdminRole();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('');
@@ -70,6 +72,10 @@ const VendorRequests = () => {
   }, [fetchRequests]);
 
   const openAction = (request, type) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to manage vendor requests (View Only mode)');
+      return;
+    }
     setActionModal({ request, type });
     setAdminNote('');
   };
@@ -231,7 +237,7 @@ const VendorRequests = () => {
                       </div>
 
                       {/* Action Buttons — only for pending */}
-                      {req.status === 'pending' && (
+                      {canEdit && req.status === 'pending' && (
                         <div className="flex flex-col gap-2 flex-shrink-0">
                           <button
                             onClick={() => openAction(req, 'approve')}

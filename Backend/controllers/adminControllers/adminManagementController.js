@@ -307,9 +307,10 @@ const updateAdminRole = async (req, res) => {
         admin.canEdit = true;
         admin.canDelete = true;
       }
+    } else {
+      if (canEdit !== undefined) admin.canEdit = canEdit;
+      if (canDelete !== undefined) admin.canDelete = canDelete;
     }
-    if (canEdit !== undefined) admin.canEdit = canEdit;
-    if (canDelete !== undefined) admin.canDelete = canDelete;
 
     await admin.save();
     await admin.populate('assignedCities', 'name slug');
@@ -399,9 +400,10 @@ module.exports = {
           admin.canEdit = true;
           admin.canDelete = true;
         }
+      } else {
+        if (canEdit !== undefined) admin.canEdit = canEdit;
+        if (canDelete !== undefined) admin.canDelete = canDelete;
       }
-      if (canEdit !== undefined) admin.canEdit = canEdit;
-      if (canDelete !== undefined) admin.canDelete = canDelete;
 
       if (req.body.permissions !== undefined) {
         admin.permissions = req.body.permissions.map(p => {

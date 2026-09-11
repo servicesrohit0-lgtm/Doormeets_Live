@@ -19,8 +19,10 @@ import adminVendorService from '../../../../services/adminVendorService';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
 import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentViewerModal';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const PoliceVerification = () => {
+  const { canEdit } = useAdminRole();
   const [graceDays, setGraceDays] = useState(7);
   const [isSavingDays, setIsSavingDays] = useState(false);
   const [vendors, setVendors] = useState([]);
@@ -103,6 +105,10 @@ const PoliceVerification = () => {
   };
 
   const handleSaveGraceDays = async () => {
+    if (!canEdit) {
+      toast.error('You do not have permission to change grace period (View Only mode)');
+      return;
+    }
     if (graceDays < 1) {
       toast.error('Grace days must be at least 1 day.');
       return;
@@ -113,19 +119,23 @@ const PoliceVerification = () => {
         policeVerificationDays: graceDays
       });
       if (response.data?.success) {
-        toast.success('Police verification grace days updated successfully.');
+        toast.success('Grace period updated successfully!');
       } else {
-        toast.error('Failed to update settings.');
+        toast.error('Failed to update grace period');
       }
     } catch (err) {
-      console.error('Error updating settings:', err);
-      toast.error('Failed to update settings.');
+      console.error(err);
+      toast.error('Error saving settings');
     } finally {
       setIsSavingDays(false);
     }
   };
 
   const handleApprovePV = async (vendorId, documentUrl = null) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to approve verifications (View Only mode)');
+      return;
+    }
     const finalDoc = documentUrl || adminUploadedDoc;
     // If method is admin and no document is uploaded, throw error
     const vendorObj = vendors.find(v => v._id === vendorId);
@@ -156,6 +166,10 @@ const PoliceVerification = () => {
   };
 
   const handleRejectPV = async (vendorId) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to reject verifications (View Only mode)');
+      return;
+    }
     const reason = window.prompt('Enter rejection reason:');
     if (reason === null) return; // cancelled
     if (!reason.trim()) {
@@ -204,20 +218,23 @@ const PoliceVerification = () => {
             <input
               type="number"
               min="1"
+              disabled={!canEdit}
               value={graceDays}
               onChange={(e) => setGraceDays(parseInt(e.target.value) || 1)}
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-bold text-gray-800"
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-bold text-gray-800 disabled:opacity-75 disabled:cursor-not-allowed"
             />
             <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">Days</span>
           </div>
-          <button
-            onClick={handleSaveGraceDays}
-            disabled={isSavingDays}
-            className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-semibold transition text-sm cursor-pointer shadow-lg shadow-blue-500/20 active:scale-95 flex items-center gap-2"
-          >
-            {isSavingDays ? 'Saving...' : 'Save Config'}
-            <FiSave />
-          </button>
+          {canEdit && (
+            <button
+              onClick={handleSaveGraceDays}
+              disabled={isSavingDays}
+              className="px-6 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-semibold transition text-sm cursor-pointer shadow-lg shadow-blue-500/20 active:scale-95 flex items-center gap-2"
+            >
+              {isSavingDays ? 'Saving...' : 'Save Config'}
+              <FiSave />
+            </button>
+          )}
         </div>
       </div>
 
@@ -299,7 +316,7 @@ const PoliceVerification = () => {
                           >
                             <FiEye className="w-4 h-4" />
                           </button>
-                          {pv.status !== 'approved' && (
+                          {canEdit && pv.status !== 'approved' && (
                             <>
                               <button
                                 onClick={() => {
@@ -422,7 +439,7 @@ const PoliceVerification = () => {
                   ✕
                 </button>
               </div>
-            ) : selectedVendor.policeVerification?.method === 'admin' ? (
+            ) : canEdit && selectedVendor.policeVerification?.method === 'admin' ? (
               <div className="border-2 border-dashed border-gray-300 rounded-2xl p-8 text-center relative hover:bg-gray-50/50 transition cursor-pointer flex flex-col items-center justify-center min-h-[200px]">
                 <FiShield className="text-4xl text-gray-400 mb-2" />
                 <span className="text-xs text-gray-600 font-bold">Upload Police Clearance Certificate (Admin)</span>
@@ -441,18 +458,29 @@ const PoliceVerification = () => {
             )}
 
             <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-              <button
-                onClick={() => handleRejectPV(selectedVendor._id)}
-                className="px-4 py-2 border border-red-200 text-red-600 font-bold rounded-xl text-xs hover:bg-red-50 transition cursor-pointer"
-              >
-                Reject
-              </button>
-              <button
-                onClick={() => handleApprovePV(selectedVendor._id)}
-                className="px-6 py-2 bg-green-600 text-white font-bold rounded-xl text-xs hover:bg-green-500 transition cursor-pointer"
-              >
-                Approve
-              </button>
+              {canEdit ? (
+                <>
+                  <button
+                    onClick={() => handleRejectPV(selectedVendor._id)}
+                    className="px-4 py-2 border border-red-200 text-red-600 font-bold rounded-xl text-xs hover:bg-red-50 transition cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    onClick={() => handleApprovePV(selectedVendor._id)}
+                    className="px-6 py-2 bg-green-600 text-white font-bold rounded-xl text-xs hover:bg-green-500 transition cursor-pointer"
+                  >
+                    Approve
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 bg-gray-100 text-gray-700 font-bold rounded-xl text-xs hover:bg-gray-200 transition"
+                >
+                  Close
+                </button>
+              )}
             </div>
           </div>
         </Modal>

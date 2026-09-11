@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiAward, FiSave } from 'react-icons/fi';
+import { FiAward, FiSave, FiInfo } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import ImageUploader from '../../components/ImageUploader';
+import useAdminRole from '../../hooks/useAdminRole';
 
 // Relocated out of the Settings page's card-grid (was activeView === 'levels') into its own
 // sidebar entry — see adminMenu.json ("Level Settings", VENDOR MANAGEMENT). Same state, same
 // fetch/save calls, same JSX as before; only now fetches its own copy of Settings on mount
 // instead of sharing the parent Settings page's.
 const LevelSettings = () => {
+  const { canEdit } = useAdminRole();
   const [activeLevelTab, setActiveLevelTab] = useState('L3');
   const [levelConfigSettings, setLevelConfigSettings] = useState({
     L3: {
@@ -77,6 +79,10 @@ const LevelSettings = () => {
 
   const handleLevelsSave = async (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      toast.error('You do not have permission to edit level settings (View Only mode)');
+      return;
+    }
     setLevelsLoading(true);
     try {
       await updateSettings({ levelConfig: levelConfigSettings });
@@ -100,6 +106,13 @@ const LevelSettings = () => {
             <p className="text-xs text-gray-500">Configure target requirements and upgrade steps dynamically</p>
           </div>
         </div>
+
+        {!canEdit && (
+          <div className="mb-6 p-3.5 bg-amber-50/80 border border-amber-200 text-amber-900 rounded-xl text-xs font-semibold flex items-center gap-2.5 shadow-xs">
+            <FiInfo className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>View Only Mode: You can review level settings and upgrade steps, but editing is disabled.</span>
+          </div>
+        )}
 
         {/* Tabs for Levels */}
         <div className="flex gap-2 mb-6 border-b border-gray-100 pb-3">
@@ -125,6 +138,7 @@ const LevelSettings = () => {
               <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Title</label>
               <input
                 type="text"
+                disabled={!canEdit}
                 value={levelConfigSettings[activeLevelTab].badge}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -134,13 +148,14 @@ const LevelSettings = () => {
                   }));
                 }}
                 required
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Level Name</label>
               <input
                 type="text"
+                disabled={!canEdit}
                 value={levelConfigSettings[activeLevelTab].name}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -150,32 +165,37 @@ const LevelSettings = () => {
                   }));
                 }}
                 required
-                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
               />
             </div>
           </div>
 
-          {/* Badge Image — replaces the old hex-code color picker. Whatever image admin
-              uploads here is exactly what the vendor sees as their level badge; the color
-              field still exists underneath (drives this level's page-theme accent) but is
-              no longer surfaced as a separate control here. */}
+          {/* Badge Image */}
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Badge Image</label>
             <div className="max-w-xs">
-              <ImageUploader
-                value={levelConfigSettings[activeLevelTab].badgeImage || ''}
-                onChange={(url) => {
-                  setLevelConfigSettings((prev) => ({
-                    ...prev,
-                    [activeLevelTab]: { ...prev[activeLevelTab], badgeImage: url }
-                  }));
-                }}
-                accent="indigo"
-                objectFit="contain"
-                previewHeight="h-28"
-                hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
-                maxSizeMb={2}
-              />
+              {canEdit ? (
+                <ImageUploader
+                  value={levelConfigSettings[activeLevelTab].badgeImage || ''}
+                  onChange={(url) => {
+                    setLevelConfigSettings((prev) => ({
+                      ...prev,
+                      [activeLevelTab]: { ...prev[activeLevelTab], badgeImage: url }
+                    }));
+                  }}
+                  accent="indigo"
+                  objectFit="contain"
+                  previewHeight="h-28"
+                  hint="Drag & drop or click • PNG with transparent background works best • max 2MB"
+                  maxSizeMb={2}
+                />
+              ) : levelConfigSettings[activeLevelTab].badgeImage ? (
+                <div className="w-28 h-28 rounded-xl border border-gray-200 p-2 bg-gray-50 flex items-center justify-center">
+                  <img src={levelConfigSettings[activeLevelTab].badgeImage} alt="Badge" className="max-h-full object-contain" />
+                </div>
+              ) : (
+                <p className="text-xs text-gray-400 italic">No custom badge image set (default badge will be used).</p>
+              )}
             </div>
             <p className="text-[10px] text-gray-400 mt-1">Shown on the vendor's level badge for {levelConfigSettings[activeLevelTab].name}. Leave blank to keep the default text-only badge.</p>
           </div>
@@ -183,6 +203,7 @@ const LevelSettings = () => {
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Level Description</label>
             <textarea
+              disabled={!canEdit}
               value={levelConfigSettings[activeLevelTab].desc}
               onChange={(e) => {
                 const val = e.target.value;
@@ -193,7 +214,7 @@ const LevelSettings = () => {
               }}
               required
               rows="2"
-              className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs mb-4"
+              className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs mb-4 disabled:opacity-75 disabled:cursor-not-allowed"
             />
 
             <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-100/80">
@@ -201,24 +222,26 @@ const LevelSettings = () => {
                 <label className="block text-xs font-black text-amber-900 uppercase tracking-wider">
                   Level Upgrade Steps (Shown in Ticket Card)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLevelConfigSettings(prev => {
-                      const current = prev[activeLevelTab].customSteps || [];
-                      return {
-                        ...prev,
-                        [activeLevelTab]: {
-                          ...prev[activeLevelTab],
-                          customSteps: [...current, '']
-                        }
-                      };
-                    });
-                  }}
-                  className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-extrabold transition-all shadow-xs"
-                >
-                  + Add Step
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLevelConfigSettings(prev => {
+                        const current = prev[activeLevelTab].customSteps || [];
+                        return {
+                          ...prev,
+                          [activeLevelTab]: {
+                            ...prev[activeLevelTab],
+                            customSteps: [...current, '']
+                          }
+                        };
+                      });
+                    }}
+                    className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-extrabold transition-all shadow-xs"
+                  >
+                    + Add Step
+                  </button>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -229,6 +252,7 @@ const LevelSettings = () => {
                     </span>
                     <input
                       type="text"
+                      disabled={!canEdit}
                       value={stepText}
                       placeholder={`Step ${idx + 1} description...`}
                       onChange={(e) => {
@@ -245,27 +269,29 @@ const LevelSettings = () => {
                           };
                         });
                       }}
-                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 text-xs font-semibold text-gray-800"
+                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg outline-none focus:border-amber-500 text-xs font-semibold text-gray-800 disabled:opacity-75 disabled:cursor-not-allowed"
                     />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLevelConfigSettings(prev => {
-                          const list = (prev[activeLevelTab].customSteps || []).filter((_, i) => i !== idx);
-                          return {
-                            ...prev,
-                            [activeLevelTab]: {
-                              ...prev[activeLevelTab],
-                              customSteps: list
-                            }
-                          };
-                        });
-                      }}
-                      className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg text-xs font-bold transition-all"
-                      title="Delete Step"
-                    >
-                      ✕
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLevelConfigSettings(prev => {
+                            const list = (prev[activeLevelTab].customSteps || []).filter((_, i) => i !== idx);
+                            return {
+                              ...prev,
+                              [activeLevelTab]: {
+                                ...prev[activeLevelTab],
+                                customSteps: list
+                              }
+                            };
+                          });
+                        }}
+                        className="p-2 text-rose-500 hover:bg-rose-50 rounded-lg text-xs font-bold transition-all"
+                        title="Delete Step"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -281,6 +307,7 @@ const LevelSettings = () => {
                   <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Target Completed Bookings</label>
                   <input
                     type="number"
+                    disabled={!canEdit}
                     value={levelConfigSettings[activeLevelTab].targetJobs}
                     onChange={(e) => {
                       const val = Number(e.target.value);
@@ -290,7 +317,7 @@ const LevelSettings = () => {
                       }));
                     }}
                     required
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                   />
                 </div>
                 <div>
@@ -300,6 +327,7 @@ const LevelSettings = () => {
                     step="0.1"
                     min="0"
                     max="5"
+                    disabled={!canEdit}
                     value={levelConfigSettings[activeLevelTab].targetRating}
                     onChange={(e) => {
                       const val = Number(e.target.value);
@@ -309,7 +337,7 @@ const LevelSettings = () => {
                       }));
                     }}
                     required
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                   />
                 </div>
                 <div>
@@ -318,6 +346,7 @@ const LevelSettings = () => {
                     type="number"
                     min="0"
                     max="100"
+                    disabled={!canEdit}
                     value={levelConfigSettings[activeLevelTab].targetCompletionRate}
                     onChange={(e) => {
                       const val = Number(e.target.value);
@@ -327,7 +356,7 @@ const LevelSettings = () => {
                       }));
                     }}
                     required
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
@@ -341,6 +370,7 @@ const LevelSettings = () => {
                       step="0.1"
                       min="0"
                       max="5"
+                      disabled={!canEdit}
                       value={levelConfigSettings.L1.targetRating}
                       onChange={(e) => {
                         const val = Number(e.target.value);
@@ -350,13 +380,14 @@ const LevelSettings = () => {
                         }));
                       }}
                       required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Monthly Jobs Target (Volume Info)</label>
                     <input
                       type="number"
+                      disabled={!canEdit}
                       value={levelConfigSettings.L1.targetJobs}
                       onChange={(e) => {
                         const val = Number(e.target.value);
@@ -366,7 +397,7 @@ const LevelSettings = () => {
                         }));
                       }}
                       required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -375,6 +406,7 @@ const LevelSettings = () => {
                     <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Maintenance Description Text</label>
                     <input
                       type="text"
+                      disabled={!canEdit}
                       value={levelConfigSettings.L1.maintenanceDesc}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -384,13 +416,14 @@ const LevelSettings = () => {
                         }));
                       }}
                       required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Violations / Safety Rules Text</label>
                     <input
                       type="text"
+                      disabled={!canEdit}
                       value={levelConfigSettings.L1.violationDesc}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -400,7 +433,7 @@ const LevelSettings = () => {
                         }));
                       }}
                       required
-                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs"
+                      className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-amber-500 transition-all font-bold text-gray-800 text-xs disabled:opacity-75 disabled:cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -408,16 +441,18 @@ const LevelSettings = () => {
             )}
           </div>
 
-          <div className="flex justify-end pt-4 border-t border-gray-100 font-bold text-xs uppercase tracking-wider">
-            <button
-              type="submit"
-              disabled={levelsLoading}
-              className="px-6 py-2.5 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-amber-200 text-xs font-bold"
-            >
-              {levelsLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
-              Save Level Config
-            </button>
-          </div>
+          {canEdit && (
+            <div className="flex justify-end pt-4 border-t border-gray-100 font-bold text-xs uppercase tracking-wider">
+              <button
+                type="submit"
+                disabled={levelsLoading}
+                className="px-6 py-2.5 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-amber-200 text-xs font-bold"
+              >
+                {levelsLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
+                Save Level Config
+              </button>
+            </div>
+          )}
         </form>
       </div>
     </motion.div>

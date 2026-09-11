@@ -638,7 +638,13 @@ const settingsSchema = new mongoose.Schema({
     whyChargeDetails: { type: String, default: 'Our service partners reserve their time exclusively for your booking and may travel significant distances. The cancellation fee compensates them for their lost time and travel expenses if a confirmed booking is cancelled last minute.' },
     rescheduleTitle: { type: String, default: 'Need to change plans?' },
     rescheduleDesc: { type: String, default: 'Instead of cancelling, you can reschedule your booking for free up to 2 hours before the service time.' },
-    rescheduleButtonLabel: { type: String, default: 'Go Back to Booking' }
+    rescheduleButtonLabel: { type: String, default: 'Go Back to Booking' },
+    checkoutNoteTitle: { type: String, default: 'Note' },
+    checkoutNoteDesc: { type: String, default: 'This is a base booking cost. Additional service cost is decided by the partner after service bill preparation.' },
+    showCheckoutPolicy: { type: Boolean, default: false },
+    checkoutPolicyTitle: { type: String, default: 'Cancellation policy' },
+    checkoutPolicyText: { type: String, default: '' },
+    checkoutPolicyShowLink: { type: Boolean, default: true }
   },
   userPlanPageConfig: {
     bgImageUrl: { type: String, default: '/assets/subscription-hero.jpg' },

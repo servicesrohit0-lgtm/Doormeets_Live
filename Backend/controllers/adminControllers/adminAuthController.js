@@ -55,6 +55,11 @@ const login = async (req, res) => {
       role: USER_ROLES.ADMIN // Force Uppercase ADMIN role from constants
     });
 
+    const isSuper = admin.role === 'SUPER_ADMIN' || admin.role === 'super_admin';
+    const accessMode = isSuper ? 'FULL' : (admin.zoneAccessMode || 'VIEW');
+    const computedCanEdit = isSuper ? true : (accessMode === 'EDIT' || accessMode === 'FULL');
+    const computedCanDelete = isSuper ? true : (accessMode === 'DELETE' || accessMode === 'FULL');
+
     res.status(200).json({
       success: true,
       message: 'Login successful',
@@ -73,9 +78,9 @@ const login = async (req, res) => {
         assignedVendors: admin.assignedVendors || [],
         bookingControlEnabled: admin.bookingControlEnabled || false,
         approvalControlEnabled: admin.approvalControlEnabled || false,
-        zoneAccessMode: admin.zoneAccessMode || 'FULL',
-        canEdit: admin.canEdit !== undefined ? admin.canEdit : (admin.zoneAccessMode === 'EDIT' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode),
-        canDelete: admin.canDelete !== undefined ? admin.canDelete : (admin.zoneAccessMode === 'DELETE' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode)
+        zoneAccessMode: accessMode,
+        canEdit: computedCanEdit,
+        canDelete: computedCanDelete
       },
       ...tokens
     });
@@ -159,6 +164,11 @@ const getProfile = async (req, res) => {
     if (!admin) {
       return res.status(404).json({ success: false, message: 'Admin not found' });
     }
+    const isSuper = admin.role === 'SUPER_ADMIN' || admin.role === 'super_admin';
+    const accessMode = isSuper ? 'FULL' : (admin.zoneAccessMode || 'VIEW');
+    const computedCanEdit = isSuper ? true : (accessMode === 'EDIT' || accessMode === 'FULL');
+    const computedCanDelete = isSuper ? true : (accessMode === 'DELETE' || accessMode === 'FULL');
+
     res.status(200).json({
       success: true,
       data: {
@@ -176,9 +186,9 @@ const getProfile = async (req, res) => {
         assignedVendors: admin.assignedVendors || [],
         bookingControlEnabled: admin.bookingControlEnabled || false,
         approvalControlEnabled: admin.approvalControlEnabled || false,
-        zoneAccessMode: admin.zoneAccessMode || 'FULL',
-        canEdit: admin.canEdit !== undefined ? admin.canEdit : (admin.zoneAccessMode === 'EDIT' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode),
-        canDelete: admin.canDelete !== undefined ? admin.canDelete : (admin.zoneAccessMode === 'DELETE' || admin.zoneAccessMode === 'FULL' || !admin.zoneAccessMode)
+        zoneAccessMode: accessMode,
+        canEdit: computedCanEdit,
+        canDelete: computedCanDelete
       }
     });
   } catch (error) {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { FiPlus, FiEdit2, FiTrash2, FiHelpCircle, FiX, FiBook, FiClock, FiAlertCircle, FiCreditCard, FiUser, FiShield, FiTool, FiPackage, FiSettings, FiChevronUp, FiChevronDown } from 'react-icons/fi';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const ICON_OPTIONS = [
   { name: 'FiBook', Icon: FiBook },
@@ -20,6 +21,7 @@ const ICON_MAP = Object.fromEntries(ICON_OPTIONS.map(o => [o.name, o.Icon]));
 const emptyForm = { title: '', icon: 'FiHelpCircle', color: '#3B82F6', isActive: true, questions: [{ q: '', a: '' }] };
 
 const HelpCategories = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -140,12 +142,14 @@ const HelpCategories = () => {
           </h2>
           <p className="text-sm text-gray-500">Manage the "Browse by Category" cards shown on the user app's Help &amp; Support page</p>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors text-sm font-semibold"
-        >
-          <FiPlus /> Add Category
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors text-sm font-semibold"
+          >
+            <FiPlus /> Add Category
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -159,10 +163,10 @@ const HelpCategories = () => {
             return (
               <div key={category._id} className="flex items-center gap-3 p-3 border border-gray-100 rounded-lg hover:bg-gray-50 transition-colors">
                 <div className="flex flex-col">
-                  <button disabled={idx === 0} onClick={() => moveCategory(category, -1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-20">
+                  <button disabled={!canEdit || idx === 0} onClick={() => moveCategory(category, -1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed">
                     <FiChevronUp className="w-3.5 h-3.5" />
                   </button>
-                  <button disabled={idx === categories.length - 1} onClick={() => moveCategory(category, 1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-20">
+                  <button disabled={!canEdit || idx === categories.length - 1} onClick={() => moveCategory(category, 1)} className="text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed">
                     <FiChevronDown className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -176,12 +180,16 @@ const HelpCategories = () => {
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${category.isActive ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-gray-100 text-gray-500 border border-gray-200'}`}>
                   {category.isActive ? 'Active' : 'Hidden'}
                 </span>
-                <button onClick={() => handleOpenModal(category)} className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
-                  <FiEdit2 className="w-4 h-4" />
-                </button>
-                <button onClick={() => handleDelete(category._id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                  <FiTrash2 className="w-4 h-4" />
-                </button>
+                {canEdit && (
+                  <button onClick={() => handleOpenModal(category)} className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit Category">
+                    <FiEdit2 className="w-4 h-4" />
+                  </button>
+                )}
+                {canDelete && (
+                  <button onClick={() => handleDelete(category._id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete Category">
+                    <FiTrash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             );
           })}

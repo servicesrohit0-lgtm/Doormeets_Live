@@ -2,8 +2,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { FiSearch, FiRefreshCw, FiLock, FiUnlock, FiAlertTriangle, FiX, FiCheck } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const VendorWallets = () => {
+  const { canEdit } = useAdminRole();
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -41,6 +43,10 @@ const VendorWallets = () => {
   }, [fetchVendors]);
 
   const handleFreezeToggle = (vendor) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to freeze/unfreeze wallets (View Only mode)');
+      return;
+    }
     setFreezeReason('');
     setFreezeModal({
       vendorId: vendor._id,
@@ -160,14 +166,16 @@ const VendorWallets = () => {
                 <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Dues</th>
                 <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Withdrawn</th>
                 <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Wallet Status</th>
-                <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Action</th>
+                {canEdit && (
+                  <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Action</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {loading ? (
                 Array.from({ length: 8 }).map((_, i) => (
                   <tr key={i}>
-                    {Array.from({ length: 6 }).map((_, j) => (
+                    {Array.from({ length: canEdit ? 6 : 5 }).map((_, j) => (
                       <td key={j} className="px-4 py-4">
                         <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded animate-pulse" />
                       </td>
@@ -176,7 +184,7 @@ const VendorWallets = () => {
                 ))
               ) : vendors.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="text-center py-12 text-gray-400 dark:text-gray-500">
+                  <td colSpan={canEdit ? 6 : 5} className="text-center py-12 text-gray-400 dark:text-gray-500">
                     <div className="flex flex-col items-center gap-2">
                       <span className="text-4xl">💳</span>
                       <p className="font-medium">No vendors found</p>
@@ -254,18 +262,20 @@ const VendorWallets = () => {
                     </td>
 
                     {/* Action */}
-                    <td className="px-4 py-4 text-center">
-                      <button
-                        onClick={() => handleFreezeToggle(vendor)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                          isFrozen
-                            ? 'bg-green-600 hover:bg-green-700 text-white'
-                            : 'bg-red-600 hover:bg-red-700 text-white'
-                        }`}
-                      >
-                        {isFrozen ? <><FiUnlock className="w-3 h-3" /> Unfreeze</> : <><FiLock className="w-3 h-3" /> Freeze</>}
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-4 text-center">
+                        <button
+                          onClick={() => handleFreezeToggle(vendor)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                            isFrozen
+                              ? 'bg-green-600 hover:bg-green-700 text-white'
+                              : 'bg-red-600 hover:bg-red-700 text-white'
+                          }`}
+                        >
+                          {isFrozen ? <><FiUnlock className="w-3 h-3" /> Unfreeze</> : <><FiLock className="w-3 h-3" /> Freeze</>}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

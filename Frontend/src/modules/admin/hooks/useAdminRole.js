@@ -29,6 +29,18 @@ const useAdminRole = () => {
         adminAuthService.getProfile().then((res) => {
           if (res.success && res.data) {
             setAdmin(res.data);
+            try {
+              if (localStorage.getItem('adminData')) {
+                const prev = JSON.parse(localStorage.getItem('adminData') || '{}');
+                localStorage.setItem('adminData', JSON.stringify({ ...prev, ...res.data }));
+              }
+              if (sessionStorage.getItem('adminData')) {
+                const prev = JSON.parse(sessionStorage.getItem('adminData') || '{}');
+                sessionStorage.setItem('adminData', JSON.stringify({ ...prev, ...res.data }));
+              }
+            } catch (e) {
+              console.error('Failed to sync storage in useAdminRole:', e);
+            }
           }
         }).catch(err => console.error('Failed to refresh admin profile:', err));
       }).catch(err => console.error('Failed to import authService:', err));
@@ -89,26 +101,28 @@ const useAdminRole = () => {
   const approvalControlEnabled = admin?.approvalControlEnabled || false;
 
   const zoneAccessMode = useMemo(() => {
+    if (isSuperAdmin) return 'FULL';
     if (admin?.zoneAccessMode) return admin.zoneAccessMode;
     if (admin?.canEdit === false && admin?.canDelete === false) return 'VIEW';
     if (admin?.canEdit === true && admin?.canDelete === false) return 'EDIT';
     if (admin?.canEdit === false && admin?.canDelete === true) return 'DELETE';
-    return isSuperAdmin ? 'FULL' : 'VIEW';
+    if (admin?.canEdit === true && admin?.canDelete === true) return 'FULL';
+    return 'VIEW';
   }, [admin, isSuperAdmin]);
 
   const canEdit = useMemo(() => {
     if (isSuperAdmin) return true;
-    if (admin?.canEdit === false) return false;
     if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'DELETE') return false;
-    return admin?.canEdit === true || zoneAccessMode === 'EDIT' || zoneAccessMode === 'FULL';
-  }, [isSuperAdmin, admin, zoneAccessMode]);
+    if (zoneAccessMode === 'EDIT' || zoneAccessMode === 'FULL') return true;
+    return false;
+  }, [isSuperAdmin, zoneAccessMode]);
 
   const canDelete = useMemo(() => {
     if (isSuperAdmin) return true;
-    if (admin?.canDelete === false) return false;
     if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'EDIT') return false;
-    return admin?.canDelete === true || zoneAccessMode === 'DELETE' || zoneAccessMode === 'FULL';
-  }, [isSuperAdmin, admin, zoneAccessMode]);
+    if (zoneAccessMode === 'DELETE' || zoneAccessMode === 'FULL') return true;
+    return false;
+  }, [isSuperAdmin, zoneAccessMode]);
 
   /**
    * Check if admin can access a specific zone (by ID). Super Admin always returns true.
@@ -148,5 +162,6 @@ const useAdminRole = () => {
   };
 };
 
+export { useAdminRole };
 export default useAdminRole;
 

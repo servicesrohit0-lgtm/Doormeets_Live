@@ -3,8 +3,10 @@ import { FiMessageSquare, FiEye, FiSearch, FiFilter, FiCheckCircle, FiPlus } fro
 import { supportService } from '../../services/supportService';
 import CreateUserTicketModal from '../../components/support/CreateUserTicketModal';
 import toast from 'react-hot-toast';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const AdminSupport = () => {
+  const { canEdit } = useAdminRole();
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
@@ -111,12 +113,14 @@ const AdminSupport = () => {
           <h1 className="text-2xl font-bold text-gray-800">Support Tickets</h1>
           <p className="text-sm text-gray-500">Manage vendor and user support queries</p>
         </div>
-        <button
-          onClick={() => setShowCreateTicket(true)}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer"
-        >
-          <FiPlus className="w-4 h-4" /> New Ticket
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => setShowCreateTicket(true)}
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold flex items-center gap-2 cursor-pointer"
+          >
+            <FiPlus className="w-4 h-4" /> New Ticket
+          </button>
+        )}
       </div>
 
       <CreateUserTicketModal
@@ -194,7 +198,8 @@ const AdminSupport = () => {
                   <select
                     value={selectedTicket.status}
                     onChange={(e) => handleStatusChange(e.target.value)}
-                    className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm uppercase cursor-pointer"
+                    disabled={!canEdit}
+                    className={`px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-bold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm uppercase ${!canEdit ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
                   >
                     {STATUS_OPTIONS.map((opt, optIdx) => {
                       const currentIdx = STATUS_OPTIONS.findIndex(s => s.id === selectedTicket.status);
@@ -242,7 +247,7 @@ const AdminSupport = () => {
               </div>
 
               {/* Reply Box */}
-              {selectedTicket.status !== 'closed' && (
+              {canEdit && selectedTicket.status !== 'closed' && (
                 <div className="p-4 border-t border-gray-100 bg-white rounded-b-xl">
                   <form onSubmit={handleReply} className="flex gap-3">
                     <textarea

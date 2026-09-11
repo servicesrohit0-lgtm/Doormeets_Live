@@ -196,39 +196,83 @@ const getChildRoute = (parentRoute, childName) => {
 
 // Mapping from Menu Title to Permission Key
 const permissionMap = {
+  // MAIN
   "Dashboard": "view_dashboard",
+
+  // USER MANAGEMENT
   "Users": "view_users",
-  "Zone Management": "view_vendors_zone",
+
+  // ZONE MANAGEMENT
+  "Zone Management": "view_zone_management",
+  "Coverage Heatmap": "view_heatmap",
+
+  // VENDOR MANAGEMENT
   "Vendors": "view_vendors",
+  "Vendor Leaderboard": "view_vendor_leaderboard",
+  "Vendor Dashboard": "view_vendor_dashboard",
   "Vendor Subscriptions": "view_subscriptions",
-  "Workers": "view_workers",
-  "Bookings": "view_bookings",
-  "Payments": "view_payments",
-  "Settlements": "view_settlements",
-  "Reports": "view_reports",
-  "Reviews": "view_reviews",
-  "Plans": "manage_plans",
-  "Offer Banners": "manage_banners",
-  "Promo Codes": "manage_promos",
-  "Gift Vouchers": "manage_promos",
-  "Commission": "view_commissions",
-  "Settings": "manage_homepage",
-  "Training": "manage_training",
   "Vendor Requests": "view_vendor_requests",
-  "Support": "manage_support",
-  "Help Categories": "manage_support",
-  "SOS Alerts": "manage_support",
-  "User Catalog": "propose_categories",
-  "Management": "propose_categories",
-  "Package based": "propose_categories",
-  "Painting": "propose_categories",
-  "Home Management": "manage_homepage",
+  "Vendor Offline Requests": "view_vendor_offline_requests",
+  "Level Settings": "view_level_settings",
+
+  // WORKER MANAGEMENT
+  "Workers": "view_workers",
+
+  // CENTRALIZED LIBRARY
+  "Add-on Library": "view_vendor_services",
   "Vendor Services": "view_vendor_services",
   "Vendor Parts": "view_vendor_parts",
-  "Add-on Library": "view_vendor_services",
+
+  // SHOP OWNER MANAGEMENT
+  "Shop Owners": "view_shop_owners",
+
+  // BOOKING MANAGEMENT
+  "Bookings": "view_bookings",
+
+  // FINANCIAL MANAGEMENT
+  "Payments": "view_payments",
+  "Settlements": "view_settlements",
+  "Financial Info": "view_financial_info",
+  "Credit Packages": "view_credit_packages",
+
+  // CATALOG MANAGEMENT
+  "Home Management": "manage_homepage",
+  "Management": "propose_categories",
+  "User Catalog": "propose_categories",
+  "Package based": "view_package_based",
+  "Painting": "view_painting",
+
+  // BUSINESS & PROMOTIONS
+  "Offer Banners": "manage_banners",
+  "Promo Codes": "manage_promos",
+  "Gift Vouchers": "manage_gift_vouchers",
+  "Notifications": "manage_notifications",
+  "Commission": "view_commissions",
+  "Plans": "manage_plans",
+
+  // SUPPORT & REVIEWS
+  "Reviews": "view_reviews",
+  "Training": "manage_training",
+  "Support": "manage_support",
+  "Help Categories": "view_help_categories",
+  "SOS Alerts": "view_sos_alerts",
+  "User Tickets": "view_user_tickets",
+
+  // SYSTEM MANAGEMENT
+  "Reports": "view_reports",
+  "Settings": "manage_settings",
+  "Dev Settings": "manage_dev_settings",
+  "Deleted Accounts": "view_deleted_accounts",
+
+  // SITE CONTENT
+  "About Page Content": "manage_about_page",
+  "Cancellation Policy": "manage_cancellation_policy",
+  "Privacy & Data": "manage_privacy_policy",
+
+  // Extra/Legacy mappings
   "Stock Management": "manage_stock",
   "Scrap Items": "view_scrap_items",
-  "Notifications": "manage_notifications",
+  "Police Verification": "view_police_verification"
 };
 
 const childPermissionMap = {
@@ -332,7 +376,7 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
         if (requiredPerm) {
           return hasPermission(requiredPerm);
         }
-        return true;
+        return false;
       }
 
       return true;

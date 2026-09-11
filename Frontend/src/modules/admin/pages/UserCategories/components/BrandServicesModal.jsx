@@ -12,7 +12,7 @@ const serviceSchema = z.object({
   discountPrice: z.number().optional()
 });
 
-const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
+const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [], canEdit = true, canDelete = true }) => {
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -159,10 +159,11 @@ const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
     <Modal isOpen={isOpen} onClose={onClose} title={`Manage Services for ${brand?.title}`} size="xl">
       <div className="space-y-6">
         {/* Form */}
-        <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
-          <h3 className="text-sm font-bold text-gray-700 mb-3 uppercase tracking-wide">
-            {editingId ? 'Edit Service' : 'Add New Service'}
-          </h3>
+        {canEdit && (
+          <div className="bg-gray-50 p-4 rounded-xl border border-gray-200">
+            <h3 className="text-sm font-bold text-gray-700 mb-3 uppercase tracking-wide">
+              {editingId ? 'Edit Service' : 'Add New Service'}
+            </h3>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-4 items-end">
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-gray-600 mb-1">SubCategory</label>
@@ -293,16 +294,19 @@ const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
             )}
           </form>
         </div>
+        )}
 
         {/* List */}
         <div className="border border-gray-200 rounded-xl overflow-hidden">
           <table className="w-full">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase">Title</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase">Price</th>
-                <th className="px-4 py-3 text-left text-xs font-bold text-gray-500 uppercase">GST</th>
-                <th className="px-4 py-3 text-right text-xs font-bold text-gray-500 uppercase">Actions</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">Service Title</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">Base Price</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600">GST %</th>
+                {(canEdit || canDelete) && (
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -311,22 +315,28 @@ const BrandServicesModal = ({ isOpen, onClose, brand, subCategories = [] }) => {
                   <td className="px-4 py-3 text-sm font-medium text-gray-900">{service.title}</td>
                   <td className="px-4 py-3 text-sm text-gray-600">₹{service.basePrice}</td>
                   <td className="px-4 py-3 text-sm text-gray-600">{service.gstPercentage}%</td>
-                  <td className="px-4 py-3 text-right flex justify-end gap-2">
-                    <button
-                      onClick={() => handleEdit(service)}
-                      className="p-1.5 text-blue-600 hover:bg-blue-50 rounded"
-                      title="Edit"
-                    >
-                      <FiEdit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(service.id || service._id)}
-                      className="p-1.5 text-red-600 hover:bg-red-50 rounded"
-                      title="Delete"
-                    >
-                      <FiTrash2 className="w-4 h-4" />
-                    </button>
-                  </td>
+                  {(canEdit || canDelete) && (
+                    <td className="px-4 py-3 text-right flex justify-end gap-2">
+                      {canEdit && (
+                        <button
+                          onClick={() => handleEdit(service)}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded"
+                          title="Edit"
+                        >
+                          <FiEdit2 className="w-4 h-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          onClick={() => handleDelete(service.id || service._id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                          title="Delete"
+                        >
+                          <FiTrash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {services.length === 0 && (

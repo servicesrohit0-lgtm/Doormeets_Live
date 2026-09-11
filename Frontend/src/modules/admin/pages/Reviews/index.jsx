@@ -14,8 +14,10 @@ import {
 import { toast } from 'react-hot-toast';
 import reviewService from '../../services/reviewService';
 import CardShell from '../UserCategories/components/CardShell';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const ReviewsPage = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [reviews, setReviews] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -159,23 +161,25 @@ const ReviewsPage = () => {
             <thead>
               <tr className="bg-gray-50/80 border-b border-gray-200">
                 <th className="px-4 py-3 text-[10px] font-bold text-gray-600 uppercase tracking-wider">Customer</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-gray-600 uppercase tracking-wider">Feedback</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-gray-600 uppercase tracking-wider">Entity</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-gray-600 uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-gray-600 uppercase tracking-wider">Actions</th>
-              </tr>
+                  <th className="px-4 py-3 text-left font-bold text-gray-700">Review & Rating</th>
+                  <th className="px-4 py-3 text-left font-bold text-gray-700">Target</th>
+                  <th className="px-4 py-3 text-left font-bold text-gray-700">Status</th>
+                  {(canEdit || canDelete) && (
+                    <th className="px-4 py-3 text-left font-bold text-gray-700">Actions</th>
+                  )}
+                </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="px-4 py-8 text-center">
+                  <td colSpan={canEdit || canDelete ? 5 : 4} className="px-4 py-8 text-center">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
                     <p className="text-gray-500 mt-2 text-xs font-medium">Loading reviews...</p>
                   </td>
                 </tr>
               ) : reviews.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={canEdit || canDelete ? 5 : 4} className="px-4 py-8 text-center text-gray-500">
                     <FiSearch className="w-10 h-10 mx-auto mb-2 opacity-20" />
                     <p className="text-base font-medium">No reviews found</p>
                   </td>
@@ -240,38 +244,44 @@ const ReviewsPage = () => {
                         {review.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        {review.status === 'active' ? (
-                          <button
-                            onClick={() => handleStatusUpdate(review._id, 'hidden')}
-                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                            title="Hide Review"
-                          >
-                            <FiEyeOff size={16} />
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => handleStatusUpdate(review._id, 'active')}
-                            className="p-1.5 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                            title="Show Review"
-                          >
-                            <FiEye size={16} />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => {
-                            if (window.confirm('Are you sure you want to delete this review?')) {
-                              handleStatusUpdate(review._id, 'deleted');
-                            }
-                          }}
-                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete Review"
-                        >
-                          <FiTrash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
+                    {(canEdit || canDelete) && (
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1.5">
+                          {canEdit && (
+                            review.status === 'active' ? (
+                              <button
+                                onClick={() => handleStatusUpdate(review._id, 'hidden')}
+                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                                title="Hide Review"
+                              >
+                                <FiEyeOff size={16} />
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleStatusUpdate(review._id, 'active')}
+                                className="p-1.5 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                                title="Show Review"
+                              >
+                                <FiEye size={16} />
+                              </button>
+                            )
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => {
+                                if (window.confirm('Are you sure you want to delete this review?')) {
+                                  handleStatusUpdate(review._id, 'deleted');
+                                }
+                              }}
+                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Delete Review"
+                            >
+                              <FiTrash2 size={16} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

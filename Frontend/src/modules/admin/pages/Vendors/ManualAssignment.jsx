@@ -5,8 +5,10 @@ import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const ManualAssignment = () => {
+  const { canEdit } = useAdminRole();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,6 +91,10 @@ const ManualAssignment = () => {
   }, [showAssignModal]);
 
   const handleOpenAssignModal = (bookingId) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to assign vendors (View Only mode)');
+      return;
+    }
     setSelectedBookingId(bookingId);
     const booking = bookings.find(b => b._id === bookingId);
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
@@ -268,7 +274,7 @@ const ManualAssignment = () => {
 
                   {/* Right Side: Reassign / Assign Button */}
                   <div className="flex flex-col justify-center items-start md:items-end gap-2 self-center">
-                    {booking.status === 'pending_admin' && (
+                    {canEdit && booking.status === 'pending_admin' && (
                       <button
                         onClick={() => handleOpenAssignModal(booking._id)}
                         className={`px-4 py-2 text-xs font-bold text-white rounded-lg transition-colors shadow-sm ${

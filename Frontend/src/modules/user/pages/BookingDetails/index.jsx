@@ -271,24 +271,14 @@ const BookingDetails = () => {
         // enough on its own to trigger downstream re-renders even with nothing to show for it.
         setBooking((prev) => (prev && JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
       } else if (!silent) {
-        toast.error(response.message || 'Booking not found');
-        navigate('/user/my-bookings', { replace: true });
+        toast.error(response?.message || 'Booking not found');
       }
     } catch (error) {
-      // A 404 here throws (axios rejects on any non-2xx) rather than resolving with
-      // success:false, so it never reached the sibling branch above — this used to do nothing at
-      // all, leaving `booking` stuck at null and silently falling through to the generic
-      // "Booking not found" screen further down, with no toast and no redirect (unlike a
-      // success:false response, which gets both). Bringing this in line with that branch, AND
-      // dropping the cached bookings list too: clicking a card from My Bookings straight into a
-      // 404 here means that list was showing a booking that no longer resolves (e.g. removed
-      // server-side after the list was cached) — without this, going back to My Bookings kept
-      // showing the exact same dead entry to click again.
-      if (!silent && error?.response?.status === 404) {
+      if (!silent) {
         apiCache.invalidateListKeys('user:bookings:');
         apiCache.invalidate(`user:booking:${id}`);
-        toast.error('This booking could not be found.');
-        navigate('/user/my-bookings', { replace: true });
+        const errMsg = error?.response?.data?.message || 'Booking not found';
+        toast.error(errMsg);
       }
     } finally {
       if (!silent) setLoading(false);
@@ -774,23 +764,18 @@ const BookingDetails = () => {
 
   if (!booking) {
     return (
-      <div className="min-h-screen flex items-center justify-center relative bg-light-bg">
-        {/* Clean Theme Background */}
-        <div className="fixed inset-0 z-0 pointer-events-none">
-          <div className="absolute inset-0"
-            style={{
-              background: 'var(--background)'
-            }}
-          />
-        </div>
-        <div className="text-center relative z-10 px-6">
-          <div className="w-20 h-20 bg-white rounded-3xl shadow-xl flex items-center justify-center mx-auto mb-6">
-            <FiSearch className="w-10 h-10 text-gray-300" />
+      <div className="min-h-screen flex items-center justify-center relative bg-white dark:bg-card-bg">
+        <div className="text-center relative z-10 px-6 max-w-sm">
+          <div className="w-16 h-16 bg-brand/10 border border-brand/20 rounded-2xl shadow-xs flex items-center justify-center mx-auto mb-4 text-brand">
+            <FiSearch className="w-8 h-8" />
           </div>
-          <p className="text-gray-500 font-bold">Booking not found</p>
+          <h3 className="text-dark-text font-bold text-base mb-1">Booking Not Found</h3>
+          <p className="text-secondary-text text-xs">
+            This booking may have been completed, cancelled, or is no longer available.
+          </p>
           <button
             onClick={() => navigate('/user/my-bookings', { replace: true })}
-            className="mt-6 px-8 py-3 bg-gray-900 text-white rounded-2xl font-black uppercase tracking-widest text-xs shadow-lg active:scale-95 transition-all"
+            className="mt-5 px-6 py-2.5 bg-brand hover:bg-brand-light text-white rounded-xl font-bold text-xs shadow-md active:scale-95 transition-all cursor-pointer"
           >
             Go to My Bookings
           </button>

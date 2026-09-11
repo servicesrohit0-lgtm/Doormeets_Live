@@ -3,8 +3,10 @@ import { motion } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiSettings, FiSave, FiLoader } from 'react-icons/fi';
 import { getSettings, updateSettings } from '../../services/settingsService';
+import { useAdminRole } from '../../hooks/useAdminRole';
 
 const ShopReferralSettings = () => {
+  const { canEdit } = useAdminRole();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -96,9 +98,10 @@ const ShopReferralSettings = () => {
                 type="number"
                 min="0"
                 required
+                disabled={!canEdit}
                 value={form.shopReferralRewardShopOwner}
                 onChange={handleChange}
-                className="block w-full pl-7 pr-3 py-2 bg-transparent border-0 text-xs text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
+                className="block w-full pl-7 pr-3 py-2 bg-transparent border-0 text-xs text-gray-900 focus:outline-none focus:ring-0 focus:border-0 disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="100"
               />
             </div>
@@ -121,9 +124,10 @@ const ShopReferralSettings = () => {
                 type="number"
                 min="0"
                 required
+                disabled={!canEdit}
                 value={form.shopReferralRewardVendor}
                 onChange={handleChange}
-                className="block w-full pl-7 pr-3 py-2 bg-transparent border-0 text-xs text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
+                className="block w-full pl-7 pr-3 py-2 bg-transparent border-0 text-xs text-gray-900 focus:outline-none focus:ring-0 focus:border-0 disabled:opacity-60 disabled:cursor-not-allowed"
                 placeholder="50"
               />
             </div>
@@ -141,9 +145,10 @@ const ShopReferralSettings = () => {
           <input
             name="shopReferralQrCodeUrl"
             type="text"
+            disabled={!canEdit}
             value={form.shopReferralQrCodeUrl}
             onChange={handleChange}
-            className="block w-full px-3 py-2 bg-transparent border border-gray-200 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition"
+            className="block w-full px-3 py-2 bg-transparent border border-gray-200 rounded-lg text-xs text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition disabled:opacity-60 disabled:cursor-not-allowed"
             placeholder="e.g. https://doormeets.com/download"
           />
           <p className="text-[10px] text-gray-400">
@@ -166,25 +171,27 @@ const ShopReferralSettings = () => {
           )}
         </div>
 
-        <div className="flex justify-end pt-3 border-t border-gray-100">
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {saving ? (
-              <>
-                <FiLoader className="w-3.5 h-3.5 animate-spin" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <FiSave className="w-3.5 h-3.5" />
-                Save Settings
-              </>
-            )}
-          </button>
-        </div>
+        {canEdit && (
+          <div className="flex justify-end pt-3 border-t border-gray-100">
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {saving ? (
+                <>
+                  <FiLoader className="w-3.5 h-3.5 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <FiSave className="w-3.5 h-3.5" />
+                  Save Settings
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );

@@ -83,6 +83,11 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
 
   const isCashPayment = booking.paymentMethod === 'pay_at_home' || booking.paymentMethod === 'cash';
 
+  // Multi-visit resolution
+  const totalVisits = booking.totalVisits || (Array.isArray(booking.visits) && booking.visits.length > 0 ? booking.visits.length : 1);
+  const currentVisitNumber = typeof booking.currentVisit === 'object' ? booking.currentVisit?.visitNumber : (booking.currentVisit || 1);
+  const isMultiVisit = totalVisits > 1;
+
   // --- 2. Identity Helpers ---
   const categoryName = booking.serviceCategory || 'General';
   const brandName = booking.brandName || booking.bookedItems?.[0]?.sectionTitle || '';
@@ -91,34 +96,43 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
   const CategoryIcon = booking.categoryIcon ? (
     <img src={booking.categoryIcon} alt={categoryName} className="w-full h-full object-cover" />
   ) : (
-    <span className="text-2xl font-black uppercase text-white">{categoryName.charAt(0)}</span>
+    <span className="text-2xl font-black uppercase text-brand">{categoryName.charAt(0)}</span>
   );
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+      <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
           transition={{ type: "spring", bounce: 0.3 }}
-          className="bg-card-bg w-full max-w-sm rounded-md overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col border border-border-color"
+          className="bg-white dark:bg-card-bg w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col border border-border-color"
         >
           {/* Header */}
-          <div className="relative bg-slate-900 border-b border-slate-800 p-3.5 md:p-5 shrink-0">
+          <div className="relative bg-white dark:bg-card-bg border-b border-border-color p-4 md:p-5 shrink-0 text-center">
             <button
               onClick={onClose}
-              className="absolute top-3 right-3 p-1.5 md:p-2 bg-white/10 hover:bg-white/20 rounded-full transition-colors"
+              className="absolute top-3 right-3 p-1.5 md:p-2 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-full transition-colors text-secondary-text hover:text-dark-text cursor-pointer"
             >
-              <FiX className="w-4 h-4 md:w-5 md:h-5 text-white/80" />
+              <FiX className="w-4 h-4 md:w-5 md:h-5" />
             </button>
 
-            <div className="flex flex-col items-center text-center mt-1 md:mt-2">
-              <div className="w-10 h-10 md:w-14 md:h-14 bg-brand rounded-md flex items-center justify-center shadow-lg shadow-teal-500/30 mb-2 md:mb-3 text-white overflow-hidden border-2 border-slate-800">
+            <div className="flex flex-col items-center text-center mt-1">
+              <div className="w-12 h-12 md:w-14 md:h-14 bg-brand/10 border border-brand/20 rounded-2xl flex items-center justify-center shadow-xs mb-2 text-brand overflow-hidden">
                 {CategoryIcon}
               </div>
-              <h3 className="text-white font-bold text-sm md:text-lg">Payment Verification</h3>
-              <p className="text-slate-400 text-[10px] md:text-xs mt-0.5 md:mt-1">Review bill and complete payment</p>
+              <h3 className="text-dark-text font-bold text-base md:text-lg">
+                {isMultiVisit ? `Visit ${currentVisitNumber} Payment Verification` : 'Payment Verification'}
+              </h3>
+              <p className="text-secondary-text text-xs mt-0.5">
+                {isMultiVisit ? `Review bill for Visit ${currentVisitNumber} and complete payment` : 'Review bill and complete payment'}
+              </p>
+              {isMultiVisit && (
+                <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-brand/10 border border-brand/20 text-brand text-[11px] font-bold">
+                  Visit {currentVisitNumber} of {totalVisits}
+                </div>
+              )}
             </div>
           </div>
 
@@ -339,23 +353,23 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
 
                   {/* Cash Code */}
                   {isCashPayment && !(booking.customerConfirmationOTP || booking.paymentOtp) && (
-                    <div className="bg-light-bg border border-border-color rounded-md p-3 md:p-4 text-center">
+                    <div className="bg-gray-50 dark:bg-zinc-800/60 border border-border-color rounded-xl p-3.5 md:p-4 text-center">
                       <p className="text-xs font-bold text-dark-text mb-1">Paying in Cash</p>
-                      <p className="text-[10px] text-secondary-text leading-normal">
+                      <p className="text-[11px] text-secondary-text leading-normal">
                         Please pay ₹{finalTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })} in cash to the professional. Once they initiate collection, the verification OTP will appear here.
                       </p>
                     </div>
                   )}
 
                   {(booking.customerConfirmationOTP || booking.paymentOtp) && !booking.adminNoOtp && (
-                    <div className="bg-light-bg border border-border-color rounded-md p-3 md:p-4 text-center">
-                      <p className="text-xs font-bold text-dark-text mb-2">Paying Cash? Share Code</p>
-                      <div className="bg-card-bg border-2 border-dashed border-border-color rounded-md py-1.5 md:py-2 px-3 md:px-4 inline-block mb-1">
-                        <span className="text-xl md:text-2xl font-bold font-mono text-dark-text tracking-[0.2em]">
+                    <div className="bg-gray-50 dark:bg-zinc-800/60 border border-border-color rounded-xl p-3.5 md:p-4 text-center shadow-xs">
+                      <p className="text-xs font-bold text-dark-text mb-2">Paying Cash? Share Verification Code</p>
+                      <div className="bg-white dark:bg-zinc-900 border-2 border-dashed border-brand/40 rounded-xl py-2 px-5 inline-block mb-1 shadow-xs">
+                        <span className="text-2xl md:text-3xl font-black font-mono text-brand tracking-[0.25em]">
                           {booking.customerConfirmationOTP || booking.paymentOtp || '....'}
                         </span>
                       </div>
-                      <p className="text-[10px] text-secondary-text mt-1">Share with professional to confirm cash payment</p>
+                      <p className="text-[11px] text-secondary-text mt-1.5">Share with professional to confirm cash payment</p>
                     </div>
                   )}
                 </>

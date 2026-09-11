@@ -893,13 +893,15 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                   <th className="text-left py-3 px-4 text-sm font-bold text-gray-700">Badge</th>
                   <th className="text-center py-3 px-4 text-sm font-bold text-gray-700 w-20">
                     Order
-                    <button
-                      onClick={() => setShowReorderModal(true)}
-                      className="ml-2 text-purple-600 hover:text-purple-800 text-xs"
-                      title="Bulk reorder"
-                    >
-                      <FiMove className="w-3 h-3 inline" />
-                    </button>
+                    {canEdit && (
+                      <button
+                        onClick={() => setShowReorderModal(true)}
+                        className="ml-2 text-purple-600 hover:text-purple-800 text-xs"
+                        title="Bulk reorder"
+                      >
+                        <FiMove className="w-3 h-3 inline" />
+                      </button>
+                    )}
                   </th>
                   <th className="text-center py-3 px-4 text-sm font-bold text-gray-700 w-32">Status</th>
                   <th className="text-center py-3 px-4 text-sm font-bold text-gray-700 w-32">Actions</th>
@@ -980,30 +982,35 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                     </td>
                     <td className="py-4 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => moveCategoryUp(c.id, idx)}
-                          disabled={idx === 0 || loading}
-                          className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          title="Move Up"
-                        >
-                          <FiChevronUp className="w-4 h-4" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => moveCategoryUp(c.id, idx)}
+                            disabled={idx === 0 || loading}
+                            className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                            title="Move Up"
+                          >
+                            <FiChevronUp className="w-4 h-4" />
+                          </button>
+                        )}
                         <span className="text-xs font-semibold text-gray-600 mx-1">{idx + 1}</span>
-                        <button
-                          onClick={() => moveCategoryDown(c.id, idx)}
-                          disabled={idx === categories.length - 1 || loading}
-                          className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                          title="Move Down"
-                        >
-                          <FiChevronDown className="w-4 h-4" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => moveCategoryDown(c.id, idx)}
+                            disabled={idx === categories.length - 1 || loading}
+                            className="p-1 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                            title="Move Down"
+                          >
+                            <FiChevronDown className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                     <td className="py-4 px-4 text-center">
                       <select
                         value={c.status || "active"}
                         onChange={(e) => handleStatusChange(c.id, e.target.value)}
-                        className={`px-2 py-1 text-xs font-bold rounded border border-transparent cursor-pointer focus:outline-none focus:ring-2 focus:ring-offset-2 ${c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
+                        disabled={!canEdit}
+                        className={`px-2 py-1 text-xs font-bold rounded border border-transparent focus:outline-none focus:ring-2 focus:ring-offset-2 ${!canEdit ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'} ${c.status === "active" ? "bg-green-500 text-white focus:ring-green-500" :
                             c.status === "coming_soon" ? "bg-amber-500 text-white focus:ring-amber-500" :
                               "bg-gray-300 text-gray-700 focus:ring-gray-400"
                           }`}

@@ -570,12 +570,14 @@ const Plans = () => {
               </div>
             </div>
 
-            <div className="flex justify-end pt-4 border-t border-gray-100">
-              <button type="submit" disabled={configLoading}
-                className="px-6 py-2.5 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-primary-500/20 text-xs font-bold uppercase tracking-wider">
-                {configLoading ? 'Saving...' : 'Save Configuration'}
-              </button>
-            </div>
+            {canEdit && (
+              <div className="flex justify-end pt-4 border-t border-gray-100">
+                <button type="submit" disabled={configLoading || !canEdit}
+                  className="px-6 py-2.5 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-primary-500/20 text-xs font-bold uppercase tracking-wider">
+                  {configLoading ? 'Saving...' : 'Save Configuration'}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       )}

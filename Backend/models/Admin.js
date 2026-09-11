@@ -148,6 +148,24 @@ const adminSchema = new mongoose.Schema({
   timestamps: true
 });
 
+// Sync canEdit and canDelete based on zoneAccessMode before saving
+adminSchema.pre('save', function (next) {
+  if (this.zoneAccessMode === 'VIEW') {
+    this.canEdit = false;
+    this.canDelete = false;
+  } else if (this.zoneAccessMode === 'EDIT') {
+    this.canEdit = true;
+    this.canDelete = false;
+  } else if (this.zoneAccessMode === 'DELETE') {
+    this.canEdit = false;
+    this.canDelete = true;
+  } else if (this.zoneAccessMode === 'FULL') {
+    this.canEdit = true;
+    this.canDelete = true;
+  }
+  next();
+});
+
 // Hash password before saving
 adminSchema.pre('save', async function (next) {
   if (!this.isModified('password')) {

@@ -1620,7 +1620,7 @@ const AllVendors = () => {
                 )}
             </div>
 
-            {(selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
+            {canEdit && (selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
               <div className="flex gap-3 pt-4 border-t border-gray-200">
                 <button
                   onClick={async () => {

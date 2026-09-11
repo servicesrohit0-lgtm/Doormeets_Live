@@ -497,7 +497,8 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
                         <input
                           type="number"
                           min="0"
-                          className="w-16 px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
+                          disabled={!canEdit}
+                          className="w-16 px-2 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
                           value={s.order !== undefined ? s.order : 0}
                           onChange={async (e) => {
                             const val = parseInt(e.target.value, 10);
@@ -742,6 +743,8 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
           }}
           brand={selectedBrandForServices}
           subCategories={subCategories}
+          canEdit={canEdit}
+          canDelete={canDelete}
         />
       )}
     </div>

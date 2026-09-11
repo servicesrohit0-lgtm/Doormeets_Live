@@ -4,8 +4,10 @@ import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiInfo } from 'react-icons/fi'
 import { toast } from 'react-hot-toast';
 import vendorSubscriptionService from '../../services/vendorSubscriptionService';
 import { themeColors } from '../../../../theme';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const VendorSubscriptionManagement = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const navigate = useNavigate();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState('plans'); // 'plans' or 'transactions'
@@ -109,6 +111,10 @@ const VendorSubscriptionManagement = () => {
   };
 
   const handleOpenModal = (plan = null) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to create or edit plans (View Only mode)');
+      return;
+    }
     if (plan) {
       setCurrentPlan(plan);
       setFormData({
@@ -142,6 +148,10 @@ const VendorSubscriptionManagement = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!canEdit) {
+      toast.error('You do not have permission to modify plans');
+      return;
+    }
     const data = {
       ...formData,
       originalPrice: formData.originalPrice === '' ? 0 : Number(formData.originalPrice),
@@ -165,6 +175,10 @@ const VendorSubscriptionManagement = () => {
   };
 
   const handleDelete = async (id) => {
+    if (!canDelete) {
+      toast.error('You do not have permission to delete plans');
+      return;
+    }
     if (window.confirm('Are you sure you want to delete this plan?')) {
       try {
         await vendorSubscriptionService.deletePlan(id);
@@ -178,6 +192,10 @@ const VendorSubscriptionManagement = () => {
 
   const handleToggleStatus = async (plan, e) => {
     if (e) e.stopPropagation();
+    if (!canEdit) {
+      toast.error('You do not have permission to change plan status (View Only mode)');
+      return;
+    }
     try {
       const currentActive = plan.isActive === true || (plan.isActive !== false && plan.status !== 'hide');
       const updatedStatus = !currentActive;
@@ -249,7 +267,7 @@ const VendorSubscriptionManagement = () => {
           </div>
         )}
 
-        {activeTab === 'plans' ? (
+        {activeTab === 'plans' && canEdit ? (
           <div className="flex justify-end mb-6">
             <button
               onClick={() => handleOpenModal()}
@@ -273,19 +291,32 @@ const VendorSubscriptionManagement = () => {
                 <div className="p-6 border-b border-gray-50 bg-gray-50/50">
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="text-lg font-bold text-gray-900">{plan.name}</h3>
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleStatus(plan, e)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer shadow-sm flex items-center gap-1.5 hover:scale-105 active:scale-95 ${
-                        plan.isActive
-                          ? 'bg-green-100 text-green-700 border border-green-300 hover:bg-green-200'
-                          : 'bg-red-100 text-red-700 border border-red-300 hover:bg-red-200'
-                      }`}
-                      title={`Click to toggle status (Currently ${plan.isActive ? 'Active' : 'Inactive'})`}
-                    >
-                      <span className={`w-2 h-2 rounded-full ${plan.isActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
-                      {plan.isActive ? 'ACTIVE' : 'INACTIVE'}
-                    </button>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={(e) => handleToggleStatus(plan, e)}
+                        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer shadow-sm flex items-center gap-1.5 hover:scale-105 active:scale-95 ${
+                          plan.isActive
+                            ? 'bg-green-100 text-green-700 border border-green-300 hover:bg-green-200'
+                            : 'bg-red-100 text-red-700 border border-red-300 hover:bg-red-200'
+                        }`}
+                        title={`Click to toggle status (Currently ${plan.isActive ? 'Active' : 'Inactive'})`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${plan.isActive ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                        {plan.isActive ? 'ACTIVE' : 'INACTIVE'}
+                      </button>
+                    ) : (
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-bold shadow-sm flex items-center gap-1.5 ${
+                          plan.isActive
+                            ? 'bg-green-100 text-green-700 border border-green-300'
+                            : 'bg-red-100 text-red-700 border border-red-300'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${plan.isActive ? 'bg-green-500' : 'bg-red-500'}`} />
+                        {plan.isActive ? 'ACTIVE' : 'INACTIVE'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-baseline gap-1.5 flex-wrap">
                     {plan.originalPrice > plan.price && (
@@ -308,20 +339,27 @@ const VendorSubscriptionManagement = () => {
                   </div>
                 </div>
 
-                <div className="p-4 bg-gray-50 border-t border-gray-100 flex gap-2">
-                  <button
-                    onClick={() => handleOpenModal(plan)}
-                    className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 transition-colors"
-                  >
-                    <FiEdit2 size={14} /> Edit
-                  </button>
-                  <button
-                    onClick={() => handleDelete(plan._id)}
-                    className="px-3 py-2 rounded-lg border border-red-100 bg-white text-red-600 hover:bg-red-50 transition-colors"
-                  >
-                    <FiTrash2 size={14} />
-                  </button>
-                </div>
+                {(canEdit || canDelete) && (
+                  <div className="p-4 bg-gray-50 border-t border-gray-100 flex gap-2">
+                    {canEdit && (
+                      <button
+                        onClick={() => handleOpenModal(plan)}
+                        className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 transition-colors text-xs font-bold"
+                      >
+                        <FiEdit2 size={14} /> Edit
+                      </button>
+                    )}
+                    {canDelete && (
+                      <button
+                        onClick={() => handleDelete(plan._id)}
+                        className="px-3 py-2 rounded-lg border border-red-100 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                        title="Delete Plan"
+                      >
+                        <FiTrash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

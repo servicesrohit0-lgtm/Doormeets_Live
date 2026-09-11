@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { FiPlus, FiEdit2, FiTrash2, FiGift, FiX, FiInfo } from 'react-icons/fi';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const VoucherManagement = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [vouchers, setVouchers] = useState([]);
   const [categories, setCategories] = useState([]);
   const [services, setServices] = useState([]);
@@ -175,12 +177,14 @@ const VoucherManagement = () => {
           </h2>
           <p className="text-sm text-gray-500">Create wallet top-ups, service vouchers, and general checkout gift cards</p>
         </div>
-        <button
-          onClick={() => handleOpenModal()}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors text-sm font-semibold shadow-xs"
-        >
-          <FiPlus /> Create Gift Card
-        </button>
+        {canEdit && (
+          <button
+            onClick={() => handleOpenModal()}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg flex items-center gap-2 hover:bg-blue-700 transition-colors text-sm font-semibold shadow-xs"
+          >
+            <FiPlus /> Create Gift Card
+          </button>
+        )}
       </div>
 
       {loading ? (
@@ -197,7 +201,9 @@ const VoucherManagement = () => {
                 <th className="p-4 font-semibold text-gray-600 text-sm">Redeemed</th>
                 <th className="p-4 font-semibold text-gray-600 text-sm">Expiry Date</th>
                 <th className="p-4 font-semibold text-gray-600 text-sm">Status</th>
-                <th className="p-4 font-semibold text-gray-600 text-sm text-right">Actions</th>
+                {(canEdit || canDelete) && (
+                  <th className="p-4 font-semibold text-gray-600 text-sm text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -252,10 +258,12 @@ const VoucherManagement = () => {
                         {voucher.isActive && !isExpired ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="p-4 flex justify-end gap-2">
-                      <button onClick={() => handleOpenModal(voucher)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><FiEdit2 /></button>
-                      <button onClick={() => handleDelete(voucher._id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><FiTrash2 /></button>
-                    </td>
+                    {(canEdit || canDelete) && (
+                      <td className="p-4 flex justify-end gap-2">
+                        {canEdit && <button onClick={() => handleOpenModal(voucher)} className="p-2 text-blue-600 hover:bg-blue-50 rounded" title="Edit Voucher"><FiEdit2 /></button>}
+                        {canDelete && <button onClick={() => handleDelete(voucher._id)} className="p-2 text-red-600 hover:bg-red-50 rounded" title="Delete Voucher"><FiTrash2 /></button>}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

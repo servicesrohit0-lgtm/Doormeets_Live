@@ -4,8 +4,10 @@ import { FiSearch, FiUser, FiPhone, FiCheck, FiX, FiDollarSign, FiLayers, FiActi
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import { FaRupeeSign } from 'react-icons/fa';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const AllShopOwners = () => {
+  const { canEdit, canDelete } = useAdminRole();
   const [shopOwners, setShopOwners] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -205,13 +207,15 @@ const AllShopOwners = () => {
             <option value="inactive">Inactive Only</option>
           </select>
 
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Shop Owner</span>
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
+            >
+              <FiPlus className="w-4 h-4" />
+              <span>Add Shop Owner</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -259,25 +263,38 @@ const AllShopOwners = () => {
                       ₹{shop.wallet?.balance || 0}
                     </td>
                     <td className="px-6 py-3.5">
-                      <button
-                        onClick={() => handleStatusToggle(shop._id, shop.isActive)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${shop.isActive
-                            ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                            : 'bg-rose-50 text-rose-600 border border-rose-200'
-                          }`}
-                      >
-                        {shop.isActive ? 'Active' : 'Inactive'}
-                      </button>
+                      {canEdit ? (
+                        <button
+                          onClick={() => handleStatusToggle(shop._id, shop.isActive)}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${shop.isActive
+                              ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-600 border border-rose-200'
+                            }`}
+                        >
+                          {shop.isActive ? 'Active' : 'Inactive'}
+                        </button>
+                      ) : (
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-block ${shop.isActive
+                              ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                              : 'bg-rose-50 text-rose-600 border border-rose-200'
+                            }`}
+                        >
+                          {shop.isActive ? 'Active' : 'Inactive'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-3.5">
                       <div className="flex items-center justify-center space-x-1.5">
-                        <button
-                          onClick={() => handleOpenWalletModal(shop)}
-                          className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg transition cursor-pointer"
-                          title="Adjust Wallet"
-                        >
-                          <FaRupeeSign className="w-3.5 h-3.5" />
-                        </button>
+                        {canEdit && (
+                          <button
+                            onClick={() => handleOpenWalletModal(shop)}
+                            className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg transition cursor-pointer"
+                            title="Adjust Wallet"
+                          >
+                            <FaRupeeSign className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={() => handleOpenDetails(shop)}
                           className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition cursor-pointer"

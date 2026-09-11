@@ -12,6 +12,8 @@ import {
   deleteNotification,
   deleteAllNotifications
 } from '../../services/notificationService';
+import bookingService from '../../../../services/bookingService';
+import { apiCache } from '../../../../utils/apiCache';
 
 const Notifications = () => {
   const navigate = useNavigate();
@@ -20,6 +22,28 @@ const Notifications = () => {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [selectedNotif, setSelectedNotif] = useState(null);
   const [filter, setFilter] = useState('all'); // all, alerts, jobs, payments
+  const [checkingBooking, setCheckingBooking] = useState(false);
+
+  const handleBookingNavigate = async (bId) => {
+    if (!bId) {
+      toast.error('Booking not found');
+      return;
+    }
+    try {
+      setCheckingBooking(true);
+      const res = await bookingService.getById(bId);
+      if (res?.success && res?.data) {
+        navigate(`/user/booking/${bId}`);
+      } else {
+        toast.error('Booking not found');
+      }
+    } catch (err) {
+      apiCache.invalidate(`user:booking:${bId}`);
+      toast.error(err?.response?.data?.message || 'Booking not found');
+    } finally {
+      setCheckingBooking(false);
+    }
+  };
 
   const fetchNotifications = async () => {
     try {
@@ -241,7 +265,7 @@ const Notifications = () => {
               return (
                 <div
                   key={notif.id}
-                  onClick={() => {
+                  onClick={async () => {
                     if (!notif.read) {
                       handleMarkAsRead(notif.id);
                     }
@@ -249,7 +273,7 @@ const Notifications = () => {
                       setSelectedNotif(notif);
                     } else if (notif.action === 'view_booking' || notif.bookingId || (notif.relatedType === 'booking' && notif.relatedId)) {
                       const bId = notif.bookingId || notif.relatedId;
-                      navigate(`/user/booking/${bId}`);
+                      await handleBookingNavigate(bId);
                     } else if (notif.action === 'view_wallet') {
                       navigate('/user/wallet');
                     } else {
@@ -338,21 +362,26 @@ const Notifications = () => {
 
               {(selectedNotif.actionUrl || selectedNotif.relatedId || selectedNotif.bookingId) && (
                 <button
-                  onClick={() => {
+                  disabled={checkingBooking}
+                  onClick={async () => {
                     const notif = selectedNotif;
-                    setSelectedNotif(null);
                     if (notif.actionUrl) {
+                      setSelectedNotif(null);
                       window.open(notif.actionUrl, '_blank');
                     } else if (notif.action === 'view_booking' || notif.bookingId || (notif.relatedType === 'booking' && notif.relatedId)) {
                       const bId = notif.bookingId || notif.relatedId;
-                      navigate(`/user/booking/${bId}`);
+                      setSelectedNotif(null);
+                      await handleBookingNavigate(bId);
                     } else if (notif.action === 'view_wallet') {
+                      setSelectedNotif(null);
                       navigate('/user/wallet');
+                    } else {
+                      setSelectedNotif(null);
                     }
                   }}
-                  className="w-full py-2 bg-orange-500 text-white font-bold text-xs rounded-md shadow-xs transition-transform active:scale-95 text-center mt-2"
+                  className="w-full py-2 bg-brand hover:bg-brand-light text-white font-bold text-xs rounded-md shadow-xs transition-transform active:scale-95 text-center mt-2 cursor-pointer disabled:opacity-60"
                 >
-                  View Related Page
+                  {checkingBooking ? 'Checking...' : 'View Related Page'}
                 </button>
               )}
             </div>

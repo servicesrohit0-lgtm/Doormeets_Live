@@ -165,7 +165,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
   displayedSubCategories = [...displayedSubCategories].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
 
   // Reordering is only offered while scoped to one parent category — see handleMove's comment.
-  const canReorder = selectedCategoryFilter !== 'all' && !searchQuery.trim();
+  const canReorder = canEdit && selectedCategoryFilter !== 'all' && !searchQuery.trim();
 
   return (
     <div className="p-6 bg-white rounded-2xl shadow-sm border border-slate-100 space-y-4">

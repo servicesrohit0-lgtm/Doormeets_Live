@@ -5,8 +5,10 @@ import { toast } from 'react-hot-toast';
 import adminVendorService from '../../../../services/adminVendorService';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const IncentivesPage = () => {
+  const { canEdit } = useAdminRole();
   const [stats, setStats] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,6 +71,10 @@ const IncentivesPage = () => {
   };
 
   const handleOpenIncentiveModal = (vendor) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to give incentives (View Only mode)');
+      return;
+    }
     setSelectedVendor(vendor);
     setAmount('');
     setNotes('');
@@ -231,9 +237,11 @@ const IncentivesPage = () => {
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                         Bookings (Selected Period)
                       </th>
-                      <th className="px-6 py-3 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Action
-                      </th>
+                      {canEdit && (
+                        <th className="px-6 py-3 text-right text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                          Action
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-800">
@@ -280,15 +288,17 @@ const IncentivesPage = () => {
                             {vendor.bookingsCount} Completed
                           </span>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                          <button
-                            onClick={() => handleOpenIncentiveModal(vendor)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
-                          >
-                            <FiAward className="w-3.5 h-3.5" />
-                            Incentive
-                          </button>
-                        </td>
+                        {canEdit && (
+                          <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                            <button
+                              onClick={() => handleOpenIncentiveModal(vendor)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors shadow-sm"
+                            >
+                              <FiAward className="w-3.5 h-3.5" />
+                              Incentive
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

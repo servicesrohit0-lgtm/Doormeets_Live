@@ -5,6 +5,7 @@ import {
 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import vendorOfflineRequestService from '../../services/vendorOfflineRequestService';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const STATUS_TABS = [
   { key: '', label: 'All' },
@@ -120,6 +121,7 @@ const VendorDetailCard = ({ vendor }) => {
 };
 
 const VendorOfflineRequests = () => {
+  const { canEdit } = useAdminRole();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('');
@@ -158,6 +160,10 @@ const VendorOfflineRequests = () => {
   }, [fetchRequests]);
 
   const openAction = (request, action) => {
+    if (!canEdit) {
+      toast.error('You do not have permission to manage offline requests (View Only mode)');
+      return;
+    }
     setActionModal({ request, action });
     setAdminNote('');
   };
@@ -271,35 +277,37 @@ const VendorOfflineRequests = () => {
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2 justify-end">
-                {req.status === 'pending' && (
-                  <>
+              {canEdit && (
+                <div className="flex flex-wrap gap-2 justify-end">
+                  {req.status === 'pending' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openAction(req, 'approve')}
+                        className="flex items-center gap-1 px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold"
+                      >
+                        <FiCheckCircle /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAction(req, 'reject')}
+                        className="flex items-center gap-1 px-4 py-2 rounded-xl bg-red-500 text-white text-xs font-bold"
+                      >
+                        <FiXCircle /> Reject
+                      </button>
+                    </>
+                  )}
+                  {(req.status === 'approved' || req.status === 'active') && (
                     <button
                       type="button"
-                      onClick={() => openAction(req, 'approve')}
-                      className="flex items-center gap-1 px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold"
+                      onClick={() => openAction(req, 'cancel')}
+                      className="flex items-center gap-1 px-4 py-2 rounded-xl bg-gray-800 text-white text-xs font-bold"
                     >
-                      <FiCheckCircle /> Approve
+                      <FiSlash /> Cancel & return online
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openAction(req, 'reject')}
-                      className="flex items-center gap-1 px-4 py-2 rounded-xl bg-red-500 text-white text-xs font-bold"
-                    >
-                      <FiXCircle /> Reject
-                    </button>
-                  </>
-                )}
-                {(req.status === 'approved' || req.status === 'active') && (
-                  <button
-                    type="button"
-                    onClick={() => openAction(req, 'cancel')}
-                    className="flex items-center gap-1 px-4 py-2 rounded-xl bg-gray-800 text-white text-xs font-bold"
-                  >
-                    <FiSlash /> Cancel & return online
-                  </button>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>

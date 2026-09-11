@@ -8,6 +8,7 @@ import {
 import { toast } from 'react-hot-toast';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import { getDashboardStats } from '../../../../services/adminDashboardService';
+import useAdminRole from '../../hooks/useAdminRole';
 
 const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconBg }) => (
   <div className={`p-3 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between ${bgClass}`}>
@@ -23,6 +24,7 @@ const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconB
 );
 
 const Bookings = () => {
+  const { canEdit } = useAdminRole();
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +40,10 @@ const Bookings = () => {
   const [cancelError, setCancelError] = useState('');
 
   const handleCancelBooking = async () => {
+    if (!canEdit) {
+      setCancelError('You do not have permission to cancel bookings (View Only mode)');
+      return;
+    }
     if (!cancelReason.trim()) {
       setCancelError('Please enter a cancellation reason');
       return;
@@ -370,7 +376,7 @@ const Bookings = () => {
                             {/* no_vendors already means this pending_admin booking was cancelled by
                                 admin (refunds/notifications already ran) — hiding Cancel here too
                                 stops the "cancel it, still shows an action, cancel it again" loop. */}
-                            {!['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+                            {canEdit && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
                               <button
                                 onClick={() => {
                                   setCancelTarget(booking);

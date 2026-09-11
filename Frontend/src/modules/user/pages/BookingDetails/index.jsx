@@ -885,20 +885,20 @@ const BookingDetails = () => {
 
       <div className="relative z-10">
         {/* Modern Glassmorphism Header */}
-        <header className="sticky top-0 z-40 backdrop-blur-xl bg-card-bg/40 border-b border-border-color w-full">
-          <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-4">
+        <header className="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-card-bg/80 border-b border-border-color w-full">
+          <div className="max-w-xl mx-auto px-4 py-3.5 flex items-center justify-between">
+            <div className="flex items-center gap-3.5">
               <button
                 onClick={() => {
                   navigate('/user/my-bookings');
                 }}
-                className="w-10 h-10 bg-card-bg rounded-xl flex items-center justify-center shadow-sm border border-border-color"
+                className="w-10 h-10 bg-white dark:bg-card-bg rounded-md flex items-center justify-center shadow-xs border border-border-color active:scale-95 transition-transform"
               >
                 <FiArrowLeft className="w-5 h-5 text-dark-text" />
               </button>
-              <div className="flex-1">
-                <h1 className="text-xl font-semibold text-dark-text tracking-tight">Booking Details</h1>
-                <p className="text-[10px] text-secondary-text font-semibold uppercase tracking-widest mt-0.5">
+              <div>
+                <h1 className="text-lg md:text-xl font-bold text-dark-text tracking-tight">Booking Details</h1>
+                <p className="text-[10px] md:text-xs text-secondary-text font-semibold uppercase tracking-widest mt-0.5">
                   {/* shortReference (e.g. "DM-8F42K") is the easy-to-read-aloud support reference
                       — bookingNumber is the long unique ID underneath, still shown as a fallback
                       for bookings created before shortReference existed. */}
@@ -912,40 +912,60 @@ const BookingDetails = () => {
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-3 md:px-4 py-3 lg:grid lg:grid-cols-[1fr_380px] lg:gap-6 lg:items-start space-y-3 lg:space-y-0">
-          {/* LEFT COLUMN: Main details, tracker, images, vendor info */}
-          <div className="space-y-3">
-
+        <main className="max-w-xl mx-auto px-3 md:px-4 py-3 space-y-4">
+          <div className="space-y-4">
 
             {/* Cancelled/Rejected status message */}
             {['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-red-50/90 rounded-xl p-3.5 border border-red-200/80 space-y-2 text-red-800 shadow-xs">
+              <div className="bg-red-50/90 rounded-md p-3.5 border border-red-200/80 space-y-2 text-red-800 shadow-xs">
                 <div className="flex items-center gap-2 font-bold text-xs text-red-700">
                   <FiXCircle className="w-4 h-4 shrink-0 text-red-600" />
                   <span>This booking was {booking.status.toLowerCase()}{booking.cancelledBy ? ` by ${booking.cancelledBy}` : ''}.</span>
                 </div>
-                <div className="pl-6 text-xs text-red-700 font-medium leading-relaxed bg-white/80 rounded-lg p-2.5 border border-red-100/90">
+                <div className="pl-6 text-xs text-red-700 font-medium leading-relaxed bg-white/80 rounded-md p-2.5 border border-red-100/90">
                   <span className="font-bold text-red-800 block mb-0.5">Cancellation Reason:</span>
                   <span>{booking.cancellationReason || booking.cancelReason || booking.cancellationDetails?.reason || booking.cancelNotes || booking.cancellation?.reason || booking.reason || 'No specific reason provided'}</span>
                 </div>
               </div>
             )}
 
-            {/* Visual Progress Stepper */}
+            {/* Visual Progress Stepper (No Card Box) */}
             {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-card-bg rounded-md px-3 py-2.5 shadow-sm border border-border-color overflow-hidden">
-                <div className="flex justify-between relative">
+              <div className="py-2 px-1 overflow-hidden">
+                <div className="relative flex items-center justify-between">
+                  {/* Continuous Connecting Line */}
+                  <div className="absolute top-[14px] left-[12%] right-[12%] h-[2px] bg-gray-200 dark:bg-gray-700 -translate-y-1/2 z-0">
+                    <div
+                      className="h-full bg-[#B33A35] transition-all duration-500"
+                      style={{
+                        width: ['work_done', 'completed'].includes(booking.status?.toLowerCase())
+                          ? '100%'
+                          : ['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase())
+                          ? '66%'
+                          : ['accepted', 'confirmed', 'assigned'].includes(booking.status?.toLowerCase())
+                          ? '33%'
+                          : '0%'
+                      }}
+                    />
+                  </div>
+
                   {[
                     { label: 'Booked', icon: <FiCheckCircle className="w-3.5 h-3.5" />, active: true },
                     { label: 'Assigned', icon: '2', active: ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
                     { label: 'Started', icon: '3', active: ['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) },
                     { label: 'Done', icon: '4', active: ['work_done', 'completed'].includes(booking.status?.toLowerCase()) },
                   ].map((step, idx) => (
-                    <div key={idx} className="flex flex-col items-center gap-1 flex-1">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${step.active ? 'bg-[#B33A35] text-white shadow-sm' : 'bg-divider text-secondary-text'}`}>
+                    <div key={idx} className="flex flex-col items-center gap-1.5 z-10">
+                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-300 ${
+                        step.active ? 'bg-[#B33A35] text-white shadow-xs' : 'bg-white dark:bg-card-bg text-secondary-text border border-border-color'
+                      }`}>
                         {step.icon}
                       </div>
-                      <p className={`text-[8px] font-bold uppercase tracking-wider text-center transition-colors ${step.active ? 'text-[#B33A35]' : 'text-secondary-text'}`}>{step.label}</p>
+                      <p className={`text-[9px] font-bold uppercase tracking-wider text-center transition-colors ${
+                        step.active ? 'text-[#B33A35]' : 'text-secondary-text'
+                      }`}>
+                        {step.label}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -954,16 +974,18 @@ const BookingDetails = () => {
 
             <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
 
-            {/* Status Badge */}
-            <div className="flex items-center justify-center">
-              <div
-                style={getStatusStyle(booking.status)}
-                className="px-2.5 py-1 rounded-md flex items-center gap-1.5 shadow-xs border"
-              >
-                {getStatusIcon(booking.status)}
-                <span className="text-[10px] md:text-xs font-bold uppercase tracking-wider">{getStatusLabel(booking.status)}</span>
+            {/* Status Badge — Only shown when no professional is assigned yet */}
+            {!(booking.workerId || booking.assignedTo || booking.vendorId) && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+              <div className="flex items-center justify-center">
+                <div
+                  style={getStatusStyle(booking.status)}
+                  className="px-3 py-1 rounded-full flex items-center gap-1.5 shadow-xs border text-[10px] md:text-xs font-bold uppercase tracking-wider"
+                >
+                  {getStatusIcon(booking.status)}
+                  <span>{getStatusLabel(booking.status)}</span>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Broadcast/Searching State Card */}
             {!booking.workerId && !booking.assignedTo && ['requested', 'searching', 'bidding', 'pending_admin'].includes(booking.status?.toLowerCase()) && (
@@ -1015,156 +1037,107 @@ const BookingDetails = () => {
               </div>
             )}
 
-            {/* Service Partner Card — Enhanced */}
+            {/* Service Partner Section */}
             {(booking.workerId || booking.assignedTo || booking.vendorId) && ['accepted', 'confirmed', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
-              <div className="bg-card-bg rounded-md shadow-xs md:shadow-sm border border-border-color overflow-hidden">
-                {/* Top bar */}
-                <div className="px-3.5 md:px-5 py-2.5 md:py-3 flex justify-between items-center border-b border-border-color bg-light-bg/50">
-                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) ? (
-                    <div className="flex items-center gap-1.5 md:gap-2">
-                      <span className="flex h-2 w-2 relative">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
-                      </span>
-                      <p className="text-[10px] md:text-xs font-bold text-green-600 tracking-wider">LIVE TRACKING ACTIVE</p>
-                    </div>
-                  ) : (
-                    <p className="text-[10px] md:text-xs font-bold text-secondary-text tracking-wider uppercase">Your Professional</p>
-                  )}
-                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
-                    <button
-                      onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
-                      className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
-                    >
-                      Map View <FiChevronRight />
-                    </button>
-                  )}
-                </div>
-
-                {/* Provider Info */}
-                <div className="px-3.5 md:px-5 py-3 md:py-4 flex items-center gap-3 md:gap-4">
-                  <div className="relative shrink-0">
-                    <div className="w-10 h-10 md:w-14 md:h-14 rounded-md overflow-hidden bg-divider border border-border-color flex items-center justify-center">
-                      {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
-                        <>
-                          <img
-                            src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
-                            alt="Professional"
-                            className="w-full h-full object-cover"
-                            onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
-                          />
-                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text m-auto fallback-icon hidden" />
-                        </>
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <FiUser className="w-5 h-5 md:w-7 md:h-7 text-secondary-text" />
-                        </div>
-                      )}
-                    </div>
-                    {partnerLevel?.badgeImage && (
-                      <button
-                        type="button"
-                        onClick={() => setShowLevelModal(true)}
-                        className="absolute -bottom-1 -right-1 w-5 h-5 md:w-6 md:h-6 rounded-full bg-white shadow-xs p-0.5 border border-white flex items-center justify-center cursor-pointer hover:scale-110 transition-transform"
-                        title={`${partnerLevel.badge} (Click for details)`}
-                      >
+              <div className="flex flex-col items-center py-2 text-center">
+                {/* Larger Circular Avatar without extra box */}
+                <div className="relative mb-3">
+                  <div className="w-28 h-28 md:w-32 md:h-32 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800 border-4 border-white dark:border-card-bg shadow-md flex items-center justify-center ring-1 ring-gray-200/60">
+                    {(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto) ? (
+                      <>
                         <img
-                          src={partnerLevel.badgeImage}
-                          alt={partnerLevel.badge}
-                          className="w-full h-full object-contain drop-shadow-2xs"
+                          src={toAssetUrl(booking.workerId?.profileImage || booking.workerId?.profilePhoto || booking.assignedTo?.profileImage || booking.assignedTo?.profilePhoto || booking.vendorId?.profileImage || booking.vendorId?.profilePhoto)}
+                          alt="Professional"
+                          className="w-full h-full object-cover"
+                          onError={(e) => { e.target.style.display = 'none'; e.target.parentElement.querySelector('.fallback-icon').style.display = 'block'; }}
                         />
-                      </button>
+                        <FiUser className="w-12 h-12 text-secondary-text m-auto fallback-icon hidden" />
+                      </>
+                    ) : (
+                      <FiUser className="w-12 h-12 text-secondary-text" />
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="font-semibold md:font-bold text-dark-text text-sm md:text-base truncate">
-                        {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
-                      </h3>
-                      {partnerLevel && (
-                        <button
-                          type="button"
-                          onClick={() => setShowLevelModal(true)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9px] md:text-[10px] font-bold tracking-tight shadow-2xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                          style={{
-                            backgroundColor: `${partnerLevel.color}15`,
-                            borderColor: `${partnerLevel.color}40`,
-                            color: partnerLevel.color
-                          }}
-                          title={`${partnerLevel.badge} (Click for details)`}
-                        >
-                          {partnerLevel.badgeImage ? (
-                            <img
-                              src={partnerLevel.badgeImage}
-                              alt={partnerLevel.badge}
-                              className="w-3.5 h-3.5 object-contain shrink-0"
-                            />
-                          ) : (
-                            <FiAward className="w-3 h-3 shrink-0" style={{ color: partnerLevel.color }} />
-                          )}
-                          <span>{partnerLevel.badge}</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 mt-0.5 md:mt-1 flex-wrap">
-                      <div className="flex items-center gap-1 bg-yellow-500/10 px-1.5 md:px-2 py-0.5 rounded-md border border-yellow-500/20">
-                        <FiStar className="w-3 h-3 text-yellow-500 fill-current" />
-                        <span className="text-[10px] md:text-xs font-bold text-yellow-500">
-                          {partnerRating > 0 ? partnerRating.toFixed(1) : 'New'}
-                        </span>
+                  {/* Badge at bottom right of avatar */}
+                  {partnerLevel?.badgeImage ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowLevelModal(true)}
+                      className="absolute bottom-0 right-0 w-7 h-7 md:w-8 md:h-8 rounded-full bg-white shadow-sm p-1 border border-white flex items-center justify-center cursor-pointer hover:scale-110 transition-transform"
+                      title={`${partnerLevel.badge} (Click for details)`}
+                    >
+                      <img
+                        src={partnerLevel.badgeImage}
+                        alt={partnerLevel.badge}
+                        className="w-full h-full object-contain"
+                      />
+                    </button>
+                  ) : (
+                    <div className="absolute bottom-0 right-0 w-7 h-7 md:w-8 md:h-8 rounded-full bg-white shadow-sm p-0.5 border border-white flex items-center justify-center">
+                      <div className="w-full h-full rounded-full bg-indigo-600 text-white flex items-center justify-center">
+                        <FiAward className="w-4 h-4" />
                       </div>
-                      <span className="text-[10px] md:text-xs text-secondary-text font-medium flex items-center gap-0.5">
-                        • Verified
-                      </span>
                     </div>
+                  )}
+                </div>
+
+                {/* Name (Completed badge removed from here) */}
+                <h2 className="font-bold text-dark-text text-lg md:text-xl mb-2 tracking-wider">
+                  {booking.workerId?.name || booking.assignedTo?.name || booking.vendorId?.name || 'Service Partner'}
+                </h2>
+
+                {/* Star Rating and Call Action (Only call icon, CARE text removed) */}
+                <div className="flex items-center justify-center gap-2.5">
+                  {/* Rating Pill */}
+                  <div className="inline-flex items-center gap-1.5 bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-1 rounded-full text-xs font-bold text-[#D97706] shadow-2xs">
+                    <FiStar className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
+                    <span>{partnerRating > 0 ? partnerRating.toFixed(1) : '5.0'}</span>
                   </div>
 
-                  {/* Call Button */}
+                  {/* Call Icon Button (Only Icon, No CARE text) */}
                   {(() => {
                     const cleanPhone = (phoneStr) => {
                       if (!phoneStr) return '';
                       const firstNo = String(phoneStr).split(/[,/;\s]+/)[0].trim();
                       return firstNo.replace(/(?!^\+)[^\d]/g, '');
                     };
-                    const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
-                    const journeyActive = ['assigned', 'accepted', 'confirmed', 'journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
                     const vendorPhone = cleanPhone(booking.workerId?.phone || booking.assignedTo?.phone || booking.vendorId?.phone);
-                    if (journeyActive && vendorPhone) {
-                      return (
-                        <a
-                          href={`tel:${vendorPhone}`}
-                          className="w-9 h-9 md:w-11 md:h-11 bg-green-500/10 text-green-500 rounded-md flex items-center justify-center hover:bg-green-500/20 transition-colors active:scale-95 border border-green-500/20"
-                        >
-                          <FiPhone className="w-4 h-4 md:w-5 md:h-5" />
-                        </a>
-                      );
-                    }
                     const carePhone = cleanPhone(supportInfo.phone || '+919999999999');
+                    const targetPhone = carePhone || vendorPhone;
+
                     return (
                       <a
-                        href={`tel:${carePhone}`}
-                        className="flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 md:px-3 md:py-2 bg-amber-500/10 text-amber-600 rounded-md hover:bg-amber-500/20 transition-colors active:scale-95 border border-amber-500/20"
-                        title="Customer Care"
+                        href={`tel:${targetPhone}`}
+                        className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-[#FFF7ED] border border-[#FFEDD5] flex items-center justify-center text-[#EA580C] shadow-2xs hover:bg-[#FFEDD5] transition-colors active:scale-95"
+                        title="Call"
                       >
-                        <FiPhone className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                        <span className="text-[9px] md:text-[10px] font-bold uppercase tracking-wider">CARE</span>
+                        <FiPhone className="w-3.5 h-3.5 text-[#EA580C]" />
                       </a>
                     );
                   })()}
                 </div>
 
-                {/* Instant booking arrival promise — mirrors the banner on BookingConfirmation,
-                    reading the same booking.timeSlot.end value reserved at checkout so the
-                    promise stays consistent everywhere it's shown. Hidden once the professional
-                    has actually reached/started, since "arrives within" no longer applies. */}
+                {/* Live tracking button if journey active */}
+                {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
+                  <button
+                    onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
+                    className="mt-3 inline-flex items-center gap-1.5 px-4 py-1.5 bg-indigo-50 text-indigo-600 border border-indigo-200 rounded-full text-xs font-bold hover:bg-indigo-100 transition-colors"
+                  >
+                    <span className="flex h-2 w-2 relative">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
+                    </span>
+                    <span>Live Tracking Active • View Map</span>
+                    <FiChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Instant booking arrival promise */}
                 {booking.bookingType === 'instant' && booking.timeSlot?.end &&
                   !['visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase()) && (
-                    <div className="mx-3.5 md:mx-5 mb-3.5 md:mb-4 flex items-center gap-2 bg-yellow-50 border border-yellow-100 rounded-md px-3 py-2">
-                      <span className="text-yellow-500 text-sm">⚡</span>
-                      <p className="text-xs font-semibold text-yellow-700">
-                        Arrives within {booking.timeSlot.end}
-                      </p>
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 bg-yellow-50 border border-yellow-100 rounded-full px-3 py-1 text-xs font-semibold text-yellow-700">
+                      <span className="text-yellow-500 text-xs">⚡</span>
+                      <span>Arrives within {booking.timeSlot.end}</span>
                     </div>
                 )}
               </div>
@@ -1389,9 +1362,9 @@ const BookingDetails = () => {
               <div className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
                 <div
                   onClick={() => setIsLocationExpanded(!isLocationExpanded)}
-                  className="px-3.5 py-2.5 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                  className="px-3.5 md:px-4 py-3 flex items-center justify-between cursor-pointer active:bg-gray-50/50 transition-colors"
                 >
-                  <h3 className="font-semibold text-xs md:text-sm text-dark-text">Location & Schedule</h3>
+                  <h3 className="font-bold text-xs md:text-sm text-dark-text">Location & Schedule</h3>
                   {isLocationExpanded ? (
                     <FiChevronUp className="w-4 h-4 text-gray-400" />
                   ) : (
@@ -1401,23 +1374,23 @@ const BookingDetails = () => {
                 {isLocationExpanded && (
                   <div className="p-3.5 space-y-3">
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20">
+                      <div className="w-8 h-8 rounded-md bg-teal-500/10 flex items-center justify-center shrink-0 border border-teal-500/20 text-teal-600">
                         <FiMapPin className="w-4 h-4 text-teal-500" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Service Address</p>
+                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">SERVICE ADDRESS</p>
                         <p className="text-xs font-medium text-dark-text leading-snug">{getAddressString(booking.address)}</p>
                       </div>
                     </div>
                     <div className="w-full h-px bg-divider"></div>
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-indigo-500/10 flex items-center justify-center shrink-0 border border-indigo-500/20">
+                      <div className="w-8 h-8 rounded-md bg-indigo-500/10 flex items-center justify-center shrink-0 border border-indigo-500/20 text-indigo-600">
                         <FiCalendar className="w-4 h-4 text-indigo-500" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">Slot</p>
-                        <p className="text-xs font-medium text-dark-text">{formatDate(booking.scheduledDate)}</p>
-                        <p className="text-xs text-secondary-text">{formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'N/A')}</p>
+                        <p className="text-[10px] text-secondary-text font-bold uppercase tracking-wider mb-0.5">SLOT</p>
+                        <p className="text-xs font-semibold text-dark-text">{formatDate(booking.scheduledDate)}</p>
+                        <p className="text-xs text-secondary-text">{booking.bookingType === 'instant' ? 'ASAP' : formatTimeWithAmPm(booking.scheduledTime || booking.timeSlot?.start || 'ASAP')}</p>
                       </div>
                     </div>
                   </div>
@@ -1432,9 +1405,9 @@ const BookingDetails = () => {
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
                 <div
                   onClick={() => setIsOrderSummaryExpanded(!isOrderSummaryExpanded)}
-                  className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                  className="px-3.5 md:px-4 py-3 flex items-center justify-between cursor-pointer active:bg-gray-50/50 transition-colors"
                 >
-                  <h3 className="font-semibold text-xs md:text-sm text-dark-text">Order Summary</h3>
+                  <h3 className="font-bold text-xs md:text-sm text-dark-text">Order Summary</h3>
                   <div className="flex items-center gap-2">
                     {booking.bookingType === 'instant' ? (
                       <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full flex items-center gap-0.5 shadow-xs">
@@ -1664,29 +1637,41 @@ const BookingDetails = () => {
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
                 <div
                   onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
-                  className="px-3.5 md:px-5 py-2.5 md:py-4 border-b border-border-color bg-light-bg/50 flex items-center justify-between cursor-pointer active:bg-gray-50 transition-colors"
+                  className="px-3.5 md:px-4 py-3 flex items-center justify-between cursor-pointer active:bg-gray-50/50 transition-colors"
                 >
-                  <div className="flex items-center gap-2">
-                    <div className={`p-1.5 rounded-lg ${booking.paymentMethod === 'plan_benefit' ? 'bg-amber-500/10 text-amber-500' : 'bg-green-500/10 text-green-500'}`}>
+                  <div className="flex items-center gap-2.5">
+                    <div className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 border ${
+                      booking.paymentMethod === 'plan_benefit' 
+                        ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' 
+                        : 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                    }`}>
                       {booking.paymentMethod === 'plan_benefit' ? (
                         <FiAward className="w-4 h-4" />
                       ) : (
-                        <FaRupeeSign className="w-4 h-4" />
+                        <FaRupeeSign className="w-3.5 h-3.5" />
                       )}
                     </div>
-                    <h3 className="font-semibold text-xs md:text-sm text-dark-text">
+                    <h3 className="font-bold text-xs md:text-sm text-dark-text">
                       {booking.paymentMethod === 'plan_benefit' ? 'Membership Benefit' : 'Payment Summary'}
                     </h3>
                   </div>
-                  {isPaymentSummaryExpanded ? (
-                    <FiChevronUp className="w-4 h-4 text-gray-400" />
-                  ) : (
-                    <FiChevronDown className="w-4 h-4 text-gray-400" />
-                  )}
+                  <div className="flex items-center gap-2">
+                    {['completed'].includes(booking.status?.toLowerCase()) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] md:text-[11px] font-bold bg-[#EBFBF0] text-[#16A34A] border border-[#BBF7D0]">
+                        <FiCheckCircle className="w-3.5 h-3.5 text-[#16A34A]" />
+                        <span>Booking Completed</span>
+                      </span>
+                    )}
+                    {isPaymentSummaryExpanded ? (
+                      <FiChevronUp className="w-4 h-4 text-gray-400" />
+                    ) : (
+                      <FiChevronDown className="w-4 h-4 text-gray-400" />
+                    )}
+                  </div>
                 </div>
                 {isPaymentSummaryExpanded && (
                   <>
-                    <div className="p-3 md:p-5">
+                    <div className="p-3.5 md:p-5">
 
                       <div className="space-y-2.5 md:space-y-3 text-xs md:text-sm">
                         {hasBill ? (
@@ -1694,8 +1679,8 @@ const BookingDetails = () => {
                           <div className="space-y-2.5 md:space-y-4">
                             {/* Services Section */}
                             <div>
-                              <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wide mb-1.5 md:mb-2">
-                                <FiCheckCircle className="w-3.5 h-3.5" /> Services
+                              <h4 className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-secondary-text uppercase tracking-wider mb-2">
+                                <FiCheckCircle className="w-3.5 h-3.5" /> SERVICES
                               </h4>
                               <div className="space-y-1.5 md:space-y-2 pl-1">
                                 {/* Original Base */}
@@ -1917,7 +1902,7 @@ const BookingDetails = () => {
                       <div className="bg-card-bg px-3 md:px-5 pb-3 md:pb-5 pt-2 md:pt-3 flex justify-center">
                         <button
                           onClick={handleDownloadInvoice}
-                          className="w-full py-2 md:py-3 rounded-md font-bold text-xs md:text-sm text-white bg-green-600 hover:bg-green-700 flex items-center justify-center gap-1.5 md:gap-2 shadow-xs md:shadow-md active:scale-95 transition-transform"
+                          className="w-full py-2.5 md:py-3 rounded-md font-bold text-xs md:text-sm text-white bg-green-600 hover:bg-green-700 flex items-center justify-center gap-1.5 md:gap-2 shadow-xs active:scale-95 transition-transform"
                         >
                           <FiFileText className="w-4 h-4 md:w-5 md:h-5" />
                           Download Tax Invoice (PDF)
@@ -1951,7 +1936,7 @@ const BookingDetails = () => {
                 <div className="grid grid-cols-1 gap-3">
                   <button
                     onClick={handleOnlinePayment}
-                    className="w-full py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
+                    className="w-full py-3.5 rounded-md font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
                   >
                     <FaRupeeSign className="w-5 h-5" />
                     {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
@@ -1962,7 +1947,7 @@ const BookingDetails = () => {
                       onClick={() => {
                         toast.success("You selected Cash. Please hand over the extra amount to the professional.");
                       }}
-                      className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
+                      className="w-full py-3.5 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
                     >
                       <FiHome className="w-5 h-5" />
                       Pay Cash to Professional
@@ -1970,7 +1955,7 @@ const BookingDetails = () => {
                   ) : !['online', 'razorpay'].includes(booking.paymentMethod) && (
                     <button
                       onClick={handlePayAtHome}
-                      className="w-full py-4 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
+                      className="w-full py-3.5 rounded-md font-bold text-secondary-text bg-light-bg border border-border-color flex items-center justify-center gap-2 active:scale-95 transition-transform hover:bg-card-bg"
                     >
                       <FiHome className="w-5 h-5" />
                       Pay at Home (After Service)
@@ -1996,9 +1981,9 @@ const BookingDetails = () => {
                     toast.error('Support phone number not available');
                   }
                 }}
-                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
+                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text shadow-xs"
               >
-                <FiPhone className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
+                <FiPhone className="w-4 h-4 md:w-5 md:h-5 text-secondary-text" />
                 <span className="text-xs md:text-sm font-bold">Call Support</span>
               </button>
               <button
@@ -2010,9 +1995,9 @@ const BookingDetails = () => {
                   link.click();
                   document.body.removeChild(link);
                 }}
-                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text"
+                className="col-span-1 flex flex-col items-center justify-center gap-1 md:gap-2 p-2.5 md:p-4 bg-card-bg border border-border-color rounded-md hover:bg-light-bg transition-colors active:scale-95 text-dark-text shadow-xs"
               >
-                <FiMail className="w-4 h-4 md:w-6 md:h-6 text-secondary-text" />
+                <FiMail className="w-4 h-4 md:w-5 md:h-5 text-secondary-text" />
                 <span className="text-xs md:text-sm font-bold">Email Help</span>
               </button>
 
@@ -2023,7 +2008,7 @@ const BookingDetails = () => {
                     cancelCountdown > 0 ? (
                       <button
                         onClick={handleCancelBooking}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
+                        className="w-full py-2.5 md:py-3 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
                       >
                         Cancel Booking ({formatTime(cancelCountdown)})
                       </button>
@@ -2032,12 +2017,12 @@ const BookingDetails = () => {
                     ) : booking.rescheduleRequest?.status !== 'pending' ? (
                       <button
                         onClick={() => navigate(`/user/reschedule-booking/${booking._id || booking.id}`)}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-brand bg-brand/10 border border-brand/20 hover:bg-brand/20 active:scale-95"
+                        className="w-full py-2.5 md:py-3 rounded-md font-bold text-xs md:text-sm transition-colors text-brand bg-brand/10 border border-brand/20 hover:bg-brand/20 active:scale-95"
                       >
                         Reschedule Booking
                       </button>
                     ) : (
-                      <div className="w-full py-4 rounded-2xl font-bold text-sm text-center text-amber-600 bg-amber-50 border border-amber-100">
+                      <div className="w-full py-3 rounded-md font-bold text-sm text-center text-amber-600 bg-amber-50 border border-amber-100">
                         Reschedule Request Pending Approval
                       </div>
                     )
@@ -2045,7 +2030,7 @@ const BookingDetails = () => {
                     cancelCountdown > 0 && (
                       <button
                         onClick={handleCancelBooking}
-                        className="w-full py-2.5 md:py-4 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
+                        className="w-full py-2.5 md:py-3 rounded-md font-bold text-xs md:text-sm transition-colors text-red-500 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 active:scale-95"
                       >
                         Cancel Booking ({formatTime(cancelCountdown)})
                       </button>

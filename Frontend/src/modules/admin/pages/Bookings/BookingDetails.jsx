@@ -604,7 +604,7 @@ const BookingDetails = () => {
     <motion.div
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
-      className="space-y-6 max-w-6xl mx-auto"
+      className="space-y-6 w-full"
     >
       {booking.cancelRequestStatus === 'pending' && (
         <div className="bg-red-50 border-2 border-red-200 rounded-xl p-5 shadow-sm space-y-3">

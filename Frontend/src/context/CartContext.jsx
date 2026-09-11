@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import { cartService } from '../services/cartService';
 
 /**
@@ -62,7 +63,8 @@ export const CartProvider = ({ children }) => {
   const addToCart = useCallback(async (itemData) => {
     const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
     if (!token) {
-      navigate('/user/login');
+      toast.error('Please login to book services');
+      navigate('/user/login', { state: { from: window.location.pathname + window.location.search } });
       return { success: false, notAuthenticated: true };
     }
 
@@ -91,13 +93,14 @@ export const CartProvider = ({ children }) => {
       setCartCount(prev => Math.max(0, prev - 1));
       throw error;
     }
-  }, []);
+  }, [navigate]);
 
   // Update item quantity
   const updateItem = useCallback(async (itemId, serviceCount) => {
     const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
     if (!token) {
-      navigate('/user/login');
+      toast.error('Please login to continue');
+      navigate('/user/login', { state: { from: window.location.pathname + window.location.search } });
       return { success: false, notAuthenticated: true };
     }
 

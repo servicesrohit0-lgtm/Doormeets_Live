@@ -1950,11 +1950,11 @@ const PremiumCategoryPage = () => {
                           onClick={() => handleMenuSubCategoryClick(sub)}
                           className="flex flex-col items-center group cursor-pointer active:scale-95 transition-transform text-center w-full focus:outline-none"
                         >
-                          <div className="w-full aspect-square rounded-2xl p-2.5 flex items-center justify-center overflow-hidden mb-1.5 border group-hover:scale-105 transition-transform" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                          <div className="w-full aspect-square rounded-2xl overflow-hidden mb-1.5 border group-hover:scale-105 transition-transform relative flex items-center justify-center bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
                             <img
                               src={subImage}
                               alt={sub.title}
-                              className="w-full h-full object-contain"
+                              className="w-full h-full object-cover"
                               loading="lazy"
                             />
                           </div>

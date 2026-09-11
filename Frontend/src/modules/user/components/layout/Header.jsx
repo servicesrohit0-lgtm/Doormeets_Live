@@ -14,9 +14,11 @@ const Header = ({ location, onLocationClick, onSearchClick }) => {
   const [unreadCount, setUnreadCount] = useState(0);
   const { toggleTheme, isDark } = useTheme();
 
+  const isLoggedIn = !!(localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken'));
+
   const menuItems = [
     { id: 'cart', label: 'Cart', icon: FiShoppingCart, path: '/user/cart', isCart: true },
-    { id: 'account', label: 'Account', icon: FiUser, path: '/user/account' },
+    ...(isLoggedIn ? [{ id: 'account', label: 'Account', icon: FiUser, path: '/user/account' }] : []),
   ];
 
   // Notification count is managed by NotificationBell internally now
@@ -67,6 +69,19 @@ const Header = ({ location, onLocationClick, onSearchClick }) => {
 
           {/* Desktop/Tablet Horizontal Menu Bar - hidden on mobile */}
           <nav className="hidden md:flex items-center gap-2.5 mr-1">
+            {!isLoggedIn && (
+              <button
+                onClick={() => navigate('/user/login', { state: { from: locationPath.pathname + locationPath.search } })}
+                className="px-4 py-2 rounded-full font-bold text-xs md:text-sm transition-all duration-200 active:scale-95 shadow-sm flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+                style={{
+                  backgroundColor: '#B33A35',
+                  color: '#ffffff',
+                }}
+              >
+                <FiUser className="w-3.5 h-3.5" />
+                <span>Login</span>
+              </button>
+            )}
             {menuItems.map((item) => {
               const Icon = item.icon;
               const isActive = locationPath.pathname === item.path ||

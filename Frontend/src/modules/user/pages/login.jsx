@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { FiPhone, FiArrowRight, FiCheckCircle, FiChevronLeft, FiLock, FiKey, FiEye, FiEyeOff, FiShield, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../theme';
@@ -21,6 +21,8 @@ const phoneSchema = z.object({
 
 const Login = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnUrl = location.state?.from || '/user/home';
   const { isDark } = useTheme();
   const { fetchCart } = useCart();
   const [step, setStep] = useState('phone'); // 'phone', 'passcode', 'otp'
@@ -181,7 +183,7 @@ const Login = () => {
         toast.success('Welcome back!');
         apiCache.clear();
         fetchCart();
-        navigate('/user/home', { replace: true });
+        navigate(returnUrl, { replace: true });
       } else {
         const errMsg = response.message || 'Incorrect passcode';
         setIsLoading(false);
@@ -285,7 +287,8 @@ const Login = () => {
           navigate('/user/signup', {
             state: {
               phone: phoneNumber,
-              verificationToken: response.verificationToken
+              verificationToken: response.verificationToken,
+              from: returnUrl
             }
           });
         } else {
@@ -298,7 +301,7 @@ const Login = () => {
             toast.success('Welcome back!');
             apiCache.clear();
             fetchCart();
-            navigate('/user/home', { replace: true });
+            navigate(returnUrl, { replace: true });
           }
         }
       } else {
@@ -347,7 +350,7 @@ const Login = () => {
         apiCache.clear();
         fetchCart();
         setShowSetPasscodeModal(false);
-        navigate('/user/home', { replace: true });
+        navigate(returnUrl, { replace: true });
       } else {
         toast.error(res.message || 'Failed to set passcode');
       }

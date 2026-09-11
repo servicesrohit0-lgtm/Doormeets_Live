@@ -53,12 +53,7 @@ const Welcome = () => {
   React.useEffect(() => {
     const hasSeen = localStorage.getItem('hasSeenWelcome') === 'true';
     if (hasSeen) {
-      const token = localStorage.getItem('accessToken') || sessionStorage.getItem('accessToken');
-      if (token) {
-        navigate('/user/home', { replace: true });
-      } else {
-        navigate('/user/login', { replace: true });
-      }
+      navigate('/user/home', { replace: true });
     }
   }, [navigate]);
 
@@ -72,13 +67,13 @@ const Welcome = () => {
       setCurrentIndex((prev) => prev + 1);
     } else {
       localStorage.setItem('hasSeenWelcome', 'true');
-      navigate('/user/login');
+      navigate('/user/home');
     }
   };
 
   const handleSkip = () => {
     localStorage.setItem('hasSeenWelcome', 'true');
-    navigate('/user/login');
+    navigate('/user/home');
   };
 
   const handleDragEnd = (event, info) => {

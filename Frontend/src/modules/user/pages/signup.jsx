@@ -24,6 +24,7 @@ const signupSchema = z.object({
 const Signup = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const returnUrl = location.state?.from || '/user/home';
   const { isDark } = useTheme();
   const { fetchCart } = useCart();
   const [step, setStep] = useState('details'); // 'details' or 'otp'
@@ -233,7 +234,7 @@ const Signup = () => {
           // another account's, if one had been browsing on this same device/tab before.
           apiCache.clear();
           fetchCart();
-          navigate('/user/home');
+          navigate(returnUrl, { replace: true });
         } else {
           toast.error(response.message || 'Registration failed');
         }
@@ -331,7 +332,7 @@ const Signup = () => {
         // cached data for this brand-new account instead of leaving whatever was in memory.
         apiCache.clear();
         fetchCart();
-        navigate('/user/home');
+        navigate(returnUrl, { replace: true });
       } else {
         const errMsg = response.message || 'Registration failed';
         setIsLoading(false);

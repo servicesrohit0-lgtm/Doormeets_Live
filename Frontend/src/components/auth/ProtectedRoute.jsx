@@ -64,15 +64,14 @@ const ProtectedRoute = ({ children, userType = 'user', redirectTo = null, allowD
 
   if (isAuthenticated === false) {
     // Determine redirect path
-    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 768;
     const defaultRedirects = {
-      user: isDesktop ? '/user/login' : '/user',
+      user: '/user/login',
       vendor: '/vendor/login',
       worker: '/worker/login',
       admin: '/admin/login'
     };
 
-    const redirectPath = redirectTo || defaultRedirects[userType] || '/user';
+    const redirectPath = redirectTo || defaultRedirects[userType] || '/user/login';
 
     // Toast removed from render phase to prevent "Cannot update a component while rendering" error
     // If you need a toast, trigger it in useEffect before setting isAuthenticated(false) or rely on LoginPage to show "Please login"

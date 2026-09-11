@@ -263,7 +263,29 @@ export const handleLogout = (role = null) => {
     sessionStorage.removeItem('accessToken');
     sessionStorage.removeItem('refreshToken');
     sessionStorage.removeItem('userData');
-    if (!window.location.pathname.includes('/login')) {
+
+    // Only redirect to login if the user is currently on a protected page.
+    // Do NOT kick guest visitors who are browsing public website pages.
+    const path = window.location.pathname;
+    const isPublicUserPage = 
+      path === '/' || 
+      path === '/Home' ||
+      path === '/user' || 
+      path === '/user/' || 
+      path.startsWith('/user/home') ||
+      path.startsWith('/user/category') ||
+      path.startsWith('/user/categories') ||
+      path.startsWith('/user/brand') ||
+      path.startsWith('/user/service') ||
+      path.startsWith('/user/select-location') ||
+      path.startsWith('/user/about') ||
+      path.startsWith('/user/contact') ||
+      path.startsWith('/user/privacy-policy') ||
+      path.startsWith('/user/terms-and-conditions') ||
+      path.startsWith('/user/cancellation-policy') ||
+      path.startsWith('/user/welcome');
+
+    if (!path.includes('/login') && !path.includes('/signup') && !isPublicUserPage) {
       window.location.href = '/user/login';
     }
   }

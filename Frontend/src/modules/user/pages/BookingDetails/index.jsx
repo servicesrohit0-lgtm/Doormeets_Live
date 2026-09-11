@@ -1031,12 +1031,14 @@ const BookingDetails = () => {
                   ) : (
                     <p className="text-[10px] md:text-xs font-bold text-secondary-text tracking-wider uppercase">Your Professional</p>
                   )}
-                  <button
-                    onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
-                    className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
-                  >
-                    Map View <FiChevronRight />
-                  </button>
+                  {['journey_started', 'visited', 'in_progress'].includes(booking.status?.toLowerCase()) && (
+                    <button
+                      onClick={() => navigate(`/user/booking/${booking._id || booking.id}/track`)}
+                      className="text-[10px] md:text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                    >
+                      Map View <FiChevronRight />
+                    </button>
+                  )}
                 </div>
 
                 {/* Provider Info */}

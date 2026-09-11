@@ -421,6 +421,12 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
       if (item.route === "/admin/dashboard") {
         return location.pathname === "/admin/dashboard";
       }
+      if (item.route === "/admin/settings") {
+        const isOtherStandaloneItem = filteredMenu.some(
+          (m) => m.route !== "/admin/settings" && (location.pathname === m.route || location.pathname.startsWith(m.route + '/'))
+        );
+        if (isOtherStandaloneItem) return false;
+      }
       const isChildRoute =
         location.pathname.startsWith(item.route) &&
         location.pathname !== item.route;
@@ -447,6 +453,17 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
     // Special case for User Catalog to avoid overlap with Vendor Services/Parts
     if (route === "/admin/user-categories") {
       if (location.pathname.startsWith("/admin/user-categories/vendor-")) {
+        return false;
+      }
+    }
+
+    // Special case for Settings: don't highlight Settings if the current path belongs to
+    // another standalone sidebar item (e.g., User Tickets, Deleted Accounts, etc.)
+    if (route === "/admin/settings") {
+      const isOtherStandaloneItem = filteredMenu.some(
+        (m) => m.route !== "/admin/settings" && (location.pathname === m.route || location.pathname.startsWith(m.route + '/'))
+      );
+      if (isOtherStandaloneItem) {
         return false;
       }
     }

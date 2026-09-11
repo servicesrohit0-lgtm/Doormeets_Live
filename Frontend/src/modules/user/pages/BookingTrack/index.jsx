@@ -74,7 +74,7 @@ const BookingTrack = () => {
 
   const pendingAddons = useMemo(() => {
     if (!booking) return [];
-    if (booking?.status?.toLowerCase() === 'work_done') return [];
+    if (['work_done', 'completed', 'cancelled', 'rejected'].includes(booking?.status?.toLowerCase())) return [];
     if (!booking?.bill?.services) return [];
     if ((booking.finalAmount || 0) <= (booking.totalAmount || 0)) return [];
     return booking.bill.services.filter(s => !s.isOriginal);
@@ -247,6 +247,10 @@ const BookingTrack = () => {
     try {
       const response = await bookingService.getById(id);
       if (response.success) {
+        if (['completed', 'cancelled', 'rejected'].includes(response.data?.status?.toLowerCase())) {
+          navigate(`/user/booking/${id}`, { replace: true });
+          return;
+        }
         setBooking(response.data);
 
         // Geocoding and Initial Location Logic
@@ -327,9 +331,14 @@ const BookingTrack = () => {
 
       const handleBookingUpdate = (data) => {
         if (data.bookingId === id || data.relatedId === id || data.data?.bookingId === id) {
+          const updateData = data.data || data;
+          if (['completed', 'cancelled', 'rejected'].includes(updateData?.status?.toLowerCase())) {
+            navigate(`/user/booking/${id}`, { replace: true });
+            return;
+          }
           setBooking(prev => {
             if (!prev) return prev;
-            return { ...prev, ...(data.data || data) };
+            return { ...prev, ...updateData };
           });
           if (data.qrPaymentInitiated) {
             setShowPaymentModal(true);
@@ -848,9 +857,17 @@ const BookingTrack = () => {
           <div>
             <p className="text-[10px] font-semibold text-teal-600 flex items-center gap-1">
               <span className="w-1 h-1 rounded-full bg-teal-600 animate-pulse"></span>
-              {duration ? `Arriving in ${duration}` : 'Calculating time...'}
+              {['visited', 'in_progress'].includes(booking?.status?.toLowerCase())
+                ? 'Expert at your location'
+                : (duration ? `Arriving in ${duration}` : 'Calculating time...')}
             </p>
-            <h2 className="text-base font-black text-gray-900 tracking-tight leading-tight">On the way</h2>
+            <h2 className="text-base font-black text-gray-900 tracking-tight leading-tight">
+              {booking?.status?.toLowerCase() === 'in_progress'
+                ? 'Service In Progress'
+                : booking?.status?.toLowerCase() === 'visited'
+                ? 'Professional Arrived'
+                : 'On the way'}
+            </h2>
           </div>
           {distance && (
             <div className="text-right">

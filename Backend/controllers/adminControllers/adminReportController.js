@@ -511,35 +511,98 @@ exports.getRevenueReport = async (req, res) => {
     const { period = 'monthly' } = req.query;
     let groupFormat = '%Y-%m';
     if (period === 'daily') groupFormat = '%Y-%m-%d';
+    else if (period === 'weekly') groupFormat = '%G-W%V';
 
-    // Zone scoping — this report had none at all before.
+    // Zone scoping
     const zoneFilter = await getBookingQueryFilter(req.user);
 
-    // paymentStatus: PAYMENT_STATUS.SUCCESS ('success') alone matched none of these — every
-    // booking's completion path (processBookingCompletion, services/commissionService.js) sets
-    // 'completed', not 'success'; see PAID_PAYMENT_STATUSES' own comment in utils/constants.js
-    // for the full list of paymentStatus values a real completed+paid booking can carry. This
-    // trends chart was empty for exactly the same reason the admin dashboard's revenue card was.
-    const revenueTrends = await Booking.aggregate([
+    const revenueTrendsRaw = await Booking.aggregate([
       { $match: { status: BOOKING_STATUS.COMPLETED, paymentStatus: { $in: PAID_PAYMENT_STATUSES }, ...zoneFilter } },
       {
         $group: {
           _id: { $dateToString: { format: groupFormat, date: '$completedAt' } },
           revenue: { $sum: '$finalAmount' },
-          // Real commission actually settled on the booking, not a flat 20% guess — adminCommission
-          // is populated by processBookingCompletion for every completed booking (falls back to 0
-          // only for the rare pre-migration booking that predates that field).
-          commission: { $sum: { $ifNull: ['$adminCommission', 0] } }
+          commission: { $sum: { $ifNull: ['$adminCommission', 0] } },
+          bookings: { $sum: 1 }
         }
       },
       { $sort: { _id: 1 } }
     ]);
 
-    // Revenue by service — same paid-status filter as the trends chart above, so the two totals
-    // on this page can't disagree (a booking that's "completed" but never actually paid was
-    // previously counted here and not in Revenue Trends).
+    // Fill continuous timeline so charts always render a proper trend curve
+    const pad = (n) => (n < 10 ? '0' + n : '' + n);
+    const getISOWeek = (date) => {
+      const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+      const dayNum = d.getUTCDay() || 7;
+      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+      return `${d.getUTCFullYear()}-W${pad(weekNo)}`;
+    };
+
+    const trendsMap = new Map(revenueTrendsRaw.map(item => [item._id, item]));
+    const now = new Date();
+    const revenueTrends = [];
+
+    if (period === 'daily') {
+      // Past 14 days
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        revenueTrends.push(trendsMap.get(key) || { _id: key, revenue: 0, commission: 0, bookings: 0 });
+      }
+    } else if (period === 'weekly') {
+      // Past 8 ISO weeks
+      for (let i = 7; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i * 7);
+        const key = getISOWeek(d);
+        revenueTrends.push(trendsMap.get(key) || { _id: key, revenue: 0, commission: 0, bookings: 0 });
+      }
+    } else {
+      // Past 6 months
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+        revenueTrends.push(trendsMap.get(key) || { _id: key, revenue: 0, commission: 0, bookings: 0 });
+      }
+    }
+
+    // Calculate date filter for revenueByService based on period / custom dates
+    const serviceDateFilter = {};
+    if (req.query.startDate || req.query.endDate) {
+      serviceDateFilter.completedAt = {};
+      if (req.query.startDate) serviceDateFilter.completedAt.$gte = new Date(req.query.startDate);
+      if (req.query.endDate) {
+        const end = new Date(req.query.endDate);
+        end.setHours(23, 59, 59, 999);
+        serviceDateFilter.completedAt.$lte = end;
+      }
+    } else if (period === 'daily') {
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+      serviceDateFilter.completedAt = { $gte: startOfDay, $lte: endOfDay };
+    } else if (period === 'weekly') {
+      const day = now.getDay();
+      const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday of current week
+      const startOfWeek = new Date(now.getFullYear(), now.getMonth(), diff, 0, 0, 0, 0);
+      serviceDateFilter.completedAt = { $gte: startOfWeek, $lte: now };
+    } else if (period === 'monthly') {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      serviceDateFilter.completedAt = { $gte: startOfMonth, $lte: now };
+    }
+
+    // Revenue by service (filtered by selected period)
     const revenueByService = await Booking.aggregate([
-      { $match: { status: BOOKING_STATUS.COMPLETED, paymentStatus: { $in: PAID_PAYMENT_STATUSES }, ...zoneFilter } },
+      {
+        $match: {
+          status: BOOKING_STATUS.COMPLETED,
+          paymentStatus: { $in: PAID_PAYMENT_STATUSES },
+          ...serviceDateFilter,
+          ...zoneFilter
+        }
+      },
       {
         $lookup: {
           from: 'userservices',
@@ -567,7 +630,8 @@ exports.getRevenueReport = async (req, res) => {
               'Other Services'
             ]
           },
-          revenue: { $sum: { $ifNull: ['$finalAmount', '$totalAmount', 0] } }
+          revenue: { $sum: { $ifNull: ['$finalAmount', '$totalAmount', 0] } },
+          count: { $sum: 1 }
         }
       },
       { $sort: { revenue: -1 } },

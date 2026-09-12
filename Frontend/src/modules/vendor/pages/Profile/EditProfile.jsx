@@ -668,7 +668,7 @@ const EditProfile = () => {
             </div>
             <div className="flex items-center justify-between p-3 rounded-xl border border-gray-200 bg-white shadow-2xs">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center font-bold text-sm tracking-widest select-none border border-orange-100">
+                <div className="w-9 h-9 rounded-lg bg-[#FFF5F5] text-[#B33A35] flex items-center justify-center font-bold text-sm tracking-widest select-none border border-[#FCD7D9]">
                   ••••
                 </div>
                 <div>
@@ -684,7 +684,7 @@ const EditProfile = () => {
                   setPasscodeModalError('');
                   setShowPasscodeModal(true);
                 }}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-gradient-to-r from-orange-500 to-amber-600 hover:opacity-95"
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-[#B33A35] hover:bg-[#9E2E2A]"
               >
                 {formData.hasPasscode ? 'Update Passcode' : 'Set Passcode'}
               </button>
@@ -1040,7 +1040,7 @@ const EditProfile = () => {
             </button>
 
             <div className="text-center mb-5">
-              <div className="w-12 h-12 rounded-full bg-orange-50 text-orange-600 flex items-center justify-center mx-auto mb-3 border border-orange-100">
+              <div className="w-12 h-12 rounded-full bg-[#FFF5F5] text-[#B33A35] flex items-center justify-center mx-auto mb-3 border border-[#FCD7D9]">
                 <FiLock className="w-6 h-6" />
               </div>
               <h3 className="text-lg font-bold">

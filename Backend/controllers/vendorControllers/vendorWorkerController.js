@@ -26,6 +26,8 @@ const getVendorWorkers = async (req, res) => {
     const workers = await Worker.find(query)
       .select('-password')
       .populate('serviceCategories', 'title')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -97,22 +99,31 @@ const addWorker = async (req, res) => {
       aadhar,
       serviceCategories,
       address,
-      zoneId: requestedZoneId
+      zoneId: requestedZoneId,
+      zoneIds: requestedZoneIds
     } = req.body;
 
-    // Resolve which of the vendor's OWN assigned zones this worker goes into. A multi-zone
-    // vendor can pick one explicitly from the Add Worker form; a single-zone vendor has nothing
-    // to pick (the form just shows their one zone), and requestedZoneId is absent — falls back
-    // to auto-inheriting the vendor's own zone(s) exactly as before. A requested zone that isn't
-    // actually one of the vendor's own assigned zones is ignored rather than trusted blindly.
-    const resolveWorkerZoneId = (owningVendor) => {
-      const assignedZones = (Array.isArray(owningVendor?.zoneIds) && owningVendor.zoneIds.length > 0)
-        ? owningVendor.zoneIds
-        : (owningVendor?.zoneId ? [owningVendor.zoneId] : []);
-      if (requestedZoneId && assignedZones.some(z => String(z) === String(requestedZoneId))) {
-        return requestedZoneId;
+    // Resolve which of the vendor's OWN assigned zones this worker goes into (single or multiple).
+    const resolveWorkerZones = (owningVendor) => {
+      const vendorAssignedZones = (Array.isArray(owningVendor?.zoneIds) && owningVendor.zoneIds.length > 0)
+        ? owningVendor.zoneIds.map(z => String(z._id || z))
+        : (owningVendor?.zoneId ? [String(owningVendor.zoneId._id || owningVendor.zoneId)] : []);
+
+      let resolvedZoneIds = [];
+      if (Array.isArray(requestedZoneIds) && requestedZoneIds.length > 0) {
+        resolvedZoneIds = requestedZoneIds.filter(zid => vendorAssignedZones.includes(String(zid)));
       }
-      return assignedZones[0] || null;
+      if (resolvedZoneIds.length === 0 && requestedZoneId && vendorAssignedZones.includes(String(requestedZoneId))) {
+        resolvedZoneIds = [requestedZoneId];
+      }
+      if (resolvedZoneIds.length === 0) {
+        resolvedZoneIds = vendorAssignedZones.slice(0, 1);
+      }
+      const primaryZoneId = (requestedZoneId && resolvedZoneIds.includes(String(requestedZoneId)))
+        ? requestedZoneId
+        : (resolvedZoneIds[0] || null);
+
+      return { primaryZoneId, resolvedZoneIds };
     };
 
     // Upload Aadhar document to Cloudinary if it's a base64 string
@@ -157,8 +168,10 @@ const addWorker = async (req, res) => {
       // If worker exists but has no vendor, link them and update details
       if (!worker.vendorId) {
         const owningVendorForRelink = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
+        const resolved = resolveWorkerZones(owningVendorForRelink);
         worker.vendorId = vendorId;
-        worker.zoneId = resolveWorkerZoneId(owningVendorForRelink);
+        worker.zoneId = resolved.primaryZoneId;
+        worker.zoneIds = resolved.resolvedZoneIds;
         worker.name = name;
         worker.email = email;
         if (aadhar) {
@@ -190,10 +203,9 @@ const addWorker = async (req, res) => {
 
     const serviceCategoryIds = await resolveServiceCategoryIds(serviceCategories);
 
-    // Inherit the owning vendor's zone (or the one explicitly picked, for a multi-zone vendor)
-    // so this worker is correctly zone-scoped for admins.
+    // Inherit the owning vendor's zone(s) (or the ones explicitly picked, for a multi-zone vendor)
     const owningVendor = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
-    const workerZoneId = resolveWorkerZoneId(owningVendor);
+    const resolvedZones = resolveWorkerZones(owningVendor);
 
     // Create worker
     worker = await Worker.create({
@@ -205,7 +217,8 @@ const addWorker = async (req, res) => {
         document: aadharUrl
       },
       vendorId,
-      zoneId: workerZoneId,
+      zoneId: resolvedZones.primaryZoneId,
+      zoneIds: resolvedZones.resolvedZoneIds,
       serviceCategories: serviceCategoryIds,
       address: address || {},
       status: WORKER_STATUS.ACTIVE,
@@ -332,6 +345,25 @@ const updateWorker = async (req, res) => {
     }
     if (updateData.address) worker.address = { ...worker.address, ...updateData.address };
     if (updateData.status) worker.status = updateData.status;
+
+    // Update Zone(s) if provided
+    if (updateData.zoneIds !== undefined || updateData.zoneId !== undefined) {
+      const owningVendor = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
+      const vendorAssignedZones = (Array.isArray(owningVendor?.zoneIds) && owningVendor.zoneIds.length > 0)
+        ? owningVendor.zoneIds.map(z => String(z._id || z))
+        : (owningVendor?.zoneId ? [String(owningVendor.zoneId._id || owningVendor.zoneId)] : []);
+
+      if (Array.isArray(updateData.zoneIds)) {
+        const filtered = updateData.zoneIds.filter(zid => vendorAssignedZones.includes(String(zid)));
+        worker.zoneIds = filtered;
+        worker.zoneId = (updateData.zoneId && filtered.includes(String(updateData.zoneId)))
+          ? updateData.zoneId
+          : (filtered[0] || null);
+      } else if (updateData.zoneId && vendorAssignedZones.includes(String(updateData.zoneId))) {
+        worker.zoneId = updateData.zoneId;
+        worker.zoneIds = [updateData.zoneId];
+      }
+    }
 
     // Update Aadhar if provided
     if (updateData.aadhar) {
@@ -517,7 +549,10 @@ const getVendorWorkerById = async (req, res) => {
     const vendorId = req.user.id;
     const { id } = req.params;
 
-    const worker = await Worker.findOne({ _id: id, vendorId }).populate('serviceCategories', 'title');
+    const worker = await Worker.findOne({ _id: id, vendorId })
+      .populate('serviceCategories', 'title')
+      .populate('zoneId', 'name')
+      .populate('zoneIds', 'name');
 
     if (!worker) {
       return res.status(404).json({

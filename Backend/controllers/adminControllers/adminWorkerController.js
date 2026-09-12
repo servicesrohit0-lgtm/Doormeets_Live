@@ -60,11 +60,17 @@ const getAllWorkers = async (req, res) => {
       ];
     }
 
-    // Zone scoping — this list had no zone filtering at all before (only the older city-based
-    // CITY_ADMIN branch above). Super Admin gets {} (no restriction).
+    // Zone scoping — this list matches either zoneId or zoneIds
     const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
     if (Object.keys(zoneFilter).length > 0) {
-      query.$and = (query.$and || []).concat([zoneFilter]);
+      query.$and = (query.$and || []).concat([
+        {
+          $or: [
+            { zoneId: zoneFilter.zoneId },
+            { zoneIds: zoneFilter.zoneId }
+          ]
+        }
+      ]);
     }
 
     // Pagination
@@ -286,23 +292,30 @@ const createWorker = async (req, res) => {
         ...(Array.isArray(vendorRecord.zoneLocations) ? vendorRecord.zoneLocations.map(l => String(l.zoneId)) : [])
       ]);
 
-      // If requested zone belongs to vendor, keep it; otherwise default to vendor's zone
-      if (req.body.zoneId && vendorZoneSet.has(String(req.body.zoneId))) {
-        resolvedZoneId = req.body.zoneId;
-      } else if (vendorRecord.zoneId) {
-        resolvedZoneId = vendorRecord.zoneId;
-      } else if (vendorRecord.zoneIds && vendorRecord.zoneIds.length > 0) {
-        resolvedZoneId = vendorRecord.zoneIds[0];
-      }
-
       // Filter zoneIds to vendor's zones
       if (Array.isArray(req.body.zoneIds) && req.body.zoneIds.length > 0) {
         resolvedZoneIds = req.body.zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
-        if (resolvedZoneIds.length === 0 && resolvedZoneId) {
-          resolvedZoneIds = [resolvedZoneId];
+      }
+
+      if (resolvedZoneIds.length === 0) {
+        if (req.body.zoneId && vendorZoneSet.has(String(req.body.zoneId))) {
+          resolvedZoneIds = [req.body.zoneId];
+        } else if (vendorRecord.zoneId) {
+          resolvedZoneIds = [vendorRecord.zoneId];
+        } else if (vendorRecord.zoneIds && vendorRecord.zoneIds.length > 0) {
+          resolvedZoneIds = vendorRecord.zoneIds;
         }
-      } else {
-        resolvedZoneIds = resolvedZoneId ? [resolvedZoneId] : [];
+      }
+
+      resolvedZoneId = (req.body.zoneId && vendorZoneSet.has(String(req.body.zoneId)))
+        ? req.body.zoneId
+        : (resolvedZoneIds[0] || null);
+    } else {
+      if (Array.isArray(req.body.zoneIds) && req.body.zoneIds.length > 0) {
+        resolvedZoneIds = req.body.zoneIds;
+      }
+      if (!resolvedZoneId && resolvedZoneIds.length > 0) {
+        resolvedZoneId = resolvedZoneIds[0];
       }
     }
 
@@ -531,11 +544,18 @@ const updateWorker = async (req, res) => {
           worker.zoneId = vendorRecord.zoneId || (vendorRecord.zoneIds && vendorRecord.zoneIds[0]) || null;
         }
 
-        if (Array.isArray(zoneIds) && zoneIds.length > 0) {
+        if (Array.isArray(zoneIds)) {
           const filtered = zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
-          worker.zoneIds = filtered.length > 0 ? filtered : (worker.zoneId ? [worker.zoneId] : []);
-        } else if (worker.zoneId) {
-          worker.zoneIds = [worker.zoneId];
+          worker.zoneIds = filtered;
+          worker.zoneId = (zoneId && filtered.includes(zoneId)) ? zoneId : (filtered[0] || null);
+        } else if (zoneId !== undefined) {
+          if (zoneId && vendorZoneSet.has(String(zoneId))) {
+            worker.zoneId = zoneId;
+            worker.zoneIds = [zoneId];
+          } else {
+            worker.zoneId = vendorRecord.zoneId || (vendorRecord.zoneIds && vendorRecord.zoneIds[0]) || null;
+            worker.zoneIds = worker.zoneId ? [worker.zoneId] : [];
+          }
         }
       } else {
         worker.vendorId = null;
@@ -544,10 +564,15 @@ const updateWorker = async (req, res) => {
     }
 
     // If independent labour (no vendor), allow setting zone directly
-    if (!currentVendorId && zoneId !== undefined) {
-      worker.zoneId = zoneId || null;
-      worker.zoneIds = Array.isArray(zoneIds) ? zoneIds : (zoneId ? [zoneId] : []);
-    } else if (currentVendorId && zoneId !== undefined && vendorId === undefined) {
+    if (!currentVendorId && (zoneId !== undefined || zoneIds !== undefined)) {
+      if (Array.isArray(zoneIds)) {
+        worker.zoneIds = zoneIds;
+        worker.zoneId = (zoneId && zoneIds.includes(zoneId)) ? zoneId : (zoneIds[0] || null);
+      } else if (zoneId !== undefined) {
+        worker.zoneId = zoneId || null;
+        worker.zoneIds = zoneId ? [zoneId] : [];
+      }
+    } else if (currentVendorId && (zoneId !== undefined || zoneIds !== undefined) && vendorId === undefined) {
       // Worker already belongs to a vendor, validate zoneId against vendor's zones
       const Vendor = require('../../models/Vendor');
       const vendorRecord = await Vendor.findById(currentVendorId).select('_id zoneId zoneIds zoneLocations');
@@ -557,14 +582,15 @@ const updateWorker = async (req, res) => {
           ...(vendorRecord.zoneId ? [String(vendorRecord.zoneId)] : []),
           ...(Array.isArray(vendorRecord.zoneLocations) ? vendorRecord.zoneLocations.map(l => String(l.zoneId)) : [])
         ]);
-        if (zoneId && vendorZoneSet.has(String(zoneId))) {
-          worker.zoneId = zoneId;
-        }
         if (Array.isArray(zoneIds)) {
           const filtered = zoneIds.filter(zid => vendorZoneSet.has(String(zid)));
-          worker.zoneIds = filtered.length > 0 ? filtered : (worker.zoneId ? [worker.zoneId] : []);
-        } else if (worker.zoneId) {
-          worker.zoneIds = [worker.zoneId];
+          worker.zoneIds = filtered;
+          worker.zoneId = (zoneId && filtered.includes(zoneId)) ? zoneId : (filtered[0] || null);
+        } else if (zoneId !== undefined) {
+          if (zoneId && vendorZoneSet.has(String(zoneId))) {
+            worker.zoneId = zoneId;
+            worker.zoneIds = [zoneId];
+          }
         }
       }
     }

@@ -9,6 +9,14 @@ import toast from 'react-hot-toast';
 
 const SupportList = () => {
   const navigate = useNavigate();
+  // This page is shared by both the vendor and worker apps (see WorkerRoutes.jsx) — the ticket
+  // content/backend is already role-aware (vendorSupportController.js), only navigation needs to
+  // stay under whichever prefix the current session actually holds a token for. role alone isn't
+  // reliable (see Settings/index.jsx's own note on this), so cross-check the actual token/path too.
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
+  const basePath = isWorker ? '/worker/support' : '/vendor/support';
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -110,7 +118,7 @@ const SupportList = () => {
             {tickets.map(ticket => (
               <div
                 key={ticket._id}
-                onClick={() => navigate(`/vendor/support/${ticket._id}`)}
+                onClick={() => navigate(`${basePath}/${ticket._id}`)}
                 className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="flex justify-between items-start mb-1.5">

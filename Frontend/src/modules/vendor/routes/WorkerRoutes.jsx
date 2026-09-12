@@ -56,6 +56,11 @@ const Settings = lazyLoad(() => import('../pages/Settings'));
 const Notifications = lazyLoad(() => import('../pages/Notifications'));
 const WorkerWallet = lazyLoad(() => import('../pages/Profile/WorkerWallet'));
 const MyLevel = lazyLoad(() => import('../pages/MyLevel'));
+// Shared with the vendor app (see Support/index.jsx and Settings/index.jsx's own notes) — the
+// backend and these components are already role-aware, so no separate worker copy is needed.
+const Support = lazyLoad(() => import('../pages/Support'));
+const TicketDetails = lazyLoad(() => import('../pages/Support/TicketDetails'));
+const OperatingZone = lazyLoad(() => import('../pages/OperatingZone'));
 
 const LoadingFallback = () => (
   <LogoLoader />
@@ -93,6 +98,9 @@ const WorkerRoutes = () => {
               <Route path="/my-level" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
               <Route path="/targets" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute userType="worker"><Settings /></ProtectedRoute>} />
+              <Route path="/support" element={<ProtectedRoute userType="worker"><Support /></ProtectedRoute>} />
+              <Route path="/support/:id" element={<ProtectedRoute userType="worker"><TicketDetails /></ProtectedRoute>} />
+              <Route path="/operating-zone" element={<ProtectedRoute userType="worker"><OperatingZone /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute userType="worker"><Notifications /></ProtectedRoute>} />
               <Route path="*" element={<Navigate to="/worker/dashboard" replace />} />
             </Routes>

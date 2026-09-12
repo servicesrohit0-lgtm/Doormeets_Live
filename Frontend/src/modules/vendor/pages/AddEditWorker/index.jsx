@@ -49,6 +49,7 @@ const AddEditWorker = () => {
     },
     serviceCategories: [],
     zoneId: '',
+    zoneIds: [],
     address: {
       addressLine1: '',
       city: '',
@@ -100,9 +101,12 @@ const AddEditWorker = () => {
           if (zoneRes.success) {
             const fetchedZones = zoneRes.zones || [];
             setZones(fetchedZones);
-            // Only one zone assigned — nothing to pick, just default it in silently.
-            if (fetchedZones.length === 1) {
-              setFormData(prev => ({ ...prev, zoneId: fetchedZones[0].id }));
+            if (fetchedZones.length > 0) {
+              setFormData(prev => ({
+                ...prev,
+                zoneId: fetchedZones[0].id,
+                zoneIds: fetchedZones.map(z => z.id)
+              }));
             }
           }
         }
@@ -120,6 +124,20 @@ const AddEditWorker = () => {
               return catObj ? (catObj.title || catObj.name) : cat;
             }).filter(Boolean);
 
+            const zId = w.zoneId ? (typeof w.zoneId === 'object' ? w.zoneId._id : w.zoneId) : '';
+            let zIds = [];
+            if (Array.isArray(w.zoneIds) && w.zoneIds.length > 0) {
+              zIds = w.zoneIds.map(z => typeof z === 'object' ? z._id : z).filter(Boolean);
+            }
+            if (zIds.length === 0 && zId) {
+              zIds = [zId];
+            }
+
+            const zoneRes = await getMyZones();
+            if (zoneRes.success) {
+              setZones(zoneRes.zones || []);
+            }
+
             setFormData({
               name: w.name || '',
               phone: w.phone || '',
@@ -131,6 +149,8 @@ const AddEditWorker = () => {
                 document: w.aadhar?.document || ''
               },
               serviceCategories: mappedServiceCategories,
+              zoneId: zId,
+              zoneIds: zIds,
               address: {
                 addressLine1: w.address?.addressLine1 || '',
                 city: w.address?.city || '',
@@ -362,8 +382,14 @@ const AddEditWorker = () => {
       }
 
       // Clean payload
+      const cleanZoneIds = Array.isArray(formData.zoneIds) && formData.zoneIds.length > 0
+        ? formData.zoneIds
+        : (formData.zoneId ? [formData.zoneId] : []);
+
       const payload = {
         ...formData,
+        zoneId: cleanZoneIds[0] || null,
+        zoneIds: cleanZoneIds,
         profilePhoto: photoUrl,
         aadhar: {
           ...formData.aadhar,
@@ -582,28 +608,84 @@ const AddEditWorker = () => {
                 {errors.serviceCategories && <p className="text-red-500 text-[10px] mt-1">Required</p>}
               </div>
 
-              {/* Zone — only shown when creating. Vendors assigned to just one zone by admin
-                  never see a picker, only a read-only line naming it; a multi-zone vendor picks
-                  which one this worker actually belongs to. */}
-              {!isEdit && zones.length > 0 && (
+              {/* Operating Zones Selection */}
+              {zones.length > 0 && (
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 mb-1 block uppercase tracking-wide">Zone</label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">
+                      Operating Zones ({formData.zoneIds?.length || 0} Selected)
+                    </label>
+                    {zones.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allIds = zones.map(z => z.id);
+                            setFormData(prev => ({
+                              ...prev,
+                              zoneIds: allIds,
+                              zoneId: allIds[0] || ''
+                            }));
+                          }}
+                          className="text-[10px] font-bold text-blue-600 hover:text-blue-800"
+                        >
+                          Select All
+                        </button>
+                        <span className="text-gray-300 text-[10px]">|</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData(prev => ({
+                              ...prev,
+                              zoneIds: [],
+                              zoneId: ''
+                            }));
+                          }}
+                          className="text-[10px] font-semibold text-gray-400 hover:text-red-500"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {zones.length === 1 ? (
                     <div className="w-full px-3.5 py-2 bg-gray-50 rounded-md border border-gray-100 flex items-center gap-1.5 text-xs font-medium text-gray-700">
                       <FiMapPin className="w-3.5 h-3.5 text-gray-400" />
                       {zones[0].name}
                     </div>
                   ) : (
-                    <select
-                      value={formData.zoneId}
-                      onChange={(e) => handleInputChange('zoneId', e.target.value)}
-                      className="w-full px-3.5 py-2 bg-gray-50 rounded-md border border-gray-100 text-xs focus:outline-none focus:ring-2 focus:ring-blue-100 text-gray-700"
-                    >
-                      <option value="">Select zone…</option>
-                      {zones.map(z => (
-                        <option key={z.id} value={z.id}>{z.name}</option>
-                      ))}
-                    </select>
+                    <div className="flex flex-wrap gap-1.5">
+                      {zones.map(z => {
+                        const isSelected = formData.zoneIds?.includes(z.id);
+                        return (
+                          <button
+                            key={z.id}
+                            type="button"
+                            onClick={() => {
+                              setFormData(prev => {
+                                const current = Array.isArray(prev.zoneIds) ? [...prev.zoneIds] : (prev.zoneId ? [prev.zoneId] : []);
+                                const idx = current.indexOf(z.id);
+                                const updated = idx > -1 ? current.filter(id => id !== z.id) : [...current, z.id];
+                                return {
+                                  ...prev,
+                                  zoneIds: updated,
+                                  zoneId: updated[0] || ''
+                                };
+                              });
+                            }}
+                            className={`px-2.5 py-1.5 rounded-md text-xs font-medium border flex items-center gap-1.5 transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                : 'bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300'
+                            }`}
+                          >
+                            <FiMapPin className="w-3 h-3" />
+                            <span>{z.name}</span>
+                            {isSelected && <FiCheck className="w-3 h-3 ml-0.5" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               )}

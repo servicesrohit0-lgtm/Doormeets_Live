@@ -12,9 +12,28 @@ import { toast } from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { FaRupeeSign } from 'react-icons/fa';
 
+// The instant-render cache key MUST be scoped per-vendor — it was previously a single shared
+// 'vendor_wallet_cache' key, so logging in as a different vendor on the same browser/tab (very
+// common when testing/demoing several accounts, or an admin checking a vendor's first login
+// right after creating them) rendered the PREVIOUS vendor's cached balance for one frame before
+// the real fetch below corrected it — e.g. flashing "100 Credits" if that's what the last-cached
+// vendor happened to have.
+const getWalletCacheKey = () => {
+  try {
+    const vd = JSON.parse(localStorage.getItem('vendorData') || '{}');
+    const vendorId = vd.id || vd._id;
+    return vendorId ? `vendor_wallet_cache_${vendorId}` : null;
+  } catch {
+    return null;
+  }
+};
+
 const Wallet = () => {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(() => !sessionStorage.getItem('vendor_wallet_cache'));
+  const [loading, setLoading] = useState(() => {
+    const key = getWalletCacheKey();
+    return !(key && sessionStorage.getItem(key));
+  });
   const [wallet, setWallet] = useState({
     credits: 0,
     availableBalance: 0,
@@ -49,7 +68,8 @@ const Wallet = () => {
   useEffect(() => {
     // Load cached data instantly for 0ms render
     try {
-      const cached = sessionStorage.getItem('vendor_wallet_cache');
+      const key = getWalletCacheKey();
+      const cached = key && sessionStorage.getItem(key);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed.wallet) setWallet(parsed.wallet);
@@ -150,7 +170,8 @@ const Wallet = () => {
 
   const loadWalletData = async () => {
     try {
-      const hasCache = !!sessionStorage.getItem('vendor_wallet_cache');
+      const cacheKey = getWalletCacheKey();
+      const hasCache = !!(cacheKey && sessionStorage.getItem(cacheKey));
       if (!hasCache) setLoading(true);
       const [walletRes, analyticsRes] = await Promise.all([
         vendorWalletService.getWallet(),
@@ -222,21 +243,23 @@ const Wallet = () => {
         finalChartData = emptyWeek;
       }
       // Save to session cache for instant next visit
-      sessionStorage.setItem('vendor_wallet_cache', JSON.stringify({
-        wallet: {
-          credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
-          availableBalance: walletRes.data.availableBalance,
-          creditRate: walletRes.data.creditRate,
-          dues: walletRes.data.dues || 0,
-          earnings: walletRes.data.earnings || 0,
-          totalCashCollected: walletRes.data.totalCashCollected || 0,
-          totalSettled: walletRes.data.totalSettled || 0,
-          totalWithdrawn: walletRes.data.totalWithdrawn || 0,
-          isBlocked: walletRes.data.vendor?.wallet?.isBlocked || false,
-          blockReason: walletRes.data.vendor?.wallet?.blockReason || ''
-        },
-        barChartData: finalChartData
-      }));
+      if (cacheKey) {
+        sessionStorage.setItem(cacheKey, JSON.stringify({
+          wallet: {
+            credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
+            availableBalance: walletRes.data.availableBalance,
+            creditRate: walletRes.data.creditRate,
+            dues: walletRes.data.dues || 0,
+            earnings: walletRes.data.earnings || 0,
+            totalCashCollected: walletRes.data.totalCashCollected || 0,
+            totalSettled: walletRes.data.totalSettled || 0,
+            totalWithdrawn: walletRes.data.totalWithdrawn || 0,
+            isBlocked: walletRes.data.vendor?.wallet?.isBlocked || false,
+            blockReason: walletRes.data.vendor?.wallet?.blockReason || ''
+          },
+          barChartData: finalChartData
+        }));
+      }
     } catch (error) {
       console.error('loadWalletData error:', error);
       toast.error('Failed to load wallet data');

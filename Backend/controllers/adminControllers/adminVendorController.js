@@ -94,7 +94,7 @@ const getAllVendors = async (req, res) => {
     // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
     const [vendors, total, zones, professions, plans] = await Promise.all([
       Vendor.find(query)
-        .select('-password -policeVerification.documentUrl')
+        .select('-password')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -1630,12 +1630,11 @@ const createVendor = async (req, res) => {
       },
       policeVerification: {
         status: 'pending'
-      },
-      wallet: {
-        credits: 100,
-        earnings: 0,
-        dues: 0
       }
+      // wallet intentionally omitted — the schema's own defaults (credits/earnings/dues: 0)
+      // apply, same as self-registered vendors (vendorAuthController.js#register). This used to
+      // hardcode wallet.credits: 100 with no matching CreditTransaction ledger entry, so an
+      // admin-created vendor's Available Balance briefly showed 100 Credits out of nowhere.
     });
 
     res.status(201).json({

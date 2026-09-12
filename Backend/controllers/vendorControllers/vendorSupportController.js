@@ -1,5 +1,16 @@
 const Ticket = require('../../models/Ticket');
 const cloudinaryService = require('../../services/cloudinaryService');
+const { USER_ROLES } = require('../../utils/constants');
+
+// This controller is shared by both vendor and worker accounts — isVendor middleware
+// (roleMiddleware.js) already accepts both roles on these routes. The Ticket model has full
+// 'worker'/'Worker' support (see Ticket.js's creatorRole/creatorModel/sender/senderModel enums
+// and its ticket-number prefix logic), but this controller used to hardcode 'vendor'/'Vendor'
+// regardless of who was actually calling it — a worker's ticket got mislabeled as a vendor's,
+// which broke admin's ticket list (its creator-populate branch only handles 'vendor'/'user',
+// so a Worker id looked up against the Vendor collection just came back empty).
+const getActorRole = (req) => (req.userRole === USER_ROLES.WORKER ? 'worker' : 'vendor');
+const getActorModel = (role) => (role === 'worker' ? 'Worker' : 'Vendor');
 
 /**
  * Create a new support ticket
@@ -7,7 +18,9 @@ const cloudinaryService = require('../../services/cloudinaryService');
 const createTicket = async (req, res) => {
   try {
     const { subject, category, priority, message, attachment, relatedBookingId } = req.body;
-    const vendorId = req.user.id;
+    const actorId = req.user.id;
+    const actorRole = getActorRole(req);
+    const actorModel = getActorModel(actorRole);
 
     if (!subject || !message) {
       return res.status(400).json({ success: false, message: 'Subject and message are required' });
@@ -22,18 +35,18 @@ const createTicket = async (req, res) => {
     }
 
     const ticket = new Ticket({
-      creatorRole: 'vendor',
-      creatorId: vendorId,
-      creatorModel: 'Vendor',
+      creatorRole: actorRole,
+      creatorId: actorId,
+      creatorModel: actorModel,
       zoneId: req.user?.zoneId || (req.user?.zoneIds && req.user.zoneIds[0]) || null,
       subject,
       category: category || 'general',
       priority: priority || 'medium',
       relatedBookingId: relatedBookingId || null,
       messages: [{
-        sender: 'vendor',
-        senderId: vendorId,
-        senderModel: 'Vendor',
+        sender: actorRole,
+        senderId: actorId,
+        senderModel: actorModel,
         message: message,
         attachment: attachmentUrl
       }]
@@ -57,10 +70,10 @@ const createTicket = async (req, res) => {
  */
 const getMyTickets = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const actorId = req.user.id;
     const { status, page = 1, limit = 10 } = req.query;
 
-    const query = { creatorId: vendorId, creatorRole: 'vendor' };
+    const query = { creatorId: actorId, creatorRole: getActorRole(req) };
     if (status) query.status = status;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -94,9 +107,9 @@ const getMyTickets = async (req, res) => {
 const getTicketDetails = async (req, res) => {
   try {
     const { id } = req.params;
-    const vendorId = req.user.id;
+    const actorId = req.user.id;
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: vendorId });
+    const ticket = await Ticket.findOne({ _id: id, creatorId: actorId });
     
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -119,13 +132,15 @@ const replyToTicket = async (req, res) => {
   try {
     const { id } = req.params;
     const { message, attachment } = req.body;
-    const vendorId = req.user.id;
+    const actorId = req.user.id;
+    const actorRole = getActorRole(req);
+    const actorModel = getActorModel(actorRole);
 
     if (!message) {
       return res.status(400).json({ success: false, message: 'Message is required' });
     }
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: vendorId });
+    const ticket = await Ticket.findOne({ _id: id, creatorId: actorId });
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
@@ -144,9 +159,9 @@ const replyToTicket = async (req, res) => {
 
     // Add message
     ticket.messages.push({
-      sender: 'vendor',
-      senderId: vendorId,
-      senderModel: 'Vendor',
+      sender: actorRole,
+      senderId: actorId,
+      senderModel: actorModel,
       message: message,
       attachment: attachmentUrl
     });

@@ -73,13 +73,15 @@ const approveVerification = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Police verification document is required for Admin method.' });
     }
 
+    const updateFields = {
+      'policeVerification.status': 'approved',
+      'policeVerification.rejectionReason': null
+    };
     if (documentUrl) {
-      vendor.policeVerification.documentUrl = documentUrl;
+      updateFields['policeVerification.documentUrl'] = documentUrl;
     }
 
-    vendor.policeVerification.status = 'approved';
-    vendor.policeVerification.rejectionReason = null;
-    await vendor.save();
+    await Vendor.findByIdAndUpdate(id, { $set: updateFields });
 
     // Send notification to vendor
     createNotification({
@@ -119,9 +121,12 @@ const rejectVerification = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Vendor not found.' });
     }
 
-    vendor.policeVerification.status = 'rejected';
-    vendor.policeVerification.rejectionReason = reason;
-    await vendor.save();
+    await Vendor.findByIdAndUpdate(id, {
+      $set: {
+        'policeVerification.status': 'rejected',
+        'policeVerification.rejectionReason': reason
+      }
+    });
 
     // Send notification to vendor
     createNotification({
@@ -144,8 +149,58 @@ const rejectVerification = async (req, res) => {
   }
 };
 
+/**
+ * Update / Replace Police Verification Document (Admin)
+ */
+const updateVerificationDocument = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { documentUrl, status } = req.body;
+
+    if (!documentUrl) {
+      return res.status(400).json({ success: false, message: 'Document URL is required.' });
+    }
+
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found.' });
+    }
+
+    const updateFields = {
+      'policeVerification.documentUrl': documentUrl,
+      'policeVerification.submittedAt': new Date()
+    };
+
+    if (status) {
+      updateFields['policeVerification.status'] = status;
+      if (status === 'approved') {
+        updateFields['policeVerification.rejectionReason'] = null;
+      }
+    } else if (vendor.policeVerification?.status === 'rejected' || vendor.policeVerification?.status === 'pending') {
+      updateFields['policeVerification.status'] = 'submitted';
+      updateFields['policeVerification.rejectionReason'] = null;
+    }
+
+    const updatedVendor = await Vendor.findByIdAndUpdate(
+      id,
+      { $set: updateFields },
+      { new: true }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Police verification document updated successfully.',
+      policeVerification: updatedVendor.policeVerification
+    });
+  } catch (error) {
+    console.error('Update verification document error:', error);
+    res.status(500).json({ success: false, message: 'Failed to update police verification document.' });
+  }
+};
+
 module.exports = {
   getPendingVerifications,
   approveVerification,
-  rejectVerification
+  rejectVerification,
+  updateVerificationDocument
 };

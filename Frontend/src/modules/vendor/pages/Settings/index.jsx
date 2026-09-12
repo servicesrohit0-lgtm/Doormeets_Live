@@ -10,6 +10,17 @@ import BottomNav from '../../components/layout/BottomNav';
 
 const Settings = () => {
   const navigate = useNavigate();
+  // localStorage.role alone isn't reliable — e.g. a worker who reaches this session via token
+  // refresh rather than a fresh OTP login can end up with a stale 'vendor' (or missing) role
+  // flag from an earlier session on the same browser, while workerAccessToken is what's actually
+  // valid. Cross-check against the token that's actually present and the current URL (same
+  // defensive pattern Header.jsx already uses), so a worker never gets routed into a /vendor/*
+  // page their session has no token for — which previously bounced them through /vendor/login's
+  // own "already logged in" redirect straight to /worker/dashboard, looking like every single
+  // Settings tile just "redirects home" no matter what.
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
   const [settings, setSettings] = useState({
     notifications: true,
     soundAlerts: true,
@@ -84,7 +95,6 @@ const Settings = () => {
   };
 
   const handleLogout = async () => {
-    const isWorker = localStorage.getItem('role') === 'worker' || window.location.pathname.startsWith('/worker');
     const clearAll = () => {
       localStorage.removeItem('vendorAccessToken');
       localStorage.removeItem('vendorRefreshToken');
@@ -150,17 +160,21 @@ const Settings = () => {
       <Header title="Settings" />
 
       <main className="px-3.5 py-4 max-w-lg mx-auto space-y-3">
-        {/* Address Management */}
+        {/* Address Management (vendor) / Operating Zone (worker) — a worker has no business
+            address of their own to manage; they just see whichever zone their vendor or an
+            admin assigned them to. This used to be a single tile that always sent workers to
+            the vendor's own Manage Address page (a /vendor/* route requiring vendorAccessToken,
+            which a worker session never has), bouncing them to the vendor login screen. */}
         <div
           className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
-          onClick={() => navigate('/vendor/address-management')}
+          onClick={() => navigate(isWorker ? '/worker/operating-zone' : '/vendor/address-management')}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <FiMapPin className="w-4 h-4" style={{ color: themeColors.icon }} />
               <div>
-                <p className="font-bold text-gray-900 text-xs md:text-sm">Manage Address</p>
-                <p className="text-[10px] text-gray-500 font-medium">Set your business location</p>
+                <p className="font-bold text-gray-900 text-xs md:text-sm">{isWorker ? 'Operating Zone' : 'Manage Address'}</p>
+                <p className="text-[10px] text-gray-500 font-medium">{isWorker ? 'Zone assigned by your vendor or admin' : 'Set your business location'}</p>
               </div>
             </div>
             <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -170,7 +184,7 @@ const Settings = () => {
         </div>
 
         {/* Security Passcode */}
-        {localStorage.getItem('role') !== 'worker' && (
+        {!isWorker && (
           <div
             className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
             onClick={() => navigate('/vendor/profile/edit')}
@@ -190,7 +204,7 @@ const Settings = () => {
           </div>
         )}
 
-        {localStorage.getItem('role') !== 'worker' && (
+        {!isWorker && (
           <div
             className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
             onClick={() => navigate('/vendor/offline-schedule')}
@@ -210,10 +224,11 @@ const Settings = () => {
           </div>
         )}
 
-        {/* Helpdesk & Support */}
+        {/* Helpdesk & Support — same page/backend for both roles (see Support/index.jsx's own
+            note), just needs to stay under the prefix the current session holds a token for. */}
         <div
           className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 border-l-4 border-l-blue-500 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
-          onClick={() => navigate('/vendor/support')}
+          onClick={() => navigate(isWorker ? '/worker/support' : '/vendor/support')}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">

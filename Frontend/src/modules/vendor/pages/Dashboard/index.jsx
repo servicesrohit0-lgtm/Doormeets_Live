@@ -19,6 +19,24 @@ import LogoLoader from '../../../../components/common/LogoLoader';
 const StatsCards = lazy(() => import('./components/StatsCards'));
 const PendingBookings = lazy(() => import('./components/PendingBookings'));
 
+// This dashboard is shared by both the vendor and worker apps. The instant-render cache key
+// MUST be scoped per-account — it was previously a single shared 'vendor_dashboard_cache' key,
+// so switching accounts on the same browser/tab (e.g. an admin checking a vendor's first login
+// right after creating them) rendered the PREVIOUS account's cached stats for one frame before
+// the real fetch corrected it — same class of bug fixed in Wallet/index.jsx's own cache key.
+const getDashboardCacheKey = () => {
+  try {
+    const isWorker = localStorage.getItem('role') === 'worker'
+      || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+      || window.location.pathname.startsWith('/worker');
+    const data = JSON.parse(localStorage.getItem(isWorker ? 'workerData' : 'vendorData') || '{}');
+    const id = data.id || data._id;
+    return id ? `vendor_dashboard_cache_${id}` : null;
+  } catch {
+    return null;
+  }
+};
+
 const DashboardSkeleton = () => (
   <div className="px-4 py-4 space-y-6 animate-pulse">
     {/* Stats Cards Skeleton */}
@@ -97,7 +115,10 @@ const Dashboard = memo(() => {
   const [banners, setBanners] = useState([]);
   const [selectedVideo, setSelectedVideo] = useState(null); // For video preview modal
   const [playingVideoId, setPlayingVideoId] = useState(null); // For inline video playback
-  const [loading, setLoading] = useState(() => !sessionStorage.getItem('vendor_dashboard_cache'));
+  const [loading, setLoading] = useState(() => {
+    const key = getDashboardCacheKey();
+    return !(key && sessionStorage.getItem(key));
+  });
   const [error, setError] = useState('');
   const [globalConfig, setGlobalConfig] = useState({ maxSearchTime: 5, waveDuration: 60 });
   const [levelConfig, setLevelConfig] = useState(null);
@@ -362,7 +383,8 @@ const Dashboard = memo(() => {
   // Load initial data from cache if available for instant 0ms rendering
   useEffect(() => {
     try {
-      const cached = sessionStorage.getItem('vendor_dashboard_cache');
+      const key = getDashboardCacheKey();
+      const cached = key && sessionStorage.getItem(key);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed.statsRes) processApiResponse(parsed.statsRes);
@@ -382,7 +404,8 @@ const Dashboard = memo(() => {
   // Main data loader - useCallback to prevent recreation
   const loadDashboardData = useCallback(async (showSpinner = true) => {
     try {
-      const hasCache = !!sessionStorage.getItem('vendor_dashboard_cache');
+      const cacheKey = getDashboardCacheKey();
+      const hasCache = !!(cacheKey && sessionStorage.getItem(cacheKey));
       if (showSpinner && !hasCache) setLoading(true);
       setError(null);
 
@@ -403,10 +426,12 @@ const Dashboard = memo(() => {
       setBanners(sortedBanners);
 
       // Save to cache for instant 0ms subsequent loads
-      sessionStorage.setItem('vendor_dashboard_cache', JSON.stringify({
-        statsRes,
-        banners: sortedBanners
-      }));
+      if (cacheKey) {
+        sessionStorage.setItem(cacheKey, JSON.stringify({
+          statsRes,
+          banners: sortedBanners
+        }));
+      }
     } catch (err) {
       console.error('Error loading dashboard data:', err);
       setError(String(err.message || 'Failed to load dashboard data'));

@@ -1,6 +1,7 @@
 const Ticket = require('../../models/Ticket');
 const cloudinaryService = require('../../services/cloudinaryService');
 const Vendor = require('../../models/Vendor');
+const Worker = require('../../models/Worker');
 const User = require('../../models/User');
 const Notification = require('../../models/Notification');
 const Booking = require('../../models/Booking');
@@ -119,6 +120,9 @@ const getAllTickets = async (req, res) => {
       if (ticket.creatorRole === 'vendor') {
         const vendor = await Vendor.findById(ticket.creatorId).select('name businessName phone').lean();
         ticket.creator = vendor || { name: 'Unknown Vendor' };
+      } else if (ticket.creatorRole === 'worker') {
+        const worker = await Worker.findById(ticket.creatorId).select('name phone').lean();
+        ticket.creator = worker || { name: 'Unknown Worker' };
       } else if (ticket.creatorRole === 'user') {
         const user = await User.findById(ticket.creatorId).select('name phone').lean();
         ticket.creator = user || { name: 'Unknown User' };
@@ -159,6 +163,9 @@ const getTicketDetails = async (req, res) => {
     if (ticket.creatorRole === 'vendor') {
       const vendor = await Vendor.findById(ticket.creatorId).select('name businessName phone email').lean();
       ticket.creator = vendor || { name: 'Unknown Vendor' };
+    } else if (ticket.creatorRole === 'worker') {
+      const worker = await Worker.findById(ticket.creatorId).select('name phone email').lean();
+      ticket.creator = worker || { name: 'Unknown Worker' };
     } else if (ticket.creatorRole === 'user') {
       const user = await User.findById(ticket.creatorId).select('name phone email').lean();
       ticket.creator = user || { name: 'Unknown User' };

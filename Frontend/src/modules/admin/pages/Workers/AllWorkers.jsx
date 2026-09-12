@@ -56,6 +56,7 @@ const AllWorkers = () => {
   const [vendorZones, setVendorZones] = useState([]);
   const [platformZones, setPlatformZones] = useState([]);
   const [loadingVendorCats, setLoadingVendorCats] = useState(false);
+  const [zoneSearch, setZoneSearch] = useState('');
 
   // Debounce search
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -145,6 +146,7 @@ const AllWorkers = () => {
     setWorkerForm(initialFormState);
     setVendorCategories([]);
     setVendorZones([]);
+    setZoneSearch('');
     setShowModal(true);
   };
 
@@ -249,12 +251,13 @@ const AllWorkers = () => {
         setVendorCategories(res.categories || []);
         const vz = res.zones || [];
         setVendorZones(vz);
-        // If vendor has zones, auto-select the first zone
-        if (vz.length === 1) {
+        // If vendor has zones, auto-select all vendor's zones by default so worker can operate in them
+        if (vz.length > 0) {
+          const allVzIds = vz.map(z => z._id);
           setWorkerForm(prev => ({
             ...prev,
-            zoneId: vz[0]._id,
-            zoneIds: [vz[0]._id]
+            zoneId: allVzIds[0],
+            zoneIds: allVzIds
           }));
         }
       } else {
@@ -289,6 +292,42 @@ const AllWorkers = () => {
     });
   };
 
+  const handleZoneToggle = (zoneId) => {
+    setWorkerForm(prev => {
+      const currentZoneIds = Array.isArray(prev.zoneIds) ? [...prev.zoneIds] : (prev.zoneId ? [prev.zoneId] : []);
+      const idx = currentZoneIds.indexOf(zoneId);
+      let updatedZoneIds;
+      if (idx > -1) {
+        updatedZoneIds = currentZoneIds.filter(id => id !== zoneId);
+      } else {
+        updatedZoneIds = [...currentZoneIds, zoneId];
+      }
+      return {
+        ...prev,
+        zoneIds: updatedZoneIds,
+        zoneId: updatedZoneIds.length > 0 ? updatedZoneIds[0] : ''
+      };
+    });
+  };
+
+  const handleSelectAllZones = () => {
+    const availableZones = workerForm.vendorId ? vendorZones : platformZones;
+    const allIds = availableZones.map(z => z._id);
+    setWorkerForm(prev => ({
+      ...prev,
+      zoneIds: allIds,
+      zoneId: allIds[0] || ''
+    }));
+  };
+
+  const handleClearAllZones = () => {
+    setWorkerForm(prev => ({
+      ...prev,
+      zoneIds: [],
+      zoneId: ''
+    }));
+  };
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
 
@@ -309,6 +348,17 @@ const AllWorkers = () => {
       return;
     }
 
+    const cleanZoneIds = Array.isArray(workerForm.zoneIds) && workerForm.zoneIds.length > 0
+      ? workerForm.zoneIds
+      : (workerForm.zoneId ? [workerForm.zoneId] : []);
+
+    const availableZonesList = workerForm.vendorId ? vendorZones : platformZones;
+    if (availableZonesList.length > 0 && cleanZoneIds.length === 0) {
+      toast.error('Please select at least one operating zone');
+      setActiveTab('skills');
+      return;
+    }
+
     try {
       setSavingWorker(true);
       const payload = {
@@ -316,8 +366,8 @@ const AllWorkers = () => {
         phone: cleanPhone,
         email: workerForm.email ? workerForm.email.trim() : null,
         vendorId: workerForm.vendorId || null,
-        zoneId: workerForm.zoneId || null,
-        zoneIds: Array.isArray(workerForm.zoneIds) && workerForm.zoneIds.length > 0 ? workerForm.zoneIds : (workerForm.zoneId ? [workerForm.zoneId] : []),
+        zoneId: cleanZoneIds[0] || null,
+        zoneIds: cleanZoneIds,
         serviceCategories: workerForm.serviceCategories,
         profilePhoto: workerForm.profilePhoto || null,
         address: {
@@ -568,28 +618,68 @@ const AllWorkers = () => {
                               By: {worker.vendorId.businessName || worker.vendorId.name || 'Vendor'}
                             </p>
                           )}
-                          {(worker.zoneId || (worker.zoneIds && worker.zoneIds[0])) && (
-                            <p className="text-[10px] text-blue-600 font-semibold flex items-center gap-1">
-                              <FiMapPin className="w-2.5 h-2.5 shrink-0 text-blue-500" />
-                              <span className="truncate max-w-[130px]">
-                                {worker.zoneId?.name || (worker.zoneIds && worker.zoneIds[0]?.name) || 'Assigned Zone'}
-                              </span>
-                            </p>
-                          )}
+                          {(() => {
+                            const zoneNames = [];
+                            if (Array.isArray(worker.zoneIds) && worker.zoneIds.length > 0) {
+                              worker.zoneIds.forEach(z => {
+                                const zName = typeof z === 'object' ? z?.name : null;
+                                if (zName && !zoneNames.includes(zName)) zoneNames.push(zName);
+                              });
+                            }
+                            if (zoneNames.length === 0 && worker.zoneId) {
+                              const zName = typeof worker.zoneId === 'object' ? worker.zoneId?.name : null;
+                              if (zName) zoneNames.push(zName);
+                            }
+                            if (zoneNames.length === 0) return null;
+
+                            return (
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5" title={`Operating Zones: ${zoneNames.join(', ')}`}>
+                                <span className="inline-flex items-center gap-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded px-1.5 py-0.5 text-[9px] font-semibold max-w-[120px] truncate">
+                                  <FiMapPin className="w-2.5 h-2.5 shrink-0 text-blue-500" />
+                                  <span className="truncate">{zoneNames[0]}</span>
+                                </span>
+                                {zoneNames.length > 1 && (
+                                  <span className="bg-blue-100 text-blue-800 text-[9px] font-bold px-1 py-0.2 rounded cursor-help">
+                                    +{zoneNames.length - 1}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       ) : (
                         <div className="space-y-0.5">
                           <span className="bg-purple-50 text-purple-700 border border-purple-100 rounded-full px-2 py-0.5 text-[9px] font-bold inline-block">
                             Independent Labour
                           </span>
-                          {(worker.zoneId || (worker.zoneIds && worker.zoneIds[0])) && (
-                            <p className="text-[10px] text-purple-600 font-semibold flex items-center gap-1">
-                              <FiMapPin className="w-2.5 h-2.5 shrink-0 text-purple-500" />
-                              <span className="truncate max-w-[130px]">
-                                {worker.zoneId?.name || (worker.zoneIds && worker.zoneIds[0]?.name) || 'Assigned Zone'}
-                              </span>
-                            </p>
-                          )}
+                          {(() => {
+                            const zoneNames = [];
+                            if (Array.isArray(worker.zoneIds) && worker.zoneIds.length > 0) {
+                              worker.zoneIds.forEach(z => {
+                                const zName = typeof z === 'object' ? z?.name : null;
+                                if (zName && !zoneNames.includes(zName)) zoneNames.push(zName);
+                              });
+                            }
+                            if (zoneNames.length === 0 && worker.zoneId) {
+                              const zName = typeof worker.zoneId === 'object' ? worker.zoneId?.name : null;
+                              if (zName) zoneNames.push(zName);
+                            }
+                            if (zoneNames.length === 0) return null;
+
+                            return (
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5" title={`Operating Zones: ${zoneNames.join(', ')}`}>
+                                <span className="inline-flex items-center gap-0.5 bg-purple-50 text-purple-700 border border-purple-100 rounded px-1.5 py-0.5 text-[9px] font-semibold max-w-[120px] truncate">
+                                  <FiMapPin className="w-2.5 h-2.5 shrink-0 text-purple-500" />
+                                  <span className="truncate">{zoneNames[0]}</span>
+                                </span>
+                                {zoneNames.length > 1 && (
+                                  <span className="bg-purple-100 text-purple-800 text-[9px] font-bold px-1 py-0.2 rounded cursor-help">
+                                    +{zoneNames.length - 1}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </td>
@@ -963,85 +1053,110 @@ const AllWorkers = () => {
 
                         {/* Vendor Assigned Zone Selection */}
                         <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label htmlFor="formWorkerZoneSkills" className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide">
-                              Operating Zone * {workerForm.vendorId ? `(Vendor's Zone${vendorZones.length !== 1 ? 's' : ''})` : '(Platform Zones)'}
-                            </label>
-                            {workerForm.vendorId && vendorZones.length > 0 && (
-                              <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100 flex items-center gap-1">
-                                <FiMapPin className="w-3 h-3 text-blue-500" />
-                                {vendorZones.length} Vendor Zone{vendorZones.length !== 1 ? 's' : ''} available
-                              </span>
-                            )}
-                          </div>
+                          {(() => {
+                            const availableZonesList = workerForm.vendorId ? vendorZones : platformZones;
+                            const filteredZones = zoneSearch.trim()
+                              ? availableZonesList.filter(z => (z.name || '').toLowerCase().includes(zoneSearch.toLowerCase()))
+                              : availableZonesList;
 
-                          {loadingVendorCats ? (
-                            <div className="p-3 border border-gray-100 rounded-xl bg-gray-50 flex items-center gap-2 text-xs text-gray-500">
-                              <div className="w-3.5 h-3.5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
-                              <span>Loading vendor zones...</span>
-                            </div>
-                          ) : workerForm.vendorId && vendorZones.length === 0 ? (
-                            <div className="p-3 border border-amber-200 bg-amber-50 rounded-xl text-xs text-amber-800">
-                              <p className="font-semibold">Selected vendor has no zones assigned.</p>
-                              <p className="text-[10px] text-amber-600 mt-0.5">
-                                Please assign zones to this vendor in Edit Vendor Settings, or keep worker as independent.
-                              </p>
-                            </div>
-                          ) : (
-                            <div>
-                              <div className="relative group">
-                                <FiMapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-3.5 h-3.5 pointer-events-none" />
-                                <select
-                                  id="formWorkerZoneSkills"
-                                  value={workerForm.zoneId}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    setWorkerForm(prev => ({
-                                      ...prev,
-                                      zoneId: val,
-                                      zoneIds: val ? [val] : []
-                                    }));
-                                  }}
-                                  className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 text-gray-700 transition cursor-pointer"
-                                >
-                                  <option value="">— Select Operating Zone —</option>
-                                  {(workerForm.vendorId ? vendorZones : platformZones).map((z) => (
-                                    <option key={z._id} value={z._id}>
-                                      {z.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
+                            return (
+                              <>
+                                <div className="flex items-center justify-between mb-1.5">
+                                  <div className="flex items-center gap-2">
+                                    <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide">
+                                      Operating Zones * {workerForm.vendorId ? `(Vendor's Zones)` : '(Platform Zones)'}
+                                    </label>
+                                    {availableZonesList.length > 0 && (
+                                      <span className="text-[10px] font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full border border-green-200">
+                                        {workerForm.zoneIds.length} Selected
+                                      </span>
+                                    )}
+                                  </div>
 
-                              {(workerForm.vendorId ? vendorZones : platformZones).length > 1 && (
-                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                  {(workerForm.vendorId ? vendorZones : platformZones).map((z) => {
-                                    const isSelected = workerForm.zoneId === z._id;
-                                    return (
+                                  {availableZonesList.length > 1 && (
+                                    <div className="flex items-center gap-2">
                                       <button
-                                        key={z._id}
                                         type="button"
-                                        onClick={() => setWorkerForm(prev => ({
-                                          ...prev,
-                                          zoneId: z._id,
-                                          zoneIds: [z._id]
-                                        }))}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition flex items-center gap-1 cursor-pointer ${
-                                          isSelected
-                                            ? 'bg-green-600 text-white border-green-600 shadow-xs'
-                                            : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
-                                        }`}
+                                        onClick={handleSelectAllZones}
+                                        className="text-[10px] font-bold text-green-600 hover:text-green-700 hover:underline cursor-pointer"
                                       >
-                                        <FiMapPin className="w-3 h-3" />
-                                        <span>{z.name}</span>
-                                        {isSelected && <FiCheck className="w-3 h-3 ml-0.5" />}
+                                        Select All
                                       </button>
-                                    );
-                                  })}
+                                      <span className="text-gray-300 text-[10px]">|</span>
+                                      <button
+                                        type="button"
+                                        onClick={handleClearAllZones}
+                                        className="text-[10px] font-semibold text-gray-400 hover:text-red-500 cursor-pointer"
+                                      >
+                                        Clear
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          )}
+
+                                {loadingVendorCats ? (
+                                  <div className="p-3 border border-gray-100 rounded-xl bg-gray-50 flex items-center gap-2 text-xs text-gray-500">
+                                    <div className="w-3.5 h-3.5 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
+                                    <span>Loading vendor zones...</span>
+                                  </div>
+                                ) : workerForm.vendorId && vendorZones.length === 0 ? (
+                                  <div className="p-3 border border-amber-200 bg-amber-50 rounded-xl text-xs text-amber-800">
+                                    <p className="font-semibold">Selected vendor has no zones assigned.</p>
+                                    <p className="text-[10px] text-amber-600 mt-0.5">
+                                      Please assign zones to this vendor in Edit Vendor Settings, or keep worker as independent.
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    {availableZonesList.length > 6 && (
+                                      <div className="relative mb-2">
+                                        <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
+                                        <input
+                                          type="text"
+                                          placeholder="Filter zones..."
+                                          value={zoneSearch}
+                                          onChange={(e) => setZoneSearch(e.target.value)}
+                                          className="w-full bg-gray-50 border border-gray-200 rounded-lg pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-green-500"
+                                        />
+                                      </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto border border-gray-100 rounded-xl p-2 bg-gray-50">
+                                      {filteredZones.map((z) => {
+                                        const isSelected = workerForm.zoneIds.includes(z._id);
+                                        return (
+                                          <button
+                                            key={z._id}
+                                            type="button"
+                                            onClick={() => handleZoneToggle(z._id)}
+                                            className={`p-2 rounded-lg text-left text-xs font-semibold border transition flex items-center justify-between cursor-pointer ${
+                                              isSelected
+                                                ? 'bg-green-600 text-white border-green-600 shadow-xs'
+                                                : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'
+                                            }`}
+                                          >
+                                            <span className="truncate pr-1 flex items-center gap-1.5">
+                                              <FiMapPin className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-gray-400'}`} />
+                                              <span className="truncate">{z.name}</span>
+                                            </span>
+                                            {isSelected ? (
+                                              <FiCheck className="w-3.5 h-3.5 text-white shrink-0 ml-1" />
+                                            ) : (
+                                              <span className="w-3.5 h-3.5 rounded border border-gray-300 shrink-0 ml-1" />
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    {filteredZones.length === 0 && (
+                                      <p className="text-center text-xs text-gray-400 py-3">No matching zones found</p>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
 
                         {/* Skills Selection */}

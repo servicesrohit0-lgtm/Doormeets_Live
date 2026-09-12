@@ -114,7 +114,8 @@ const getWorkerQueryFilter = async (admin, cityField = 'address.city') => {
       $or: [
         { [cityField]: { $in: zoneNames } },
         { 'address.fullAddress': { $in: zoneNames } },
-        { zoneId: { $in: config.zoneIds } }
+        { zoneId: { $in: config.zoneIds } },
+        { zoneIds: { $in: config.zoneIds } }
       ]
     };
   }

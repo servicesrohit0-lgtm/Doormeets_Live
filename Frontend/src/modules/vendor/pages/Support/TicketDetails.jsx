@@ -9,6 +9,12 @@ import toast from 'react-hot-toast';
 const TicketDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  // Shared by both the vendor and worker apps — see Support/index.jsx's own note (role alone
+  // isn't reliable, so this cross-checks the actual token/path too).
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
+  const basePath = isWorker ? '/worker/support' : '/vendor/support';
   const [ticket, setTicket] = useState(null);
   const [loading, setLoading] = useState(true);
   const [replyMessage, setReplyMessage] = useState('');
@@ -31,7 +37,7 @@ const TicketDetails = () => {
       }
     } catch (error) {
       toast.error('Failed to load ticket details');
-      navigate('/vendor/support');
+      navigate(basePath);
     } finally {
       setLoading(false);
     }
@@ -92,18 +98,22 @@ const TicketDetails = () => {
       {/* Chat Area */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-24">
         {ticket.messages.map((msg, index) => {
-          const isVendor = msg.sender === 'vendor';
+          // "Is this the ticket creator's own message" — previously hardcoded to 'vendor', so a
+          // worker's own replies (sender: 'worker', once vendorSupportController.js started
+          // tagging them correctly) rendered on the left labeled "Doormeets Support" instead of
+          // as their own outgoing message.
+          const isOwnMessage = msg.sender === ticket.creatorRole;
           return (
-            <div key={index} className={`flex ${isVendor ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[85%] rounded-2xl p-3 shadow-sm ${isVendor
+            <div key={index} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[85%] rounded-2xl p-3 shadow-sm ${isOwnMessage
                   ? 'bg-blue-50 border border-blue-100 rounded-tr-none'
                   : 'bg-white border border-gray-100 rounded-tl-none'
                 }`}>
-                {!isVendor && (
+                {!isOwnMessage && (
                   <p className="text-[10px] font-bold text-gray-500 mb-1">Doormeets Support</p>
                 )}
                 <p className="text-sm text-gray-800 whitespace-pre-wrap">{msg.message}</p>
-                <div className={`text-[9px] font-medium mt-1 ${isVendor ? 'text-blue-400 text-right' : 'text-gray-400'}`}>
+                <div className={`text-[9px] font-medium mt-1 ${isOwnMessage ? 'text-blue-400 text-right' : 'text-gray-400'}`}>
                   {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </div>
               </div>

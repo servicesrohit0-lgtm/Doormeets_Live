@@ -18,6 +18,23 @@ const getProfile = async (req, res) => {
       if (!worker) {
         return res.status(404).json({ success: false, message: 'Worker not found' });
       }
+
+      // Operating Zone — the zone(s) admin or the worker's own vendor assigned them (Worker's
+      // own zoneId/zoneIds, copied at creation/update time — see vendorWorkerController.js and
+      // adminWorkerController.js). Powers the read-only "Operating Zone" settings tile; a worker
+      // has no address/business-location of their own to manage, unlike a vendor.
+      let operatingZoneName = null;
+      let operatingZones = [];
+      const workerZoneIds = (worker.zoneIds && worker.zoneIds.length > 0) ? worker.zoneIds : (worker.zoneId ? [worker.zoneId] : []);
+      if (workerZoneIds.length > 0) {
+        const Zone = require('../../models/Zone');
+        const zones = await Zone.find({ _id: { $in: workerZoneIds } }).select('name').lean();
+        if (zones.length > 0) {
+          operatingZoneName = zones.map(z => z.name).join(', ');
+          operatingZones = zones.map(z => ({ id: z._id, name: z.name }));
+        }
+      }
+
       return res.status(200).json({
         success: true,
         vendor: {
@@ -33,7 +50,9 @@ const getProfile = async (req, res) => {
           skills: worker.skills || [],
           service: worker.serviceCategories ? worker.serviceCategories.map(c => c.title) : [],
           role: 'worker',
-          approvalStatus: 'approved'
+          approvalStatus: 'approved',
+          operatingZoneName,
+          operatingZones
         }
       });
     }

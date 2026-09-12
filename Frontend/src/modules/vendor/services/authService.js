@@ -21,6 +21,76 @@ function notifyFlutterLogin(responseData) {
 }
 
 /**
+ * Check Vendor Status & Passcode Existence
+ * @param {string} phone - Phone number
+ * @returns {Promise<Object>} status response with hasPasscode
+ */
+export const checkStatus = async (phone) => {
+  try {
+    const response = await api.post('/vendors/auth/check-status', { phone });
+    return response.data;
+  } catch (error) {
+    console.error('Error checking vendor status:', error);
+    throw error;
+  }
+};
+
+/**
+ * Login Vendor with Passcode
+ * @param {Object} data - { phone, passcode, lat, lng }
+ * @returns {Promise<Object>} Auth response with tokens and vendor data
+ */
+export const loginWithPasscode = async (data) => {
+  try {
+    const response = await api.post('/vendors/auth/login-with-passcode', data);
+    if (response.data.success && response.data.accessToken) {
+      localStorage.setItem('vendorAccessToken', response.data.accessToken);
+      localStorage.setItem('vendorRefreshToken', response.data.refreshToken);
+      localStorage.setItem('vendorData', JSON.stringify(response.data.vendor));
+      localStorage.setItem('role', 'vendor');
+
+      // Clear any leftover worker session
+      localStorage.removeItem('workerAccessToken');
+      localStorage.removeItem('workerRefreshToken');
+      localStorage.removeItem('workerData');
+
+      notifyFlutterLogin(response.data);
+      registerFCMToken('vendor', true).catch(err => {
+        console.error('[VENDOR AUTH] FCM token registration failed:', err);
+      });
+    }
+    return response.data;
+  } catch (error) {
+    console.error('Error logging in with passcode:', error);
+    throw error;
+  }
+};
+
+/**
+ * Set or Update Passcode for Vendor
+ * @param {Object} data - { passcode, phone, vendorId }
+ * @returns {Promise<Object>} response
+ */
+export const setPasscode = async (data) => {
+  try {
+    const response = await api.post('/vendors/auth/set-passcode', data);
+    if (response.data.vendor) {
+      const existing = localStorage.getItem('vendorData');
+      if (existing) {
+        try {
+          const parsed = JSON.parse(existing);
+          localStorage.setItem('vendorData', JSON.stringify({ ...parsed, ...response.data.vendor, hasPasscode: true }));
+        } catch (e) {}
+      }
+    }
+    return response.data;
+  } catch (error) {
+    console.error('Error setting passcode:', error);
+    throw error;
+  }
+};
+
+/**
  * Send OTP for vendor authentication
  * @param {string} phone - Phone number
  * @returns {Promise<Object>} OTP response with token

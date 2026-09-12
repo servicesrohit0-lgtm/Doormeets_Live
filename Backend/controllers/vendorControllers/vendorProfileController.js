@@ -119,6 +119,7 @@ const getProfile = async (req, res) => {
         approvalStatus: vendor.approvalStatus,
         isPhoneVerified: vendor.isPhoneVerified || false,
         isEmailVerified: vendor.isEmailVerified || false,
+        hasPasscode: Boolean(vendor.hasPasscode),
         profilePhoto: vendor.profilePhoto || null,
         aadhar: vendor.aadhar || null,
         pan: vendor.pan || null,

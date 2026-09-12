@@ -39,6 +39,14 @@ const vendorSchema = new mongoose.Schema({
     type: String,
     select: false
   },
+  passcode: {
+    type: String,
+    select: false
+  },
+  hasPasscode: {
+    type: Boolean,
+    default: false
+  },
   businessName: {
     type: String,
     trim: true
@@ -731,6 +739,26 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
 
   await this.findByIdAndUpdate(vendorId, { $set: updateFields });
   return newStatus;
+};
+
+// Hash password & passcode before saving
+vendorSchema.pre('save', async function (next) {
+  if (this.isModified('password') && this.password) {
+    const salt = await bcrypt.genSalt(10);
+    this.password = await bcrypt.hash(this.password, salt);
+  }
+  if (this.isModified('passcode') && this.passcode) {
+    const salt = await bcrypt.genSalt(10);
+    this.passcode = await bcrypt.hash(this.passcode, salt);
+    this.hasPasscode = true;
+  }
+  next();
+});
+
+// Compare passcode method
+vendorSchema.methods.comparePasscode = async function (candidatePasscode) {
+  if (!this.passcode) return false;
+  return await bcrypt.compare(candidatePasscode, this.passcode);
 };
 
 module.exports = mongoose.model('Vendor', vendorSchema);

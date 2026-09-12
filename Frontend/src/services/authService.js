@@ -184,6 +184,44 @@ export const vendorAuthService = {
     return response.data;
   },
 
+  // Check Vendor Status & Passcode Existence
+  checkStatus: async (phone) => {
+    const response = await api.post('/vendors/auth/check-status', { phone });
+    return response.data;
+  },
+
+  // Login with Passcode
+  loginWithPasscode: async (data) => {
+    const response = await api.post('/vendors/auth/login-with-passcode', data);
+    if (response.data.success && response.data.accessToken) {
+      localStorage.setItem('vendorAccessToken', response.data.accessToken);
+      localStorage.setItem('vendorRefreshToken', response.data.refreshToken);
+      localStorage.setItem('vendorData', JSON.stringify(response.data.vendor));
+      localStorage.setItem('role', 'vendor');
+      localStorage.removeItem('workerAccessToken');
+      localStorage.removeItem('workerRefreshToken');
+      localStorage.removeItem('workerData');
+      notifyFlutterLogin(response.data);
+      registerFCMToken('vendor', true).catch(console.error);
+    }
+    return response.data;
+  },
+
+  // Set or Update Passcode
+  setPasscode: async (data) => {
+    const response = await api.post('/vendors/auth/set-passcode', data);
+    if (response.data.vendor) {
+      const existing = localStorage.getItem('vendorData');
+      if (existing) {
+        try {
+          const parsed = JSON.parse(existing);
+          localStorage.setItem('vendorData', JSON.stringify({ ...parsed, ...response.data.vendor, hasPasscode: true }));
+        } catch (e) {}
+      }
+    }
+    return response.data;
+  },
+
   // Register
   register: async (data) => {
     const response = await api.post('/vendors/auth/register', data);

@@ -1,7 +1,8 @@
 const Vendor = require('../../models/Vendor');
 const Worker = require('../../models/Worker');
+const bcrypt = require('bcryptjs');
 const { generateOTP, hashOTP, storeOTP, verifyOTP, checkRateLimit } = require('../../utils/redisOtp.util');
-const { generateTokenPair, verifyRefreshToken, generateVerificationToken, verifyVerificationToken } = require('../../utils/tokenService');
+const { generateTokenPair, verifyRefreshToken, verifyAccessToken, generateVerificationToken, verifyVerificationToken } = require('../../utils/tokenService');
 const { sendOTP: sendSMSOTP } = require('../../services/smsService');
 const cloudinaryService = require('../../services/cloudinaryService');
 const { USER_ROLES, VENDOR_STATUS } = require('../../utils/constants');
@@ -378,7 +379,8 @@ const verifyLogin = async (req, res) => {
           // never completed — the login screen uses this to still route them through
           // /vendor/verification (which independently gates on this) instead of straight past it.
           trainingStatus: vendor.training?.status || 'not_started',
-          isOnline: vendor.isOnline
+          isOnline: vendor.isOnline,
+          hasPasscode: Boolean(vendor.hasPasscode)
         },
         ...tokens
       });
@@ -1044,6 +1046,266 @@ const getRegistrationStatus = async (req, res) => {
   }
 };
 
+/**
+ * Check Vendor Status & Passcode Existence
+ */
+const checkStatus = async (req, res) => {
+  try {
+    const { phone } = req.body;
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Valid 10-digit phone number is required' });
+    }
+
+    const vendor = await Vendor.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    });
+
+    if (!vendor) {
+      return res.status(200).json({
+        success: true,
+        exists: false,
+        hasPasscode: false
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      exists: true,
+      hasPasscode: Boolean(vendor.hasPasscode)
+    });
+  } catch (error) {
+    console.error('Vendor check status error:', error);
+    res.status(500).json({ success: false, message: 'Failed to check status' });
+  }
+};
+
+/**
+ * Login Vendor with Passcode
+ */
+const loginWithPasscode = async (req, res) => {
+  try {
+    const { phone, passcode, lat, lng } = req.body;
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+
+    if (!cleanPhone || !passcode) {
+      return res.status(400).json({ success: false, message: 'Phone and Passcode are required' });
+    }
+
+    const vendor = await Vendor.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    }).select('+passcode');
+
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found. Please sign up first.' });
+    }
+
+    if (vendor.approvalStatus === VENDOR_STATUS.REJECTED) {
+      return res.status(200).json({
+        success: true,
+        message: 'Your account application has been rejected.',
+        vendor: {
+          adminApproval: 'rejected',
+          rejectedReason: vendor.rejectedReason || 'Your application did not meet our requirements.'
+        }
+      });
+    }
+
+    if (vendor.approvalStatus === VENDOR_STATUS.SUSPENDED) {
+      return res.status(403).json({ success: false, message: 'Account suspended. Please contact support.' });
+    }
+
+    if (!vendor.isActive) {
+      return res.status(403).json({ success: false, message: 'Account deactivated. Please contact support.' });
+    }
+
+    if (!vendor.hasPasscode || !vendor.passcode) {
+      return res.status(400).json({ success: false, message: 'No passcode set. Please login via OTP first.' });
+    }
+
+    const isMatch = await vendor.comparePasscode(passcode);
+    if (!isMatch) {
+      return res.status(400).json({ success: false, message: 'Incorrect passcode. Please try again.' });
+    }
+
+    // Check subscription expiry
+    if (vendor.subscription && vendor.subscription.endDate && new Date(vendor.subscription.endDate) < new Date()) {
+      vendor.isSubscriptionActive = false;
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        isSubscriptionActive: false,
+        'subscription.status': 'expired'
+      });
+    }
+
+    const isEligibleToBeOnline = vendor.isSubscriptionActive && vendor.training?.status === 'completed';
+    if (!isEligibleToBeOnline && vendor.isOnline) {
+      vendor.isOnline = false;
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        isOnline: false,
+        availability: 'OFFLINE',
+        availabilityStatus: 'OFFLINE'
+      });
+    }
+
+    const loginSessionId = Date.now().toString();
+
+    // Polygon GeoContext for vendor login
+    let zoneStatus = { inZone: true };
+    const reqLat = lat !== undefined ? parseFloat(lat) : null;
+    const reqLng = lng !== undefined ? parseFloat(lng) : null;
+
+    if (reqLat !== null && reqLng !== null && !isNaN(reqLat) && !isNaN(reqLng)) {
+      const { findZoneByLocation, findNearestZone } = require('../../services/zoneService');
+      const matchedZone = await findZoneByLocation(reqLat, reqLng);
+      let zoneUpdate = null;
+      if (matchedZone) {
+        zoneUpdate = matchedZone._id;
+        zoneStatus.inZone = true;
+        zoneStatus.zoneName = matchedZone.name;
+      } else {
+        zoneStatus.inZone = false;
+        const nearestZone = await findNearestZone(reqLat, reqLng);
+        if (nearestZone) {
+          zoneStatus.nearestZone = {
+            name: nearestZone.name,
+            distanceKm: nearestZone.distanceKm
+          };
+        }
+      }
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        loginSessionId,
+        location: { lat: reqLat, lng: reqLng, updatedAt: new Date() },
+        geoLocation: { type: 'Point', coordinates: [reqLng, reqLat] },
+        zoneId: zoneUpdate,
+        $set: { fcmTokens: [], fcmTokenMobile: [] }
+      });
+    } else {
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        loginSessionId,
+        $set: { fcmTokens: [], fcmTokenMobile: [] }
+      });
+      if (vendor.zoneId) {
+        const Zone = require('../../models/Zone');
+        const vendorZone = await Zone.findById(vendor.zoneId);
+        if (vendorZone) {
+          zoneStatus.inZone = true;
+          zoneStatus.zoneName = vendorZone.name;
+        }
+      }
+    }
+
+    const tokens = generateTokenPair({
+      userId: vendor._id,
+      role: USER_ROLES.VENDOR,
+      loginSessionId
+    });
+
+    const rawServices = vendor.service && vendor.service.length > 0 ? vendor.service : (vendor.categories || []);
+    const Category = require('../../models/Category');
+    const resolvedServices = await Promise.all(rawServices.map(async (item) => {
+      if (/^[0-9a-fA-F]{24}$/.test(item)) {
+        const cat = await Category.findById(item);
+        return cat ? cat.title : item;
+      }
+      return item;
+    }));
+
+    return res.status(200).json({
+      success: true,
+      message: 'Login successful',
+      zoneStatus,
+      vendor: {
+        id: vendor._id,
+        name: vendor.name,
+        email: vendor.email,
+        phone: vendor.phone,
+        businessName: vendor.businessName,
+        service: resolvedServices,
+        approvalStatus: vendor.approvalStatus,
+        isSubscriptionActive: vendor.isSubscriptionActive,
+        subscription: vendor.subscription,
+        referralCode: vendor.referralCode,
+        trainingStatus: vendor.training?.status || 'not_started',
+        isOnline: vendor.isOnline,
+        hasPasscode: true
+      },
+      ...tokens
+    });
+  } catch (error) {
+    console.error('Vendor login with passcode error:', error);
+    res.status(500).json({ success: false, message: 'Passcode login failed. Please try again.' });
+  }
+};
+
+/**
+ * Set or Update Passcode for Vendor
+ */
+const setPasscode = async (req, res) => {
+  try {
+    const { passcode, phone, vendorId } = req.body;
+
+    if (!passcode || String(passcode).trim().length < 4) {
+      return res.status(400).json({ success: false, message: 'Passcode must be at least 4 digits' });
+    }
+
+    let targetVendor = null;
+    let reqId = req.userId || req.user?.id || req.user?._id;
+
+    if (!reqId && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+      try {
+        const token = req.headers.authorization.split(' ')[1];
+        const decoded = verifyAccessToken(token);
+        if (decoded && decoded.userId) {
+          reqId = decoded.userId;
+        }
+      } catch (e) {}
+    }
+
+    if (reqId) {
+      targetVendor = await Vendor.findById(reqId);
+    } else if (vendorId) {
+      targetVendor = await Vendor.findById(vendorId);
+    } else if (phone) {
+      const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
+      targetVendor = await Vendor.findOne({
+        $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+        isDeleted: { $ne: true }
+      });
+    }
+
+    if (!targetVendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPasscode = await bcrypt.hash(String(passcode).trim(), salt);
+
+    await Vendor.findByIdAndUpdate(targetVendor._id, {
+      $set: {
+        passcode: hashedPasscode,
+        hasPasscode: true
+      }
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Passcode set successfully',
+      vendor: {
+        id: targetVendor._id,
+        name: targetVendor.name,
+        email: targetVendor.email,
+        phone: targetVendor.phone,
+        hasPasscode: true
+      }
+    });
+  } catch (error) {
+    console.error('Set vendor passcode error:', error);
+    res.status(500).json({ success: false, message: 'Failed to set passcode' });
+  }
+};
+
 module.exports = {
   sendOTP,
   sendRegisterOTP,
@@ -1053,5 +1315,8 @@ module.exports = {
   login,
   logout,
   refreshToken,
-  getRegistrationStatus
+  getRegistrationStatus,
+  checkStatus,
+  loginWithPasscode,
+  setPasscode
 };

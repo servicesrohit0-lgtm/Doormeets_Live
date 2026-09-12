@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiUser, FiEdit2, FiPhone, FiMail, FiBriefcase } from 'react-icons/fi';
+import { FiUser, FiEdit2, FiPhone, FiMail, FiBriefcase, FiLock } from 'react-icons/fi';
 import { vendorAuthService } from '../../../../services/authService';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
@@ -24,6 +24,7 @@ const ProfileDetails = () => {
     email: '',
     serviceCategory: '',
     profilePhoto: '',
+    hasPasscode: false,
   });
 
   useLayoutEffect(() => {
@@ -61,7 +62,8 @@ const ProfileDetails = () => {
             phone: storedData.phone || '',
             email: storedData.email || '',
             serviceCategory: storedData.serviceCategory || storedData.service || '',
-            profilePhoto: storedData.profilePhoto || ''
+            profilePhoto: storedData.profilePhoto || '',
+            hasPasscode: Boolean(storedData.hasPasscode)
           }));
         }
 
@@ -76,7 +78,8 @@ const ProfileDetails = () => {
             phone: apiData.phone,
             email: apiData.email,
             serviceCategory: Array.isArray(apiData.service) ? apiData.service.join(', ') : (apiData.service || ''),
-            profilePhoto: apiData.profilePhoto
+            profilePhoto: apiData.profilePhoto,
+            hasPasscode: Boolean(apiData.hasPasscode)
           };
 
           setProfile(prev => ({ ...prev, ...newProfile }));
@@ -221,6 +224,33 @@ const ProfileDetails = () => {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Security & Passcode Group */}
+          <div className="bg-white rounded-md p-3.5 md:p-4 shadow-2xs border border-gray-100">
+            <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-2.5">Security</h4>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center shrink-0 bg-orange-50 text-orange-600 border border-orange-100">
+                  <FiLock className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-[10px] md:text-xs text-gray-500 font-medium mb-0.5">Login Passcode</p>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    profile.hasPasscode ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                  }`}>
+                    {profile.hasPasscode ? 'Passcode Active' : 'Not Set'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/vendor/profile/edit')}
+                className="px-3 py-1.5 text-xs font-bold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-gradient-to-r from-orange-500 to-amber-600 hover:opacity-95"
+              >
+                {profile.hasPasscode ? 'Change Passcode' : 'Set Passcode'}
+              </button>
             </div>
           </div>
         </div>

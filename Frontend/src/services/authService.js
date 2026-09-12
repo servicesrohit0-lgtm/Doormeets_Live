@@ -373,6 +373,12 @@ export const workerAuthService = {
       localStorage.setItem('workerData', JSON.stringify(response.data.worker));
     }
     return response.data;
+  },
+
+  // Delete Profile
+  deleteProfile: async () => {
+    const response = await api.delete('/workers/profile');
+    return response.data;
   }
 };
 

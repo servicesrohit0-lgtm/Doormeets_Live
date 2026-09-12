@@ -15,6 +15,9 @@ import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 const BookingTimeline = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
   const [booking, setBooking] = useState(null);
   const [currentStage, setCurrentStage] = useState(1);
   const [isVisitModalOpen, setIsVisitModalOpen] = useState(false);
@@ -253,7 +256,7 @@ const BookingTimeline = () => {
       setActionLoading(true);
       await startSelfJob(id);
       toast.success('Journey Started');
-      navigate(`/vendor/booking/${id}/map`);
+      navigate(isWorker ? `/worker/booking/${id}/map` : `/vendor/booking/${id}/map`);
     } catch (error) {
       toast.error('Failed to start journey');
     } finally {
@@ -362,7 +365,7 @@ const BookingTimeline = () => {
       title: 'Assigned',
       icon: FiUser,
       // Block assignment if still bidding
-      action: (currentStage === 2 && booking?.status !== 'bidding') ? () => navigate(`/vendor/booking/${id}/assign-worker`) : null,
+      action: (currentStage === 2 && booking?.status !== 'bidding') ? () => navigate(isWorker ? `/worker/booking/${id}/assign-worker` : `/vendor/booking/${id}/assign-worker`) : null,
       description: booking?.assignedTo ? `Assigned to ${booking.assignedTo.name}` : 'Assign worker or start yourself',
     },
     {
@@ -423,7 +426,7 @@ const BookingTimeline = () => {
         }
 
         if (booking?.isSelfJob && currentStage === 7) {
-          return () => navigate(`/vendor/booking/${id}`);
+          return () => navigate(isWorker ? `/worker/booking/${id}` : `/vendor/booking/${id}`);
         }
 
         if (!booking?.isSelfJob && currentStage === 7) {

@@ -36,6 +36,9 @@ const isPdfDocument = (url) => {
 
 const EditProfile = () => {
   const navigate = useNavigate();
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
 
   // Helper function to convert hex to rgba
   const hexToRgba = (hex, alpha) => {
@@ -491,7 +494,7 @@ const EditProfile = () => {
           window.dispatchEvent(new Event('vendorProfileUpdated'));
           window.dispatchEvent(new Event('vendorDataUpdated'));
 
-          navigate('/vendor/profile');
+          navigate(isWorker ? '/worker/profile' : '/vendor/profile');
         } else {
           throw new Error(response.message || 'Failed to update profile');
         }
@@ -1005,7 +1008,7 @@ const EditProfile = () => {
         {/* Action Buttons */}
         <div className="mt-5 flex gap-2.5">
           <button
-            onClick={() => navigate('/vendor/profile')}
+            onClick={() => navigate(isWorker ? '/worker/profile' : '/vendor/profile')}
             className={`${profileLocked ? 'w-full' : 'flex-1'} py-2.5 rounded-lg font-bold text-xs text-gray-700 bg-white border border-gray-200 transition-all active:scale-95 cursor-pointer`}
             style={{
               boxShadow: '0 2px 6px rgba(0, 0, 0, 0.05)',

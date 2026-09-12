@@ -110,9 +110,15 @@ const BottomNav = memo(() => {
   }, []);
 
   // Hide nav when specific routes are active (booking alerts, maps)
+  // Worker booking/map/alert screens share this same BottomNav (WorkerRoutes.jsx renders it
+  // unconditionally) — this used to only list /vendor/... prefixes, so the nav bar never hid
+  // itself on a worker's own /worker/booking/:id/map or /worker/booking-alert/:id screens,
+  // overlapping content it correctly stays out of the way of for vendors.
   const hideNavRoutes = [
     '/vendor/booking-alert/',
     '/vendor/booking/',
+    '/worker/booking-alert/',
+    '/worker/booking/',
   ];
 
   const shouldHideNav = isKeyboardVisible || hideNavRoutes.some(route =>

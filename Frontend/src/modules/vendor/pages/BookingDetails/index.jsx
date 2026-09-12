@@ -1176,7 +1176,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           setBooking(prev => prev ? { ...prev, status: 'cancelled' } : prev);
           // Redirect to dashboard after short delay
           setTimeout(() => {
-            navigate(adminMode ? `/admin/bookings/${id}` : '/vendor/dashboard');
+            navigate(adminMode ? `/admin/bookings/${id}` : (isWorker ? '/worker/dashboard' : '/vendor/dashboard'));
           }, 2000);
         }
       };
@@ -1402,7 +1402,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       const res = await rejectReschedule(id);
       if (res.success) {
         toast.success('Reschedule request rejected. Broadcast initiated.');
-        navigate(adminMode ? `/admin/bookings/${id}` : '/vendor/dashboard');
+        navigate(adminMode ? `/admin/bookings/${id}` : (isWorker ? '/worker/dashboard' : '/vendor/dashboard'));
       } else {
         toast.error(res.message || 'Failed to reject reschedule request');
       }

@@ -61,6 +61,8 @@ const MyLevel = lazyLoad(() => import('../pages/MyLevel'));
 const Support = lazyLoad(() => import('../pages/Support'));
 const TicketDetails = lazyLoad(() => import('../pages/Support/TicketDetails'));
 const OperatingZone = lazyLoad(() => import('../pages/OperatingZone'));
+const AboutCleaningExpert = lazyLoad(() => import('../pages/AboutCleaningExpert'));
+const AssignWorker = lazyLoad(() => import('../pages/AssignWorker'));
 
 const LoadingFallback = () => (
   <LogoLoader />
@@ -90,6 +92,7 @@ const WorkerRoutes = () => {
               <Route path="/booking/:id" element={<ProtectedRoute userType="worker"><BookingDetails /></ProtectedRoute>} />
               <Route path="/booking/:id/map" element={<ProtectedRoute userType="worker"><BookingMap /></ProtectedRoute>} />
               <Route path="/booking/:id/timeline" element={<ProtectedRoute userType="worker"><BookingTimeline /></ProtectedRoute>} />
+              <Route path="/booking/:id/assign-worker" element={<ProtectedRoute userType="worker"><AssignWorker /></ProtectedRoute>} />
               <Route path="/jobs" element={<ProtectedRoute userType="worker"><ActiveJobs /></ProtectedRoute>} />
               <Route path="/profile" element={<ProtectedRoute userType="worker"><Profile /></ProtectedRoute>} />
               <Route path="/profile/details" element={<ProtectedRoute userType="worker"><ProfileDetails /></ProtectedRoute>} />
@@ -101,6 +104,7 @@ const WorkerRoutes = () => {
               <Route path="/support" element={<ProtectedRoute userType="worker"><Support /></ProtectedRoute>} />
               <Route path="/support/:id" element={<ProtectedRoute userType="worker"><TicketDetails /></ProtectedRoute>} />
               <Route path="/operating-zone" element={<ProtectedRoute userType="worker"><OperatingZone /></ProtectedRoute>} />
+              <Route path="/about-cleaning-expert" element={<ProtectedRoute userType="worker"><AboutCleaningExpert /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute userType="worker"><Notifications /></ProtectedRoute>} />
               <Route path="*" element={<Navigate to="/worker/dashboard" replace />} />
             </Routes>

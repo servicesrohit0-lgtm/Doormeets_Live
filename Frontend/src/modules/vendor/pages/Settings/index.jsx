@@ -132,10 +132,20 @@ const Settings = () => {
     if (window.confirm('Are you sure you want to delete your account? This action cannot be undone.')) {
       const toastId = toast.loading('Deleting your account...');
       try {
-        await vendorAuthService.deleteProfile();
+        // Was unconditionally calling vendorAuthService (DELETE /vendors/profile) even for a
+        // worker session — the isVendor middleware on that route also accepts a worker's token,
+        // but the controller does Vendor.findById(workerId), which is never found, so a worker
+        // tapping this always just failed with a generic error instead of actually deleting
+        // anything (the dedicated deleteWorkerAccount controller existed but was never wired to
+        // a route until now — see Backend/routes/worker-routes/profile.routes.js).
+        if (isWorker) {
+          await workerAuthService.deleteProfile();
+        } else {
+          await vendorAuthService.deleteProfile();
+        }
         toast.success('Account deleted successfully', { id: toastId });
 
-        // Clear all vendor data
+        // Clear all vendor/worker data
         localStorage.removeItem('vendorProfile');
         localStorage.removeItem('vendorSettings');
         localStorage.removeItem('vendorWorkers');
@@ -145,9 +155,13 @@ const Settings = () => {
         localStorage.removeItem('vendorAccessToken');
         localStorage.removeItem('vendorRefreshToken');
         localStorage.removeItem('vendorData');
+        localStorage.removeItem('workerAccessToken');
+        localStorage.removeItem('workerRefreshToken');
+        localStorage.removeItem('workerData');
+        localStorage.removeItem('role');
 
         // Navigate to login
-        navigate('/vendor/login');
+        navigate(isWorker ? '/worker/login' : '/vendor/login');
       } catch (err) {
         console.error(err);
         toast.error('Failed to delete account. Please try again later.', { id: toastId });
@@ -287,7 +301,7 @@ const Settings = () => {
 
           <div className="space-y-1 text-[11px] font-medium text-gray-500">
             <p>App Version: 1.0.0</p>
-            <p>Vendor App</p>
+            <p>{isWorker ? 'Worker App' : 'Vendor App'}</p>
           </div>
         </div>
 

@@ -8,6 +8,9 @@ import BottomNav from '../../components/layout/BottomNav';
 
 const ProfileDetails = () => {
   const navigate = useNavigate();
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
 
   // Helper function to convert hex to rgba
   const hexToRgba = (hex, alpha) => {
@@ -111,7 +114,7 @@ const ProfileDetails = () => {
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-bold text-gray-900 text-base md:text-lg">Profile Information</h3>
           <button
-            onClick={() => navigate('/vendor/profile/edit')}
+            onClick={() => navigate(isWorker ? '/worker/profile/edit' : '/vendor/profile/edit')}
             className="px-2.5 py-1.5 rounded-md hover:scale-105 transition-all flex items-center gap-1.5"
             style={{
               background: `linear-gradient(135deg, ${themeColors.button} 0%, ${themeColors.icon} 100%)`,
@@ -246,7 +249,7 @@ const ProfileDetails = () => {
               </div>
               <button
                 type="button"
-                onClick={() => navigate('/vendor/profile/edit')}
+                onClick={() => navigate(isWorker ? '/worker/profile/edit' : '/vendor/profile/edit')}
                 className="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-[#B33A35] hover:bg-[#9E2E2A]"
               >
                 {profile.hasPasscode ? 'Change Passcode' : 'Set Passcode'}

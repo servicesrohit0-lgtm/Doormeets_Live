@@ -42,6 +42,9 @@ const libraries = ['places', 'geometry'];
 const BookingMap = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const isWorker = localStorage.getItem('role') === 'worker'
+    || !!(localStorage.getItem('workerAccessToken') || sessionStorage.getItem('workerAccessToken'))
+    || window.location.pathname.startsWith('/worker');
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [coords, setCoords] = useState(null);
@@ -808,7 +811,7 @@ const BookingMap = () => {
         bookingId={id}
         autoOtp={booking?.adminNoOtp ? '1234' : undefined}
         hideOtpInputs={!!booking?.adminNoOtp}
-        onSuccess={() => navigate(`/vendor/booking/${id}`)}
+        onSuccess={() => navigate(isWorker ? `/worker/booking/${id}` : `/vendor/booking/${id}`)}
       />
 
       {/* Arrival Photo Modal */}

@@ -15,6 +15,19 @@ import api from '../../../services/api';
 import LogoLoader from '../../../components/common/LogoLoader';
 import { useSocket } from '../../../context/SocketContext';
 
+const isPdfDocument = (url) => {
+  if (!url || typeof url !== 'string') return false;
+  const cleanUrl = url.split('?')[0].split('#')[0].toLowerCase();
+  return (
+    cleanUrl.endsWith('.pdf') ||
+    url.startsWith('data:application/pdf') ||
+    cleanUrl.includes('.pdf') ||
+    cleanUrl.includes('/pdf/') ||
+    cleanUrl.includes('format=pdf') ||
+    cleanUrl.includes('/raw/upload/')
+  );
+};
+
 const VerificationPage = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
@@ -332,14 +345,14 @@ const VerificationPage = () => {
       newErrors.aadharNumber = 'Please enter a valid 12-digit Aadhaar Number';
     }
 
-    // Aadhaar Front Photo
+    // Aadhaar Front Document
     if (!aadharFront) {
-      newErrors.aadharFront = 'Aadhaar Front Photo is required';
+      newErrors.aadharFront = 'Aadhaar Front Document is required';
     }
 
-    // Aadhaar Back Photo
+    // Aadhaar Back Document
     if (!aadharBack) {
-      newErrors.aadharBack = 'Aadhaar Back Photo is required';
+      newErrors.aadharBack = 'Aadhaar Back Document is required';
     }
 
     // PAN Card Number Validation (10 alphanumeric: 5 letters, 4 digits, 1 letter)
@@ -353,7 +366,7 @@ const VerificationPage = () => {
 
     // PAN Card Document
     if (!panDoc) {
-      newErrors.panDoc = 'PAN Card Document photo is required';
+      newErrors.panDoc = 'PAN Card Document is required';
     }
 
     // GST Validation if Registered
@@ -672,11 +685,19 @@ const VerificationPage = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                      Aadhaar Front Photo <span className="text-red-500">*</span>
+                      Aadhaar Front (Photo or PDF) <span className="text-red-500">*</span>
                     </label>
                     {aadharFront ? (
                       <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-[4/3] bg-gray-50 flex items-center justify-center">
-                        <img src={aadharFront} alt="Aadhaar Front" className="w-full h-full object-cover" />
+                        {isPdfDocument(aadharFront) ? (
+                          <div className="flex flex-col items-center justify-center p-4 text-center">
+                            <span className="text-4xl mb-2">📄</span>
+                            <span className="text-xs font-bold text-gray-700 max-w-[180px] truncate">Aadhaar_Front.pdf</span>
+                            <span className="text-[10px] text-gray-400 mt-1">PDF Document</span>
+                          </div>
+                        ) : (
+                          <img src={aadharFront} alt="Aadhaar Front" className="w-full h-full object-cover" />
+                        )}
                         <button type="button" onClick={() => setAadharFront('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                       </div>
                     ) : (
@@ -685,7 +706,8 @@ const VerificationPage = () => {
                       }`}>
                         <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                         <span className="text-xs text-gray-600 font-bold">Upload Aadhaar Front</span>
-                        <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setAadharFront(res); clearFieldError('aadharFront'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
+                        <span className="text-[10px] text-gray-400 mt-0.5">Photo or PDF (Max 5MB)</span>
+                        <input type="file" accept="image/*,.pdf,application/pdf" onChange={(e) => { handleFileChange(e, (res) => { setAadharFront(res); clearFieldError('aadharFront'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                       </div>
                     )}
                     {fieldErrors.aadharFront && (
@@ -696,11 +718,19 @@ const VerificationPage = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                      Aadhaar Back Photo <span className="text-red-500">*</span>
+                      Aadhaar Back (Photo or PDF) <span className="text-red-500">*</span>
                     </label>
                     {aadharBack ? (
                       <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-[4/3] bg-gray-50 flex items-center justify-center">
-                        <img src={aadharBack} alt="Aadhaar Back" className="w-full h-full object-cover" />
+                        {isPdfDocument(aadharBack) ? (
+                          <div className="flex flex-col items-center justify-center p-4 text-center">
+                            <span className="text-4xl mb-2">📄</span>
+                            <span className="text-xs font-bold text-gray-700 max-w-[180px] truncate">Aadhaar_Back.pdf</span>
+                            <span className="text-[10px] text-gray-400 mt-1">PDF Document</span>
+                          </div>
+                        ) : (
+                          <img src={aadharBack} alt="Aadhaar Back" className="w-full h-full object-cover" />
+                        )}
                         <button type="button" onClick={() => setAadharBack('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                       </div>
                     ) : (
@@ -709,7 +739,8 @@ const VerificationPage = () => {
                       }`}>
                         <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                         <span className="text-xs text-gray-600 font-bold">Upload Aadhaar Back</span>
-                        <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setAadharBack(res); clearFieldError('aadharBack'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
+                        <span className="text-[10px] text-gray-400 mt-0.5">Photo or PDF (Max 5MB)</span>
+                        <input type="file" accept="image/*,.pdf,application/pdf" onChange={(e) => { handleFileChange(e, (res) => { setAadharBack(res); clearFieldError('aadharBack'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                       </div>
                     )}
                     {fieldErrors.aadharBack && (
@@ -752,11 +783,19 @@ const VerificationPage = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                    PAN Card Document <span className="text-red-500">*</span>
+                    PAN Card Document (Photo or PDF) <span className="text-red-500">*</span>
                   </label>
                   {panDoc ? (
                     <div className="relative rounded-xl overflow-hidden border border-gray-200 max-w-sm aspect-[16/9] bg-gray-50 flex items-center justify-center">
-                      <img src={panDoc} alt="PAN Card" className="w-full h-full object-cover" />
+                      {isPdfDocument(panDoc) ? (
+                        <div className="flex flex-col items-center justify-center p-4 text-center">
+                          <span className="text-4xl mb-2">📄</span>
+                          <span className="text-xs font-bold text-gray-700 max-w-[200px] truncate">PAN_Document.pdf</span>
+                          <span className="text-[10px] text-gray-400 mt-1">PDF Document</span>
+                        </div>
+                      ) : (
+                        <img src={panDoc} alt="PAN Card" className="w-full h-full object-cover" />
+                      )}
                       <button type="button" onClick={() => setPanDoc('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                     </div>
                   ) : (
@@ -765,7 +804,8 @@ const VerificationPage = () => {
                     }`}>
                       <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                       <span className="text-xs text-gray-600 font-bold">Upload PAN Document</span>
-                      <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setPanDoc(res); clearFieldError('panDoc'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
+                      <span className="text-[10px] text-gray-400 mt-0.5">Photo or PDF (Max 5MB)</span>
+                      <input type="file" accept="image/*,.pdf,application/pdf" onChange={(e) => { handleFileChange(e, (res) => { setPanDoc(res); clearFieldError('panDoc'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                     </div>
                   )}
                   {fieldErrors.panDoc && (
@@ -798,14 +838,22 @@ const VerificationPage = () => {
                       <label className="block text-[10px] font-semibold text-gray-600 mb-1.5">{label}</label>
                       {value ? (
                         <div className="relative rounded-xl overflow-hidden border border-gray-200 aspect-square bg-gray-50 flex items-center justify-center">
-                          <img src={value} alt={label} className="w-full h-full object-cover" />
+                          {isPdfDocument(value) ? (
+                            <div className="flex flex-col items-center justify-center p-2 text-center">
+                              <span className="text-2xl mb-1">📄</span>
+                              <span className="text-[10px] font-bold text-gray-700 truncate max-w-[80px]">PDF Document</span>
+                            </div>
+                          ) : (
+                            <img src={value} alt={label} className="w-full h-full object-cover" />
+                          )}
                           <button type="button" onClick={() => setter('')} className="absolute top-1.5 right-1.5 p-1 bg-red-600 text-white rounded-full hover:bg-red-700 transition text-[10px] leading-none">✕</button>
                         </div>
                       ) : (
                         <div className="relative border-2 border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition aspect-square flex flex-col items-center justify-center p-2 text-center cursor-pointer">
                           <FiUploadCloud className="text-xl text-gray-400 mb-1" />
                           <span className="text-[9px] text-gray-500 font-bold">Upload</span>
-                          <input type="file" accept="image/*" onChange={(e) => handleFileChange(e, setter)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                          <span className="text-[8px] text-gray-400">Photo / PDF</span>
+                          <input type="file" accept="image/*,.pdf,application/pdf" onChange={(e) => handleFileChange(e, setter)} className="absolute inset-0 opacity-0 cursor-pointer" />
                         </div>
                       )}
                     </div>
@@ -854,10 +902,18 @@ const VerificationPage = () => {
                       )}
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Registration Certificate <span className="text-red-500">*</span></label>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">GST Registration Certificate (Photo or PDF) <span className="text-red-500">*</span></label>
                       {gstCertificate ? (
                         <div className="relative rounded-xl overflow-hidden border border-gray-200 max-w-sm aspect-[16/9] bg-gray-50 flex items-center justify-center">
-                          <img src={gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                          {isPdfDocument(gstCertificate) ? (
+                            <div className="flex flex-col items-center justify-center p-4 text-center">
+                              <span className="text-4xl mb-2">📄</span>
+                              <span className="text-xs font-bold text-gray-700 max-w-[200px] truncate">GST_Certificate.pdf</span>
+                              <span className="text-[10px] text-gray-400 mt-1">PDF Document</span>
+                            </div>
+                          ) : (
+                            <img src={gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                          )}
                           <button type="button" onClick={() => setGstCertificate('')} className="absolute top-2 right-2 p-1.5 bg-red-600 text-white rounded-full hover:bg-red-700 transition">✕</button>
                         </div>
                       ) : (
@@ -866,7 +922,8 @@ const VerificationPage = () => {
                         }`}>
                           <FiUploadCloud className="text-3xl text-gray-400 mb-2" />
                           <span className="text-xs text-gray-600 font-bold">Upload GST Certificate</span>
-                          <input type="file" accept="image/*" onChange={(e) => { handleFileChange(e, (res) => { setGstCertificate(res); clearFieldError('gstCertificate'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
+                          <span className="text-[10px] text-gray-400 mt-0.5">Photo or PDF (Max 5MB)</span>
+                          <input type="file" accept="image/*,.pdf,application/pdf" onChange={(e) => { handleFileChange(e, (res) => { setGstCertificate(res); clearFieldError('gstCertificate'); }); }} className="absolute inset-0 opacity-0 cursor-pointer" />
                         </div>
                       )}
                       {fieldErrors.gstCertificate && (

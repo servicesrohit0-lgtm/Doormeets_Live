@@ -20,6 +20,19 @@ const vendorProfileSchema = z.object({
   serviceCategories: z.any().optional(), // Relaxed validation for debugging
 });
 
+const isPdfDocument = (url) => {
+  if (!url || typeof url !== 'string') return false;
+  const cleanUrl = url.split('?')[0].split('#')[0].toLowerCase();
+  return (
+    cleanUrl.endsWith('.pdf') ||
+    url.startsWith('data:application/pdf') ||
+    cleanUrl.includes('.pdf') ||
+    cleanUrl.includes('/pdf/') ||
+    cleanUrl.includes('format=pdf') ||
+    cleanUrl.includes('/raw/upload/')
+  );
+};
+
 const EditProfile = () => {
   const navigate = useNavigate();
 
@@ -693,7 +706,7 @@ const EditProfile = () => {
                 <input
                   id="aadhar-upload"
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.pdf,application/pdf"
                   className="hidden"
                   onChange={handleAadharChange}
                 />
@@ -706,12 +719,20 @@ const EditProfile = () => {
                   </div>
                 ) : formData.aadharDocument ? (
                   <div className="flex flex-col items-center gap-2 w-full">
-                    <div className="w-full h-32 rounded-lg overflow-hidden border border-gray-200 mb-2 relative group-hover:opacity-75 transition-opacity">
-                      <img
-                        src={formData.aadharDocument}
-                        alt="Aadhar Preview"
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="w-full h-32 rounded-lg overflow-hidden border border-gray-200 mb-2 relative group-hover:opacity-75 transition-opacity flex items-center justify-center bg-gray-50">
+                      {isPdfDocument(formData.aadharDocument) ? (
+                        <div className="flex flex-col items-center justify-center p-3 text-center">
+                          <span className="text-4xl mb-1">📄</span>
+                          <span className="text-xs font-bold text-gray-700 max-w-[180px] truncate">Aadhaar_Document.pdf</span>
+                          <span className="text-[10px] text-gray-400">PDF Document</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={formData.aadharDocument}
+                          alt="Aadhar Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
                     <div className="flex flex-col items-center">
                       <p className="text-green-600 font-medium text-sm">Document Uploaded</p>
@@ -726,7 +747,7 @@ const EditProfile = () => {
                   <>
                     <FiUpload className="w-8 h-8 text-gray-400 mb-2" />
                     <span className="text-sm text-gray-500 font-medium">Click to upload Aadhar Card</span>
-                    <span className="text-xs text-gray-400 mt-1">First Page Only (Max 5MB)</span>
+                    <span className="text-xs text-gray-400 mt-1">Photo or PDF (Max 5MB)</span>
                   </>
                 )}
               </div>
@@ -756,7 +777,7 @@ const EditProfile = () => {
                     {!profileLocked && (
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,.pdf,application/pdf"
                         className="absolute inset-0 opacity-0 cursor-pointer"
                         onChange={(e) => handleOtherDocChange(slot, e)}
                       />
@@ -769,8 +790,15 @@ const EditProfile = () => {
                         </div>
                       ) : url ? (
                         <div className="flex flex-col items-center gap-1 w-full">
-                          <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
-                            <img src={url} alt={`Other Document ${slot}`} className="w-full h-full object-cover" />
+                          <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200 flex items-center justify-center bg-gray-50">
+                            {isPdfDocument(url) ? (
+                              <div className="flex flex-col items-center justify-center p-1 text-center">
+                                <span className="text-xl">📄</span>
+                                <span className="text-[9px] font-bold text-gray-700">PDF Document</span>
+                              </div>
+                            ) : (
+                              <img src={url} alt={`Other Document ${slot}`} className="w-full h-full object-cover" />
+                            )}
                           </div>
                           {profileLocked ? (
                             <span className="text-[10px] text-gray-400">Locked</span>
@@ -821,7 +849,7 @@ const EditProfile = () => {
                   {!profileLocked && (
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,.pdf,application/pdf"
                       className="absolute inset-0 opacity-0 cursor-pointer"
                       onChange={handleGstCertChange}
                     />
@@ -834,8 +862,15 @@ const EditProfile = () => {
                       </div>
                     ) : formData.gstCertificate ? (
                       <div className="flex flex-col items-center gap-1 w-full">
-                        <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200">
-                          <img src={formData.gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                        <div className="w-full h-16 rounded-lg overflow-hidden border border-gray-200 flex items-center justify-center bg-gray-50">
+                          {isPdfDocument(formData.gstCertificate) ? (
+                            <div className="flex flex-col items-center justify-center p-1 text-center">
+                              <span className="text-xl">📄</span>
+                              <span className="text-[9px] font-bold text-gray-700">PDF Document</span>
+                            </div>
+                          ) : (
+                            <img src={formData.gstCertificate} alt="GST Certificate" className="w-full h-full object-cover" />
+                          )}
                         </div>
                         {profileLocked ? (
                           <span className="text-[10px] text-gray-400">Locked</span>

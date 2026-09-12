@@ -6,29 +6,32 @@ const cloudinary = require('../config/cloudinary');
 // Configure Cloudinary Storage with optimization
 const cloudinaryStorage = new CloudinaryStorage({
   cloudinary: cloudinary,
-  params: {
-    folder: 'appzeto',
-    allowed_formats: ['jpg', 'png', 'jpeg', 'webp', 'gif'],
-    // Apply quality-preserving optimization on upload
-    transformation: [
-      { quality: 'auto:good', fetch_format: 'auto' }
-    ],
-    public_id: (req, file) => {
-      const name = file.originalname.split('.')[0];
-      return `${name}-${Date.now()}`;
-    }
+  params: async (req, file) => {
+    const isPdf = file.mimetype === 'application/pdf' || file.originalname?.toLowerCase().endsWith('.pdf');
+    const name = file.originalname ? file.originalname.split('.')[0] : 'file';
+    return {
+      folder: 'appzeto',
+      resource_type: isPdf ? 'auto' : 'image',
+      allowed_formats: ['jpg', 'png', 'jpeg', 'webp', 'gif', 'pdf'],
+      ...(isPdf ? {} : {
+        transformation: [
+          { quality: 'auto:good', fetch_format: 'auto' }
+        ]
+      }),
+      public_id: `${name}-${Date.now()}`
+    };
   }
 });
 
 // Configure memory storage (backup/legacy)
 const memoryStorage = multer.memoryStorage();
 
-// File filter - only images
+// File filter - images and PDF files
 const imageFilter = (req, file, cb) => {
-  if (file.mimetype.startsWith('image/')) {
+  if (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf' || file.originalname?.toLowerCase().endsWith('.pdf')) {
     cb(null, true);
   } else {
-    cb(new Error('Only image files are allowed!'), false);
+    cb(new Error('Only image and PDF files are allowed!'), false);
   }
 };
 

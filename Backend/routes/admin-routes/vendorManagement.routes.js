@@ -22,7 +22,9 @@ const {
   toggleVendorWalletFreeze,
   updateVendor,
   createVendor,
-  getVendorLeaderboard
+  getVendorLeaderboard,
+  assignVendorSubscription,
+  extendVendorSubscription
 } = require('../../controllers/adminControllers/adminVendorController');
 
 // Validation rules
@@ -53,5 +55,9 @@ router.delete('/vendors/:id', authenticate, isAdmin, canZoneDelete, deleteVendor
 router.get('/vendors/:id/bookings', authenticate, isAdmin, getVendorBookings);
 router.get('/vendors/:id/earnings', authenticate, isAdmin, getVendorEarnings);
 router.put('/vendors/:id', authenticate, isAdmin, canZoneEdit, updateVendor);
+
+// Subscription Authority Routes for Admin
+router.post('/vendors/:id/subscription/assign', authenticate, isAdmin, canZoneEdit, assignVendorSubscription);
+router.post('/vendors/:id/subscription/extend', authenticate, isAdmin, canZoneEdit, extendVendorSubscription);
 
 module.exports = router;

@@ -149,6 +149,38 @@ export const getVendorLeaderboard = async (params = {}) => {
   }
 };
 
+/**
+ * Assign / Grant a subscription plan to vendor
+ * @param {string} id - Vendor ID
+ * @param {Object} data - { planId, customDays, startDate, endDate, notes, amount }
+ * @returns {Promise<Object>} Updated subscription data
+ */
+export const assignVendorSubscription = async (id, data) => {
+  try {
+    const response = await api.post(`/admin/vendors/${id}/subscription/assign`, data);
+    return response.data;
+  } catch (error) {
+    console.error('Error assigning vendor subscription:', error);
+    throw error;
+  }
+};
+
+/**
+ * Extend a vendor's subscription expiry
+ * @param {string} id - Vendor ID
+ * @param {Object} data - { extensionDays, newEndDate, notes }
+ * @returns {Promise<Object>} Updated subscription data
+ */
+export const extendVendorSubscription = async (id, data) => {
+  try {
+    const response = await api.post(`/admin/vendors/${id}/subscription/extend`, data);
+    return response.data;
+  } catch (error) {
+    console.error('Error extending vendor subscription:', error);
+    throw error;
+  }
+};
+
 export default {
   getAllVendors,
   getVendorDetails,
@@ -157,6 +189,8 @@ export default {
   suspendVendor,
   getVendorBookings,
   getVendorEarnings,
-  getVendorLeaderboard
+  getVendorLeaderboard,
+  assignVendorSubscription,
+  extendVendorSubscription
 };
 

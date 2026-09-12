@@ -9,19 +9,33 @@ const subscriptionTransactionSchema = new mongoose.Schema({
   planId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'SubscriptionPlan',
-    required: true
+    required: false,
+    default: null
   },
   amount: {
     type: Number,
-    required: true
+    required: true,
+    default: 0
   },
   razorpay_order_id: {
     type: String,
-    required: true
+    required: false,
+    default: ''
   },
   razorpay_payment_id: {
     type: String,
-    required: true
+    required: false,
+    default: ''
+  },
+  paymentMethod: {
+    type: String,
+    enum: ['razorpay', 'admin_grant', 'admin_extension', 'manual'],
+    default: 'razorpay'
+  },
+  notes: {
+    type: String,
+    trim: true,
+    default: ''
   },
   startDate: {
     type: Date,

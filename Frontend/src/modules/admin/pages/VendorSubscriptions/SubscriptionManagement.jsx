@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiInfo } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiCheck, FiX, FiInfo, FiZap, FiSearch, FiPhone, FiCalendar, FiClock } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import vendorSubscriptionService from '../../services/vendorSubscriptionService';
+import { getAllVendors } from '../../services/vendorService';
+import VendorSubscriptionModal from '../Vendors/components/VendorSubscriptionModal';
 import { themeColors } from '../../../../theme';
 import useAdminRole from '../../hooks/useAdminRole';
 
@@ -39,6 +41,15 @@ const VendorSubscriptionManagement = () => {
     features: '',
     isActive: true
   });
+
+  // Vendor Assignment Picker State
+  const [isVendorPickerOpen, setIsVendorPickerOpen] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [vendorResults, setVendorResults] = useState([]);
+  const [loadingVendors, setLoadingVendors] = useState(false);
+  const [selectedVendorForSub, setSelectedVendorForSub] = useState(null);
+  const [isSubModalOpen, setIsSubModalOpen] = useState(false);
+  const [subModalTab, setSubModalTab] = useState('assign');
 
   const brandColor = themeColors.brand?.teal || '#347989';
 
@@ -211,6 +222,38 @@ const VendorSubscriptionManagement = () => {
     }
   };
 
+  const handleSearchVendors = async (q) => {
+    setVendorSearch(q);
+    if (!q || q.trim().length < 2) {
+      setVendorResults([]);
+      return;
+    }
+    try {
+      setLoadingVendors(true);
+      const res = await getAllVendors({ search: q.trim(), limit: 10 });
+      if (res?.success && Array.isArray(res.data)) {
+        setVendorResults(res.data);
+      }
+    } catch (err) {
+      console.error('Error searching vendors:', err);
+    } finally {
+      setLoadingVendors(false);
+    }
+  };
+
+  const handleOpenVendorPicker = () => {
+    setIsVendorPickerOpen(true);
+    setVendorSearch('');
+    setVendorResults([]);
+  };
+
+  const handleSelectVendorForAction = (v, tab = 'assign') => {
+    setSelectedVendorForSub(v);
+    setSubModalTab(tab);
+    setIsVendorPickerOpen(false);
+    setIsSubModalOpen(true);
+  };
+
   return (
     <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
       <div className="max-w-6xl mx-auto">
@@ -220,19 +263,31 @@ const VendorSubscriptionManagement = () => {
             <h1 className="text-2xl font-bold text-gray-900">Vendor Subscriptions</h1>
             <p className="text-gray-500">Manage plans and view revenue transactions</p>
           </div>
-          <div className="flex gap-2 bg-white p-1 rounded-xl border border-gray-200">
-            <button
-              onClick={() => navigate('/admin/vendor-subscriptions/plans')}
-              className={`px-6 py-2 rounded-lg font-semibold transition-all ${activeTab === 'plans' ? 'bg-[#347989] text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}
-            >
-              Plans
-            </button>
-            <button
-              onClick={() => navigate('/admin/vendor-subscriptions/transactions')}
-              className={`px-6 py-2 rounded-lg font-semibold transition-all ${activeTab === 'transactions' ? 'bg-[#347989] text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}
-            >
-              Transactions
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={handleOpenVendorPicker}
+                className="px-4 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md transition flex items-center gap-1.5 cursor-pointer"
+              >
+                <FiZap className="w-4 h-4 fill-amber-200" />
+                Assign / Extend to Vendor
+              </button>
+            )}
+            <div className="flex gap-2 bg-white p-1 rounded-xl border border-gray-200">
+              <button
+                onClick={() => navigate('/admin/vendor-subscriptions/plans')}
+                className={`px-6 py-2 rounded-lg font-semibold transition-all ${activeTab === 'plans' ? 'bg-[#347989] text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}
+              >
+                Plans
+              </button>
+              <button
+                onClick={() => navigate('/admin/vendor-subscriptions/transactions')}
+                className={`px-6 py-2 rounded-lg font-semibold transition-all ${activeTab === 'transactions' ? 'bg-[#347989] text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}
+              >
+                Transactions
+              </button>
+            </div>
           </div>
         </div>
 
@@ -626,6 +681,109 @@ const VendorSubscriptionManagement = () => {
           </div>
         </div>
       )}
+
+      {/* Vendor Search Picker Modal */}
+      {isVendorPickerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl border border-gray-200 overflow-hidden text-left">
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-white">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#347989]/10 text-[#347989] flex items-center justify-center font-bold">
+                  <FiZap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">Select Vendor for Subscription</h3>
+                  <p className="text-xs text-gray-500">Search vendor by name or phone to assign or extend</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsVendorPickerOpen(false)}
+                className="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition flex items-center justify-center"
+              >
+                <FiX className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="relative">
+                <FiSearch className="absolute left-3.5 top-3 text-gray-400 w-4 h-4" />
+                <input
+                  type="text"
+                  value={vendorSearch}
+                  onChange={(e) => handleSearchVendors(e.target.value)}
+                  placeholder="Type vendor name or phone number..."
+                  autoFocus
+                  className="w-full pl-10 pr-4 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#347989] focus:border-[#347989]"
+                />
+              </div>
+
+              {loadingVendors ? (
+                <div className="py-8 text-center text-xs text-gray-400">Searching vendors...</div>
+              ) : vendorSearch.trim().length > 0 && vendorResults.length === 0 ? (
+                <div className="py-8 text-center text-xs text-gray-400">No vendors found matching "{vendorSearch}"</div>
+              ) : vendorResults.length > 0 ? (
+                <div className="max-h-72 overflow-y-auto space-y-1 divide-y divide-gray-100">
+                  {vendorResults.map((v) => {
+                    const sub = v.subscription;
+                    const subPlanName = sub?.planId?.name || sub?.planName || (v.isSubscriptionActive ? 'Active Plan' : 'No Plan');
+                    const isSubActive = Boolean(v.isSubscriptionActive || (sub && sub.status === 'active'));
+                    return (
+                      <div
+                        key={v._id || v.id}
+                        className="pt-2 first:pt-0 flex items-center justify-between gap-3 p-3 rounded-xl hover:bg-gray-50 transition border border-transparent hover:border-gray-200"
+                      >
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-semibold text-gray-900 truncate">{v.businessName || v.name}</h4>
+                          <p className="text-xs text-gray-500 flex items-center gap-2 mt-0.5">
+                            <span className="flex items-center gap-1 font-mono"><FiPhone className="w-3 h-3" /> {v.phone}</span>
+                            <span>•</span>
+                            <span className={`font-medium ${isSubActive ? 'text-emerald-600' : 'text-gray-400'}`}>
+                              {subPlanName} ({isSubActive ? 'Active' : 'Inactive'})
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectVendorForAction(v, 'assign')}
+                            className="px-3 py-1.5 bg-[#347989]/10 text-[#347989] hover:bg-[#347989] hover:text-white rounded-lg text-xs font-semibold transition flex items-center gap-1 border border-[#347989]/20 cursor-pointer"
+                          >
+                            <FiZap className="w-3 h-3" /> Assign
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectVendorForAction(v, 'extend')}
+                            className="px-3 py-1.5 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-lg text-xs font-semibold transition flex items-center gap-1 border border-gray-200 cursor-pointer"
+                          >
+                            <FiClock className="w-3 h-3" /> Extend
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-6 text-center text-xs text-gray-400">
+                  Enter at least 2 characters above to search vendors
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Subscription Assign / Extend Modal */}
+      <VendorSubscriptionModal
+        isOpen={isSubModalOpen}
+        onClose={() => setIsSubModalOpen(false)}
+        vendor={selectedVendorForSub}
+        initialTab={subModalTab}
+        onSuccess={() => {
+          if (activeTab === 'transactions') {
+            fetchTransactions(1);
+          }
+        }}
+      />
     </div>
   );
 };

@@ -1,11 +1,12 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
 import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentViewerModal';
+import VendorSubscriptionModal from './components/VendorSubscriptionModal';
 import adminVendorService from '../../../../services/adminVendorService';
 import { categoryService, subCategoryService, brandService } from '../../../../services/catalogService';
 import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
@@ -65,6 +66,44 @@ const AllVendors = () => {
   // so that's the only place left to fix a typo'd Aadhar number or replace a blurry scan.
   const [docEditForm, setDocEditForm] = useState({});
   const navigate = useNavigate();
+
+  // Subscription Management Modal State
+  const [subscriptionModalVendor, setSubscriptionModalVendor] = useState(null);
+  const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
+  const [subscriptionModalTab, setSubscriptionModalTab] = useState('assign');
+
+  const handleOpenSubscriptionModal = (vendor, tab = 'assign') => {
+    setSubscriptionModalVendor(vendor);
+    setSubscriptionModalTab(tab);
+    setIsSubscriptionModalOpen(true);
+  };
+
+  const handleSubscriptionSuccess = (updatedSubscription, actionType) => {
+    if (subscriptionModalVendor) {
+      const vendorId = subscriptionModalVendor.id || subscriptionModalVendor._id;
+      setVendors(prev => prev.map(v => {
+        if (v.id === vendorId || v._id === vendorId) {
+          return {
+            ...v,
+            subscription: updatedSubscription,
+            isSubscriptionActive: true,
+            approvalStatus: 'approved'
+          };
+        }
+        return v;
+      }));
+
+      if (selectedVendor && (selectedVendor.id === vendorId || selectedVendor._id === vendorId)) {
+        setSelectedVendor(prev => ({
+          ...prev,
+          subscription: updatedSubscription,
+          isSubscriptionActive: true,
+          approvalStatus: 'approved'
+        }));
+      }
+    }
+    loadVendors();
+  };
 
   // Calculate vendor subscription status and remaining time
   const getSubscriptionInfo = (vendor) => {
@@ -1112,6 +1151,32 @@ const AllVendors = () => {
                               }`}>
                                 {subInfo.timeText}
                               </p>
+                              {canEdit && (
+                                <div className="flex items-center gap-1.5 mt-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenSubscriptionModal(vendor, 'assign');
+                                    }}
+                                    className="px-1.5 py-0.5 text-[9px] font-bold bg-amber-50 text-amber-700 hover:bg-amber-100 rounded border border-amber-200 transition cursor-pointer"
+                                    title="Assign Subscription Plan"
+                                  >
+                                    + Plan
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenSubscriptionModal(vendor, 'extend');
+                                    }}
+                                    className="px-1.5 py-0.5 text-[9px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 rounded border border-blue-200 transition cursor-pointer"
+                                    title="Extend Subscription Expiry"
+                                  >
+                                    + Extend
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           );
                         })()}
@@ -1446,14 +1511,34 @@ const AllVendors = () => {
             {/* Subscription & Growth Plan Section */}
             {selectedVendor && (
               <div className="bg-gradient-to-r from-amber-50/70 via-orange-50/40 to-yellow-50/70 p-4 rounded-xl border border-amber-200/80 shadow-sm mt-6">
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
                   <h4 className="text-sm font-bold text-amber-900 flex items-center gap-2">
                     <FiZap className="text-amber-600 fill-amber-500" />
                     Subscription & Growth Plan
                   </h4>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${getSubscriptionInfo(selectedVendor).badgeColor}`}>
-                    {getSubscriptionInfo(selectedVendor).planName}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${getSubscriptionInfo(selectedVendor).badgeColor}`}>
+                      {getSubscriptionInfo(selectedVendor).planName}
+                    </span>
+                    {canEdit && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSubscriptionModal(selectedVendor, 'assign')}
+                          className="px-2.5 py-1 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+                        >
+                          <FiZap className="w-3 h-3" /> Assign Plan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSubscriptionModal(selectedVendor, 'extend')}
+                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center gap-1 cursor-pointer"
+                        >
+                          <FiClock className="w-3 h-3" /> Extend Expiry
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-white/80 p-3 rounded-lg border border-amber-100/80">
                   <div>
@@ -2341,6 +2426,15 @@ const AllVendors = () => {
         isOpen={Boolean(previewDoc)}
         onClose={() => setPreviewDoc(null)}
         doc={previewDoc}
+      />
+
+      {/* Vendor Subscription Modal (Assign Plan / Extend Expiry) */}
+      <VendorSubscriptionModal
+        isOpen={isSubscriptionModalOpen}
+        onClose={() => setIsSubscriptionModalOpen(false)}
+        vendor={subscriptionModalVendor}
+        initialTab={subscriptionModalTab}
+        onSuccess={handleSubscriptionSuccess}
       />
     </div>
   );

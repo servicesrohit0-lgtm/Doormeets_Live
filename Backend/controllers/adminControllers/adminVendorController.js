@@ -1652,6 +1652,190 @@ const createVendor = async (req, res) => {
   }
 };
 
+/**
+ * Assign / Grant Subscription to Vendor directly by Admin
+ * POST /api/admin/vendors/:id/subscription/assign
+ */
+const assignVendorSubscription = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { planId, customDays, startDate, endDate, notes, amount = 0 } = req.body;
+
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    let plan = null;
+    let planName = 'Custom Admin Plan';
+    let durationDays = parseInt(customDays) || 30;
+
+    if (planId) {
+      plan = await SubscriptionPlan.findById(planId);
+      if (plan) {
+        planName = plan.name || plan.planName || 'Standard Plan';
+        if (!customDays) {
+          durationDays = parseInt(plan.duration) || 30;
+        }
+      }
+    }
+
+    const calculatedStartDate = startDate ? new Date(startDate) : new Date();
+    let calculatedEndDate;
+    if (endDate) {
+      calculatedEndDate = new Date(endDate);
+    } else {
+      calculatedEndDate = new Date(calculatedStartDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+    }
+
+    vendor.subscription = {
+      planId: plan ? plan._id : null,
+      startDate: calculatedStartDate,
+      endDate: calculatedEndDate,
+      status: 'active'
+    };
+    vendor.isSubscriptionActive = true;
+
+    // If vendor was waiting in pending/signup approval, approve them
+    if (vendor.approvalStatus !== 'approved') {
+      vendor.approvalStatus = 'approved';
+      vendor.adminApproval = 'approved';
+    }
+
+    await vendor.save();
+
+    // Record Subscription Transaction for audit/history
+    const SubscriptionTransaction = require('../../models/SubscriptionTransaction');
+    await SubscriptionTransaction.create({
+      vendorId: vendor._id,
+      planId: plan ? plan._id : null,
+      amount: parseFloat(amount) || 0,
+      paymentMethod: 'admin_grant',
+      notes: notes || 'Assigned by Admin',
+      razorpay_order_id: `admin_assigned_${Date.now()}`,
+      razorpay_payment_id: `admin_grant_${req.user?._id || 'admin'}`,
+      startDate: calculatedStartDate,
+      endDate: calculatedEndDate,
+      status: 'captured'
+    }).catch(err => console.error('[adminVendorController] SubscriptionTransaction error:', err));
+
+    // Send real-time notification to vendor
+    createNotification({
+      vendorId: vendor._id,
+      type: 'subscription_activated',
+      title: 'Subscription Activated by Admin',
+      message: `Admin has assigned you the ${planName} subscription valid until ${calculatedEndDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.${notes ? ' Note: ' + notes : ''}`,
+      relatedId: vendor._id,
+      relatedType: 'vendor'
+    }).catch(err => console.error('Notification error:', err));
+
+    // Populate plan info for response
+    const populatedVendor = await Vendor.findById(id)
+      .select('-password')
+      .populate('subscription.planId', 'name planName price duration badgeText')
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      message: `Subscription successfully assigned to ${vendor.name}!`,
+      data: populatedVendor.subscription
+    });
+  } catch (error) {
+    console.error('Assign subscription error:', error);
+    res.status(500).json({ success: false, message: 'Failed to assign subscription: ' + error.message });
+  }
+};
+
+/**
+ * Extend Vendor's Subscription
+ * POST /api/admin/vendors/:id/subscription/extend
+ */
+const extendVendorSubscription = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { extensionDays, newEndDate, notes } = req.body;
+
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    const now = new Date();
+    const currentEndDate = vendor.subscription?.endDate ? new Date(vendor.subscription.endDate) : null;
+    let finalEndDate;
+
+    if (newEndDate) {
+      finalEndDate = new Date(newEndDate);
+    } else if (extensionDays) {
+      const daysToAdd = parseInt(extensionDays) || 0;
+      if (daysToAdd <= 0) {
+        return res.status(400).json({ success: false, message: 'Please provide valid extension days (> 0)' });
+      }
+
+      // If current subscription is still active and not expired, extend from current end date
+      if (currentEndDate && currentEndDate > now && vendor.subscription?.status === 'active') {
+        finalEndDate = new Date(currentEndDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
+      } else {
+        // If expired or no end date, extend from now
+        finalEndDate = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
+      }
+    } else {
+      return res.status(400).json({ success: false, message: 'Please specify extension days or a new end date' });
+    }
+
+    const startDate = vendor.subscription?.startDate || now;
+    vendor.subscription = {
+      planId: vendor.subscription?.planId || null,
+      startDate,
+      endDate: finalEndDate,
+      status: 'active'
+    };
+    vendor.isSubscriptionActive = true;
+
+    await vendor.save();
+
+    // Record Subscription Transaction for audit/history
+    const SubscriptionTransaction = require('../../models/SubscriptionTransaction');
+    await SubscriptionTransaction.create({
+      vendorId: vendor._id,
+      planId: vendor.subscription?.planId || null,
+      amount: 0,
+      paymentMethod: 'admin_extension',
+      notes: notes || `Extended by ${extensionDays || 'custom'} days`,
+      razorpay_order_id: `admin_extended_${Date.now()}`,
+      razorpay_payment_id: `admin_extension_${extensionDays || 'custom'}d`,
+      startDate: now,
+      endDate: finalEndDate,
+      status: 'captured'
+    }).catch(err => console.error('[adminVendorController] SubscriptionTransaction extend error:', err));
+
+    // Send real-time notification to vendor
+    createNotification({
+      vendorId: vendor._id,
+      type: 'subscription_extended',
+      title: 'Subscription Extended by Admin',
+      message: `Your subscription has been extended until ${finalEndDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.${notes ? ' Note: ' + notes : ''}`,
+      relatedId: vendor._id,
+      relatedType: 'vendor'
+    }).catch(err => console.error('Notification error:', err));
+
+    // Populate plan info for response
+    const populatedVendor = await Vendor.findById(id)
+      .select('-password')
+      .populate('subscription.planId', 'name planName price duration badgeText')
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      message: `Subscription successfully extended until ${finalEndDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}!`,
+      data: populatedVendor.subscription
+    });
+  } catch (error) {
+    console.error('Extend subscription error:', error);
+    res.status(500).json({ success: false, message: 'Failed to extend subscription: ' + error.message });
+  }
+};
+
 module.exports = {
   getAllVendors,
   getVendorDetails,
@@ -1671,7 +1855,9 @@ module.exports = {
   getIncentiveHistory,
   getVendorWallets,
   toggleVendorWalletFreeze,
-  getVendorLeaderboard
+  getVendorLeaderboard,
+  assignVendorSubscription,
+  extendVendorSubscription
 };
 
 

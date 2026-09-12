@@ -137,6 +137,74 @@ const splitInclusive = (inclusiveTotal, ratePercent, isInterState) => {
   return makeSplit({ taxable, tax: round2(total - taxable), isInterState });
 };
 
+/**
+ * Folds an extra amount (e.g. one side's share of the instant-booking fee) into an already-known
+ * {taxable, tax} pair, taxing the extra amount at the same rate and the same GST-inclusive/
+ * -exclusive convention as the rest of the line — so the added amount goes through the exact same
+ * tax treatment as everything else on that invoice page, and simply widens the Gross Amount/
+ * Taxable Value/tax lines rather than being tacked on as an unexplained flat extra.
+ */
+const foldInExtra = (taxable, tax, extraGross, ratePercent, gstIncluded) => {
+  if (!extraGross) return { taxable: round2(taxable), tax: round2(tax) };
+  let extraTaxable, extraTax;
+  if (gstIncluded) {
+    extraTaxable = round2(extraGross / (1 + ratePercent / 100));
+    extraTax = round2(extraGross - extraTaxable);
+  } else {
+    extraTaxable = round2(extraGross);
+    extraTax = round2(extraGross * (ratePercent / 100));
+  }
+  return { taxable: round2(taxable + extraTaxable), tax: round2(tax + extraTax) };
+};
+
+/**
+ * Fallback for a booking with no persisted booking.taxBreakdown but that DOES have a generated
+ * VendorBill (booking.bill) — every number needed is already sitting on the bill, just shaped
+ * differently. This used to fall through to a generic splitInclusive() guess against
+ * booking.adminCommission/vendorShare at a flat default rate, which numerically already included
+ * the instant-booking-fee split (vendorBillController.js folds it into
+ * bill.vendorTotalEarning/bill.companyRevenue) but never itemized it and used the wrong effective
+ * GST rate — which is why the fee looked "missing" from the invoice even though the money was
+ * technically in the total.
+ *
+ * Ported from — and MUST be kept in sync with — deriveBreakdownFromBill in
+ * Frontend/src/modules/admin/pages/Bookings/BookingDetails.jsx, which already renders these exact
+ * numbers correctly on the admin Pricing & Settlement panel. See that function's own comment for
+ * why the instant fee's admin share has to be derived as a residual rather than read off one
+ * dedicated field (bill.adminMarginGross already has it folded in for bills generated after
+ * vendorBillController.js's own instant-markup fix; the residual is 0 in that case and only
+ * non-zero for older bills).
+ */
+const deriveBreakdownFromBill = (booking) => {
+  const bill = booking?.bill;
+  if (!bill) return null;
+
+  const vendorNet = bill.vendorTotalEarning || 0;
+  const sgst = bill.vendorServiceSgst || 0;
+  const cgst = bill.vendorServiceCgst || 0;
+  const platformCommission = bill.platformCommissionAmount || 0;
+  const levelCommission = bill.levelCommissionAmount || 0;
+  const vendorGrossBase = round2(vendorNet + sgst + cgst + platformCommission + levelCommission);
+
+  const adminGrossShare = bill.companyRevenue !== undefined && bill.companyRevenue !== null
+    ? bill.companyRevenue
+    : round2((bill.grandTotal || 0) - vendorNet);
+  const taxWithheld = round2(sgst + cgst);
+  const commissionCollected = round2(platformCommission + levelCommission);
+  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  const marginGross = round2((bill.adminMarginGross || 0) + instantAdminShare);
+  const marginGst = bill.adminMarginGst || 0;
+
+  return {
+    rates: { gstIncluded: true },
+    vendor: {
+      totals: { base: vendorGrossBase, cgst, sgst },
+      partsPayout: bill.vendorPartsEarning || 0
+    },
+    admin: { marginGross, gstOnMargin: marginGst }
+  };
+};
+
 // ── Shared markup pieces ─────────────────────────────────────────────────────────
 const S = {
   page: 'padding:34px 38px;height:268mm;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;position:relative;',
@@ -343,40 +411,73 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
    *   true  — tax is carved out of the customer's price. Taxable = base - tax, total = base,
    *           so the two documents still sum to exactly what the customer was charged.
    */
-  const tb = booking.taxBreakdown || null;
+  const tb = booking.taxBreakdown || deriveBreakdownFromBill(booking);
   const gstAddedOnTop = tb?.rates?.gstIncluded === false;
+  const gstIncluded = !gstAddedOnTop;
+
+  // Instant-booking fee split — computed fresh from the flat total actually charged
+  // (booking.instantMarkupCharged) and the currently-configured vendor share (Settings →
+  // instantBookingVendorShare), rather than trusted off whatever taxBreakdown/VendorBill happens
+  // to already carry. Folded into each page's Gross Amount below through the exact same GST
+  // treatment as the rest of that page's figure, instead of being a separate unlabeled line.
+  const isInstantBooking = booking.bookingType === 'instant' && Number(booking.instantMarkupCharged) > 0;
+  const instantMarkupTotal = isInstantBooking ? round2(Number(booking.instantMarkupCharged) || 0) : 0;
+  const vendorInstantShare = isInstantBooking
+    ? Math.min(instantMarkupTotal, round2(Number(companyDetails.instantBookingVendorShare) || 50))
+    : 0;
+  const adminInstantShare = isInstantBooking ? round2(instantMarkupTotal - vendorInstantShare) : 0;
 
   let platformSplit;
-  if (tb?.admin) {
-    const gross = round2(tb.admin.marginGross);
-    const gst = round2(tb.admin.gstOnMargin);
-    platformSplit = makeSplit({
-      taxable: gstAddedOnTop ? gross : round2(gross - gst),
-      tax: gst,
-      isInterState: platformInterState
-    });
-  } else {
-    platformSplit = splitInclusive(booking.adminCommission ?? grandTotal * 0.4, platformRate, platformInterState);
+  {
+    let baseTaxable, baseTax;
+    if (tb?.admin) {
+      const gross = round2(tb.admin.marginGross);
+      const gst = round2(tb.admin.gstOnMargin);
+      baseTaxable = gstAddedOnTop ? gross : round2(gross - gst);
+      baseTax = gst;
+    } else {
+      const fallback = splitInclusive(booking.adminCommission ?? grandTotal * 0.4, platformRate, platformInterState);
+      baseTaxable = fallback.taxable;
+      baseTax = fallback.tax;
+    }
+    const folded = foldInExtra(baseTaxable, baseTax, adminInstantShare, platformRate, gstIncluded);
+    platformSplit = makeSplit({ taxable: folded.taxable, tax: folded.tax, isInterState: platformInterState });
   }
 
   let partnerSplit;
-  if (tb?.vendor?.totals) {
-    const { base, cgst, sgst } = tb.vendor.totals;
-    const partsPayout = round2(tb.vendor.partsPayout || 0);
-    const taxTotal = round2((cgst || 0) + (sgst || 0));
-    // Parts are a pass-through payout with no separate tax head of their own, so they ride along
-    // in the taxable value rather than being dropped off the customer's copy entirely.
-    const grossBase = round2(round2(base) + partsPayout);
+  {
+    let baseTaxable, baseTax, baseCgst, baseSgst;
+    if (tb?.vendor?.totals) {
+      const { base, cgst, sgst } = tb.vendor.totals;
+      const partsPayout = round2(tb.vendor.partsPayout || 0);
+      const taxTotal = round2((cgst || 0) + (sgst || 0));
+      // Parts are a pass-through payout with no separate tax head of their own, so they ride along
+      // in the taxable value rather than being dropped off the customer's copy entirely.
+      const grossBase = round2(round2(base) + partsPayout);
+      baseTaxable = gstAddedOnTop ? grossBase : round2(grossBase - taxTotal);
+      baseTax = taxTotal;
+      baseCgst = round2(cgst);
+      baseSgst = round2(sgst);
+    } else {
+      const fallbackTotal = booking.vendorShare ?? round2(grandTotal - (booking.adminCommission ?? grandTotal * 0.4));
+      const fallback = splitInclusive(fallbackTotal, partnerRate, partnerInterState);
+      baseTaxable = fallback.taxable;
+      baseTax = fallback.tax;
+      baseCgst = fallback.cgst;
+      baseSgst = fallback.sgst;
+    }
+    const folded = foldInExtra(baseTaxable, baseTax, vendorInstantShare, partnerRate, gstIncluded);
+    // Split the newly-added tax evenly across cgst/sgst, matching makeSplit's own halving
+    // convention for intra-state supply (ignored by makeSplit anyway when isInterState is true).
+    const extraTax = round2(folded.tax - baseTax);
+    const halfExtra = round2(extraTax / 2);
     partnerSplit = makeSplit({
-      taxable: gstAddedOnTop ? grossBase : round2(grossBase - taxTotal),
-      tax: taxTotal,
-      cgst: round2(cgst),
-      sgst: round2(sgst),
+      taxable: folded.taxable,
+      tax: folded.tax,
+      cgst: round2(baseCgst + halfExtra),
+      sgst: round2(baseSgst + (extraTax - halfExtra)),
       isInterState: partnerInterState
     });
-  } else {
-    const fallbackTotal = booking.vendorShare ?? round2(grandTotal - (booking.adminCommission ?? grandTotal * 0.4));
-    partnerSplit = splitInclusive(fallbackTotal, partnerRate, partnerInterState);
   }
 
   // Promo, voucher and loyalty discounts are platform-funded — the Booking model keeps the vendor

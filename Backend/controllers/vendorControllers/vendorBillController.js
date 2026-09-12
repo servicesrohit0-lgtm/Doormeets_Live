@@ -568,6 +568,7 @@ const createOrUpdateBill = async (req, res) => {
       vendorTotalEarning,
       vendorInstantMarkupEarning: vendorInstantMarkupShare,
       companyRevenue,
+      adminInstantMarkupEarning: adminInstantMarkupShare,
       // Clean admin-facing breakdown — see model comments for what each figure represents.
       vendorServiceSgst,
       vendorServiceCgst,

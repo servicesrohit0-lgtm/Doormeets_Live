@@ -131,9 +131,18 @@ const vendorBillSchema = new mongoose.Schema({
   vendorServiceEarning: { type: Number, default: 0 },  // totalServiceBase × 70%
   vendorPartsEarning: { type: Number, default: 0 },  // totalPartsBase  × 10%
   vendorTotalEarning: { type: Number, default: 0 },  // service + parts earning
+  // Vendor's cut of the flat instant-booking markup (Settings.instantBookingVendorShare), already
+  // folded into vendorServiceEarning above via the same sgst/cgst/commission cascade as every
+  // other payout component — kept here too, isolated, purely for auditing/reporting. This field
+  // was previously set on billData in vendorBillController.js but never declared here, so under
+  // Mongoose's default strict mode it was silently dropped and never actually persisted.
+  vendorInstantMarkupEarning: { type: Number, default: 0 },
 
   /** Company revenue */
   companyRevenue: { type: Number, default: 0 },  // grandTotal − vendorTotalEarning
+  // Admin's cut of the flat instant-booking markup, already folded into adminMarginGross below —
+  // kept here too, isolated, purely for auditing/reporting (see vendorInstantMarkupEarning above).
+  adminInstantMarkupEarning: { type: Number, default: 0 },
 
   // ==========================================
   // 4.5 CLEAN ADMIN-FACING BREAKDOWN

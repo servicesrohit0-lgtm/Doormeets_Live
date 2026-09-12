@@ -39,6 +39,7 @@ exports.updateSettings = async (req, res, next) => {
       tdsPercentage,
       platformFeePercentage,
       vendorCashLimit, // Add this
+      walletCreditValue,
       cancellationPenalty,
       razorpayKeyId,
       razorpayKeySecret,
@@ -114,6 +115,7 @@ exports.updateSettings = async (req, res, next) => {
         tdsPercentage: tdsPercentage !== undefined ? Number(tdsPercentage) : 1,
         platformFeePercentage: platformFeePercentage !== undefined ? Number(platformFeePercentage) : 10,
         vendorCashLimit: vendorCashLimit !== undefined ? Number(vendorCashLimit) : 5000,
+        walletCreditValue: walletCreditValue !== undefined ? Number(walletCreditValue) : 10,
         cancellationPenalty: cancellationPenalty !== undefined ? Number(cancellationPenalty) : 50,
         razorpayKeyId,
         razorpayKeySecret,
@@ -186,6 +188,7 @@ exports.updateSettings = async (req, res, next) => {
       if (tdsPercentage !== undefined) settings.tdsPercentage = tdsPercentage;
       if (platformFeePercentage !== undefined) settings.platformFeePercentage = platformFeePercentage;
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
+      if (walletCreditValue !== undefined) settings.walletCreditValue = Number(walletCreditValue);
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
       // Was never wired into this update path — the admin "Vendor CGST/SGST" fields (and the new
       // per-registration-type rates) looked editable but never actually persisted.

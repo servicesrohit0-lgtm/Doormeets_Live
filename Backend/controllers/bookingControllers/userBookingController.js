@@ -1320,7 +1320,12 @@ const createBooking = async (req, res) => {
           if (acceptanceFee === 0 && category?.minWalletBalance > 0) {
             acceptanceFee = category.minWalletBalance;
           }
-          deductionAmount = acceptanceFee / 10;
+          // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
+          // acceptBooking deducts from the vendor's wallet.
+          if (acceptanceFee > 0) {
+            const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+            deductionAmount = await rupeesToCredits(acceptanceFee);
+          }
         } catch (err) {
           console.error('[CreateBooking] Error calculating deductionAmount:', err);
         }

@@ -23,7 +23,7 @@ const sendOTP = async (req, res) => {
 
     const { phone } = req.body;
     const cleanPhone = phone ? phone.replace(/\D/g, '').slice(-10) : '';
-    
+
     if (!cleanPhone || cleanPhone.length !== 10) {
       return res.status(400).json({ success: false, message: 'Invalid phone number format.' });
     }
@@ -95,6 +95,7 @@ const sendOTP = async (req, res) => {
       console.warn(`[OTP] SMS failed for vendor ${phone}, but OTP stored`);
     }
 
+
     res.status(200).json({
       success: true,
       message: 'OTP sent successfully',
@@ -110,13 +111,99 @@ const sendOTP = async (req, res) => {
 };
 
 /**
+ * Send OTP for a brand-new vendor registration — unlike sendOTP above (login), this
+ * deliberately does NOT require an existing Vendor/Worker record, since a first-time
+ * registrant has none yet. If the number IS already registered, send them to login instead
+ * of letting them create a duplicate account.
+ */
+const sendRegisterOTP = async (req, res) => {
+  try {
+    const { phone } = req.body;
+    const cleanPhone = phone ? phone.replace(/\D/g, '').slice(-10) : '';
+
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Invalid phone number format.' });
+    }
+
+    const [existingVendor, existingWorker] = await Promise.all([
+      Vendor.findOne({ phone: cleanPhone, isDeleted: { $ne: true } }).select('_id'),
+      Worker.findOne({ phone: cleanPhone, isDeleted: { $ne: true } }).select('_id')
+    ]);
+
+    if (existingVendor || existingWorker) {
+      return res.status(409).json({
+        success: false,
+        code: 'ALREADY_REGISTERED',
+        message: 'This phone number is already registered. Please login instead.'
+      });
+    }
+
+    const allowed = await checkRateLimit(cleanPhone);
+    if (!allowed) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many OTP requests. Please try again after 10 minutes.'
+      });
+    }
+
+    const otp = generateOTP(cleanPhone);
+    const otpHash = hashOTP(otp);
+    await storeOTP(cleanPhone, otpHash);
+    const smsResult = await sendSMSOTP(cleanPhone, otp);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[DEV] Vendor registration OTP for ${cleanPhone}: ${otp}`);
+    }
+    if (!smsResult.success) {
+      console.warn(`[OTP] SMS failed for vendor registration ${cleanPhone}, but OTP stored`);
+    }
+
+    res.status(200).json({ success: true, message: 'OTP sent successfully' });
+  } catch (error) {
+    console.error('Send registration OTP error:', error);
+    res.status(500).json({ success: false, message: 'Failed to send OTP. Please try again.' });
+  }
+};
+
+/**
+ * Verify the OTP sent by sendRegisterOTP and hand back a short-lived verification token —
+ * the registration form submits this token instead of the raw phone/OTP, so `register` can
+ * trust the phone was actually verified without re-checking Redis/Mongo OTP state itself.
+ */
+const verifyRegisterOTP = async (req, res) => {
+  try {
+    const { phone, otp } = req.body;
+    const cleanPhone = phone ? phone.replace(/\D/g, '').slice(-10) : '';
+
+    if (!cleanPhone || !otp) {
+      return res.status(400).json({ success: false, message: 'Phone and OTP are required.' });
+    }
+
+    const verification = await verifyOTP(cleanPhone, otp);
+    if (!verification.success) {
+      return res.status(400).json({ success: false, message: verification.message });
+    }
+
+    const verificationToken = generateVerificationToken(cleanPhone);
+    res.status(200).json({
+      success: true,
+      message: 'Phone number verified',
+      verificationToken
+    });
+  } catch (error) {
+    console.error('Verify registration OTP error:', error);
+    res.status(500).json({ success: false, message: 'Failed to verify OTP. Please try again.' });
+  }
+};
+
+/**
  * Verify OTP and Check Vendor Status (Unified Login/Signup Entry)
  */
 const verifyLogin = async (req, res) => {
   try {
     console.time('verifyLogin-total');
     const { phone, otp } = req.body;
-    
+
     console.time('verifyLogin-otp');
 
     // 1. Verify OTP
@@ -134,7 +221,7 @@ const verifyLogin = async (req, res) => {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
     const [vendor, workerDoc] = await Promise.all([
       Vendor.findOne({ phone: cleanPhone, isDeleted: { $ne: true } })
-        .select('_id name email phone businessName service categories approvalStatus isSubscriptionActive subscription referralCode isActive fcmTokens fcmTokenMobile loginSessionId training'),
+        .select('_id name email phone businessName service categories approvalStatus isSubscriptionActive subscription referralCode isActive isOnline fcmTokens fcmTokenMobile loginSessionId training'),
       Worker.findOne({ phone: cleanPhone, isDeleted: { $ne: true } })
         .select('_id name phone email status vendorId isDeleted')
     ]);
@@ -164,12 +251,25 @@ const verifyLogin = async (req, res) => {
         });
       }
 
+      // A vendor cannot go/stay online until their subscription is active AND their
+      // training video + test is completed. Force the toggle off at login time so a
+      // vendor who never finished these steps never lands on the dashboard "online".
+      const isEligibleToBeOnline = vendor.isSubscriptionActive && vendor.training?.status === 'completed';
+      if (!isEligibleToBeOnline && vendor.isOnline) {
+        vendor.isOnline = false;
+        await Vendor.findByIdAndUpdate(vendor._id, {
+          isOnline: false,
+          availability: 'OFFLINE',
+          availabilityStatus: 'OFFLINE'
+        });
+      }
+
       // Check status checks (Login Logic)
       if (vendor.approvalStatus === VENDOR_STATUS.REJECTED) {
         return res.status(200).json({
           success: true,
           message: 'Your account application has been rejected.',
-          vendor: { 
+          vendor: {
             adminApproval: 'rejected',
             rejectedReason: vendor.rejectedReason || 'Your application did not meet our requirements.'
           }
@@ -184,10 +284,10 @@ const verifyLogin = async (req, res) => {
 
       // PENDING VENDORS ARE ALLOWED TO LOGIN TO COMPLETE VERIFICATION
       if (vendor.approvalStatus === VENDOR_STATUS.PENDING) {
-         // Proceed to generate tokens
+        // Proceed to generate tokens
       }
 
-       // SINGLE DEVICE LOGIN: Update Session ID & Clear OLD FCM tokens
+      // SINGLE DEVICE LOGIN: Update Session ID & Clear OLD FCM tokens
       console.time('verifyLogin-update');
       const loginSessionId = Date.now().toString();
 
@@ -195,11 +295,11 @@ const verifyLogin = async (req, res) => {
       let zoneStatus = { inZone: true };
       const reqLat = req.body.lat !== undefined ? parseFloat(req.body.lat) : null;
       const reqLng = req.body.lng !== undefined ? parseFloat(req.body.lng) : null;
-      
+
       if (reqLat !== null && reqLng !== null && !isNaN(reqLat) && !isNaN(reqLng)) {
         const { findZoneByLocation, findNearestZone } = require('../../services/zoneService');
         const matchedZone = await findZoneByLocation(reqLat, reqLng);
-        
+
         let zoneUpdate = null;
         if (matchedZone) {
           zoneUpdate = matchedZone._id;
@@ -215,8 +315,8 @@ const verifyLogin = async (req, res) => {
             };
           }
         }
-        
-        await Vendor.findByIdAndUpdate(vendor._id, { 
+
+        await Vendor.findByIdAndUpdate(vendor._id, {
           loginSessionId,
           location: { lat: reqLat, lng: reqLng, updatedAt: new Date() },
           geoLocation: {
@@ -227,7 +327,7 @@ const verifyLogin = async (req, res) => {
           $set: { fcmTokens: [], fcmTokenMobile: [] }
         });
       } else {
-        await Vendor.findByIdAndUpdate(vendor._id, { 
+        await Vendor.findByIdAndUpdate(vendor._id, {
           loginSessionId,
           $set: { fcmTokens: [], fcmTokenMobile: [] }
         });
@@ -277,7 +377,8 @@ const verifyLogin = async (req, res) => {
           // A vendor can be approvalStatus:'approved' via an admin override while training was
           // never completed — the login screen uses this to still route them through
           // /vendor/verification (which independently gates on this) instead of straight past it.
-          trainingStatus: vendor.training?.status || 'not_started'
+          trainingStatus: vendor.training?.status || 'not_started',
+          isOnline: vendor.isOnline
         },
         ...tokens
       });
@@ -356,18 +457,39 @@ const register = async (req, res) => {
       });
     }
 
-    const { name, businessName, professionId, professionIds } = req.body;
+    const { name, businessName, professionId, professionIds, verificationToken } = req.body;
     let phone = req.body.phone;
-
-    // Direct registration without OTP
     phone = phone.replace(/\D/g, '').slice(-10);
 
-    // Check existing (using sanitized phone)
+    // Phone must be OTP-verified before an account can be created — via a verificationToken
+    // from verifyRegisterOTP (preferred), or a raw otp verified inline as a fallback. Either
+    // way, the phone this account is created under comes from the verified source, not the
+    // untrusted form field, so a vendor can't register under a number they never proved they own.
+    if (verificationToken) {
+      const verifiedPhone = verifyVerificationToken(verificationToken);
+      if (!verifiedPhone) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid or expired verification session. Please verify your phone again.'
+        });
+      }
+      phone = verifiedPhone;
+    } else {
+      if (!req.body.otp) {
+        return res.status(400).json({ success: false, message: 'Please verify your phone number with OTP before registering.' });
+      }
+      const verification = await verifyOTP(phone, req.body.otp);
+      if (!verification.success) {
+        return res.status(400).json({ success: false, message: verification.message });
+      }
+    }
+
+    // Check existing (using sanitized, verified phone)
     const existing = await Vendor.findOne({ phone });
     if (existing) {
       console.log('[REGISTER] Conflict found: Phone');
-      return res.status(400).json({ 
-        success: false, 
+      return res.status(400).json({
+        success: false,
         message: 'Phone number already registered.',
         isPhoneConflict: true
       });
@@ -424,7 +546,7 @@ const register = async (req, res) => {
     if (req.body.referralCode) {
       const inputRefCode = req.body.referralCode.trim().toUpperCase();
       const ShopOwner = require('../../models/ShopOwner');
-      
+
       // Look up Shop Owner first
       const shop = await ShopOwner.findOne({ referralCode: inputRefCode });
       if (shop) {
@@ -449,10 +571,10 @@ const register = async (req, res) => {
       try {
         const SubCategory = require('../../models/SubCategory');
         const Brand = require('../../models/Brand');
-        
+
         const subs = await SubCategory.find({ categoryId: { $in: finalCategories } });
         finalSubCategories = subs.map(s => s._id.toString());
-        
+
         const brs = await Brand.find({
           $or: [
             { categoryIds: { $in: finalCategories } },
@@ -493,7 +615,7 @@ const register = async (req, res) => {
         const { createNotification } = require('../notificationControllers/notificationController');
         const Admin = require('../../models/Admin');
         const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'super_admin', 'ZONE_ADMIN', 'zone_admin', 'CITY_ADMIN', 'city_admin'] } });
-        
+
         const notificationData = {
           type: 'new_vendor_registration',
           title: 'New Vendor Registration',
@@ -502,7 +624,7 @@ const register = async (req, res) => {
           relatedType: 'vendor'
         };
 
-        await Promise.all(admins.map(admin => 
+        await Promise.all(admins.map(admin =>
           createNotification({ ...notificationData, adminId: admin._id })
         ));
 
@@ -621,6 +743,19 @@ const login = async (req, res) => {
       });
     }
 
+    // A vendor cannot go/stay online until their subscription is active AND their
+    // training video + test is completed. Force the toggle off at login time so a
+    // vendor who never finished these steps never lands on the dashboard "online".
+    const isEligibleToBeOnline = vendor.isSubscriptionActive && vendor.training?.status === 'completed';
+    if (!isEligibleToBeOnline && vendor.isOnline) {
+      vendor.isOnline = false;
+      await Vendor.findByIdAndUpdate(vendor._id, {
+        isOnline: false,
+        availability: 'OFFLINE',
+        availabilityStatus: 'OFFLINE'
+      });
+    }
+
     // SINGLE DEVICE LOGIN: Update Session ID & Clear OLD FCM tokens
     const loginSessionId = Date.now().toString();
 
@@ -628,11 +763,11 @@ const login = async (req, res) => {
     let zoneStatus = { inZone: true };
     const reqLat = req.body.lat !== undefined ? parseFloat(req.body.lat) : null;
     const reqLng = req.body.lng !== undefined ? parseFloat(req.body.lng) : null;
-    
+
     if (reqLat !== null && reqLng !== null && !isNaN(reqLat) && !isNaN(reqLng)) {
       const { findZoneByLocation, findNearestZone } = require('../../services/zoneService');
       const matchedZone = await findZoneByLocation(reqLat, reqLng);
-      
+
       let zoneUpdate = null;
       if (matchedZone) {
         zoneUpdate = matchedZone._id;
@@ -648,8 +783,8 @@ const login = async (req, res) => {
           };
         }
       }
-      
-      await Vendor.findByIdAndUpdate(vendor._id, { 
+
+      await Vendor.findByIdAndUpdate(vendor._id, {
         loginSessionId,
         location: { lat: reqLat, lng: reqLng, updatedAt: new Date() },
         geoLocation: {
@@ -660,7 +795,7 @@ const login = async (req, res) => {
         $set: { fcmTokens: [], fcmTokenMobile: [] }
       });
     } else {
-      await Vendor.findByIdAndUpdate(vendor._id, { 
+      await Vendor.findByIdAndUpdate(vendor._id, {
         loginSessionId,
         $set: { fcmTokens: [], fcmTokenMobile: [] }
       });
@@ -705,7 +840,9 @@ const login = async (req, res) => {
         approvalStatus: vendor.approvalStatus,
         isSubscriptionActive: vendor.isSubscriptionActive,
         subscription: vendor.subscription,
-        referralCode: vendor.referralCode
+        referralCode: vendor.referralCode,
+        trainingStatus: vendor.training?.status || 'not_started',
+        isOnline: vendor.isOnline
       },
       ...tokens
     });
@@ -909,6 +1046,8 @@ const getRegistrationStatus = async (req, res) => {
 
 module.exports = {
   sendOTP,
+  sendRegisterOTP,
+  verifyRegisterOTP,
   verifyLogin,
   register,
   login,

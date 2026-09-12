@@ -27,7 +27,7 @@ const RESET_CONFIRMATION = 'CLEAR';
  * super-admin-only and requires an explicit confirmation value from the client.
  */
 exports.clearDevelopmentData = async (req, res) => {
-  if (req.body?.confirmation !== RESET_CONFIRMATION) {
+  if (req.body?.confirmation?.trim()?.toUpperCase() !== RESET_CONFIRMATION) {
     return res.status(400).json({
       success: false,
       message: `Confirmation must be exactly "${RESET_CONFIRMATION}".`
@@ -126,7 +126,7 @@ exports.clearDevelopmentData = async (req, res) => {
       reviews: reviews.deletedCount
     };
 
-    console.warn(`[DEV RESET] Super admin ${req.admin.email || req.admin._id} cleared booking and finance test data.`);
+    console.warn(`[DEV RESET] Super admin ${req.admin?.email || req.admin?._id || req.user?.id} cleared booking and finance test data.`);
 
     return res.status(200).json({
       success: true,

@@ -189,6 +189,11 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
     return booking.serviceType || booking.serviceName || 'Service Request';
   };
 
+  // Lead fee, in Credits (admin-configurable ₹-per-Credit rate) — matches exactly what accept
+  // deducts, so this preview can never disagree with the actual charge.
+  const leadFeeCredits = booking.requiredCredits || booking.deductionAmount || 0;
+  const displayLeadFeeCredits = Number.isInteger(leadFeeCredits) ? leadFeeCredits : leadFeeCredits.toFixed(2);
+
   const rawTimeStr = booking.timeSlot?.time || booking.timeSlot?.start || booking.scheduledTime;
   const formattedTimeStr = formatTimeWithAmPm(rawTimeStr);
   const timeDisplay = booking.bookingType === 'instant'
@@ -363,7 +368,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
               <div className="flex items-center gap-2 mt-2.5 bg-red-50 p-2.5 rounded-xl border border-red-100">
                 <FaRupeeSign className="w-3.5 h-3.5 text-red-500 shrink-0" />
                 <span className="text-[10px] font-bold text-red-500 flex-1">Deduction on Acceptance</span>
-                <span className="text-[12px] font-black text-red-600">{booking.requiredCredits || booking.deductionAmount} Credits</span>
+                <span className="text-[12px] font-black text-red-600">{displayLeadFeeCredits} Credits</span>
               </div>
             )}
           </div>

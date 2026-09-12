@@ -282,17 +282,10 @@ const cancelBooking = async (req, res) => {
 
     // Update booking
     const isPendingAdmin = booking.status === 'pending_admin';
-    if (isPendingAdmin) {
-      booking.status = BOOKING_STATUS.NO_VENDORS;
-      booking.cancelledAt = new Date();
-      booking.cancelledBy = 'admin';
-      booking.cancellationReason = cancellationReason || 'Currently no vendor online (Declined by admin)';
-    } else {
-      booking.status = BOOKING_STATUS.CANCELLED;
-      booking.cancelledAt = new Date();
-      booking.cancelledBy = 'admin';
-      booking.cancellationReason = cancellationReason || 'Cancelled by admin';
-    }
+    booking.status = BOOKING_STATUS.CANCELLED;
+    booking.cancelledAt = new Date();
+    booking.cancelledBy = 'admin';
+    booking.cancellationReason = cancellationReason || (isPendingAdmin ? 'Currently no vendor online (Declined by admin)' : 'Cancelled by admin');
 
     // Refund Loyalty Points if any were redeemed
     if (booking.loyaltyPointsRedeemed > 0 && !booking.loyaltyPointsRefunded) {

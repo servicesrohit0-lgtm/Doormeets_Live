@@ -112,7 +112,7 @@ const Home = () => {
       if (res.success && res.data && res.data.length > 0) {
         const ongoing = res.data.find(b => {
           const s = b.status?.toLowerCase();
-          return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected';
+          return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected' && s !== 'no_vendors';
         });
         setActiveBooking(ongoing || null);
       } else {

@@ -131,7 +131,7 @@ const MyBookings = () => {
       } else if (currentFilter === 'completed') {
         params.status = 'completed';
       } else if (currentFilter === 'cancelled') {
-        params.status = 'cancelled,rejected';
+        params.status = 'cancelled,rejected,no_vendors';
       }
 
       const queryParams = new URLSearchParams();
@@ -244,6 +244,7 @@ const MyBookings = () => {
         return <FiCheckCircle className="w-3.5 h-3.5" />;
       case 'cancelled':
       case 'rejected':
+      case 'no_vendors':
         return <FiXCircle className="w-3.5 h-3.5" />;
       case 'awaiting_payment':
       default:
@@ -262,7 +263,8 @@ const MyBookings = () => {
         return '!border-l-[#9E2E2A]';
       case 'completed': return '!border-l-[#B33A35]';
       case 'cancelled':
-      case 'rejected': return '!border-l-rose-500';
+      case 'rejected':
+      case 'no_vendors': return '!border-l-rose-500';
       case 'awaiting_payment': return '!border-l-amber-500';
       default: return '!border-l-gray-300';
     }
@@ -283,6 +285,7 @@ const MyBookings = () => {
         return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30';
       case 'cancelled':
       case 'rejected':
+      case 'no_vendors':
         return 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30';
       case 'awaiting_payment':
         return 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30';
@@ -302,6 +305,8 @@ const MyBookings = () => {
       case 'visited': return 'Arrived';
       case 'awaiting_payment': return 'Request Accepted';
       case 'work_done': return 'Work Completed';
+      case 'cancelled': return 'Cancelled';
+      case 'no_vendors': return 'Cancelled';
       default: return status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ');
     }
   };
@@ -339,7 +344,7 @@ const MyBookings = () => {
   };
   const isCancelledOrCompleted = (status) => {
     const s = (status || '').toLowerCase();
-    return ['completed', 'cancelled', 'rejected'].includes(s);
+    return ['completed', 'cancelled', 'rejected', 'no_vendors'].includes(s);
   };
 
   const activeBookings = bookings.filter(b => !isCancelledOrCompleted(b.status));
@@ -484,7 +489,7 @@ const MyBookings = () => {
                     // there's nothing left to track once it's done. pastBookings' own card
                     // already gets this right (no Track Booking button at all); this brings the
                     // "today" card in line with it.
-                    const isLive = !['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
+                    const isLive = !['completed', 'cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase());
                     return (
                       <motion.div
                         key={booking._id || booking.id}
@@ -704,11 +709,6 @@ const MyBookings = () => {
                                 >
                                   Write a review
                                 </button>
-                              ) : isCompleted && booking.rating ? (
-                                <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                                  <FiStar className="text-amber-500 fill-amber-500 w-3 h-3" />
-                                  <span>Review submitted</span>
-                                </div>
                               ) : (
                                 <div className="text-[10px] font-semibold flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                                   <span style={{ color: 'var(--text-primary)' }}>{formatDate(booking.scheduledDate)}</span>

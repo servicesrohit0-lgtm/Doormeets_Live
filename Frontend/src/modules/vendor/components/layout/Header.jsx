@@ -99,9 +99,15 @@ const Header = memo(({
         : await vendorDashboardService.updateStatus(true);
 
       if (response.success) {
-        const resolvedOnline = isWorker ? newStatus : true;
+        // Backend can refuse to actually flip a vendor online (e.g. subscription/training
+        // not complete) while still returning success:true — trust its isOnline, not our intent.
+        const resolvedOnline = isWorker ? newStatus : !!response.isOnline;
         setIsOnline(resolvedOnline);
-        toast.success(`You are now ${resolvedOnline ? 'Online' : 'Offline'}`);
+        if (!isWorker && !resolvedOnline) {
+          toast.error(response.message || 'You cannot go online yet');
+        } else {
+          toast.success(`You are now ${resolvedOnline ? 'Online' : 'Offline'}`);
+        }
 
         let vendorData = {};
         const storageKey = isWorker ? 'workerData' : 'vendorData';
@@ -118,6 +124,12 @@ const Header = memo(({
         navigate('/vendor/offline-schedule');
       } else if (code === 'ACCOUNT_INACTIVE') {
         toast.error(error.response?.data?.message || 'Your account is inactive. Contact support.');
+        setIsOnline(false);
+      } else if (code === 'SUBSCRIPTION_REQUIRED') {
+        toast.error(error.response?.data?.message || 'Please complete your subscription to go online.');
+        setIsOnline(false);
+      } else if (code === 'TRAINING_REQUIRED' || code === 'TRAINING_COOLDOWN') {
+        toast.error(error.response?.data?.message || 'Please complete your training to go online.');
         setIsOnline(false);
       } else {
         console.error('Failed to toggle status:', error);

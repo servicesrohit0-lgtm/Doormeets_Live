@@ -321,7 +321,7 @@ const BookingDetails = () => {
     const isPaymentDone =
       ['success', 'completed', 'collected_by_vendor', 'plan_covered'].includes(booking.paymentStatus) ||
       booking.cashCollected === true ||
-      ['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
+      ['completed', 'cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase());
 
     // Track the latest OTP to detect a fresh payment request from the vendor
     const lastSeenOtp = sessionStorage.getItem(`last_seen_otp_${booking._id}`);
@@ -406,7 +406,7 @@ const BookingDetails = () => {
   // Auto-refresh polling for active bookings (keeps page data updated in real-time)
   useEffect(() => {
     if (!id || !booking) return;
-    const isCompletedOrCancelled = ['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
+    const isCompletedOrCancelled = ['completed', 'cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase());
     
     // Poll every 5 seconds if booking is active. Silent, and — critically — no cache
     // invalidation: invalidating here defeated getById's own stale-while-revalidate short
@@ -438,6 +438,8 @@ const BookingDetails = () => {
       case 'completed':
         return <FiCheckCircle className="w-5 h-5 text-white" />;
       case 'cancelled':
+      case 'rejected':
+      case 'no_vendors':
         return <FiXCircle className="w-5 h-5 text-red-500" />;
       case 'awaiting_payment':
       case 'work_done':
@@ -465,6 +467,8 @@ const BookingDetails = () => {
       case 'completed':
         return { backgroundColor: '#B33A35', color: '#FFFFFF', borderColor: 'transparent' };
       case 'cancelled':
+      case 'rejected':
+      case 'no_vendors':
         return { backgroundColor: '#FEF2F2', color: '#EF4444', borderColor: '#FEE2E2' };
       case 'awaiting_payment':
       case 'work_done':
@@ -489,7 +493,8 @@ const BookingDetails = () => {
       case 'work_done': return 'Work Done'; // Payment Pending
       case 'awaiting_next_visit': return 'Next Visit Scheduled';
       case 'completed': return 'Completed';
-      case 'cancelled': return 'Cancelled';
+      case 'cancelled':
+      case 'no_vendors': return 'Cancelled';
       case 'requested':
       case 'searching': return 'Finding Expert';
       case 'bidding': return 'Bidding in Progress';
@@ -848,7 +853,7 @@ const BookingDetails = () => {
   // paid. status only reaches 'completed' once the vendor has actually collected the (add-on
   // inclusive) final amount — cash or online — so it's the reliable "already settled" signal.
   const isAddonPending = (booking.finalAmount || 0) > (booking.totalAmount || 0) && services.length > 0
-    && !['completed', 'cancelled', 'rejected'].includes(booking.status?.toLowerCase());
+    && !['completed', 'cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase());
 
   // Resolved once so the guard and the .toFixed() call below cannot drift apart.
   const partnerRating =
@@ -901,11 +906,11 @@ const BookingDetails = () => {
           <div className="space-y-4">
 
             {/* Cancelled/Rejected status message */}
-            {['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+            {['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div className="bg-red-50/90 rounded-md p-3.5 border border-red-200/80 space-y-2 text-red-800 shadow-xs">
                 <div className="flex items-center gap-2 font-bold text-xs text-red-700">
                   <FiXCircle className="w-4 h-4 shrink-0 text-red-600" />
-                  <span>This booking was {booking.status.toLowerCase()}{booking.cancelledBy ? ` by ${booking.cancelledBy}` : ''}.</span>
+                  <span>This booking was {booking.status?.toLowerCase() === 'no_vendors' ? 'cancelled' : booking.status.toLowerCase()}{booking.cancelledBy ? ` by ${booking.cancelledBy}` : ''}.</span>
                 </div>
                 <div className="pl-6 text-xs text-red-700 font-medium leading-relaxed bg-white/80 rounded-md p-2.5 border border-red-100/90">
                   <span className="font-bold text-red-800 block mb-0.5">Cancellation Reason:</span>
@@ -915,7 +920,7 @@ const BookingDetails = () => {
             )}
 
             {/* Visual Progress Stepper (No Card Box) */}
-            {!['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+            {!['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div className="py-2 px-1 overflow-hidden">
                 <div className="relative flex items-center justify-between">
                   {/* Continuous Connecting Line */}
@@ -960,7 +965,7 @@ const BookingDetails = () => {
             <VisitSchedulePanel visitSummary={booking?.visitSummary} variant="user" />
 
             {/* Status Badge — Only shown when no professional is assigned yet */}
-            {!(booking.workerId || booking.assignedTo || booking.vendorId) && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+            {!(booking.workerId || booking.assignedTo || booking.vendorId) && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div className="flex items-center justify-center">
                 <div
                   style={getStatusStyle(booking.status)}
@@ -1237,7 +1242,7 @@ const BookingDetails = () => {
               )}
 
             {/* Payment Card - Show when work is done AND bill is finalized (OTP exists), paid, if online payment is pending, or if an addon is pending */}
-            {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected'].includes(booking.status?.toLowerCase()) && (
+            {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div
                 onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
                 className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
@@ -1987,7 +1992,7 @@ const BookingDetails = () => {
               </button>
 
               {/* Cancel */}
-              {!['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
+              {!['cancelled', 'completed', 'work_done', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
                 <div className="col-span-2 space-y-2">
                   {booking.bookingType === 'scheduled' ? (
                     cancelCountdown > 0 ? (

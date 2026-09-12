@@ -84,6 +84,15 @@ const settingsSchema = new mongoose.Schema({
     default: 10000,
     min: 0
   },
+  // ₹ value of 1 vendor wallet Credit (wallet.credits) — the single conversion rate used
+  // everywhere credits are earned (job commission, admin incentives), spent (booking-acceptance
+  // fees) or purchased in ₹ (credit packages). Admin-editable so the rate isn't hardcoded across
+  // every controller that touches wallet.credits — see walletCreditHelper.js.
+  walletCreditValue: {
+    type: Number,
+    default: 10,
+    min: 0.01
+  },
   cancellationPenalty: {
     type: Number,
     default: 49,

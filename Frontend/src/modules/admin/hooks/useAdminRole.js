@@ -50,7 +50,8 @@ const useAdminRole = () => {
   const role = admin?.role || '';
 
   const isSuperAdmin = useMemo(() => {
-    return role === 'SUPER_ADMIN' || role === 'super_admin';
+    const r = (role || '').toUpperCase().replace(/\s+/g, '_');
+    return r === 'SUPER_ADMIN' || r === 'SYSTEM_ADMIN' || role === 'SUPER_ADMIN' || role === 'super_admin' || role === 'System admin';
   }, [role]);
 
   const isZoneAdmin = useMemo(() => {

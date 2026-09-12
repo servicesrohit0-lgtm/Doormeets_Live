@@ -328,13 +328,26 @@ const setVendorAccountActiveStatus = async (vendorId, isActive) => {
 };
 
 const ensureVendorOnlineIfAllowed = async (vendorId) => {
-  const vendorCheck = await Vendor.findById(vendorId).select('isActive').lean();
+  const vendorCheck = await Vendor.findById(vendorId).select('isActive isSubscriptionActive training.status').lean();
   if (vendorCheck && !vendorCheck.isActive) {
     await Vendor.findByIdAndUpdate(vendorId, {
       $set: { isOnline: false, availability: 'OFFLINE', availabilityStatus: 'OFFLINE' }
     });
     await syncVendorRedis(vendorId, false, 'OFFLINE');
     return { changed: true, isOnline: false, reason: 'account_inactive' };
+  }
+
+  // Vendor must have an active subscription and completed training before they can be online.
+  if (vendorCheck && (!vendorCheck.isSubscriptionActive || vendorCheck.training?.status !== 'completed')) {
+    await Vendor.findByIdAndUpdate(vendorId, {
+      $set: { isOnline: false, availability: 'OFFLINE', availabilityStatus: 'OFFLINE' }
+    });
+    await syncVendorRedis(vendorId, false, 'OFFLINE');
+    return {
+      changed: true,
+      isOnline: false,
+      reason: !vendorCheck.isSubscriptionActive ? 'subscription_required' : 'training_required'
+    };
   }
 
   const now = new Date();
@@ -461,6 +474,45 @@ const processScheduledOfflineWindows = async () => {
   }
 };
 
+/**
+ * Proactively expires vendor subscriptions whose subscription.endDate has passed and forces
+ * those vendors offline immediately. Without this, a vendor who is isOnline:true when their
+ * subscription lapses stays "online" in the DB/UI indefinitely — isSubscriptionActive is
+ * otherwise only lazily expired when the vendor logs in or happens to hit a
+ * checkSubscription-gated route (see vendorAuthController.login/verifyLogin and
+ * roleMiddleware.checkSubscription), neither of which fires on its own.
+ */
+const expireLapsedSubscriptions = async () => {
+  const now = new Date();
+
+  const expiredVendors = await Vendor.find({
+    isSubscriptionActive: true,
+    'subscription.endDate': { $ne: null, $lte: now }
+  }).select('_id').lean();
+
+  if (expiredVendors.length === 0) return 0;
+
+  const vendorIds = expiredVendors.map((v) => v._id);
+  await Vendor.updateMany(
+    { _id: { $in: vendorIds } },
+    {
+      $set: {
+        isSubscriptionActive: false,
+        'subscription.status': 'expired',
+        isOnline: false,
+        availability: 'OFFLINE',
+        availabilityStatus: 'OFFLINE'
+      }
+    }
+  );
+
+  for (const vendorId of vendorIds) {
+    await syncVendorRedis(vendorId, false, 'OFFLINE');
+  }
+
+  return vendorIds.length;
+};
+
 const adminReview = async ({ requestId, action, adminId, adminNote }) => {
   const request = await VendorOfflineRequest.findById(requestId);
   if (!request) {
@@ -541,6 +593,7 @@ module.exports = {
   ensureVendorOnlineIfAllowed,
   getVendorOfflineSummary,
   processScheduledOfflineWindows,
+  expireLapsedSubscriptions,
   adminReview,
   ACTIVE_STATUSES
 };

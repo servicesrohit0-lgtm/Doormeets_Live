@@ -130,7 +130,7 @@ const isSuperAdmin = async (req, res, next) => {
       });
     }
 
-    if (!admin.isSuperAdmin()) {
+    if (!admin.isSuperAdmin() && !admin.hasPermission('manage_dev_settings')) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. Super Admin role required.'

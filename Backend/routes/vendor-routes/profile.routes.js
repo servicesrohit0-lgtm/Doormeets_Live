@@ -3,6 +3,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isVendor } = require('../../middleware/roleMiddleware');
+const { requireTrainingComplete } = require('../../middleware/trainingMiddleware');
 const { getProfile, updateProfile, updateAddress, updateLocation, updateStatus } = require('../../controllers/vendorControllers/vendorProfileController');
 const {
   getMyOfflineRequests,
@@ -29,7 +30,7 @@ router.get('/profile', authenticate, isVendor, getProfile);
 router.put('/profile', authenticate, isVendor, updateProfileValidation, updateProfile);
 router.put('/address', authenticate, isVendor, updateAddressValidation, updateAddress);
 router.put('/profile/location', authenticate, isVendor, updateLocation);
-router.put('/status', authenticate, isVendor, updateStatus);
+router.put('/status', authenticate, isVendor, requireTrainingComplete, updateStatus);
 
 const offlineRequestValidation = [
   body('type').isIn(['full_day', 'hours']).withMessage('Type must be full_day or hours'),

@@ -39,7 +39,7 @@ const UserShopPage = () => {
   };
 
   const activeStatuses = ['pending', 'confirmed', 'in_progress', 'in-progress', 'journey_started', 'visited', 'awaiting_payment'];
-  const historyStatuses = ['completed', 'cancelled', 'rejected', 'work_done'];
+  const historyStatuses = ['completed', 'cancelled', 'rejected', 'work_done', 'no_vendors'];
 
   const activeServices = bookings.filter(b => activeStatuses.includes(b.status));
   const historyServices = bookings.filter(b => historyStatuses.includes(b.status));
@@ -49,7 +49,7 @@ const UserShopPage = () => {
   const getStatusColor = (status) => {
     if (activeStatuses.includes(status)) return 'bg-blue-50 text-blue-600 border-blue-100';
     if (status === 'completed' || status === 'work_done') return 'bg-green-50 text-green-600 border-green-100';
-    if (status === 'cancelled' || status === 'rejected') return 'bg-red-50 text-red-600 border-red-100';
+    if (status === 'cancelled' || status === 'rejected' || status === 'no_vendors') return 'bg-red-50 text-red-600 border-red-100';
     return 'bg-gray-50 text-gray-600 border-gray-100';
   };
 

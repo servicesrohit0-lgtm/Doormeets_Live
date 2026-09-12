@@ -46,6 +46,7 @@ class BookingAvailabilityScheduler {
       await this.processBookingReminders();
       await this.processVisitReminders();
       await this.processVendorOfflineWindows();
+      await this.processExpiredSubscriptions();
     } catch (error) {
       console.error('[BookingAvailabilityScheduler] Error in runTasks:', error);
     }
@@ -475,6 +476,23 @@ class BookingAvailabilityScheduler {
       await processScheduledOfflineWindows();
     } catch (err) {
       console.error('[BookingAvailabilityScheduler] Error in processVendorOfflineWindows:', err);
+    }
+  }
+
+  /**
+   * Task 8: Expire lapsed vendor subscriptions and force those vendors offline.
+   * Runs on the same 60s tick so a vendor doesn't stay "online" (or dispatch-eligible)
+   * past subscription.endDate just because they haven't logged in since it lapsed.
+   */
+  async processExpiredSubscriptions() {
+    try {
+      const { expireLapsedSubscriptions } = require('./vendorOfflineService');
+      const count = await expireLapsedSubscriptions();
+      if (count) {
+        console.log(`[BookingAvailabilityScheduler] Subscription expired — forced ${count} vendor(s) offline`);
+      }
+    } catch (err) {
+      console.error('[BookingAvailabilityScheduler] Error in processExpiredSubscriptions:', err);
     }
   }
 }

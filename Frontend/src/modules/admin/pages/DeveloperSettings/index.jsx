@@ -8,8 +8,10 @@ const DeveloperSettings = () => {
   const [isClearing, setIsClearing] = useState(false);
   const [result, setResult] = useState(null);
 
+  const isConfirmed = confirmation.trim().toUpperCase() === 'CLEAR';
+
   const handleClear = async () => {
-    if (confirmation !== 'CLEAR') {
+    if (!isConfirmed) {
       toast.error('Type CLEAR to enable this action.');
       return;
     }
@@ -55,7 +57,7 @@ const DeveloperSettings = () => {
           <input
             id="clear-confirmation"
             value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
+            onChange={(event) => setConfirmation(event.target.value.toUpperCase())}
             placeholder="CLEAR"
             autoComplete="off"
             className="mt-2 w-full rounded-lg border border-red-300 bg-white px-3 py-2.5 font-mono text-sm uppercase outline-none transition focus:border-red-600 focus:ring-2 focus:ring-red-200"
@@ -63,7 +65,7 @@ const DeveloperSettings = () => {
           <button
             type="button"
             onClick={handleClear}
-            disabled={confirmation !== 'CLEAR' || isClearing}
+            disabled={!isConfirmed || isClearing}
             className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isClearing ? <FiLoader className="animate-spin" /> : <FiTrash2 />}

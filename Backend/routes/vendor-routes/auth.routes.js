@@ -3,6 +3,8 @@ const router = express.Router();
 const { body } = require('express-validator');
 const {
   sendOTP,
+  sendRegisterOTP,
+  verifyRegisterOTP,
   register,
   login,
   logout,
@@ -28,6 +30,15 @@ const registerValidation = [
   body('phone').trim().notEmpty().withMessage('Phone number is required').isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits'),
 ];
 
+const registerOTPValidation = [
+  body('phone').trim().notEmpty().withMessage('Phone number is required').isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits')
+];
+
+const verifyRegisterOTPValidation = [
+  body('phone').trim().notEmpty().withMessage('Phone number is required').isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits'),
+  body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits')
+];
+
 const loginValidation = [
   body('phone').trim().notEmpty().withMessage('Phone number is required').isLength({ min: 10, max: 10 }).withMessage('Phone number must be 10 digits'),
   body('otp').isLength({ min: 6, max: 6 }).withMessage('OTP must be 6 digits'),
@@ -36,6 +47,8 @@ const loginValidation = [
 
 // Routes
 router.post('/send-otp', sendOTPValidation, sendOTP);
+router.post('/register/send-otp', registerOTPValidation, sendRegisterOTP);
+router.post('/register/verify-otp', verifyRegisterOTPValidation, verifyRegisterOTP);
 router.post('/verify-login', verifyLoginValidation, verifyLogin); // New Unified Entry
 router.post('/register', registerValidation, register);
 router.post('/login', loginValidation, login);

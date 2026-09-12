@@ -697,6 +697,17 @@ const updateStatus = async (req, res) => {
       });
     }
 
+    // A vendor cannot go online until subscription is active and training is completed.
+    // (requireTrainingComplete on this route already blocks the training case; this covers
+    // subscription so the toggle can't be flipped on even briefly before being reverted.)
+    if (isOnline && !vendor.isSubscriptionActive) {
+      return res.status(403).json({
+        success: false,
+        code: 'SUBSCRIPTION_REQUIRED',
+        message: 'Active subscription required to go online.'
+      });
+    }
+
     const VendorOfflineRequest = require('../../models/VendorOfflineRequest');
     const { ensureVendorOnlineIfAllowed, releaseOffline } = require('../../services/vendorOfflineService');
 
@@ -726,11 +737,12 @@ const updateStatus = async (req, res) => {
     await releaseOffline(vendorId);
     const result = await ensureVendorOnlineIfAllowed(vendorId);
     const refreshed = await Vendor.findById(vendorId).select('isOnline availability availabilityStatus').lean();
+    const finalIsOnline = refreshed?.isOnline ?? result.isOnline;
 
     res.status(200).json({
       success: true,
-      message: 'You are now Online',
-      isOnline: refreshed?.isOnline ?? result.isOnline,
+      message: finalIsOnline ? 'You are now Online' : 'You cannot go online yet',
+      isOnline: finalIsOnline,
       availability: refreshed?.availability
     });
   } catch (error) {

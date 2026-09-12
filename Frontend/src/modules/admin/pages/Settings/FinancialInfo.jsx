@@ -23,6 +23,7 @@ const FinancialInfo = () => {
   const [financialSettings, setFinancialSettings] = useState({
     serviceGstPercentage: 18,
     vendorCashLimit: 10000,
+    walletCreditValue: 10,
     vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 }
   });
   const [loading, setLoading] = useState(false);
@@ -58,6 +59,7 @@ const FinancialInfo = () => {
           setFinancialSettings({
             serviceGstPercentage: res.settings.serviceGstPercentage ?? 18,
             vendorCashLimit: res.settings.vendorCashLimit || 10000,
+            walletCreditValue: res.settings.walletCreditValue || 10,
             vendorTaxRatesByType: {
               unregistered: res.settings.vendorTaxRatesByType?.unregistered ?? 5,
               registered: res.settings.vendorTaxRatesByType?.registered ?? 5,
@@ -115,6 +117,7 @@ const FinancialInfo = () => {
       await updateSettings({
         serviceGstPercentage: financialSettings.serviceGstPercentage,
         vendorCashLimit: financialSettings.vendorCashLimit,
+        walletCreditValue: financialSettings.walletCreditValue,
         vendorTaxRatesByType: financialSettings.vendorTaxRatesByType
       });
       toast.success('Financial settings updated');
@@ -217,6 +220,14 @@ const FinancialInfo = () => {
                 min="0"
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
               <p className="text-[10px] text-gray-400 mt-1">Applies to every vendor on Save — a vendor is auto-suspended from new bookings once their uncollected cash exceeds this. Override per-vendor from Settlements.</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1.5">Wallet Credit Value (₹ per Credit)</label>
+              <input type="number" name="walletCreditValue" value={financialSettings.walletCreditValue} onChange={handleFinancialChange}
+                min="0.01" step="0.01"
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+              <p className="text-[10px] text-gray-400 mt-1">1 Credit = this many ₹ everywhere a vendor's wallet is shown, earned, or spent (job commission, incentives, booking-acceptance fees).</p>
             </div>
 
             <div className="md:col-span-2 pt-2 border-t border-gray-100">

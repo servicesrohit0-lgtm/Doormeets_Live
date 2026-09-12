@@ -211,7 +211,8 @@ adminSchema.methods.comparePassword = async function (candidatePassword) {
  * Check if admin is a Super Admin (handles both legacy and new role values)
  */
 adminSchema.methods.isSuperAdmin = function () {
-  return this.role === 'SUPER_ADMIN' || this.role === 'super_admin';
+  const r = (this.role || '').toUpperCase().replace(/\s+/g, '_');
+  return r === 'SUPER_ADMIN' || r === 'SYSTEM_ADMIN' || this.role === 'SUPER_ADMIN' || this.role === 'super_admin' || this.role === 'System admin';
 };
 
 /**

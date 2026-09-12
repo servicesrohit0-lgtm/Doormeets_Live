@@ -336,6 +336,8 @@ const AdminManagement = () => {
   const [rolePreset, setRolePreset] = useState('CITY_ADMIN');
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [vendorFilterTab, setVendorFilterTab] = useState('all'); // 'all' | 'zone'
 
   // Pending Proposals tab — this is now the single place for reviewing zone-admin approval
   // requests (the standalone Approval Dashboard page was a duplicate of this and was removed).
@@ -671,7 +673,7 @@ const AdminManagement = () => {
   // against the admin's assignedZones. This replaced the old city-name-string matching, which
   // silently broke once the form stopped collecting Assigned Cities.
   const vendorInAssignedZones = (vendor) => {
-    if (formData.assignedZones.length === 0) return false;
+    if (formData.assignedZones.length === 0) return true;
     const vendorZoneIds = [
       ...(vendor.zoneId ? [typeof vendor.zoneId === 'object' ? vendor.zoneId._id : vendor.zoneId] : []),
       ...((vendor.zoneIds || []).map(z => typeof z === 'object' ? z._id : z))
@@ -679,17 +681,12 @@ const AdminManagement = () => {
     return vendorZoneIds.some(id => formData.assignedZones.includes(id));
   };
 
-  const handleSelectAllVendors = () => {
-    const allFilteredVendorIds = vendors
-      .filter(vendorInAssignedZones)
-      .map(v => v._id);
-
-    if (formData.assignedVendors.length === allFilteredVendorIds.length) {
-      // Deselect all
+  const handleSelectAllPlatformVendors = () => {
+    const allIds = vendors.map(v => v._id);
+    if (formData.assignedVendors.length === allIds.length) {
       setFormData(prev => ({ ...prev, assignedVendors: [] }));
     } else {
-      // Select all
-      setFormData(prev => ({ ...prev, assignedVendors: allFilteredVendorIds }));
+      setFormData(prev => ({ ...prev, assignedVendors: allIds }));
     }
   };
 
@@ -799,9 +796,11 @@ const AdminManagement = () => {
                     <span className="text-[10px] text-red-400 italic">No zones assigned — this admin will see no data</span>
                   )}
                   {admin.assignedVendors && admin.assignedVendors.length > 0 && (
-                    <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full flex items-center gap-1 font-semibold">
                       <FiShield className="text-[8px]" />
-                      {admin.assignedVendors.length} Vendor(s) Assigned
+                      {vendors.length > 0 && admin.assignedVendors.length >= vendors.length
+                        ? `All Vendors (${admin.assignedVendors.length}) Assigned`
+                        : `${admin.assignedVendors.length} Vendor(s) Assigned`}
                     </span>
                   )}
                 </div>
@@ -1113,6 +1112,103 @@ const AdminManagement = () => {
                   </div>
                   <p className="text-[10px] text-gray-500 mt-1 italic">
                     This admin will only see data (bookings, vendors, payments, reports, everything) belonging to the zones checked here. Zero cross-zone access.
+                  </p>
+                </div>
+                )}
+
+                {/* Assigned Vendors */}
+                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                <div>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                    <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                      <FiShield className="text-indigo-600" /> Assigned Vendors
+                      <span className="text-[11px] font-semibold text-indigo-600">
+                        ({formData.assignedVendors.length} of {vendors.length} selected)
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSelectAllPlatformVendors}
+                        className="text-[11px] px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg transition-colors cursor-pointer"
+                      >
+                        {formData.assignedVendors.length === vendors.length ? 'Deselect All' : `Select All Vendors (${vendors.length})`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Filter Tabs & Search Bar */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-2">
+                    <div className="flex items-center bg-gray-100 rounded-lg p-0.5 text-[11px] font-semibold shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setVendorFilterTab('all')}
+                        className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${vendorFilterTab === 'all' ? 'bg-white shadow-xs text-gray-900 font-bold' : 'text-gray-500 hover:text-gray-700'}`}
+                      >
+                        All Vendors ({vendors.length})
+                      </button>
+                      {formData.assignedZones.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setVendorFilterTab('zone')}
+                          className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${vendorFilterTab === 'zone' ? 'bg-white shadow-xs text-emerald-700 font-bold' : 'text-gray-500 hover:text-gray-700'}`}
+                        >
+                          In Assigned Zone ({vendors.filter(vendorInAssignedZones).length})
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={vendorSearch}
+                      onChange={e => setVendorSearch(e.target.value)}
+                      placeholder="Search vendor by name, store, phone..."
+                      className="flex-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg outline-none focus:ring-1 focus:ring-blue-500 bg-gray-50 focus:bg-white"
+                    />
+                  </div>
+
+                  {/* Vendors Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-2 border border-gray-100 rounded-lg bg-gray-50">
+                    {vendors
+                      .filter(v => vendorFilterTab === 'all' || vendorInAssignedZones(v))
+                      .filter(v => {
+                        if (!vendorSearch.trim()) return true;
+                        const q = vendorSearch.toLowerCase();
+                        return (
+                          (v.name && v.name.toLowerCase().includes(q)) ||
+                          (v.storeName && v.storeName.toLowerCase().includes(q)) ||
+                          (v.phone && v.phone.includes(q)) ||
+                          (v.email && v.email.toLowerCase().includes(q))
+                        );
+                      })
+                      .map(vendor => (
+                        <label
+                          key={vendor._id}
+                          className={`flex items-center gap-2 cursor-pointer text-xs p-2 rounded-lg border transition-all ${
+                            formData.assignedVendors.includes(vendor._id)
+                              ? 'bg-indigo-50/50 border-indigo-200 text-indigo-950 font-medium'
+                              : 'bg-white border-transparent hover:border-gray-200 text-gray-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={formData.assignedVendors.includes(vendor._id)}
+                            onChange={() => toggleVendor(vendor._id)}
+                            className="w-3.5 h-3.5 text-indigo-600 rounded shrink-0 cursor-pointer"
+                          />
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-semibold truncate">{vendor.name || vendor.storeName || 'Vendor'}</span>
+                            <span className="text-[10px] text-gray-400 truncate">
+                              {vendor.phone || vendor.email || (vendor.address?.city ? `City: ${vendor.address.city}` : 'No City')}
+                            </span>
+                          </div>
+                        </label>
+                      ))}
+                    {vendors.length === 0 && (
+                      <p className="text-xs text-gray-400 col-span-2 p-2">No vendors found in system.</p>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-1 italic">
+                    Select which vendors this admin can manage. Click "Select All Vendors ({vendors.length})" to grant access to all vendors.
                   </p>
                 </div>
                 )}

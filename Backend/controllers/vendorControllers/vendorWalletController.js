@@ -15,10 +15,12 @@ const { uploadPaymentScreenshot } = require('../../utils/cloudinaryUpload');
 const getWallet = async (req, res) => {
   try {
     const vendorId = req.user.id;
-    // Run Vendor lookup and Settlement count query in parallel
-    const [vendor, pendingSettlements] = await Promise.all([
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    // Run Vendor lookup, Settlement count query and the admin-configurable Credit rate in parallel
+    const [vendor, pendingSettlements, creditRate] = await Promise.all([
       Vendor.findById(vendorId).select('wallet name businessName'),
-      Settlement.countDocuments({ vendorId, status: 'pending' })
+      Settlement.countDocuments({ vendorId, status: 'pending' }),
+      getWalletCreditValue()
     ]);
 
     if (!vendor) {
@@ -29,13 +31,19 @@ const getWallet = async (req, res) => {
     }
 
     const dues = vendor.wallet?.dues || 0;
-    // wallet.earnings tracks real job income only (see applyVendorWalletSettlement in
-    // commissionService.js) — NOT credits*10, since credits is a shared spendable pool a vendor
-    // can also top up directly by buying a lead-acceptance credit package (verifyCreditsPurchase
-    // below); mirroring earnings to that combined balance showed a vendor's own purchase as
-    // "earnings" here, and — since requestWithdrawal used to read this same figure — let them
-    // withdraw money they had just paid in, never actually earned from a job.
+    // wallet.credits is the vendor's single unified, spendable "Available Balance" — every
+    // completed job's commission and every admin incentive credits it (alongside wallet.earnings,
+    // see applyVendorWalletSettlement/giveVendorIncentive), and a vendor can also top it up
+    // directly by buying a lead-acceptance credit package (verifyCreditsPurchase below). This is
+    // what the wallet page shows (in Credits, with the ₹ equivalent) and what booking-accept fees
+    // deduct from. The ₹-per-Credit rate is admin-configurable (Settings.walletCreditValue).
+    // wallet.earnings is kept as a SEPARATE, real-job-income-only figure purely to cap
+    // requestWithdrawal — a credit-package purchase must never become real cash a vendor can pull
+    // to their bank account, so bank withdrawals stay limited to what was actually earned
+    // (+ incentives), even though day-to-day spending draws from the combined `credits` balance.
     const earnings = vendor.wallet?.earnings || 0;
+    const credits = vendor.wallet?.credits || 0;
+    const availableBalance = credits * creditRate;
     const totalWithdrawn = vendor.wallet?.totalWithdrawn || 0;
     const totalCashCollected = vendor.wallet?.totalCashCollected || 0;
     const totalSettled = vendor.wallet?.totalSettled || 0;
@@ -45,9 +53,11 @@ const getWallet = async (req, res) => {
       data: {
         dues,
         earnings,
-        credits: vendor.wallet?.credits || 0,
+        credits,
+        availableBalance,
+        creditRate,
         amountDue: dues, // Clarification for frontend but 'dues' is self-explanatory
-        balance: earnings - dues, // Net position for reference (optional)
+        balance: availableBalance - dues, // Net position for reference (optional)
         totalWithdrawn,
         totalCashCollected,
         totalSettled,
@@ -183,10 +193,11 @@ const recordCashCollection = async (req, res) => {
     const cashLimit = vendor.wallet.cashLimit || 10000;
     const netOwed = currentDues - currentEarnings;
 
+    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
     const updateQuery = {
       $inc: {
         'wallet.dues': grandTotal,
-        'wallet.credits': vendorEarning / 10,
+        'wallet.credits': await rupeesToCredits(vendorEarning),
         'wallet.earnings': vendorEarning,
         'wallet.totalCashCollected': grandTotal
       }
@@ -554,7 +565,11 @@ const getSettlements = async (req, res) => {
 const getWalletSummary = async (req, res) => {
   try {
     const vendorId = req.user.id;
-    const vendor = await Vendor.findById(vendorId).select('wallet');
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    const [vendor, creditRate] = await Promise.all([
+      Vendor.findById(vendorId).select('wallet'),
+      getWalletCreditValue()
+    ]);
 
     if (!vendor) {
       return res.status(404).json({
@@ -612,6 +627,9 @@ const getWalletSummary = async (req, res) => {
       data: {
         dues: vendor.wallet?.dues || 0,
         earnings: vendor.wallet?.earnings || 0, // real job income only — see getWallet above
+        credits: vendor.wallet?.credits || 0,
+        availableBalance: (vendor.wallet?.credits || 0) * creditRate, // unified spendable balance — see getWallet above
+        creditRate,
         amountDue: vendor.wallet?.dues || 0,
         today: {
           amount: todayCollections[0]?.total || 0,

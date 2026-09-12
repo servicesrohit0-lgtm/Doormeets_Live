@@ -74,7 +74,7 @@ const BookingTrack = () => {
 
   const pendingAddons = useMemo(() => {
     if (!booking) return [];
-    if (['work_done', 'completed', 'cancelled', 'rejected'].includes(booking?.status?.toLowerCase())) return [];
+    if (['work_done', 'completed', 'cancelled', 'rejected', 'no_vendors'].includes(booking?.status?.toLowerCase())) return [];
     if (!booking?.bill?.services) return [];
     if ((booking.finalAmount || 0) <= (booking.totalAmount || 0)) return [];
     return booking.bill.services.filter(s => !s.isOriginal);
@@ -247,7 +247,7 @@ const BookingTrack = () => {
     try {
       const response = await bookingService.getById(id);
       if (response.success) {
-        if (['completed', 'cancelled', 'rejected'].includes(response.data?.status?.toLowerCase())) {
+        if (['completed', 'cancelled', 'rejected', 'no_vendors'].includes(response.data?.status?.toLowerCase())) {
           navigate(`/user/booking/${id}`, { replace: true });
           return;
         }
@@ -332,7 +332,7 @@ const BookingTrack = () => {
       const handleBookingUpdate = (data) => {
         if (data.bookingId === id || data.relatedId === id || data.data?.bookingId === id) {
           const updateData = data.data || data;
-          if (['completed', 'cancelled', 'rejected'].includes(updateData?.status?.toLowerCase())) {
+          if (['completed', 'cancelled', 'rejected', 'no_vendors'].includes(updateData?.status?.toLowerCase())) {
             navigate(`/user/booking/${id}`, { replace: true });
             return;
           }

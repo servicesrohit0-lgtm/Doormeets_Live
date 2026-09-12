@@ -25,7 +25,7 @@ const showWalletRechargeToast = (errData, navigate) => {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-gray-900">Low Wallet Balance</p>
             <p className="text-xs text-gray-500 mt-0.5 leading-snug">
-              This category needs at least <span className="font-bold text-gray-700">₹{errData.requiredAmount}</span> ({errData.requiredCredits} credits) in your wallet to accept bookings.
+              This category needs at least <span className="font-bold text-gray-700">₹{errData.requiredAmount}</span> ({errData.requiredCredits ? Number(errData.requiredCredits).toFixed(2) : ''} credits) in your wallet to accept bookings.
             </p>
             <div className="flex items-center gap-2 mt-3">
               <button

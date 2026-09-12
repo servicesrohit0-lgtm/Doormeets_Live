@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FiUser, FiPhone, FiBriefcase, FiArrowRight, FiChevronDown, FiCheck, FiGift, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../theme';
-import { register } from '../services/authService';
+import { register, sendRegisterOTP, verifyRegisterOTP } from '../services/authService';
 import api from '../../../services/api';
 import LogoLoader from '../../../components/common/LogoLoader';
 import Logo from '../../../components/common/Logo';
@@ -36,6 +36,23 @@ const VendorSignup = () => {
   const [modalType, setModalType] = useState(null); // 'terms' | 'privacy' | null
   const [legalContent, setLegalContent] = useState({ terms: '', privacy: '' });
   const [fetchingLegal, setFetchingLegal] = useState(false);
+
+  // Phone must be OTP-verified before Register can be tapped — verificationToken (bound to this
+  // exact phone) is what register() actually submits; it's cleared any time the phone is edited
+  // so a stale token can never be reused for a different number.
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [isPhoneVerified, setIsPhoneVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+
+  const resetPhoneVerification = () => {
+    setOtpSent(false);
+    setOtpCode('');
+    setIsPhoneVerified(false);
+    setVerificationToken('');
+  };
 
   // Save draft form data to sessionStorage on change
   useEffect(() => {
@@ -124,14 +141,77 @@ const VendorSignup = () => {
     });
   };
 
+  const handleSendOtp = async () => {
+    if (!formData.phone || !/^[6-9]\d{9}$/.test(formData.phone)) {
+      showError('Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9');
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const response = await sendRegisterOTP(formData.phone);
+      if (response.success) {
+        setOtpSent(true);
+        toast.success('OTP sent to your phone number');
+      } else {
+        showError(response.message || 'Failed to send OTP');
+      }
+    } catch (error) {
+      if (error.response?.data?.code === 'ALREADY_REGISTERED') {
+        showError('This phone number is already registered. Redirecting to Login...');
+        setTimeout(() => {
+          navigate('/vendor/login', { state: { phone: formData.phone } });
+        }, 1500);
+      } else {
+        showError(error.response?.data?.message || 'Failed to send OTP');
+      }
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!otpCode || otpCode.length !== 6) {
+      showError('Please enter the 6-digit OTP');
+      return;
+    }
+    setVerifyingOtp(true);
+    try {
+      const response = await verifyRegisterOTP(formData.phone, otpCode);
+      if (response.success) {
+        setVerificationToken(response.verificationToken);
+        setIsPhoneVerified(true);
+        toast.success('Phone number verified');
+      } else {
+        showError(response.message || 'Invalid OTP');
+      }
+    } catch (error) {
+      showError(error.response?.data?.message || 'Invalid OTP');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
+  // Guards against a duplicate register() call reaching the backend before React re-renders the
+  // submit button's disabled state (e.g. a fast double-tap, or Enter+click firing two submit
+  // events) — a second call for the same phone hits the "already registered" conflict and
+  // redirects to /vendor/login, silently overriding the first call's successful navigation to
+  // /vendor/verification a moment later. isLoading alone doesn't close this window because it's
+  // only set synchronously right before the first async call, not before this handler even starts.
+  const isSubmittingRef = useRef(false);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmittingRef.current) return;
     if (!formData.name || !/^[a-zA-Z\s]{2,}$/.test(formData.name.trim())) {
       showError('Full Name should contain only letters (at least 2 characters)');
       return;
     }
     if (!formData.phone || !/^[6-9]\d{9}$/.test(formData.phone)) {
       showError('Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9');
+      return;
+    }
+    if (!isPhoneVerified || !verificationToken) {
+      showError('Please verify your phone number with OTP first');
       return;
     }
     if (!formData.professionIds || formData.professionIds.length === 0) {
@@ -143,12 +223,14 @@ const VendorSignup = () => {
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsLoading(true);
     try {
       const payload = {
         name: formData.name,
         businessName: formData.businessName,
         phone: formData.phone,
+        verificationToken,
         professionIds: formData.professionIds,
         professionId: formData.professionIds[0], // Fallback for backward compatibility
         referralCode: formData.referralCode
@@ -160,10 +242,14 @@ const VendorSignup = () => {
           localStorage.setItem('vendorAccessToken', response.accessToken);
           localStorage.setItem('vendorRefreshToken', response.refreshToken);
           localStorage.setItem('vendorData', JSON.stringify(response.vendor));
-          navigate('/vendor/verification');
         } else {
-          navigate('/vendor/login');
+          // Backend always returns tokens alongside success:true on registration — this should
+          // never happen. Still go to the document-submission step rather than bouncing a
+          // successfully-created vendor to the login page; ProtectedRoute will send them to
+          // login itself if it turns out no token actually made it into storage.
+          console.error('[Vendor Register] success response missing accessToken:', response);
         }
+        navigate('/vendor/verification');
       } else {
         showError(response.message || 'Registration failed');
       }
@@ -177,6 +263,7 @@ const VendorSignup = () => {
         showError(error.response?.data?.message || 'Registration failed');
       }
     } finally {
+      isSubmittingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -256,43 +343,87 @@ const VendorSignup = () => {
 
                 {/* Phone Number */}
                 <div>
-                  <label htmlFor="phone" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
-                    Phone Number
+                  <label htmlFor="phone" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5 flex justify-between items-center">
+                    <span>Phone Number</span>
+                    {isPhoneVerified && (
+                      <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1 normal-case">
+                        <FiCheck className="w-3 h-3 stroke-[3]" /> Verified
+                      </span>
+                    )}
                   </label>
-                  <div className="relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <span className="text-gray-500 font-medium text-sm border-r border-gray-200 pr-3">+91</span>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1 rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <span className="text-gray-500 font-medium text-sm border-r border-gray-200 pr-3">+91</span>
+                      </div>
+                      <input
+                        id="phone"
+                        name="phone"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        maxLength={10}
+                        required
+                        disabled={isPhoneVerified}
+                        value={formData.phone}
+                        onChange={(e) => {
+                          let raw = e.target.value;
+                          let digits = raw.replace(/\D/g, '');
+                          if (digits.length > 10 && digits.startsWith('91')) {
+                            digits = digits.slice(2);
+                          } else if (digits.length > 10 && digits.startsWith('0')) {
+                            digits = digits.slice(1);
+                          }
+                          digits = digits.slice(0, 10);
+                          // Any edit to a verified/OTP-sent number invalidates that verification —
+                          // the token from verifyRegisterOTP is bound to the exact old number.
+                          resetPhoneVerification();
+                          if (digits.length === 0) {
+                            setFormData(p => ({ ...p, phone: '' }));
+                            return;
+                          }
+                          if (/^[6-9]/.test(digits)) {
+                            setFormData(p => ({ ...p, phone: digits }));
+                          }
+                        }}
+                        className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0 disabled:text-gray-500"
+                        placeholder="98765 43210"
+                      />
                     </div>
-                    <input
-                      id="phone"
-                      name="phone"
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      maxLength={10}
-                      required
-                      value={formData.phone}
-                      onChange={(e) => {
-                        let raw = e.target.value;
-                        let digits = raw.replace(/\D/g, '');
-                        if (digits.length > 10 && digits.startsWith('91')) {
-                          digits = digits.slice(2);
-                        } else if (digits.length > 10 && digits.startsWith('0')) {
-                          digits = digits.slice(1);
-                        }
-                        digits = digits.slice(0, 10);
-                        if (digits.length === 0) {
-                          setFormData(p => ({ ...p, phone: '' }));
-                          return;
-                        }
-                        if (/^[6-9]/.test(digits)) {
-                          setFormData(p => ({ ...p, phone: digits }));
-                        }
-                      }}
-                      className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
-                      placeholder="98765 43210"
-                    />
+                    {!isPhoneVerified && (
+                      <button
+                        type="button"
+                        onClick={handleSendOtp}
+                        disabled={sendingOtp || !/^[6-9]\d{9}$/.test(formData.phone || '')}
+                        className="px-4 rounded-2xl bg-[#B33A35]/10 text-[#B33A35] text-xs font-bold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-95"
+                      >
+                        {sendingOtp ? '...' : otpSent ? 'Resend' : 'Verify'}
+                      </button>
+                    )}
                   </div>
+
+                  {/* OTP Entry — only shown after an OTP has been sent, until verified */}
+                  {otpSent && !isPhoneVerified && (
+                    <div className="flex gap-2 mt-2 animate-fade-in">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Enter 6-digit OTP"
+                        className="flex-1 px-4 py-2.5 rounded-2xl border border-gray-200 text-sm text-gray-900 focus:outline-none focus:border-[#B33A35] focus:ring-1 focus:ring-[#B33A35] transition-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleVerifyOtp}
+                        disabled={verifyingOtp || otpCode.length !== 6}
+                        className="px-4 rounded-2xl bg-[#B33A35] text-white text-xs font-bold whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-95"
+                      >
+                        {verifyingOtp ? '...' : 'Submit'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Referral Code */}
@@ -415,7 +546,8 @@ const VendorSignup = () => {
 
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || !isPhoneVerified}
+                  title={!isPhoneVerified ? 'Verify your phone number with OTP first' : undefined}
                   className="w-full py-3 mt-1 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition-all duration-300 text-center flex justify-center items-center gap-2 shadow-lg shadow-[#B33A35]/20 cursor-pointer active:scale-[0.98]"
                 >
                   {isLoading ? (

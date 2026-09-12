@@ -198,6 +198,9 @@ const buildTaxBreakdown = ({
  */
 const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vendorShareAmount, skipVendorCredit = false }) => {
   const inc = {};
+  // Admin-configurable ₹-per-Credit rate (Settings.walletCreditValue, default ₹10) — see
+  // walletCreditHelper.js. Read once here rather than inside each branch below.
+  const { rupeesToCredits } = require('../utils/walletCreditHelper');
 
   if (isCash) {
     inc['wallet.dues'] = grossAmount;
@@ -206,20 +209,20 @@ const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vend
     // the worker's own wallet (see the caller), not the vendor's. `dues` still rises above
     // regardless, since the vendor remains the account the platform settles commission against.
     if (!skipVendorCredit && vendorShareAmount > 0) {
-      inc['wallet.credits'] = vendorShareAmount / 10;
+      inc['wallet.credits'] = await rupeesToCredits(vendorShareAmount);
       // wallet.earnings tracks ONLY real job income (see the field's own schema comment: "Amount
       // owed BY admin, net income from jobs") — incremented here by exactly what THIS booking
       // paid out, never derived from the credits balance as a whole. credits is a shared,
       // *spendable* pool (booking-acceptance lead fees draw down from it, and a vendor can also
       // directly top it up by buying a credit package — see verifyCreditsPurchase) — mirroring
-      // earnings to credits*10, as this used to, meant a vendor's own credit-package PURCHASE
+      // earnings to credits*rate, as this used to, meant a vendor's own credit-package PURCHASE
       // showed up as "earnings" on their Wallet page and — far more seriously — was withdrawable
       // as real cash via requestWithdrawal, which reads this same field: buy ₹1000 of lead
       // credits, then request a ₹1000 "earnings" withdrawal for money that was never earned.
       inc['wallet.earnings'] = vendorShareAmount;
     }
   } else if (!skipVendorCredit && vendorShareAmount > 0) {
-    inc['wallet.credits'] = vendorShareAmount / 10;
+    inc['wallet.credits'] = await rupeesToCredits(vendorShareAmount);
     inc['wallet.earnings'] = vendorShareAmount;
   }
 

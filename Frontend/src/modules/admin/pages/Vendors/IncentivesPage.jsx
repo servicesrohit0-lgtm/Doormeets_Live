@@ -226,7 +226,7 @@ const IncentivesPage = () => {
                         Vendor Info
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Available Earnings
+                        Available Balance
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                         Dues
@@ -258,20 +258,23 @@ const IncentivesPage = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
+                          {/* Same unified figure the vendor's own Wallet page shows as "Available Balance"
+                              (wallet.credits × 10) — combines job commission, admin incentives and any
+                              credit-package top-ups into the one balance the vendor actually spends from. */}
                           <div className="text-sm font-medium text-green-600 dark:text-green-400">
-                            ₹{vendor.earnings.toFixed(2)}
+                            ₹{vendor.availableBalance.toFixed(2)}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           {/* Same figure the vendor's own Wallet page shows as "COD Dues" — vendor.dues
                               alone is the GROSS cash a vendor is physically holding, not what they
-                              still owe once their own earned share (earnings) is netted out. */}
+                              still owe once their Available Balance is netted out. */}
                           <div className="text-sm font-medium text-red-600 dark:text-red-400">
-                            ₹{Math.max(0, vendor.dues - vendor.earnings).toFixed(2)}
+                            ₹{Math.max(0, vendor.dues - vendor.availableBalance).toFixed(2)}
                           </div>
-                          {vendor.dues > vendor.earnings && vendor.dues > 0 && (
+                          {vendor.dues > vendor.availableBalance && vendor.dues > 0 && (
                             <div className="text-xs text-gray-400 dark:text-gray-500 leading-snug">
-                              of ₹{vendor.dues.toFixed(2)} collected — ₹{vendor.earnings.toFixed(2)} is their own earned share
+                              of ₹{vendor.dues.toFixed(2)} collected — ₹{vendor.availableBalance.toFixed(2)} is their available balance
                             </div>
                           )}
                         </td>

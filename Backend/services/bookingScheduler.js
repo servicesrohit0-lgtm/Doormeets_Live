@@ -85,7 +85,13 @@ const getRequiredCreditsForBooking = async (populatedBooking) => {
         acceptanceFee = cat.minWalletBalance;
       }
     }
-    requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
+    // In Credits, at the admin-configurable ₹-per-Credit rate (Settings.walletCreditValue) — so
+    // the fee previewed here before accept can never disagree with what acceptBooking's deduction
+    // actually takes out of the vendor's wallet.
+    if (acceptanceFee > 0) {
+      const { rupeesToCredits } = require('../utils/walletCreditHelper');
+      requiredCredits = await rupeesToCredits(acceptanceFee);
+    }
   } catch (priceErr) {
     console.error('[BookingScheduler] Error calculating required credits:', priceErr);
   }

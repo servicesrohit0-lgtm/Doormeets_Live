@@ -306,7 +306,12 @@ const getBookingById = async (req, res) => {
               acceptanceFee = cat.minWalletBalance;
             }
           }
-          requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
+          // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
+          // acceptBooking deducts from the vendor's wallet.
+          if (acceptanceFee > 0) {
+            const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+            requiredCredits = await rupeesToCredits(acceptanceFee);
+          }
         }
       } catch (priceErr) {
         console.error('[getBookingById] Error calculating required credits:', priceErr);
@@ -530,9 +535,10 @@ const acceptBooking = async (req, res) => {
     }
 
     const vendorCredits = vendorDoc.wallet?.credits || 0;
+    const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
 
     if (minWalletBalanceRs > 0) {
-      const requiredMinCredits = minWalletBalanceRs / 10;
+      const requiredMinCredits = await rupeesToCredits(minWalletBalanceRs);
       if (vendorCredits < requiredMinCredits) {
         return res.status(400).json({
           success: false,
@@ -540,7 +546,8 @@ const acceptBooking = async (req, res) => {
           requiredAmount: minWalletBalanceRs,
           requiredCredits: requiredMinCredits,
           currentCredits: vendorCredits,
-          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
+          currentBalance: await creditsToRupees(vendorCredits),
+          message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits.toFixed(2)} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
         });
       }
     }
@@ -710,7 +717,8 @@ const acceptBooking = async (req, res) => {
       acceptanceFee = minWalletBalanceRs;
     }
 
-    const requiredCreditsToDeduct = acceptanceFee > 0 ? (acceptanceFee / 10) : 0; // 1 Credit = 10 Rs
+    // ₹-per-Credit rate is admin-configurable (Settings.walletCreditValue) — see walletCreditHelper.js
+    const requiredCreditsToDeduct = acceptanceFee > 0 ? (await rupeesToCredits(acceptanceFee)) : 0;
 
     if (requiredCreditsToDeduct > 0) {
       if (vendorCredits < requiredCreditsToDeduct) {
@@ -726,7 +734,7 @@ const acceptBooking = async (req, res) => {
         );
         return res.status(400).json({
           success: false,
-          message: `Insufficient balance. You need ${requiredCreditsToDeduct} Credits to accept this lead.`
+          message: `Insufficient balance. You need ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) to accept this lead.`
         });
       }
 
@@ -739,7 +747,7 @@ const acceptBooking = async (req, res) => {
       if (updateResult.modifiedCount === 0) {
         return res.status(400).json({
           success: false,
-          message: `Insufficient balance. You need ${requiredCreditsToDeduct} Credits to accept this lead.`
+          message: `Insufficient balance. You need ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) to accept this lead.`
         });
       }
 
@@ -750,7 +758,7 @@ const acceptBooking = async (req, res) => {
         bookingId: booking._id,
         type: 'lead_deduct',
         amount: requiredCreditsToDeduct,
-        description: `Lead bought - ${requiredCreditsToDeduct} Credits for booking #${booking.bookingNumber}`,
+        description: `Lead bought - ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) for booking #${booking.bookingNumber}`,
         referenceId: booking._id
       });
 
@@ -3346,7 +3354,17 @@ const getPendingBookings = async (req, res) => {
     })
       .populate({
         path: 'bookingId',
-        match: { status: BOOKING_STATUS.SEARCHING, vendorId: null },
+        // Matches either an unclaimed broadcast (vendorId: null, still SEARCHING) or a booking
+        // admin manually assigned to THIS vendor (vendorId set, status REQUESTED) — without the
+        // second branch, an admin-assigned BookingRequest was always populated to null here (its
+        // booking has vendorId set) and silently dropped by the "bookingId !== null" filter below,
+        // so this reconnect-replay endpoint never surfaced admin assignments at all.
+        match: {
+          $or: [
+            { status: BOOKING_STATUS.SEARCHING, vendorId: null },
+            { status: BOOKING_STATUS.REQUESTED, vendorId }
+          ]
+        },
         populate: [
           { path: 'userId', select: 'name' },
           {
@@ -3406,7 +3424,12 @@ const getPendingBookings = async (req, res) => {
             acceptanceFee = cat.minWalletBalance;
           }
         }
-        requiredCredits = acceptanceFee > 0 ? (acceptanceFee / 10) : 0;
+        // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
+        // acceptBooking deducts from the vendor's wallet.
+        if (acceptanceFee > 0) {
+          const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+          requiredCredits = await rupeesToCredits(acceptanceFee);
+        }
       } catch (priceErr) {
         console.error('[getPendingBookings] Error calculating required credits:', priceErr);
       }
@@ -3855,12 +3878,13 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
       // admin income the moment the vendor accepted (see acceptBooking's 'booking_acceptance'
       // Transaction); refunding the vendor without also reversing that would leave admin's
       // history overstating revenue that was actually given back.
+      const { creditsToRupees } = require('../../utils/walletCreditHelper');
       const Transaction = require('../../models/Transaction');
       await Transaction.create({
         vendorId: vendorId,
         bookingId: booking._id,
         zoneId: booking.zoneId || null,
-        amount: refundCredits * 10, // Credits back to ₹ — 1 Credit = ₹10, same rate used to deduct it
+        amount: await creditsToRupees(refundCredits), // Credits back to ₹ at the current admin-configured rate
         type: 'refund',
         status: 'completed',
         paymentMethod: 'wallet',

@@ -126,6 +126,38 @@ export const logout = async () => {
 };
 
 /**
+ * Send OTP for a brand-new vendor registration (phone not registered yet)
+ * @param {string} phone - 10-digit phone number
+ * @returns {Promise<Object>}
+ */
+export const sendRegisterOTP = async (phone) => {
+  try {
+    const response = await api.post('/vendors/auth/register/send-otp', { phone });
+    return response.data;
+  } catch (error) {
+    console.error('Error sending registration OTP:', error);
+    throw error;
+  }
+};
+
+/**
+ * Verify the OTP sent by sendRegisterOTP — returns a short-lived verificationToken to submit
+ * along with the registration form.
+ * @param {string} phone - 10-digit phone number
+ * @param {string} otp - 6-digit OTP
+ * @returns {Promise<Object>}
+ */
+export const verifyRegisterOTP = async (phone, otp) => {
+  try {
+    const response = await api.post('/vendors/auth/register/verify-otp', { phone, otp });
+    return response.data;
+  } catch (error) {
+    console.error('Error verifying registration OTP:', error);
+    throw error;
+  }
+};
+
+/**
  * Register new vendor
  * @param {Object} vendorData - Vendor registration data
  * @returns {Promise<Object>} Auth response with token and user data

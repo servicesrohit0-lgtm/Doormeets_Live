@@ -362,9 +362,10 @@ const approveVendor = async (req, res) => {
           }
 
           // Credit Vendor
-          const vendorBalanceBefore = (vendor.wallet?.credits || 0) * 10; // Convert credits to Rupees for transaction ledger
+          const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
+          const vendorBalanceBefore = await creditsToRupees(vendor.wallet?.credits || 0); // Convert credits to Rupees for transaction ledger
           vendor.wallet = vendor.wallet || { credits: 0, dues: 0 };
-          vendor.wallet.credits += vendorReward / 10;
+          vendor.wallet.credits += await rupeesToCredits(vendorReward);
 
           // Create transaction for vendor
           await Transaction.create({
@@ -1195,10 +1196,14 @@ const getVendorIncentiveStats = async (req, res) => {
     end.setHours(23, 59, 59, 999);
 
     const Review = require('../../models/Review');
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
 
-    const vendors = await Vendor.find({ approvalStatus: VENDOR_STATUS.APPROVED, isActive: true })
-      .select('name businessName phone wallet.credits wallet.dues wallet.earnings')
-      .lean();
+    const [vendors, creditRate] = await Promise.all([
+      Vendor.find({ approvalStatus: VENDOR_STATUS.APPROVED, isActive: true })
+        .select('name businessName phone wallet.credits wallet.dues wallet.earnings')
+        .lean(),
+      getWalletCreditValue()
+    ]);
 
     const stats = await Promise.all(vendors.map(async (vendor) => {
       // Completed Booking count in date range
@@ -1232,7 +1237,9 @@ const getVendorIncentiveStats = async (req, res) => {
         name: vendor.name,
         businessName: vendor.businessName,
         phone: vendor.phone,
-        earnings: vendor.wallet?.earnings || 0, // real job income only, not credits*10 — see vendorWalletController.js#getWallet
+        earnings: vendor.wallet?.earnings || 0, // real job income only, not credits*rate — see vendorWalletController.js#getWallet
+        credits: vendor.wallet?.credits || 0,
+        availableBalance: (vendor.wallet?.credits || 0) * creditRate, // unified balance shown on the vendor's own Wallet page
         dues: vendor.wallet?.dues || 0,
         bookingsCount,
         averageRating
@@ -1323,11 +1330,18 @@ const giveVendorIncentive = async (req, res) => {
       });
     }
 
-    // Add money directly to earnings
+    // Credit the incentive to both the vendor's real (withdrawable) earnings AND their spendable
+    // credits pool — the same pairing a completed job's commission gets in
+    // commissionService.applyVendorWalletSettlement — so it shows up immediately in the unified
+    // Available Balance (wallet.credits) the vendor sees and spends from, not just in a separate
+    // earnings figure nobody looks at when deciding whether they can afford to accept a job.
+    const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
     const currentEarnings = vendor.wallet?.earnings || 0;
+    const currentCredits = vendor.wallet?.credits || 0;
     vendor.wallet = {
       ...vendor.wallet,
-      earnings: currentEarnings + parsedAmount
+      earnings: currentEarnings + parsedAmount,
+      credits: currentCredits + (await rupeesToCredits(parsedAmount))
     };
     await vendor.save();
 
@@ -1367,6 +1381,8 @@ const giveVendorIncentive = async (req, res) => {
       message: `Incentive of ₹${parsedAmount} successfully credited to ${vendor.businessName || vendor.name}`,
       data: {
         earnings: vendor.wallet.earnings,
+        credits: vendor.wallet.credits,
+        availableBalance: await creditsToRupees(vendor.wallet.credits),
         dues: vendor.wallet.dues
       }
     });

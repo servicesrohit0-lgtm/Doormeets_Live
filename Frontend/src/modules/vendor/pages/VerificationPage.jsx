@@ -21,9 +21,29 @@ const VerificationPage = () => {
   const [vendor, setVendor] = useState(null);
   const [graceDays, setGraceDays] = useState(7);
 
+  // The draft key MUST be scoped per-vendor — it was previously a single shared
+  // 'vendorVerificationDraft' key with no vendor id in it and never cleared, so a brand-new
+  // vendor registering on the same browser/device that a previous vendor had used to fill this
+  // form (even partially — the autosave effect below fires on every keystroke) would see that
+  // OTHER vendor's name, Aadhaar number, and uploaded photos pre-filled on their own blank form.
+  const getVendorId = () => {
+    try {
+      const vd = JSON.parse(localStorage.getItem('vendorData') || '{}');
+      return vd.id || vd._id || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const getDraftKey = () => {
+    const vendorId = getVendorId();
+    return vendorId ? `vendorVerificationDraft_${vendorId}` : 'vendorVerificationDraft';
+  };
+
   const getInitialDraft = () => {
     try {
-      const saved = sessionStorage.getItem('vendorVerificationDraft') || localStorage.getItem('vendorVerificationDraft');
+      const key = getDraftKey();
+      const saved = sessionStorage.getItem(key) || localStorage.getItem(key);
       return saved ? JSON.parse(saved) : {};
     } catch {
       return {};
@@ -84,8 +104,9 @@ const VerificationPage = () => {
         policeDoc,
         step
       };
-      sessionStorage.setItem('vendorVerificationDraft', JSON.stringify(draftObj));
-      localStorage.setItem('vendorVerificationDraft', JSON.stringify(draftObj));
+      const draftKey = getDraftKey();
+      sessionStorage.setItem(draftKey, JSON.stringify(draftObj));
+      localStorage.setItem(draftKey, JSON.stringify(draftObj));
     } catch {
       try {
         const textDraftObj = {
@@ -101,8 +122,9 @@ const VerificationPage = () => {
           pvMethod,
           step
         };
-        sessionStorage.setItem('vendorVerificationDraft', JSON.stringify(textDraftObj));
-        localStorage.setItem('vendorVerificationDraft', JSON.stringify(textDraftObj));
+        const draftKey = getDraftKey();
+        sessionStorage.setItem(draftKey, JSON.stringify(textDraftObj));
+        localStorage.setItem(draftKey, JSON.stringify(textDraftObj));
       } catch (err) {
         console.error('Failed to save verification draft:', err);
       }

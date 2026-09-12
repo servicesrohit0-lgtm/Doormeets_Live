@@ -17,6 +17,8 @@ const Wallet = () => {
   const [loading, setLoading] = useState(() => !sessionStorage.getItem('vendor_wallet_cache'));
   const [wallet, setWallet] = useState({
     credits: 0,
+    availableBalance: 0,
+    creditRate: 10,
     dues: 0,
     totalCashCollected: 0,
     totalSettled: 0,
@@ -161,6 +163,8 @@ const Wallet = () => {
       if (walletRes.success) {
         setWallet({
           credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
+          availableBalance: walletRes.data.availableBalance,
+          creditRate: walletRes.data.creditRate,
           dues: walletRes.data.dues || 0,
           earnings: walletRes.data.earnings || 0,
           totalCashCollected: walletRes.data.totalCashCollected || 0,
@@ -221,6 +225,8 @@ const Wallet = () => {
       sessionStorage.setItem('vendor_wallet_cache', JSON.stringify({
         wallet: {
           credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
+          availableBalance: walletRes.data.availableBalance,
+          creditRate: walletRes.data.creditRate,
           dues: walletRes.data.dues || 0,
           earnings: walletRes.data.earnings || 0,
           totalCashCollected: walletRes.data.totalCashCollected || 0,
@@ -240,21 +246,23 @@ const Wallet = () => {
   };
 
 
-  // Main balance — the vendor's real ₹ earnings from jobs (wallet.earnings), not wallet.credits.
-  // credits is a separate, smaller lead-unlock currency (topped up by buying a credit package,
-  // spent on booking-acceptance fees) that can drift away from earnings÷10 the moment either of
-  // those happens — showing it here as the vendor's main balance made a ₹1200 job payout look
-  // like "120 Credits", and diverged further from reality on every credit purchase/spend after.
-  const rawEarnings = wallet.earnings || 0;
-  const displayEarnings = Number.isInteger(rawEarnings) ? rawEarnings : parseFloat(rawEarnings).toFixed(2);
+  // Main balance — ONE unified, spendable "Available Balance": job commission, admin incentives,
+  // and credit-package top-ups all land in wallet.credits (see commissionService.js and
+  // giveVendorIncentive on the backend). Shown here purely in Credits (the vendor's actual wallet
+  // unit) — no ₹ equivalent alongside, so there's only ever one number to reconcile. This is also
+  // exactly what booking-acceptance fees deduct from, so what's shown here always matches what a
+  // vendor can actually afford to spend on accepting jobs.
+  // wallet.earnings still exists on the backend (real job income + incentives only, never
+  // purchases) purely to cap bank withdrawals — see requestWithdrawal — so a vendor can't buy
+  // credits and immediately cash them out; it's intentionally not surfaced as a second balance here.
+  const rawCredits = wallet.credits || 0;
+  const displayCredits = Number.isInteger(rawCredits) ? rawCredits : parseFloat(rawCredits).toFixed(2);
+  // ₹ equivalent kept only for the dues-netting math below, never rendered directly.
+  const rawAvailableBalance = wallet.availableBalance !== undefined ? wallet.availableBalance : rawCredits * (wallet.creditRate || 10);
   // Net amount still owed back to admin — what's left of the gross cash the vendor is physically
-  // holding (wallet.dues) once their own already-settled share (wallet.earnings) is accounted
-  // for. wallet.dues alone is the GROSS cash held, not what's actually still owed.
-  const netDue = Math.max(0, (wallet.dues || 0) - (wallet.earnings || 0));
-  // Separate lead-unlock currency, kept visible (own small label) so the feature it powers
-  // (booking-acceptance fees) stays usable, but no longer conflated with real ₹ earnings.
-  const rawLeadCredits = wallet.credits || 0;
-  const displayLeadCredits = Number.isInteger(rawLeadCredits) ? rawLeadCredits : parseFloat(rawLeadCredits).toFixed(2);
+  // holding (wallet.dues) once their Available Balance is accounted for. wallet.dues alone is the
+  // GROSS cash held, not what's actually still owed.
+  const netDue = Math.max(0, (wallet.dues || 0) - rawAvailableBalance);
 
   const getTransactionIcon = (txn) => {
     const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
@@ -461,12 +469,9 @@ const Wallet = () => {
                 {wallet.isBlocked && <FiLock className="w-3 h-3 text-red-300" />}
               </p>
               <div className="flex items-baseline gap-1.5 mt-1.5">
-                <span className="text-gray-300 font-medium text-lg">₹</span>
-                <h2 className="text-3xl font-black">{displayEarnings}</h2>
+                <h2 className="text-3xl font-black">{displayCredits}</h2>
+                <span className="text-gray-300 font-medium text-sm">Credits</span>
               </div>
-              <p className="text-gray-300 font-medium text-[10px] mt-1.5">
-                Lead Credits: {displayLeadCredits}
-              </p>
             </div>
             <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>

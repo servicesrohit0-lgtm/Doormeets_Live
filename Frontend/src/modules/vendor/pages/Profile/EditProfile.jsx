@@ -1164,7 +1164,7 @@ const EditProfile = () => {
                 type="button"
                 onClick={handleUpdatePasscode}
                 disabled={isUpdatingPasscode}
-                className="w-full py-3 text-white font-bold rounded-xl transition-all text-center flex justify-center items-center gap-2 cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed mt-2 bg-gradient-to-r from-orange-500 to-amber-600 hover:opacity-95"
+                className="w-full py-2.5 text-white font-semibold rounded-xl transition-all text-center flex justify-center items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed mt-2 bg-[#B33A35] hover:bg-[#9E2E2A]"
               >
                 {isUpdatingPasscode ? 'Updating...' : 'Save Passcode'}
               </button>

@@ -232,7 +232,7 @@ const ProfileDetails = () => {
             <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-2.5">Security</h4>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center shrink-0 bg-orange-50 text-orange-600 border border-orange-100">
+                <div className="w-8 h-8 md:w-9 md:h-9 rounded-md flex items-center justify-center shrink-0 bg-[#FFF5F5] text-[#B33A35] border border-[#FCD7D9]">
                   <FiLock className="w-4 h-4" />
                 </div>
                 <div>
@@ -247,7 +247,7 @@ const ProfileDetails = () => {
               <button
                 type="button"
                 onClick={() => navigate('/vendor/profile/edit')}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-gradient-to-r from-orange-500 to-amber-600 hover:opacity-95"
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg text-white transition-all cursor-pointer shadow-sm active:scale-95 bg-[#B33A35] hover:bg-[#9E2E2A]"
               >
                 {profile.hasPasscode ? 'Change Passcode' : 'Set Passcode'}
               </button>

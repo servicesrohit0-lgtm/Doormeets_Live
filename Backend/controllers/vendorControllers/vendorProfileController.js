@@ -52,7 +52,8 @@ const getProfile = async (req, res) => {
           role: 'worker',
           approvalStatus: 'approved',
           operatingZoneName,
-          operatingZones
+          operatingZones,
+          hasPasscode: Boolean(worker.hasPasscode)
         }
       });
     }

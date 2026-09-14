@@ -272,7 +272,7 @@ const EditProfile = () => {
             const parsed = JSON.parse(stored);
             localStorage.setItem('vendorData', JSON.stringify({ ...parsed, hasPasscode: true }));
           }
-        } catch (e) {}
+        } catch (e) { }
       } else {
         toast.error(res.message || 'Failed to update passcode');
       }
@@ -663,9 +663,8 @@ const EditProfile = () => {
                 </div>
                 <span>Security Passcode (4-Digit PIN)</span>
               </label>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                formData.hasPasscode ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
-              }`}>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${formData.hasPasscode ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                }`}>
                 {formData.hasPasscode ? 'Passcode Active' : 'Not Set'}
               </span>
             </div>

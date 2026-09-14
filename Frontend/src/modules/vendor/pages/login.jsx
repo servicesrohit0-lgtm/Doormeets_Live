@@ -215,6 +215,15 @@ const VendorLogin = () => {
       });
 
       if (response.success) {
+        // loginWithPasscode() (the service function) already stored the right tokens under the
+        // right localStorage keys for whichever role logged in — this just needs to navigate
+        // correctly. Workers have no approval-status gate to check, unlike vendors below.
+        if (response.isWorker) {
+          navigate('/worker', { replace: true });
+          toast.success('Welcome Back! Logged in successfully.');
+          return;
+        }
+
         clearOtherRoleTokens('worker');
 
         if (response.vendor?.adminApproval === 'rejected' || response.vendor?.approvalStatus === 'REJECTED') {

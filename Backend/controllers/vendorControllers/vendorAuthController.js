@@ -1062,18 +1062,34 @@ const checkStatus = async (req, res) => {
       isDeleted: { $ne: true }
     });
 
-    if (!vendor) {
+    if (vendor) {
       return res.status(200).json({
         success: true,
-        exists: false,
-        hasPasscode: false
+        exists: true,
+        hasPasscode: Boolean(vendor.hasPasscode)
+      });
+    }
+
+    // A phone can also belong to a Worker, not just a Vendor — this was previously Vendor-only,
+    // so login.jsx's passcode step could never trigger for a worker phone number even after they
+    // set one; it silently fell through to OTP every time.
+    const worker = await Worker.findOne({
+      $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+      isDeleted: { $ne: true }
+    });
+
+    if (worker) {
+      return res.status(200).json({
+        success: true,
+        exists: true,
+        hasPasscode: Boolean(worker.hasPasscode)
       });
     }
 
     return res.status(200).json({
       success: true,
-      exists: true,
-      hasPasscode: Boolean(vendor.hasPasscode)
+      exists: false,
+      hasPasscode: false
     });
   } catch (error) {
     console.error('Vendor check status error:', error);
@@ -1099,7 +1115,56 @@ const loginWithPasscode = async (req, res) => {
     }).select('+passcode');
 
     if (!vendor) {
-      return res.status(404).json({ success: false, message: 'Vendor not found. Please sign up first.' });
+      // A phone can also belong to a Worker — this whole function used to be Vendor-only, so a
+      // worker who'd set a passcode always got 404'd here regardless of how correct it was.
+      const worker = await Worker.findOne({
+        $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
+        isDeleted: { $ne: true }
+      }).select('+passcode');
+
+      if (!worker) {
+        return res.status(404).json({ success: false, message: 'Account not found. Please sign up first.' });
+      }
+
+      if (!worker.vendorId) {
+        return res.status(403).json({ success: false, message: 'Account not linked to any vendor. Please contact your vendor.' });
+      }
+      if (worker.status === 'inactive' || worker.status === 'suspended') {
+        return res.status(403).json({ success: false, message: 'Account suspended or inactive. Please contact your vendor.' });
+      }
+      if (!worker.hasPasscode || !worker.passcode) {
+        return res.status(400).json({ success: false, message: 'No passcode set. Please login via OTP first.' });
+      }
+
+      const workerPasscodeMatch = await worker.comparePasscode(passcode);
+      if (!workerPasscodeMatch) {
+        return res.status(400).json({ success: false, message: 'Incorrect passcode. Please try again.' });
+      }
+
+      const workerLoginSessionId = Date.now().toString();
+      const workerTokens = generateTokenPair({
+        userId: worker._id,
+        role: USER_ROLES.WORKER,
+        loginSessionId: workerLoginSessionId
+      });
+
+      return res.status(200).json({
+        success: true,
+        isWorker: true,
+        message: 'Worker login successful',
+        worker: {
+          id: worker._id,
+          name: worker.name,
+          phone: worker.phone,
+          email: worker.email,
+          status: worker.status,
+          vendorId: worker.vendorId,
+          approvalStatus: 'approved',
+          isSubscriptionActive: true,
+          hasPasscode: true
+        },
+        ...workerTokens
+      });
     }
 
     if (vendor.approvalStatus === VENDOR_STATUS.REJECTED) {
@@ -1250,8 +1315,15 @@ const setPasscode = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Passcode must be at least 4 digits' });
     }
 
+    // This route has no auth middleware (phone-based lookup must work pre-login too), so the
+    // caller's identity/role comes from a manually-decoded bearer token when present. A worker's
+    // own id/phone never resolves against the Vendor collection (and vice versa) — this used to
+    // look up Vendor only, so a worker setting a passcode from their own Profile always got a
+    // silent 404 no matter how correct the request was.
     let targetVendor = null;
+    let targetWorker = null;
     let reqId = req.userId || req.user?.id || req.user?._id;
+    let reqRole = req.userRole || req.user?.role;
 
     if (!reqId && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
       try {
@@ -1259,30 +1331,41 @@ const setPasscode = async (req, res) => {
         const decoded = verifyAccessToken(token);
         if (decoded && decoded.userId) {
           reqId = decoded.userId;
+          reqRole = decoded.role;
         }
       } catch (e) {}
     }
 
     if (reqId) {
-      targetVendor = await Vendor.findById(reqId);
+      if (reqRole === USER_ROLES.WORKER) {
+        targetWorker = await Worker.findById(reqId);
+      } else {
+        targetVendor = await Vendor.findById(reqId);
+        if (!targetVendor) targetWorker = await Worker.findById(reqId);
+      }
     } else if (vendorId) {
       targetVendor = await Vendor.findById(vendorId);
+      if (!targetVendor) targetWorker = await Worker.findById(vendorId);
     } else if (phone) {
       const cleanPhone = String(phone).replace(/\D/g, '').slice(-10);
-      targetVendor = await Vendor.findOne({
+      const phoneQuery = {
         $or: [{ phone: cleanPhone }, { phone: `+91${cleanPhone}` }, { phone: `+91 ${cleanPhone}` }],
         isDeleted: { $ne: true }
-      });
+      };
+      targetVendor = await Vendor.findOne(phoneQuery);
+      if (!targetVendor) targetWorker = await Worker.findOne(phoneQuery);
     }
 
-    if (!targetVendor) {
-      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    const target = targetVendor || targetWorker;
+    if (!target) {
+      return res.status(404).json({ success: false, message: 'Account not found' });
     }
 
     const salt = await bcrypt.genSalt(10);
     const hashedPasscode = await bcrypt.hash(String(passcode).trim(), salt);
+    const TargetModel = targetVendor ? Vendor : Worker;
 
-    await Vendor.findByIdAndUpdate(targetVendor._id, {
+    await TargetModel.findByIdAndUpdate(target._id, {
       $set: {
         passcode: hashedPasscode,
         hasPasscode: true
@@ -1293,15 +1376,15 @@ const setPasscode = async (req, res) => {
       success: true,
       message: 'Passcode set successfully',
       vendor: {
-        id: targetVendor._id,
-        name: targetVendor.name,
-        email: targetVendor.email,
-        phone: targetVendor.phone,
+        id: target._id,
+        name: target.name,
+        email: target.email,
+        phone: target.phone,
         hasPasscode: true
       }
     });
   } catch (error) {
-    console.error('Set vendor passcode error:', error);
+    console.error('Set passcode error:', error);
     res.status(500).json({ success: false, message: 'Failed to set passcode' });
   }
 };

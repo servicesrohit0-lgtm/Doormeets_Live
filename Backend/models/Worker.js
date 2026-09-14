@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
 
 const workerSchema = new mongoose.Schema({
   name: {
@@ -102,6 +103,17 @@ const workerSchema = new mongoose.Schema({
   deletedAt: {
     type: Date,
     default: null
+  },
+  // Quick-login PIN — mirrors Vendor.js's passcode/hasPasscode pair exactly, so a worker can set
+  // a 4-digit passcode from their own Profile and log in with phone+passcode instead of OTP
+  // every time, same as a vendor already can.
+  passcode: {
+    type: String,
+    select: false
+  },
+  hasPasscode: {
+    type: Boolean,
+    default: false
   }
 }, {
   timestamps: true
@@ -109,5 +121,21 @@ const workerSchema = new mongoose.Schema({
 
 // Auth flow index: phone+isDeleted is the most frequent query in OTP send and verify
 workerSchema.index({ phone: 1, isDeleted: 1 });
+
+// Hash passcode before saving — mirrors Vendor.js's own pre-save hook.
+workerSchema.pre('save', async function (next) {
+  if (this.isModified('passcode') && this.passcode) {
+    const salt = await bcrypt.genSalt(10);
+    this.passcode = await bcrypt.hash(this.passcode, salt);
+    this.hasPasscode = true;
+  }
+  next();
+});
+
+// Compare passcode method — mirrors Vendor.js's own method.
+workerSchema.methods.comparePasscode = async function (candidatePasscode) {
+  if (!this.passcode) return false;
+  return await bcrypt.compare(candidatePasscode, this.passcode);
+};
 
 module.exports = mongoose.models.Worker || mongoose.model('Worker', workerSchema);

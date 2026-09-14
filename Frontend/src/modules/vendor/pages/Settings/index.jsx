@@ -197,26 +197,28 @@ const Settings = () => {
           </div>
         </div>
 
-        {/* Security Passcode */}
-        {!isWorker && (
-          <div
-            className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
-            onClick={() => navigate('/vendor/profile/edit')}
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <FiLock className="w-4 h-4" style={{ color: themeColors.icon }} />
-                <div>
-                  <p className="font-bold text-gray-900 text-xs md:text-sm">Security Passcode</p>
-                  <p className="text-[10px] text-gray-500 font-medium">Set or change 4-digit PIN for instant login</p>
-                </div>
+        {/* Security Passcode — same 4-digit quick-login PIN feature vendors already have, now
+            backed by Worker.passcode/hasPasscode + role-aware checkStatus/loginWithPasscode/
+            setPasscode on the backend (see vendorAuthController.js). Previously hidden for
+            workers entirely; now shown for both, just routed to whichever profile-edit page the
+            current session actually holds a token for. */}
+        <div
+          className="bg-white rounded-md p-3 shadow-2xs border border-gray-100 cursor-pointer hover:shadow-xs transition-all active:scale-[0.99]"
+          onClick={() => navigate(isWorker ? '/worker/profile/edit' : '/vendor/profile/edit')}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <FiLock className="w-4 h-4" style={{ color: themeColors.icon }} />
+              <div>
+                <p className="font-bold text-gray-900 text-xs md:text-sm">Security Passcode</p>
+                <p className="text-[10px] text-gray-500 font-medium">Set or change 4-digit PIN for instant login</p>
               </div>
-              <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
             </div>
+            <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
           </div>
-        )}
+        </div>
 
         {!isWorker && (
           <div

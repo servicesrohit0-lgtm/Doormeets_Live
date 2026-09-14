@@ -44,20 +44,37 @@ export const loginWithPasscode = async (data) => {
   try {
     const response = await api.post('/vendors/auth/login-with-passcode', data);
     if (response.data.success && response.data.accessToken) {
-      localStorage.setItem('vendorAccessToken', response.data.accessToken);
-      localStorage.setItem('vendorRefreshToken', response.data.refreshToken);
-      localStorage.setItem('vendorData', JSON.stringify(response.data.vendor));
-      localStorage.setItem('role', 'vendor');
+      if (response.data.isWorker) {
+        localStorage.setItem('workerAccessToken', response.data.accessToken);
+        localStorage.setItem('workerRefreshToken', response.data.refreshToken);
+        localStorage.setItem('workerData', JSON.stringify(response.data.worker));
+        localStorage.setItem('role', 'worker');
 
-      // Clear any leftover worker session
-      localStorage.removeItem('workerAccessToken');
-      localStorage.removeItem('workerRefreshToken');
-      localStorage.removeItem('workerData');
+        // Clear any leftover vendor session
+        localStorage.removeItem('vendorAccessToken');
+        localStorage.removeItem('vendorRefreshToken');
+        localStorage.removeItem('vendorData');
 
-      notifyFlutterLogin(response.data);
-      registerFCMToken('vendor', true).catch(err => {
-        console.error('[VENDOR AUTH] FCM token registration failed:', err);
-      });
+        notifyFlutterLogin(response.data);
+        registerFCMToken('worker', true).catch(err => {
+          console.error('[WORKER AUTH] FCM token registration failed:', err);
+        });
+      } else {
+        localStorage.setItem('vendorAccessToken', response.data.accessToken);
+        localStorage.setItem('vendorRefreshToken', response.data.refreshToken);
+        localStorage.setItem('vendorData', JSON.stringify(response.data.vendor));
+        localStorage.setItem('role', 'vendor');
+
+        // Clear any leftover worker session
+        localStorage.removeItem('workerAccessToken');
+        localStorage.removeItem('workerRefreshToken');
+        localStorage.removeItem('workerData');
+
+        notifyFlutterLogin(response.data);
+        registerFCMToken('vendor', true).catch(err => {
+          console.error('[VENDOR AUTH] FCM token registration failed:', err);
+        });
+      }
     }
     return response.data;
   } catch (error) {
@@ -75,11 +92,16 @@ export const setPasscode = async (data) => {
   try {
     const response = await api.post('/vendors/auth/set-passcode', data);
     if (response.data.vendor) {
-      const existing = localStorage.getItem('vendorData');
+      // Shared by both vendor and worker Profile pages — patch whichever localStorage key the
+      // current session actually uses, not always 'vendorData' (a worker's own passcode update
+      // used to silently vanish from their cached profile since it only ever wrote vendorData).
+      const isWorker = localStorage.getItem('role') === 'worker';
+      const storageKey = isWorker ? 'workerData' : 'vendorData';
+      const existing = localStorage.getItem(storageKey);
       if (existing) {
         try {
           const parsed = JSON.parse(existing);
-          localStorage.setItem('vendorData', JSON.stringify({ ...parsed, ...response.data.vendor, hasPasscode: true }));
+          localStorage.setItem(storageKey, JSON.stringify({ ...parsed, ...response.data.vendor, hasPasscode: true }));
         } catch (e) {}
       }
     }

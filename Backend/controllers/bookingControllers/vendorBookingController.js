@@ -2287,14 +2287,20 @@ const completeSelfJob = async (req, res) => {
       const originalBase = isPlanBooking ? 0 : (booking.tax > 0 ? basePriceRaw : parseFloat((basePriceRaw - originalGST).toFixed(2)));
 
       // -- Vendor-added services --
-      const billServices = (billDetails?.services || []).map(svc => {
+      // -- Vendor-added services --
+      const incomingServices = (billDetails?.services && Array.isArray(billDetails.services) && billDetails.services.length > 0)
+        ? billDetails.services
+        : (booking.extraCharges && Array.isArray(booking.extraCharges) && booking.extraCharges.length > 0
+            ? booking.extraCharges.filter(c => c.type !== 'part')
+            : []);
+      const billServices = incomingServices.map(svc => {
         const price = Number(svc.price) || 0;
-        const qty = Number(svc.quantity) || 1;
+        const qty = Number(svc.quantity || svc.qty) || 1;
         const base = price * qty;
         const gst = parseFloat(((base * serviceGstPct) / 100).toFixed(2));
         return {
           catalogId: svc.catalogId || undefined,
-          name: svc.name || 'Service',
+          name: svc.name || svc.title || 'Service',
           price,
           gstPercentage: serviceGstPct,
           quantity: qty,
@@ -2305,13 +2311,18 @@ const completeSelfJob = async (req, res) => {
       });
 
       // -- Parts --
-      billParts = (billDetails?.parts || []).map(part => {
+      const incomingParts = (billDetails?.parts && Array.isArray(billDetails.parts) && billDetails.parts.length > 0)
+        ? billDetails.parts
+        : (booking.extraCharges && Array.isArray(booking.extraCharges) && booking.extraCharges.length > 0
+            ? booking.extraCharges.filter(c => c.type === 'part')
+            : []);
+      billParts = incomingParts.map(part => {
         const price = Number(part.price) || 0;
-        const qty = Number(part.quantity) || 1;
+        const qty = Number(part.quantity || part.qty) || 1;
         const base = price * qty;
         return {
           catalogId: part.catalogId || undefined,
-          name: part.name || 'Part',
+          name: part.name || part.title || 'Part',
           price,
           gstPercentage: 0,
           quantity: qty,
@@ -2404,8 +2415,8 @@ const completeSelfJob = async (req, res) => {
       // Add extra services vendor earnings base payouts
       let extraServicesBase = 0;
       const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
-      if (billDetails?.services && Array.isArray(billDetails.services)) {
-        for (const item of billDetails.services) {
+      if (incomingServices && Array.isArray(incomingServices)) {
+        for (const item of incomingServices) {
           let catalogItem = null;
           let itemPricing = null;
           if (item.catalogId) {
@@ -2700,6 +2711,8 @@ const completeSelfJob = async (req, res) => {
       booking.finalAmount = customerPayable;
       booking.userPayableAmount = customerPayable;
       booking.vendorBillId = bill._id;
+      booking.vendorShare = bill.vendorTotalEarning !== undefined ? bill.vendorTotalEarning : vendorTotalEarning;
+      booking.adminCommission = bill.companyRevenue !== undefined ? bill.companyRevenue : companyRevenue;
 
       booking.workDoneDetails = {
         ...(typeof workDoneDetails === 'object' ? workDoneDetails : {}),
@@ -2758,6 +2771,8 @@ const completeSelfJob = async (req, res) => {
     booking.finalAmount = customerPayable;
     booking.userPayableAmount = customerPayable; // Ensure consistency
     booking.vendorBillId = bill._id;
+    booking.vendorShare = bill.vendorTotalEarning !== undefined ? bill.vendorTotalEarning : vendorTotalEarning;
+    booking.adminCommission = bill.companyRevenue !== undefined ? bill.companyRevenue : companyRevenue;
 
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const skipCustomerOtp = isAdminNoOtpBooking(booking);
@@ -3106,7 +3121,7 @@ const collectAddonCash = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No pending addon payment found' });
     }
 
-    const addonAmount = booking.finalAmount - booking.totalAmount;
+    const addonAmount = parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2));
 
     // Sync totalAmount
     booking.totalAmount = booking.finalAmount;
@@ -3116,36 +3131,87 @@ const collectAddonCash = async (req, res) => {
     booking.cashCollectorId = vendorId;
 
     const Vendor = require('../../models/Vendor');
+    const VendorBill = require('../../models/VendorBill');
+    const Transaction = require('../../models/Transaction');
+    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
     const actualVendorId = isWorkerRole ? booking.vendorId : vendorId;
-    
-    // Add addon cash to vendor wallet dues (since they physically collected this cash)
+
+    // Calculate vendor earnings and admin due for this addon from VendorBill
+    let addonVendorShare = 0;
+    const bill = await VendorBill.findOne({ bookingId: booking._id });
+    if (bill) {
+      const addonServicesEarning = (bill.services || [])
+        .filter(s => !s.isOriginal)
+        .reduce((sum, s) => sum + (Number(s.vendorEarning) || 0), 0);
+      const partsEarning = Number(bill.vendorPartsEarning) || 0;
+      addonVendorShare = parseFloat((addonServicesEarning + partsEarning).toFixed(2));
+    }
+    if (addonVendorShare <= 0 || addonVendorShare > addonAmount) {
+      const Settings = require('../../models/Settings');
+      const settings = await Settings.findOne({ type: 'global' });
+      const commPct = settings?.commissionPercentage ?? 20;
+      addonVendorShare = parseFloat((addonAmount * (1 - commPct / 100)).toFixed(2));
+    }
+    const addonAdminDue = parseFloat(Math.max(0, addonAmount - addonVendorShare).toFixed(2));
+
+    // Update vendor wallet atomically: credit profit to credits/earnings, add remaining to dues
     if (actualVendorId) {
-      await Vendor.findByIdAndUpdate(actualVendorId, {
-        $inc: { 
-          'wallet.dues': addonAmount,
-          'wallet.totalCashCollected': addonAmount
-        }
-      });
+      const inc = {
+        'wallet.totalCashCollected': addonAmount
+      };
+      if (addonAdminDue > 0) {
+        inc['wallet.dues'] = addonAdminDue;
+      }
+      if (addonVendorShare > 0) {
+        inc['wallet.credits'] = await rupeesToCredits(addonVendorShare);
+        inc['wallet.earnings'] = addonVendorShare;
+      }
+
+      await Vendor.findByIdAndUpdate(actualVendorId, { $inc: inc });
       await Vendor.updateWorkStatus(actualVendorId);
     }
 
-    // Record Transaction for the addon cash collection
-    const Transaction = require('../../models/Transaction');
-    await Transaction.create({
-      vendorId: actualVendorId,
-      userId: booking.userId,
-      bookingId: booking._id,
-      amount: addonAmount,
-      type: 'cash_collected',
-      paymentMethod: 'cash collected',
-      description: `Cash ₹${addonAmount} collected for pending addon of booking ${booking.bookingNumber}`,
-      status: 'completed',
-      metadata: {
-        type: 'addon_cash',
-        addonAmount
-      }
-    });
+    // Record Transaction for COD Admin Due
+    if (addonAdminDue > 0) {
+      await Transaction.create({
+        vendorId: actualVendorId,
+        userId: booking.userId,
+        bookingId: booking._id,
+        amount: addonAdminDue,
+        type: 'cash_collection',
+        paymentMethod: 'cash collected',
+        description: `COD Admin Due of ₹${addonAdminDue} for addon on booking ${booking.bookingNumber} (Cash collected: ₹${addonAmount}, Vendor profit: ₹${addonVendorShare})`,
+        status: 'completed',
+        metadata: {
+          type: 'addon_cash_admin_due',
+          addonAmount,
+          addonAdminDue,
+          addonVendorShare
+        }
+      });
+    }
 
+    // Record Transaction for Vendor Addon Earnings
+    if (addonVendorShare > 0) {
+      await Transaction.create({
+        vendorId: actualVendorId,
+        userId: booking.userId,
+        bookingId: booking._id,
+        amount: addonVendorShare,
+        type: 'earnings_credit',
+        paymentMethod: 'system',
+        description: `Addon earnings of ₹${addonVendorShare} credited for booking ${booking.bookingNumber}`,
+        status: 'completed',
+        metadata: {
+          type: 'addon_earnings_credit',
+          addonAmount,
+          addonVendorShare
+        }
+      });
+    }
+
+    booking.addonVendorShareCredited = parseFloat(((booking.addonVendorShareCredited || 0) + addonVendorShare).toFixed(2));
+    booking.addonCashCollected = parseFloat(((booking.addonCashCollected || 0) + addonAmount).toFixed(2));
     await booking.save();
 
     // Without this, the customer's app has no way to find out the addon was settled except the

@@ -580,7 +580,7 @@ const updateCashLimit = async (req, res) => {
     // keeps the exceeded-state and alerting consistent instead of a one-off duplicate check, and
     // its own netOwed (dues - earnings) measure replaces the old dues-only unblock comparison
     // below so entering/leaving the blocked state is judged by the same number both ways.
-    const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
+    const netOwed = vendor.wallet.dues || 0;
     let isBlocked = vendor.wallet.isBlocked;
     if (netOwed <= limit) {
       if (vendor.wallet.isBlocked) {

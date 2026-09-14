@@ -203,22 +203,22 @@ const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vend
   const { rupeesToCredits } = require('../utils/walletCreditHelper');
 
   if (isCash) {
-    inc['wallet.dues'] = grossAmount;
-    inc['wallet.totalCashCollected'] = grossAmount;
+    // Admin Due is only the platform's share (admin commission + platform taxes) that the
+    // vendor must remit back to admin. The vendor keeps their own profit (vendorShareAmount)
+    // in hand. Storing only the admin due in wallet.dues makes the wallet transparent and simple:
+    // dues == what is owed to admin.
+    const adminDue = parseFloat(Math.max(0, (grossAmount || 0) - (vendorShareAmount || 0)).toFixed(2));
+    if (adminDue > 0) {
+      inc['wallet.dues'] = adminDue;
+    }
+    if (grossAmount > 0) {
+      inc['wallet.totalCashCollected'] = grossAmount;
+    }
     // skipVendorCredit: a worker collected this cash and kept it — the earning goes straight to
     // the worker's own wallet (see the caller), not the vendor's. `dues` still rises above
     // regardless, since the vendor remains the account the platform settles commission against.
     if (!skipVendorCredit && vendorShareAmount > 0) {
       inc['wallet.credits'] = await rupeesToCredits(vendorShareAmount);
-      // wallet.earnings tracks ONLY real job income (see the field's own schema comment: "Amount
-      // owed BY admin, net income from jobs") — incremented here by exactly what THIS booking
-      // paid out, never derived from the credits balance as a whole. credits is a shared,
-      // *spendable* pool (booking-acceptance lead fees draw down from it, and a vendor can also
-      // directly top it up by buying a credit package — see verifyCreditsPurchase) — mirroring
-      // earnings to credits*rate, as this used to, meant a vendor's own credit-package PURCHASE
-      // showed up as "earnings" on their Wallet page and — far more seriously — was withdrawable
-      // as real cash via requestWithdrawal, which reads this same field: buy ₹1000 of lead
-      // credits, then request a ₹1000 "earnings" withdrawal for money that was never earned.
       inc['wallet.earnings'] = vendorShareAmount;
     }
   } else if (!skipVendorCredit && vendorShareAmount > 0) {
@@ -234,20 +234,13 @@ const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vend
 };
 
 /**
- * Blocks a vendor whose cash-collected debt has outrun what their earnings can cover, and
- * notifies admins. Split out of processBookingCompletion so per-visit settlements enforce the
- * exact same limit instead of only ever checking it at final booking completion.
- *
- * Takes (and returns) a plain `{ _id, wallet }`-shaped vendor rather than requiring a live
- * Mongoose document — every caller already has the fresh post-increment wallet numbers from
- * applyVendorWalletSettlement's atomic update, and this writes its own block fields atomically
- * too rather than mutating the passed-in object for the caller to save later (that save-later
- * step is exactly the race applyVendorWalletSettlement was just fixed to avoid).
+ * Blocks a vendor whose cash-collected debt has outrun their limit, and
+ * notifies admins.
  */
 const enforceVendorCashLimit = async (vendor) => {
   if (!vendor) return vendor;
-  const netOwed = (vendor.wallet.dues || 0) - (vendor.wallet.earnings || 0);
-  const cashLimit = vendor.wallet.cashLimit || 10000;
+  const netOwed = vendor.wallet?.dues || 0;
+  const cashLimit = vendor.wallet?.cashLimit || 10000;
   if (netOwed <= cashLimit) return vendor;
 
   const blockReason = `Cash limit exceeded. Net owed: ₹${netOwed.toFixed(2)}, Limit: ₹${cashLimit}`;
@@ -794,23 +787,28 @@ async function processBookingCompletion(bookingId) {
     // 5. Create Ledger Transaction entry
     const vendorId = booking.vendorId || null;
     const type = isCash ? 'cash_collection' : 'online_collection';
+    const adminDue = parseFloat(Math.max(0, amount - vendorShare).toFixed(2));
 
     await Transaction.create({
       userId: booking.userId || null,
       vendorId: vendorId,
       bookingId: booking._id,
       zoneId: booking.zoneId || null,
-      amount: amount,
+      amount: isCash ? adminDue : amount,
       type: type,
       status: 'completed',
       paymentMethod: isCash ? 'cash' : 'online',
-      description: `${isCash ? 'Cash' : 'Online'} payment collection of ₹${amount} recorded for booking #${booking.bookingNumber}`,
+      description: isCash
+        ? `COD Admin Due of ₹${adminDue} recorded for booking #${booking.bookingNumber} (Cash collected: ₹${amount}, Vendor Profit: ₹${vendorShare})`
+        : `Online payment collection of ₹${amount} recorded for booking #${booking.bookingNumber}`,
       metadata: {
         adminCommission,
         adminMarginGross,
         adminMarginGst,
         adminMarginNet,
         vendorShare,
+        adminDue: isCash ? adminDue : 0,
+        totalCashCollected: isCash ? amount : 0,
         commissionPercentage: commissionPct,
         taxBreakdown: taxBreakdown || undefined
       }
@@ -834,12 +832,15 @@ async function processBookingCompletion(bookingId) {
       const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
       const alreadyCollectedGross = Number(booking.multiVisitCollectedAmount) || 0;
       const isMultiVisit = Number(booking.totalVisits) > 1;
+      const addonAlreadyCredited = Number(booking.addonVendorShareCredited) || 0;
+      const addonCashCollected = Number(booking.addonCashCollected) || 0;
+
       walletVendorShare = isMultiVisit
         ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
-        : vendorShare;
+        : parseFloat(Math.max(0, vendorShare - addonAlreadyCredited).toFixed(2));
       const walletGrossAmount = isMultiVisit
         ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
-        : amount;
+        : parseFloat(Math.max(0, amount - addonCashCollected).toFixed(2));
 
       const updatedVendor = await applyVendorWalletSettlement(vendorId, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare, skipVendorCredit: isWorkerCashJob });
       if (updatedVendor) {
@@ -866,9 +867,10 @@ async function processBookingCompletion(bookingId) {
     // vendor can always see which worker earned what on which booking.
     const alreadyReleased = Number(booking.multiVisitReleasedAmount) || 0;
     const isMultiVisit = Number(booking.totalVisits) > 1;
+    const addonAlreadyCredited = Number(booking.addonVendorShareCredited) || 0;
     const finalWalletCredit = isMultiVisit
       ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
-      : vendorShare;
+      : parseFloat(Math.max(0, vendorShare - addonAlreadyCredited).toFixed(2));
 
     if ((vendorId || workerId) && finalWalletCredit > 0) {
       await Transaction.create({

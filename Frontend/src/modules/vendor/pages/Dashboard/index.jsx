@@ -87,6 +87,7 @@ const Dashboard = memo(() => {
 
   const [stats, setStats] = useState({
     todayEarnings: 0,
+    creditRate: 10,
     activeJobs: 0,
     pendingAlerts: 0,
     workersOnline: 0,
@@ -302,6 +303,8 @@ const Dashboard = memo(() => {
       walletBalance: apiStats.walletBalance || 0,
       walletDues: apiStats.walletDues || 0,
       walletCredits: apiStats.walletCredits || 0,
+      creditRate: apiStats.creditRate || 10,
+      isWorkerRole: !!apiStats.isWorkerRole,
       activeJobs: apiStats.inProgressBookings || 0,
       pendingAlerts: mergedPending.length,
       workersOnline: apiStats.workersOnline || 0,

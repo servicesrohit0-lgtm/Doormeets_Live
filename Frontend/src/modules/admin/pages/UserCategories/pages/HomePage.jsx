@@ -212,6 +212,72 @@ const ZoneBadge = ({ zoneIds, zonesList = [] }) => {
   );
 };
 
+// Tab-row zone filter — every zone shown up front as a clickable pill instead of buried inside a
+// dropdown, so an admin sees all zones at a glance and one click filters to just that zone's
+// items. Shared by the Home Banners and Home Categories sections below (both scope items by the
+// same zoneIds convention: empty/absent = global).
+const ZoneFilterTabs = ({ value, onChange, zonesList = [], allCount, globalCount, zoneCounts = {}, allLabel = "All", globalLabel = "Global" }) => (
+  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mb-1">
+    <button
+      type="button"
+      onClick={() => onChange("all")}
+      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all border ${
+        value === "all" ? "bg-blue-600 text-white border-blue-600 shadow-sm" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+      }`}
+    >
+      🌐 {allLabel} ({allCount})
+    </button>
+    <button
+      type="button"
+      onClick={() => onChange("global")}
+      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all border ${
+        value === "global" ? "bg-emerald-600 text-white border-emerald-600 shadow-sm" : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+      }`}
+    >
+      ✨ {globalLabel} ({globalCount})
+    </button>
+    {zonesList.map((z) => {
+      const zId = String(z._id || z.id);
+      const isActive = value === zId;
+      return (
+        <button
+          key={zId}
+          type="button"
+          onClick={() => onChange(zId)}
+          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all border ${
+            isActive ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-purple-700 border-purple-200 hover:bg-purple-50"
+          }`}
+        >
+          📍 {z.name} ({zoneCounts[zId] || 0})
+        </button>
+      );
+    })}
+  </div>
+);
+
+// Shared zone-filter math for every "list of items, each with its own zoneIds" section on this
+// page (Home Banners, Home Categories, Thoughtful Curations, New & Noteworthy, Most Booked,
+// Category Sections) — one filter predicate and two counters instead of six near-duplicate copies.
+const filterListByZone = (list, filterValue) => {
+  if (filterValue === "all") return list;
+  if (filterValue === "global") return list.filter((item) => !item.zoneIds || item.zoneIds.length === 0);
+  return list.filter((item) => {
+    if (!item.zoneIds || item.zoneIds.length === 0) return true;
+    return item.zoneIds.some((zid) => String(zid) === String(filterValue));
+  });
+};
+
+const countGlobalItems = (list) => list.filter((item) => !item.zoneIds || item.zoneIds.length === 0).length;
+
+const countItemsPerZone = (list, zonesList) => {
+  const counts = {};
+  zonesList.forEach((z) => {
+    const zId = String(z._id || z.id);
+    counts[zId] = list.filter((item) => (!item.zoneIds || item.zoneIds.length === 0) || (item.zoneIds || []).map(String).includes(zId)).length;
+  });
+  return counts;
+};
+
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
   // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used
@@ -378,6 +444,10 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // Home Categories Pagination States
   const [categoriesPage, setCategoriesPage] = useState(1);
   const [categoriesPerPage, setCategoriesPerPage] = useState(10);
+  // Same tab-row zone filter as Home Banners below — see ZoneFilterTabs. Independent of the
+  // page-wide selectedZone toolbar picker so an admin can browse every zone's categories from
+  // this one table without switching the whole page's context back and forth.
+  const [categoryZoneFilter, setCategoryZoneFilter] = useState("all");
 
   const categories = useMemo(() => {
     const list = ensureIds(catalog).categories || [];
@@ -388,17 +458,41 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
     });
   }, [catalog]);
 
+  const globalCategoriesCount = useMemo(() => {
+    return categories.filter(c => !c.zoneIds || c.zoneIds.length === 0).length;
+  }, [categories]);
+
+  const categoryZoneCounts = useMemo(() => {
+    const counts = {};
+    zonesList.forEach((z) => {
+      const zId = String(z._id || z.id);
+      counts[zId] = categories.filter(c => (!c.zoneIds || c.zoneIds.length === 0) || (c.zoneIds || []).map(String).includes(zId)).length;
+    });
+    return counts;
+  }, [categories, zonesList]);
+
+  const displayedCategories = useMemo(() => {
+    if (categoryZoneFilter === "all") return categories;
+    if (categoryZoneFilter === "global") {
+      return categories.filter(c => !c.zoneIds || c.zoneIds.length === 0);
+    }
+    return categories.filter(c => {
+      if (!c.zoneIds || c.zoneIds.length === 0) return true;
+      return c.zoneIds.some(zid => String(zid) === String(categoryZoneFilter));
+    });
+  }, [categories, categoryZoneFilter]);
+
   const paginatedCategories = useMemo(() => {
     const start = (categoriesPage - 1) * categoriesPerPage;
-    return categories.slice(start, start + categoriesPerPage);
-  }, [categories, categoriesPage, categoriesPerPage]);
+    return displayedCategories.slice(start, start + categoriesPerPage);
+  }, [displayedCategories, categoriesPage, categoriesPerPage]);
 
-  const categoriesTotalPages = Math.ceil(categories.length / categoriesPerPage);
+  const categoriesTotalPages = Math.ceil(displayedCategories.length / categoriesPerPage);
 
-  // Reset page when category count changes or categoriesPerPage changes
+  // Reset page when the filtered category count or categoriesPerPage changes
   useEffect(() => {
     setCategoriesPage(1);
-  }, [categories.length, categoriesPerPage]);
+  }, [displayedCategories.length, categoriesPerPage]);
 
   const home = ensureIds(catalog).home;
 
@@ -412,6 +506,15 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
     return allBannersList.filter(b => b.zoneIds && b.zoneIds.length > 0).length;
   }, [allBannersList]);
 
+  const bannerZoneCounts = useMemo(() => {
+    const counts = {};
+    zonesList.forEach((z) => {
+      const zId = String(z._id || z.id);
+      counts[zId] = allBannersList.filter(b => (!b.zoneIds || b.zoneIds.length === 0) || (b.zoneIds || []).map(String).includes(zId)).length;
+    });
+    return counts;
+  }, [allBannersList, zonesList]);
+
   const displayedBanners = useMemo(() => {
     if (bannerZoneFilter === "all") return allBannersList;
     if (bannerZoneFilter === "global") {
@@ -423,6 +526,34 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
     });
   }, [allBannersList, bannerZoneFilter]);
 
+  // Same zone-tab filter as Home Banners/Home Categories above, for the remaining four
+  // zone-scoped sections — each item already carries its own zoneIds (empty/absent = global),
+  // just like a banner does, so filterListByZone/countGlobalItems/countItemsPerZone apply as-is.
+  const [curatedZoneFilter, setCuratedZoneFilter] = useState("all");
+  const [noteworthyZoneFilter, setNoteworthyZoneFilter] = useState("all");
+  const [bookedZoneFilter, setBookedZoneFilter] = useState("all");
+  const [categorySectionZoneFilter, setCategorySectionZoneFilter] = useState("all");
+
+  const curatedList = useMemo(() => home?.curatedServices || [], [home?.curatedServices]);
+  const globalCuratedCount = useMemo(() => countGlobalItems(curatedList), [curatedList]);
+  const curatedZoneCounts = useMemo(() => countItemsPerZone(curatedList, zonesList), [curatedList, zonesList]);
+  const displayedCurated = useMemo(() => filterListByZone(curatedList, curatedZoneFilter), [curatedList, curatedZoneFilter]);
+
+  const noteworthyList = useMemo(() => home?.newAndNoteworthy || [], [home?.newAndNoteworthy]);
+  const globalNoteworthyCount = useMemo(() => countGlobalItems(noteworthyList), [noteworthyList]);
+  const noteworthyZoneCounts = useMemo(() => countItemsPerZone(noteworthyList, zonesList), [noteworthyList, zonesList]);
+  const displayedNoteworthy = useMemo(() => filterListByZone(noteworthyList, noteworthyZoneFilter), [noteworthyList, noteworthyZoneFilter]);
+
+  const bookedList = useMemo(() => home?.mostBooked || [], [home?.mostBooked]);
+  const globalBookedCount = useMemo(() => countGlobalItems(bookedList), [bookedList]);
+  const bookedZoneCounts = useMemo(() => countItemsPerZone(bookedList, zonesList), [bookedList, zonesList]);
+  const displayedBooked = useMemo(() => filterListByZone(bookedList, bookedZoneFilter), [bookedList, bookedZoneFilter]);
+
+  const categorySectionList = useMemo(() => home?.categorySections || [], [home?.categorySections]);
+  const globalCategorySectionCount = useMemo(() => countGlobalItems(categorySectionList), [categorySectionList]);
+  const categorySectionZoneCounts = useMemo(() => countItemsPerZone(categorySectionList, zonesList), [categorySectionList, zonesList]);
+  const displayedCategorySections = useMemo(() => filterListByZone(categorySectionList, categorySectionZoneFilter), [categorySectionList, categorySectionZoneFilter]);
+
   // Fetch home content and categories from API on mount or city change
   useEffect(() => {
     const fetchHomeData = async () => {
@@ -431,9 +562,17 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
         if (selectedCity) params.cityId = selectedCity;
         if (selectedZone) params.zoneId = selectedZone;
 
+        // Categories are fetched WITHOUT the zoneId filter (city only) — same as banners just
+        // below, which have never been scoped by the page-wide zone toolbar. The Home Categories
+        // table filters by zone locally via its own tab row (categoryZoneFilter), so it needs
+        // every zone's categories in hand at once, each carrying its own zoneIds, rather than only
+        // whichever single zone the toolbar above happens to be set to.
+        const catParams = { ...params };
+        delete catParams.zoneId;
+
         const [homeRes, catRes, bannerRes] = await Promise.all([
           homeContentService.get(params),
-          categoryService.getAll(params),
+          categoryService.getAll(catParams),
           adminBannerService.getBanners().catch(() => ({ success: false, data: [] }))
         ]);
 
@@ -521,7 +660,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             vendorId: cat.vendorId || null,
             status: cat.status || "active",
             interestedCount: cat.interestedCount || 0,
-            homeOrder: cat.homeOrder !== undefined ? cat.homeOrder : 0
+            homeOrder: cat.homeOrder !== undefined ? cat.homeOrder : 0,
+            zoneIds: (cat.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)))
           }));
         }
 
@@ -1127,63 +1267,55 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-gray-50 p-3 rounded-2xl border border-gray-200">
-            <div className="flex items-center gap-2 flex-1">
+          <div className="flex flex-col gap-3 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <label className="text-xs font-bold text-gray-700 uppercase tracking-wider whitespace-nowrap">
                 Filter Banners By Zone:
               </label>
-              <select
-                value={bannerZoneFilter}
-                onChange={(e) => setBannerZoneFilter(e.target.value)}
-                className="px-3 py-1.5 border border-gray-300 rounded-xl bg-white text-xs font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-primary-500 transition-all shadow-sm"
-              >
-                <option value="all">🌐 All Banners ({allBannersList.length})</option>
-                <option value="global">✨ Global Banners Only ({globalBannersCount})</option>
-                {zonesList.map((z) => {
-                  const zId = z._id || z.id;
-                  const countForZone = allBannersList.filter(b => (!b.zoneIds || b.zoneIds.length === 0) || (b.zoneIds || []).map(String).includes(String(zId))).length;
-                  return (
-                    <option key={zId} value={String(zId)}>
-                      📍 {z.name} ({countForZone} active)
-                    </option>
-                  );
-                })}
-              </select>
+              <div className="flex items-center gap-3 self-end sm:self-auto">
+                <ToggleSwitch
+                  label="Show Banners"
+                  checked={home?.isBannersVisible !== false}
+                  onChange={() => patchHome({ isBannersVisible: !home?.isBannersVisible })}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBannerId(null);
+                    const activeZoneToUse = (bannerZoneFilter !== 'all' && bannerZoneFilter !== 'global') ? bannerZoneFilter : (selectedZone || null);
+                    const hasSpecificZone = !!activeZoneToUse;
+                    setBannerForm({
+                      imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "",
+                      allZones: !hasSpecificZone,
+                      zoneIds: hasSpecificZone ? [activeZoneToUse] : []
+                    });
+                    setIsBannerModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl text-white transition-all flex items-center gap-2 text-sm font-semibold shadow-md hover:shadow-lg relative z-10"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    background: 'linear-gradient(to right, #2874F0, #1e5fd4)',
+                    border: 'none',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
+                  <span>Add Banner</span>
+                </button>
+              </div>
             </div>
-
-            <div className="flex items-center gap-3 self-end sm:self-auto">
-              <ToggleSwitch
-                label="Show Banners"
-                checked={home?.isBannersVisible !== false}
-                onChange={() => patchHome({ isBannersVisible: !home?.isBannersVisible })}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingBannerId(null);
-                  const activeZoneToUse = (bannerZoneFilter !== 'all' && bannerZoneFilter !== 'global') ? bannerZoneFilter : (selectedZone || null);
-                  const hasSpecificZone = !!activeZoneToUse;
-                  setBannerForm({
-                    imageUrl: "", text: "", targetCategoryId: "", slug: "", targetServiceId: "", scrollToSection: "",
-                    allZones: !hasSpecificZone,
-                    zoneIds: hasSpecificZone ? [activeZoneToUse] : []
-                  });
-                  setIsBannerModalOpen(true);
-                }}
-                className="px-4 py-2 rounded-xl text-white transition-all flex items-center gap-2 text-sm font-semibold shadow-md hover:shadow-lg relative z-10"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: 'linear-gradient(to right, #2874F0, #1e5fd4)',
-                  border: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <FiPlus className="w-4 h-4" style={{ display: 'block', color: '#ffffff' }} />
-                <span>Add Banner</span>
-              </button>
-            </div>
+            <ZoneFilterTabs
+              value={bannerZoneFilter}
+              onChange={setBannerZoneFilter}
+              zonesList={zonesList}
+              allCount={allBannersList.length}
+              globalCount={globalBannersCount}
+              zoneCounts={bannerZoneCounts}
+              allLabel="All Banners"
+              globalLabel="Global Banners Only"
+            />
           </div>
 
           {displayedBanners.length === 0 ? (
@@ -1354,9 +1486,21 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
               <span>Add</span>
             </button>
           </div>
+          <div className="mt-3 pt-3 border-t border-gray-100">
+            <ZoneFilterTabs
+              value={curatedZoneFilter}
+              onChange={setCuratedZoneFilter}
+              zonesList={zonesList}
+              allCount={curatedList.length}
+              globalCount={globalCuratedCount}
+              zoneCounts={curatedZoneCounts}
+              allLabel="All Curations"
+              globalLabel="Global Only"
+            />
+          </div>
         </div>
-        {(home.curatedServices || []).length === 0 ? (
-          <div className="text-base text-gray-500">No items</div>
+        {displayedCurated.length === 0 ? (
+          <div className="text-base text-gray-500">{curatedZoneFilter === "all" ? "No items" : "No items for the selected zone."}</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -1370,7 +1514,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                 </tr>
               </thead>
               <tbody>
-                {(home.curatedServices || []).map((s, idx) => (
+                {displayedCurated.map((s, idx) => (
                   <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                     <td className="py-2.5 px-3 text-sm font-semibold text-gray-600">{idx + 1}</td>
                     <td className="py-2.5 px-3">
@@ -1463,9 +1607,21 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
               <span>Add</span>
             </button>
           </div>
+          <div className="mt-3 pt-3 border-t border-gray-100">
+            <ZoneFilterTabs
+              value={noteworthyZoneFilter}
+              onChange={setNoteworthyZoneFilter}
+              zonesList={zonesList}
+              allCount={noteworthyList.length}
+              globalCount={globalNoteworthyCount}
+              zoneCounts={noteworthyZoneCounts}
+              allLabel="All Noteworthy"
+              globalLabel="Global Only"
+            />
+          </div>
           {
-            (home.newAndNoteworthy || []).length === 0 ? (
-              <div className="text-base text-gray-500">No items</div>
+            displayedNoteworthy.length === 0 ? (
+              <div className="text-base text-gray-500">{noteworthyZoneFilter === "all" ? "No items" : "No items for the selected zone."}</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full">
@@ -1479,7 +1635,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {(home.newAndNoteworthy || []).map((s, idx) => (
+                    {displayedNoteworthy.map((s, idx) => (
                       <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                         <td className="py-4 px-4 text-sm font-semibold text-gray-600">{idx + 1}</td>
                         <td className="py-4 px-4">
@@ -1569,9 +1725,21 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                 <span>Add</span>
               </button>
             </div>
+            <div className="mt-3 pt-3 border-t border-gray-100">
+              <ZoneFilterTabs
+                value={bookedZoneFilter}
+                onChange={setBookedZoneFilter}
+                zonesList={zonesList}
+                allCount={bookedList.length}
+                globalCount={globalBookedCount}
+                zoneCounts={bookedZoneCounts}
+                allLabel="All Booked"
+                globalLabel="Global Only"
+              />
+            </div>
           </div>
-          {(home.mostBooked || []).length === 0 ? (
-            <div className="text-base text-gray-500">No items</div>
+          {displayedBooked.length === 0 ? (
+            <div className="text-base text-gray-500">{bookedZoneFilter === "all" ? "No items" : "No items for the selected zone."}</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -1590,7 +1758,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {(home.mostBooked || []).map((s, idx) => (
+                  {displayedBooked.map((s, idx) => (
                     <tr key={s.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                       <td className="py-4 px-4 text-sm font-semibold text-gray-600">{idx + 1}</td>
                       <td className="py-4 px-4">
@@ -1691,13 +1859,27 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                 <span>Add Section</span>
               </button>
             </div>
+            <div className="mt-4 pt-4 border-t border-gray-100">
+              <ZoneFilterTabs
+                value={categorySectionZoneFilter}
+                onChange={setCategorySectionZoneFilter}
+                zonesList={zonesList}
+                allCount={categorySectionList.length}
+                globalCount={globalCategorySectionCount}
+                zoneCounts={categorySectionZoneCounts}
+                allLabel="All Sections"
+                globalLabel="Global Only"
+              />
+            </div>
           </div>
 
           {
-            (home.categorySections || []).length === 0 ? (
+            displayedCategorySections.length === 0 ? (
               <div className="text-center py-12 bg-gray-50 rounded-xl border border-dashed border-gray-200">
                 <FiGrid className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-500 font-medium">No category sections added yet</p>
+                <p className="text-gray-500 font-medium">
+                  {categorySectionZoneFilter === "all" ? "No category sections added yet" : "No category sections for the selected zone."}
+                </p>
                 <button
                   onClick={() => setIsCategorySectionModalOpen(true)}
                   className="mt-2 font-semibold hover:underline text-sm"
@@ -1708,7 +1890,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {(home.categorySections || []).map((sec) => (
+                {displayedCategorySections.map((sec) => (
                   <div
                     key={sec.id}
                     className="group bg-white rounded-xl border border-gray-200 hover:shadow-md transition-all duration-300 flex flex-col overflow-hidden relative"
@@ -1799,32 +1981,46 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
         </div>
       </CardShell>
       <CardShell icon={FiGrid} title="Home Categories" action={renderArrangementControls('categories')}>
-        <div className="flex items-center justify-between mb-4">
-          <div className="text-sm text-gray-600">
-            {categories.length} categories (showing {Math.min(categories.length - (categoriesPage - 1) * categoriesPerPage, categoriesPerPage)} on page {categoriesPage})
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5 text-xs text-gray-500 font-semibold">
-              <span>Show:</span>
-              <select
-                value={categoriesPerPage}
-                onChange={(e) => setCategoriesPerPage(Number(e.target.value))}
-                className="px-2 py-1 border border-gray-200 rounded bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
+        <div className="flex flex-col gap-3 bg-gray-50 p-3 rounded-2xl border border-gray-200 mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-sm text-gray-600">
+              {displayedCategories.length} categories (showing {Math.min(displayedCategories.length - (categoriesPage - 1) * categoriesPerPage, categoriesPerPage)} on page {categoriesPage})
             </div>
-            <ToggleSwitch
-              label="Show Home Categories"
-              checked={home?.isCategoriesVisible !== false}
-              onChange={() => patchHome({ isCategoriesVisible: !home?.isCategoriesVisible })}
-            />
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-1.5 text-xs text-gray-500 font-semibold">
+                <span>Show:</span>
+                <select
+                  value={categoriesPerPage}
+                  onChange={(e) => setCategoriesPerPage(Number(e.target.value))}
+                  className="px-2 py-1 border border-gray-200 rounded bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+              <ToggleSwitch
+                label="Show Home Categories"
+                checked={home?.isCategoriesVisible !== false}
+                onChange={() => patchHome({ isCategoriesVisible: !home?.isCategoriesVisible })}
+              />
+            </div>
           </div>
+          <ZoneFilterTabs
+            value={categoryZoneFilter}
+            onChange={setCategoryZoneFilter}
+            zonesList={zonesList}
+            allCount={categories.length}
+            globalCount={globalCategoriesCount}
+            zoneCounts={categoryZoneCounts}
+            allLabel="All Categories"
+            globalLabel="Global Categories Only"
+          />
         </div>
-        {categories.length === 0 ? (
-          <div className="text-center py-8 text-gray-500">No categories yet</div>
+        {displayedCategories.length === 0 ? (
+          <div className="text-center py-8 text-gray-500">
+            {categoryZoneFilter === "all" ? "No categories yet" : "No categories configured for the selected zone."}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -1834,6 +2030,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                   <th className="text-left py-3 px-4 text-sm font-bold text-gray-700 w-20">Icon</th>
                   <th className="text-left py-3 px-4 text-sm font-bold text-gray-700">Name</th>
                   <th className="text-left py-3 px-4 text-sm font-bold text-gray-700">Slug</th>
+                  <th className="text-left py-3 px-4 text-sm font-bold text-gray-700">Zone(s)</th>
                   <th className="text-left py-3 px-4 text-sm font-bold text-gray-700">Badge</th>
                   <th className="text-center py-3 px-4 text-sm font-bold text-gray-700 w-32">Status</th>
                   <th className="text-center py-3 px-4 text-sm font-bold text-gray-700 w-28">Show on Home</th>
@@ -1861,6 +2058,9 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                       </td>
                       <td className="py-4 px-4">
                         <div className="text-sm text-gray-600">{c.slug || "—"}</div>
+                      </td>
+                      <td className="py-4 px-4">
+                        <ZoneBadge zoneIds={c.zoneIds} zonesList={zonesList} />
                       </td>
                       <td className="py-4 px-4">
                         {c.homeBadge ? (
@@ -1989,8 +2189,8 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                   <div>
                     <p className="text-xs text-gray-500 font-medium">
                       Showing <span className="font-bold">{(categoriesPage - 1) * categoriesPerPage + 1}</span> to{' '}
-                      <span className="font-bold">{Math.min(categoriesPage * categoriesPerPage, categories.length)}</span> of{' '}
-                      <span className="font-bold">{categories.length}</span> categories
+                      <span className="font-bold">{Math.min(categoriesPage * categoriesPerPage, displayedCategories.length)}</span> of{' '}
+                      <span className="font-bold">{displayedCategories.length}</span> categories
                     </p>
                   </div>
                   <div>

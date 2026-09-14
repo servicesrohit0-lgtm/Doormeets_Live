@@ -30,7 +30,8 @@ const WorkerWallet = () => {
   const [wallet, setWallet] = useState({
     balance: 0,
     totalWithdrawn: 0,
-    name: ''
+    name: '',
+    creditRate: 10
   });
   const [transactions, setTransactions] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
@@ -145,6 +146,17 @@ const WorkerWallet = () => {
   const totalEarned = (Number(wallet.balance) || 0) + (Number(wallet.totalWithdrawn) || 0);
   const pendingWithdrawals = withdrawals.filter(w => w.status === 'pending');
 
+  // Every ₹ figure on this page reads in Credits instead, matching the vendor Wallet page — a
+  // worker has no separate credits ledger, just a plain ₹ wallet.balance, so this is purely a
+  // display conversion using the same admin-configurable ₹-per-Credit rate. The actual Withdrawal
+  // Payout form below is left in ₹ deliberately: it's a real bank/UPI transfer amount the worker
+  // types in and the backend validates/pays out in rupees, not a spendable Credits balance.
+  const creditRate = wallet.creditRate || 10;
+  const toCredits = (rupees) => {
+    const c = (Number(rupees) || 0) / creditRate;
+    return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
@@ -182,7 +194,10 @@ const WorkerWallet = () => {
             <div className="flex justify-between items-start mb-5">
               <div>
                 <p className="text-indigo-200 text-[11px] font-bold uppercase tracking-wider mb-1.5">Available Balance</p>
-                <p className="text-4xl font-black tracking-tight">₹{(wallet.balance || 0).toLocaleString('en-IN')}</p>
+                <div className="flex items-baseline gap-1.5">
+                  <p className="text-4xl font-black tracking-tight">{toCredits(wallet.balance).toLocaleString('en-IN')}</p>
+                  <span className="text-sm font-bold text-indigo-200">Credits</span>
+                </div>
               </div>
               <div className="bg-white/15 p-2.5 rounded-2xl border border-white/15 backdrop-blur-sm">
                 <FaRupeeSign className="w-5 h-5 text-white" />
@@ -196,14 +211,14 @@ const WorkerWallet = () => {
                   <FiTrendingUp className="w-3 h-3" />
                   <span className="text-[9px] font-bold uppercase tracking-wide">Total Earned</span>
                 </div>
-                <p className="text-sm font-bold text-white">₹{totalEarned.toLocaleString('en-IN')}</p>
+                <p className="text-sm font-bold text-white">{toCredits(totalEarned).toLocaleString('en-IN')} Credits</p>
               </div>
               <div className="bg-white/10 rounded-2xl px-3.5 py-2.5 border border-white/10 backdrop-blur-sm">
                 <div className="flex items-center gap-1.5 text-indigo-200 mb-0.5">
                   <FiSend className="w-3 h-3" />
                   <span className="text-[9px] font-bold uppercase tracking-wide">Withdrawn</span>
                 </div>
-                <p className="text-sm font-bold text-white">₹{(wallet.totalWithdrawn || 0).toLocaleString('en-IN')}</p>
+                <p className="text-sm font-bold text-white">{toCredits(wallet.totalWithdrawn).toLocaleString('en-IN')} Credits</p>
               </div>
             </div>
 
@@ -258,7 +273,7 @@ const WorkerWallet = () => {
                       <StatusIcon className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="font-bold text-gray-900 text-sm">₹{req.amount?.toLocaleString('en-IN')}</p>
+                      <p className="font-bold text-gray-900 text-sm">{toCredits(req.amount).toLocaleString('en-IN')} Credits</p>
                       <p className="text-[10px] text-gray-500 font-medium mt-0.5">Requested on {formatDate(req.createdAt)}</p>
                     </div>
                     <span
@@ -307,7 +322,7 @@ const WorkerWallet = () => {
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-bold text-gray-900 text-sm truncate">{meta.label}</p>
                           <p className="font-bold text-sm flex-shrink-0" style={{ color: meta.color }}>
-                            {meta.sign}₹{Math.abs(txn.amount).toLocaleString('en-IN')}
+                            {meta.sign}{toCredits(Math.abs(txn.amount)).toLocaleString('en-IN')} Credits
                           </p>
                         </div>
                         <p className="text-[11px] text-gray-500 truncate mt-0.5">{txn.description}</p>

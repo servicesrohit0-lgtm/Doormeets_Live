@@ -1357,8 +1357,16 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     const l3Pct = Number(globalSettings?.commissionRates?.level3 ?? 0);
 
     const vPayoutBase = Number(pricingForm.vendorPayoutBase) || 0;
-    const vSgstPct = Number(globalSettings?.vendorSgstPercentage ?? 2.5);
-    const vCgstPct = Number(globalSettings?.vendorCgstPercentage ?? 2.5);
+    // vendorSgstPercentage/vendorCgstPercentage are the OLD flat pair — Settings.
+    // vendorTaxRatesByType (registration-type-specific, see commissionService.js#
+    // getVendorTaxPercents) is what actually applies at booking completion. This pricing config
+    // isn't tied to one specific vendor/type, so 'unregistered' (the fallback every vendor without
+    // a registered/composite type resolves to) is shown as the representative default — kept in
+    // sync with the real rate instead of silently drifting from it if admin ever changes
+    // per-type rates without touching the legacy fields.
+    const vendorTotalTaxPct = Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5);
+    const vSgstPct = vendorTotalTaxPct / 2;
+    const vCgstPct = vendorTotalTaxPct / 2;
 
     const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
@@ -3661,11 +3669,11 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             </div>
                             <div className="bg-white p-2 rounded border border-slate-100 shadow-sm">
                               <span className="block text-[9px] font-extrabold text-slate-400 uppercase">Vendor SGST</span>
-                              <span className="font-bold text-slate-700">{globalSettings?.vendorSgstPercentage ?? 2.5}%</span>
+                              <span className="font-bold text-slate-700">{Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5) / 2}%</span>
                             </div>
                             <div className="bg-white p-2 rounded border border-slate-100 shadow-sm">
                               <span className="block text-[9px] font-extrabold text-slate-400 uppercase">Vendor CGST</span>
-                              <span className="font-bold text-slate-700">{globalSettings?.vendorCgstPercentage ?? 2.5}%</span>
+                              <span className="font-bold text-slate-700">{Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5) / 2}%</span>
                             </div>
                             <div className="bg-white p-2 rounded border border-slate-100 shadow-sm">
                               <span className="block text-[9px] font-extrabold text-slate-400 uppercase">Platform Commission</span>
@@ -3706,11 +3714,11 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                   </div>
                                   <div className="text-[10px] bg-slate-50 p-1.5 rounded space-y-1 ml-2">
                                     <div className="flex justify-between text-slate-500">
-                                      <span>Vendor CGST ({globalSettings?.vendorCgstPercentage ?? 2.5}%)</span>
+                                      <span>Vendor CGST ({Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5) / 2}%)</span>
                                       <span>₹{calcs.vendorCgstAmount.toFixed(2)}</span>
                                     </div>
                                     <div className="flex justify-between text-slate-500">
-                                      <span>Vendor SGST ({globalSettings?.vendorSgstPercentage ?? 2.5}%)</span>
+                                      <span>Vendor SGST ({Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5) / 2}%)</span>
                                       <span>₹{calcs.vendorSgstAmount.toFixed(2)}</span>
                                     </div>
                                   </div>

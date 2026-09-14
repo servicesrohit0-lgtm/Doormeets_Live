@@ -8,7 +8,11 @@ const Withdrawal = require('../../models/Withdrawal');
 const getWallet = async (req, res) => {
   try {
     const workerId = req.user.id;
-    const worker = await Worker.findById(workerId).select('wallet name');
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    const [worker, creditRate] = await Promise.all([
+      Worker.findById(workerId).select('wallet name'),
+      getWalletCreditValue()
+    ]);
 
     if (!worker) {
       return res.status(404).json({
@@ -22,7 +26,11 @@ const getWallet = async (req, res) => {
       data: {
         balance: worker.wallet?.balance || 0,
         totalWithdrawn: worker.wallet?.totalWithdrawn || 0,
-        name: worker.name
+        name: worker.name,
+        // Same admin-configurable ₹-per-Credit rate the vendor Wallet page uses (Settings.
+        // walletCreditValue) — a worker has no separate credits ledger, so the frontend converts
+        // this plain ₹ balance into Credits purely for display using this rate.
+        creditRate
       }
     });
   } catch (error) {

@@ -62,13 +62,36 @@ const getDashboardStats = async (req, res) => {
         .populate('userId', 'name phone')
         .populate('serviceId', 'title iconUrl categoryId');
 
+      // A worker's own earnings/wallet were never computed here at all — vendorEarnings and
+      // todayEarnings stayed at their 0 initial values for every worker session, and
+      // vendorProfile carried no `wallet` field, so the dashboard's "Wallet Balance" and "Today's
+      // Earnings" cards always showed 0 for a worker regardless of their real balance. Mirrors
+      // commissionService.js's own earnings_credit Transaction, which is tagged with workerId
+      // whenever a worker performed the job (cash or online) — see processBookingCompletion.
+      const Transaction = require('../../models/Transaction');
+      const [workerEarningsResult, workerTodayEarningsResult] = await Promise.all([
+        Transaction.aggregate([
+          { $match: { workerId: vId, type: 'earnings_credit' } },
+          { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]),
+        Transaction.aggregate([
+          { $match: { workerId: vId, type: 'earnings_credit', createdAt: { $gte: (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })() } } },
+          { $group: { _id: null, total: { $sum: '$amount' } } }
+        ])
+      ]);
+      vendorEarnings = workerEarningsResult[0]?.total || 0;
+      todayEarnings = workerTodayEarningsResult[0]?.total || 0;
+
       vendorProfile = {
         isOnline: workerDoc?.status === 'ONLINE' || workerDoc?.status === 'active',
         isSubscriptionActive: true,
         performanceScore: 100,
         level: 3,
         currentLevel: 'L3',
-        commissionRate: 0
+        commissionRate: 0,
+        // No credits/dues ledger for workers (that's a vendor-only concept) — just their real ₹
+        // wallet balance, which the frontend converts to Credits using the same shared rate.
+        wallet: { balance: workerDoc?.wallet?.balance || 0 }
       };
 
       const Settings = require('../../models/Settings');
@@ -206,7 +229,11 @@ const getDashboardStats = async (req, res) => {
       
       const [globalSettingsResult, vendorProfileResult] = await Promise.all([
         Settings.findOne({ type: 'global' }).lean(),
-        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription zoneIds zoneId').lean()
+        // 'wallet' was missing from this select — vendorProfile?.wallet was always undefined, so
+        // the dashboard's "Wallet Balance" card silently showed ₹0 for every vendor regardless of
+        // their real balance (the Wallet page itself reads wallet via a different endpoint —
+        // vendorWalletController.getWallet — so that page was never affected by this).
+        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription zoneIds zoneId wallet').lean()
       ]);
 
       globalSettings = globalSettingsResult;
@@ -234,6 +261,12 @@ const getDashboardStats = async (req, res) => {
       }
     }
 
+    // Same admin-configurable ₹-per-Credit rate the Wallet page uses (Settings.walletCreditValue)
+    // — sent along so the dashboard can show todayEarnings/walletBalance in Credits too, instead
+    // of only wallet.credits (already a Credits figure) having a unit the vendor recognizes.
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    const creditRate = await getWalletCreditValue();
+
     res.status(200).json({
       success: true,
       data: {
@@ -255,9 +288,13 @@ const getDashboardStats = async (req, res) => {
           totalRevenue: vendorEarnings,
           vendorEarnings: vendorEarnings,
           todayEarnings: todayEarnings,
-          walletBalance: vendorProfile?.wallet?.earnings || 0,
+          // Vendor: real job-income figure (wallet.earnings). Worker: no earnings/credits ledger
+          // at all — just their plain ₹ wallet.balance (see the workerDoc.wallet fallback above).
+          walletBalance: vendorProfile?.wallet?.earnings ?? vendorProfile?.wallet?.balance ?? 0,
           walletDues: vendorProfile?.wallet?.dues || 0,
           walletCredits: vendorProfile?.wallet?.credits || 0,
+          creditRate,
+          isWorkerRole,
           workersOnline,
           rating: parseFloat(rating.toFixed(1)),
           isOnline: vendorProfile?.isOnline ?? req.user.isOnline,

@@ -1200,7 +1200,20 @@ const SettlementManagement = () => {
                         <td className="px-4 py-2.5 text-xs">
                           <span className="inline-block px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 font-semibold capitalize">{txn.type?.replace(/_/g, ' ')}</span>
                         </td>
-                        <td className="px-4 py-2.5 text-xs text-gray-600 max-w-[240px] truncate" title={txn.description}>{txn.description}</td>
+                        <td className="px-4 py-2.5 text-xs text-gray-600 max-w-[240px]">
+                          <p className="truncate" title={txn.description}>{txn.description}</p>
+                          {/* Cash collection rows already carry the vendor/admin split in
+                              metadata (see commissionService.js#processBookingCompletion) — surface
+                              it here so admin can see, per cash job, exactly how much of that cash
+                              the vendor rightfully kept vs. what's still owed back (GST-inclusive),
+                              instead of only the raw total collected. */}
+                          {(txn.type === 'cash_collected' || txn.type === 'cash_collection') && txn.metadata?.vendorShare !== undefined && (
+                            <p className="text-[10px] text-gray-400 mt-0.5">
+                              Vendor kept ₹{Number(txn.metadata.vendorShare).toLocaleString()} · Admin due ₹{Math.max(0, (txn.amount || 0) - Number(txn.metadata.vendorShare)).toFixed(2)}
+                              {txn.metadata.adminMarginGst !== undefined && ` (incl. ₹${Number(txn.metadata.adminMarginGst).toFixed(2)} GST)`}
+                            </p>
+                          )}
+                        </td>
                         <td className={`px-4 py-2.5 text-xs font-bold text-right whitespace-nowrap ${['debit', 'withdrawal', 'tds_deduction', 'platform_fee'].includes(txn.type) ? 'text-red-600' : 'text-green-600'}`}>
                           ₹{txn.amount?.toLocaleString()}
                         </td>

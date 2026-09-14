@@ -179,7 +179,8 @@ const verifyPaymentWebhook = async (req, res) => {
 
     const settleBooking = async (booking) => {
     // Update booking payment status
-    const isAddonPayment = booking.finalAmount > booking.totalAmount;
+    const isAlreadyPaid = ['success', 'completed', 'paid'].includes((booking.paymentStatus || '').toLowerCase());
+    const isAddonPayment = isAlreadyPaid && Number(booking.totalAmount) > 0 && booking.finalAmount > booking.totalAmount;
     const addonAmount = isAddonPayment ? parseFloat((booking.finalAmount - booking.totalAmount).toFixed(2)) : 0;
 
     if (isAddonPayment) {
@@ -311,16 +312,10 @@ const verifyPaymentWebhook = async (req, res) => {
       referenceId: razorpay_payment_id
     });
 
-    // Fetch VendorBill for earnings (only if bill exists = post-completion payment)
+    // Fetch VendorBill (single source of truth for earnings, settled at job completion)
     const bill = await VendorBill.findOne({ bookingId: booking._id });
 
     try {
-      // Mark the bill paid on every successful payment that reaches here — this used to only
-      // happen inside the invoice-generation block below, which runs at most once per booking
-      // (guarded by booking.invoiceGenerated). A later addon payment arrived with that flag
-      // already true, so the whole block — the only place bill.status ever became 'paid' — was
-      // skipped: booking.paymentStatus/totalAmount updated correctly and the money was genuinely
-      // charged, but the bill record itself stayed on whatever status it had before.
       if (bill && bill.status !== 'paid') {
         bill.status = 'paid';
         bill.paidAt = new Date();
@@ -347,20 +342,21 @@ const verifyPaymentWebhook = async (req, res) => {
         booking.invoiceGenerated = true;
         await booking.save();
 
-        // Wallet credits and transaction entries are centrally managed in processBookingCompletion()
-
+        // Preserve bill.vendorTotalEarning and companyRevenue from VendorBill if already set
         if (bill) {
-          bill.vendorTotalEarning = vendorEarning;
-          bill.companyRevenue = platformInv ? platformInv.baseAmount : platformFeeAmount;
+          if (!bill.vendorTotalEarning) {
+            bill.vendorTotalEarning = vendorEarning;
+            bill.companyRevenue = platformInv ? platformInv.baseAmount : platformFeeAmount;
+          }
           bill.status = 'paid';
           bill.paidAt = new Date();
           await bill.save();
         }
 
-        console.log(`[Payment] Credited base ₹${vendorEarning} to vendor ${booking.vendorId} and generated invoices.`);
+        console.log(`[Payment] Generated invoices for booking ${booking.bookingNumber}`);
       }
     } catch (invoiceErr) {
-      console.error('[INVOICE FLOW ERROR] Invoice generation failed during webhook payment but booking completed:', invoiceErr);
+      console.error('[INVOICE FLOW ERROR] Invoice generation failed during webhook payment:', invoiceErr);
     }
 
     // Record stats in the Daily Earning Tracker (Async)
@@ -568,15 +564,18 @@ const processWalletPayment = async (req, res) => {
 
         // Wallet credits and transaction entries are centrally managed in processBookingCompletion()
 
+        // Preserve bill.vendorTotalEarning and companyRevenue from VendorBill if already set
         if (bill) {
-          bill.vendorTotalEarning = vendorEarning;
-          bill.companyRevenue = platformInv ? platformInv.baseAmount : platformFeeAmount;
+          if (!bill.vendorTotalEarning) {
+            bill.vendorTotalEarning = vendorEarning;
+            bill.companyRevenue = platformInv ? platformInv.baseAmount : platformFeeAmount;
+          }
           bill.status = 'paid';
           bill.paidAt = new Date();
           await bill.save();
         }
 
-        console.log(`[Wallet Payment] Credited base ₹${vendorEarning} to vendor ${booking.vendorId} and generated invoices.`);
+        console.log(`[Wallet Payment] Invoices generated for booking ${booking.bookingNumber}.`);
       }
     } catch (invoiceErr) {
       console.error('[INVOICE FLOW ERROR] Invoice generation failed during wallet payment but booking completed:', invoiceErr);

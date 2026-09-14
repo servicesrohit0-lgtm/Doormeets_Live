@@ -144,6 +144,8 @@ const deriveRevenueSources = (booking) => {
   const bill = booking?.vendorBill;
   if (!bill) return null;
 
+  const tb = booking.taxBreakdown;
+
   const addonLines = (bill.services || []).filter((s) => !s.isOriginal);
   const addonTotal = round2(addonLines.reduce((sum, s) => sum + (s.total || 0), 0));
   // Prefer each line's OWN stored settlement — its real, possibly per-service-overridden Pricing
@@ -165,6 +167,17 @@ const deriveRevenueSources = (booking) => {
     addonAdmin = round2(Math.max(0, addonTotal - addonVendor));
   }
 
+  // Minimum Cart Charge (Category.minCartServiceCharge) is a THIRD, independent revenue source —
+  // its admin/vendor shares are snapshotted directly on the booking at creation time (see
+  // utils/minCartPricing.js) and folded into the bill's aggregate totals below exactly like every
+  // other component's own tax/commission cascade, but it has no services[] line of its own. Left
+  // unaccounted for here, its entire contribution silently misattributed to whichever other row
+  // absorbed the residual (previously "Original Service" and "Instant Booking Fee" — that's why
+  // their Vendor Got/Admin Kept could add up to more than that row's own Total).
+  const minCartAdmin = round2(booking.minCartServiceChargeAdminShare || 0);
+  const minCartVendor = round2(booking.minCartServiceChargeVendorShare || 0);
+  const minCartTotal = round2(minCartAdmin + minCartVendor);
+
   const instantTotal = booking.instantMarkupCharged || 0;
   const vendorNet = bill.vendorTotalEarning || 0;
   const sgst = bill.vendorServiceSgst || 0;
@@ -177,48 +190,42 @@ const deriveRevenueSources = (booking) => {
     : round2((bill.grandTotal || 0) - vendorNet);
   const taxWithheld = round2(sgst + cgst);
   const commissionCollected = round2(platformCommission + levelCommission);
+  const adminMarginTotal = round2(adminGrossShare - taxWithheld - commissionCollected);
+
+  // Instant fee's own split — prefer the exact figures commissionService.js already computed and
+  // stored at booking.taxBreakdown.instantMarkup over deriving it as "whatever's left" of the
+  // bill's blended totals. That residual only holds up when every OTHER component folded into
+  // those totals is already subtracted out below — which broke the moment Minimum Cart Charge
+  // (also folded in, but with no services[] line of its own) went unrepresented here.
+  const instantAdmin = instantTotal > 0
+    ? round2(tb?.instantMarkup ? (tb.instantMarkup.adminGross || 0) : Math.max(0, adminMarginTotal - addonAdmin - minCartAdmin))
+    : 0;
+  const instantVendor = instantTotal > 0
+    ? round2(tb?.instantMarkup ? (tb.instantMarkup.vendorGross || 0) : Math.max(0, instantTotal - instantAdmin))
+    : 0;
 
   const originalLine = (bill.services || []).find((s) => s.isOriginal);
   const originalTotal = originalLine?.total ?? (booking.basePrice || 0);
   const originalHasSettlement = originalLine?.vendorPayoutBase !== undefined && originalLine?.vendorPayoutBase !== null;
   // Same preference as the add-on lines above: read this line's own stored settlement directly
-  // rather than backing it out as "whatever's left" of the bill-level aggregate once add-ons are
-  // subtracted — the residual stays only as a fallback for bills generated before this field
-  // existed, where no per-line settlement was ever stored to read.
-  const originalAdmin = originalHasSettlement ? (originalLine.adminMarginGross || 0) : round2((bill.adminMarginGross || 0) - addonAdmin);
-  const originalVendor = originalHasSettlement ? (originalLine.vendorPayoutBase || 0) : null; // resolved below once instant is known
-
-  // Instant fee's split is never stored per-line (it isn't a services[] entry), so it stays
-  // derived — but which side absorbs the residual/rounding depends on whether original/add-on
-  // now come from real per-line reads (in which case instant must absorb the remainder so the
-  // three rows still sum to the bill-level aggregate exactly) or the old flat-% estimate (in
-  // which case original was already the residual, so instant is derived independently instead).
-  //
-  // vendorBillController.js now folds the admin's instant-markup share into bill.adminMarginGross
-  // itself (GST-split together with the service margin — see that file's own comment) on any bill
-  // generated after that fix, i.e. exactly when originalHasSettlement is true here. So on a bill
-  // that new, bill.adminMarginGross already contains the instant share, and subtracting the FULL
-  // adminGrossShare chain (which also nets it out via companyRevenue) double-removes it — the
-  // right residual there is against adminMarginGross directly: whatever's left once the original
-  // and add-on lines' own (real, per-line) admin margins are subtracted. Older bills never fold
-  // the instant share into adminMarginGross at all, so they still need the original chain.
-  const instantAdmin = originalHasSettlement
-    ? round2(Math.max(0, (bill.adminMarginGross || 0) - originalAdmin - addonAdmin))
-    : round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
-  let instantVendor;
-  let resolvedOriginalVendor = originalVendor;
-  if (originalHasSettlement) {
-    instantVendor = round2(Math.max(0, vendorGrossTotal - originalVendor - addonVendor));
-  } else {
-    instantVendor = round2(Math.max(0, instantTotal - instantAdmin));
-    resolvedOriginalVendor = round2(vendorGrossTotal - addonVendor - instantVendor);
-  }
+  // when available. Otherwise, original service is whatever's left once every OTHER now-known
+  // component (add-ons, Minimum Cart Charge, instant fee) is subtracted from the bill-level
+  // aggregate — guaranteed to reconcile exactly since nothing is left unaccounted for anymore.
+  const originalAdmin = originalHasSettlement
+    ? (originalLine.adminMarginGross || 0)
+    : round2(adminMarginTotal - addonAdmin - minCartAdmin - instantAdmin);
+  const originalVendor = originalHasSettlement
+    ? (originalLine.vendorPayoutBase || 0)
+    : round2(vendorGrossTotal - addonVendor - minCartVendor - instantVendor);
 
   const rows = [
-    { label: 'Original Service', total: originalTotal, vendor: resolvedOriginalVendor, admin: originalAdmin }
+    { label: 'Original Service', total: originalTotal, vendor: originalVendor, admin: originalAdmin }
   ];
   if (addonTotal > 0) {
     rows.push({ label: `Add-on Service${addonLines.length > 1 ? 's' : ''}`, total: addonTotal, vendor: addonVendor, admin: addonAdmin });
+  }
+  if (minCartTotal > 0) {
+    rows.push({ label: 'Minimum Cart Charge', total: minCartTotal, vendor: minCartVendor, admin: minCartAdmin });
   }
   if (instantTotal > 0) {
     rows.push({ label: 'Instant Booking Fee', total: instantTotal, vendor: instantVendor, admin: instantAdmin });
@@ -229,7 +236,7 @@ const deriveRevenueSources = (booking) => {
     totals: {
       total: round2(rows.reduce((s, r) => s + r.total, 0)),
       vendor: vendorGrossTotal,
-      admin: round2(adminGrossShare - taxWithheld - commissionCollected) // = admin's gross margin across all sources, matching deriveBreakdownFromBill's marginGross
+      admin: adminMarginTotal // = admin's gross margin across all sources, matching deriveBreakdownFromBill's marginGross
     }
   };
 };
@@ -1113,18 +1120,15 @@ const BookingDetails = () => {
 
             <div className="space-y-2">
               <div className="flex justify-between text-xs text-gray-500">
-                <span>Base Service Price:</span>
-                <span className="font-semibold text-gray-700">{formatCurrency(booking.basePrice || 0)}</span>
+                <span>Base Service Price{booking.vendorBill?.originalGST > 0 ? ' (incl. tax)' : ''}:</span>
+                <span className="font-semibold text-gray-700">
+                  {formatCurrency(booking.vendorBill?.originalGST > 0 ? ((booking.vendorBill.originalServiceBase || 0) + booking.vendorBill.originalGST) : (booking.basePrice || 0))}
+                </span>
               </div>
-              {/* Base Service Price above is GST-inclusive (see VendorBill.originalGST — the
-                  price and its GST component were never two separate charges; showing GST as an
-                  ADDITIVE line on top of the same 129 used to double-count it and break the total
-                  vs Grand Total below). Shown here as an informational "included" sub-note instead,
-                  sourced from the real bill rather than the fabricated booking.tax estimate. */}
+              {/* Base Service Price breakdown: Base + GST */}
               {booking.vendorBill?.originalGST > 0 && (
                 <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
-                  <span>↳ GST included</span>
-                  <span>{formatCurrency(booking.vendorBill.originalGST)}</span>
+                  <span>↳ Base: {formatCurrency(booking.vendorBill.originalServiceBase || 0)} + GST: {formatCurrency(booking.vendorBill.originalGST)}</span>
                 </div>
               )}
               {parseFloat(booking.visitingCharges || booking.visitationFee || booking.serviceId?.visitingCharges || 0) > 0 && (
@@ -1135,7 +1139,7 @@ const BookingDetails = () => {
                   </span>
                 </div>
               )}
-              {booking.minCartApplied && booking.minCartServiceCharge > 0 && (
+              {((booking.minCartApplied && booking.minCartServiceCharge > 0) || (booking.minCartServiceCharge > 0)) && (
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>Minimum Cart Charge:</span>
                   <span className="font-semibold text-gray-700">
@@ -1173,28 +1177,37 @@ const BookingDetails = () => {
                   <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
                 </div>
               )}
-              {/* Vendor-added extras/add-ons (e.g. "Regular switch" added on-site via the Vendor
-                  Bill after the original booking) — without this line the visible rows above
-                  never summed to Grand Total (a real gap here used to get silently mislabelled as
-                  a fabricated "GST Tax" line instead — see getBookingById's knownComponents fix). */}
-              {booking.extraChargesTotal > 0 && (
+              {/* Vendor-added extras/add-ons */}
+              {(booking.extraChargesTotal > 0 || booking.vendorBill?.totalAddonCharge > 0) && (
                 <div className="flex justify-between text-xs text-indigo-700 font-medium">
                   <span>+ Extra/Add-on Services:</span>
-                  <span className="font-semibold">{formatCurrency(booking.extraChargesTotal || 0)}</span>
+                  <span className="font-semibold">{formatCurrency(booking.extraChargesTotal || booking.vendorBill?.totalAddonCharge || 0)}</span>
                 </div>
               )}
-              {/* Same GST-inclusive note as Base Service Price above — the addon's own GST
-                  (VendorBill.vendorServiceGST), shown as included rather than added on top. */}
+              {/* Addon GST-inclusive note */}
               {booking.vendorBill?.vendorServiceGST > 0 && (
                 <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
-                  <span>↳ GST included</span>
-                  <span>{formatCurrency(booking.vendorBill.vendorServiceGST)}</span>
+                  <span>↳ GST included: {formatCurrency(booking.vendorBill.vendorServiceGST)}</span>
                 </div>
               )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
-                <span className="text-green-600">{formatCurrency(booking.finalAmount || 0)}</span>
+                <span className="text-green-600">{formatCurrency(booking.vendorBill?.grandTotal || booking.finalAmount || 0)}</span>
               </div>
+
+              {/* Settlement Summary */}
+              {(booking.vendorShare > 0 || booking.vendorBill?.vendorTotalEarning > 0) && (
+                <div className="pt-2 border-t border-dashed border-gray-200 mt-2 space-y-1">
+                  <div className="flex justify-between text-xs text-amber-800 font-medium">
+                    <span>Vendor Payout (Profit):</span>
+                    <span className="font-bold">{formatCurrency(booking.vendorBill?.vendorTotalEarning || booking.vendorShare || 0)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-green-700 font-medium">
+                    <span>Platform Revenue:</span>
+                    <span className="font-bold">{formatCurrency(booking.vendorBill?.companyRevenue !== undefined ? booking.vendorBill.companyRevenue : (booking.adminCommission || 0))}</span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Payment Meta */}

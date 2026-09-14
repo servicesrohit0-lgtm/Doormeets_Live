@@ -95,7 +95,13 @@ const getTransactions = async (req, res) => {
     // sign right under the correct '-2 Credits' deduction, looking like the fee had just been
     // refunded back to the vendor when nothing was ever credited to their wallet at all.
     const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance'] } };
-    if (type) query.type = type;
+    if (type) {
+      if (type === 'cash_collected' || type === 'cash_collection') {
+        query.type = { $in: ['cash_collected', 'cash_collection'] };
+      } else {
+        query.type = type;
+      }
+    }
     if (status) query.status = status;
 
     const skip = (parseInt(page) - 1) * parseInt(limit);

@@ -4,68 +4,11 @@ const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
 const VendorPartsCatalog = require('../../models/VendorPartsCatalog');
 const Settings = require('../../models/Settings');
 const { BILL_STATUS } = require('../../utils/constants');
-const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../../utils/gstCalculator');
-
-/**
- * Settle one service line — the originally booked service, or a vendor-added extra pulled
- * from the central VendorServiceCatalog library — through the exact same cascade used for the
- * main booking's commission split in services/commissionService.js:
- *   vendor payout base → sgst + cgst + platform commission (parallel, off the base) →
- *   remaining → level commission (off the remaining) → vendor's net earning.
- * Admin's margin is this item's GST-inclusive customer total minus the vendor's GROSS base
- * payout (before the cascade above), then split by the item's own GST% the same way the main
- * booking's admin margin is (see splitMarginGst in commissionService.js).
- */
-const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, sgstPct, cgstPct, platformCommPct, levelCommPct }) => {
-  // Round each deduction to paise before subtracting it — same rule as
-  // services/commissionService.js#applyVendorDeductions, so a bill and the commission engine
-  // can never differ by a rounding paisa on the same base. See the note there for why.
-  const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
-
-  const base = Math.max(0, Number(vendorPayoutBase) || 0);
-  const vendorTax = calculateInclusiveTaxSplit(base, { cgstPct, sgstPct });
-  const sgstAmount = vendorTax.sgst;
-  const cgstAmount = vendorTax.cgst;
-  const afterTax = vendorTax.taxableAmount;
-
-  // Platform commission and level commission are each extracted via the SAME Pre-Tax-inclusive
-  // formula the SGST/CGST above uses (total × 100 ÷ (100 + rate)), chained off the previous
-  // step's leftover — not a flat % of whatever remained. E.g. ₹2333.33 left after 5% tax, then
-  // 5% level commission via this formula, gives ₹2222.21 net (not ₹2216.66, a flat 5% of
-  // 2333.33). Matches services/commissionService.js#applyVendorDeductions.
-  const platformSplit = calculateInclusiveGST(afterTax, Number(platformCommPct) || 0);
-  const platformCommissionAmount = platformSplit.totalGST;
-  const afterPlatformCommission = platformSplit.baseAmount;
-
-  const levelSplit = calculateInclusiveGST(afterPlatformCommission, Number(levelCommPct) || 0);
-  const levelCommissionAmount = levelSplit.totalGST;
-  const vendorEarning = Math.max(0, levelSplit.baseAmount);
-
-  const adminMarginGross = r2(Math.max(0, (Number(itemTotal) || 0) - base));
-  const marginTax = calculateInclusiveGST(adminMarginGross, gstPct);
-  const marginGst = gstIncluded !== false ? marginTax.totalGST : r2(adminMarginGross * (Number(gstPct) || 0) / 100);
-  const adminMarginNet = gstIncluded !== false ? marginTax.baseAmount : adminMarginGross;
-
-  return {
-    vendorEarning,
-    sgstAmount,
-    cgstAmount,
-    platformCommissionAmount,
-    levelCommissionAmount,
-    adminMarginGross,
-    adminMarginGst: marginGst,
-    adminMarginNet
-  };
-};
-
-/** Pick l1/l2/l3 commission % from a config-like object based on the vendor's assigned tier. */
-const pickLevelCommission = (configObj, currentLevel, fallback) => {
-  const level = String(currentLevel || 'L3').toUpperCase();
-  if (!configObj) return fallback;
-  if (level === 'L1') return configObj.l1Commission ?? fallback;
-  if (level === 'L2') return configObj.l2Commission ?? fallback;
-  return configObj.l3Commission ?? fallback;
-};
+const { calculateInclusiveGST } = require('../../utils/gstCalculator');
+// settleServiceLine/pickLevelCommission are shared with cashCollectionController.js's extra-items
+// fold (see confirmCashCollection there) so both add-on paths pay the vendor identically — see
+// utils/vendorBillSettlement.js's doc comment.
+const { settleServiceLine, pickLevelCommission } = require('../../utils/vendorBillSettlement');
 
 /**
  * Create or Update Vendor Bill
@@ -344,34 +287,10 @@ const createOrUpdateBill = async (req, res) => {
     // ═══════════════════════════════════════
     // The charge was applied at booking creation because the ORIGINAL item alone was below
     // Category.minCartAmount. If the vendor has now added a same-category add-on that brings the
-    // combined total up to (or past) that minimum, the charge no longer has anything to top up —
-    // it exists only to cover a too-small cart, and this cart isn't too small any more. Waive it.
-    //
-    // This also closes an unrelated gap: grandTotal above never included minCartServiceCharge at
-    // all, so it silently vanished from what the customer owed the moment ANY bill edit
-    // recomputed finalAmount from grandTotal — even one with no same-category add-on, and even
-    // while the cart genuinely stayed below the minimum. Folding it in here (when still owed)
-    // fixes that regardless of whether this particular edit triggers a waiver.
-    let minCartCharge = booking.minCartServiceCharge || 0;
-    let minCartJustWaived = 0;
-    if (booking.minCartApplied && minCartCharge > 0 && booking.categoryId) {
-      try {
-        const Category = require('../../models/Category');
-        const category = await Category.findById(booking.categoryId).select('minCartAmount').lean();
-        const combinedCategoryTotal = parseFloat(((booking.basePrice || 0) + sameCategoryAddonTotal).toFixed(2));
-        if (category?.minCartAmount > 0 && combinedCategoryTotal >= category.minCartAmount) {
-          minCartJustWaived = minCartCharge;
-          minCartCharge = 0;
-          booking.minCartApplied = false;
-          booking.minCartServiceCharge = 0;
-          booking.minCartWaived = true;
-          booking.minCartWaivedAmount = minCartJustWaived;
-          booking.minCartWaivedAt = new Date();
-        }
-      } catch (minCartErr) {
-        console.error('[CreateOrUpdateBill] Error re-evaluating min-cart charge:', minCartErr);
-      }
-    }
+    // Minimum Cart Charge is part of the original checkout contract and must NOT be waived when on-site add-ons are added.
+    const minCartCharge = (booking.minCartApplied && Number(booking.minCartServiceCharge) > 0)
+      ? Number(booking.minCartServiceCharge)
+      : (Number(booking.minCartServiceCharge) || 0);
 
     const grandTotal = parseFloat((totalServiceBaseForBill + totalPartsBase + totalGST + visitingCharges + finalTransportCharges + instantMarkup + minCartCharge).toFixed(2));
 
@@ -500,6 +419,29 @@ const createOrUpdateBill = async (req, res) => {
       adminMarginNet = parseFloat((adminMarginNet + s.adminMarginNet).toFixed(2));
     });
 
+    // Category-wise minimum-cart service charge (Booking.minCartServiceCharge), split between
+    // admin and vendor per configured shares and taxed.
+    let serviceChargeBreakdown = null;
+    if (minCartCharge > 0) {
+      const { calculateServiceChargeSplit } = require('../../utils/minCartPricing');
+      serviceChargeBreakdown = calculateServiceChargeSplit({
+        adminShareConfigured: booking.minCartServiceChargeAdminShare,
+        vendorShareConfigured: booking.minCartServiceChargeVendorShare,
+        vendorType: vendorDoc?.vendorType,
+        settings,
+        platformCommPct: pricing ? Number(pricing.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
+        levelCommPct: pricing ? Number(pickLevelCommission(pricing, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
+      });
+      vendorServiceEarning = parseFloat((vendorServiceEarning + serviceChargeBreakdown.vendorNet).toFixed(2));
+      vendorServiceSgst = parseFloat((vendorServiceSgst + (serviceChargeBreakdown.vendorSgst || 0)).toFixed(2));
+      vendorServiceCgst = parseFloat((vendorServiceCgst + (serviceChargeBreakdown.vendorCgst || 0)).toFixed(2));
+      platformCommissionAmount = parseFloat((platformCommissionAmount + (serviceChargeBreakdown.vendorPlatformCommission || 0)).toFixed(2));
+      levelCommissionAmount = parseFloat((levelCommissionAmount + (serviceChargeBreakdown.vendorLevelCommission || 0)).toFixed(2));
+      adminMarginGross = parseFloat((adminMarginGross + (serviceChargeBreakdown.adminShareConfigured || 0)).toFixed(2));
+      adminMarginGst = parseFloat((adminMarginGst + (serviceChargeBreakdown.adminGst || 0)).toFixed(2));
+      adminMarginNet = parseFloat((adminMarginNet + (serviceChargeBreakdown.adminNet || 0)).toFixed(2));
+    }
+
     // Parts earnings (partsSplitPct) — kept as a flat split; parts are physical materials with
     // their own per-item GST%, not run through the sgst/cgst/commission cascade like labour.
     const vendorPartsEarning = parseFloat((totalPartsBase * (partsSplitPct / 100)).toFixed(2));
@@ -620,6 +562,9 @@ const createOrUpdateBill = async (req, res) => {
     booking.finalAmount = customerPayable;
     booking.userPayableAmount = customerPayable;
     booking.vendorBillId = bill._id;
+    booking.vendorShare = vendorTotalEarning;
+    booking.adminCommission = companyRevenue;
+    booking.platformCommission = adminMarginNet;
 
     // Keep extraCharges in sync so user/admin/vendor UIs show added services & pending amounts
     // correctly. This used to be gated behind `totalAddonCharge > 0`, which correctly rebuilt the
@@ -647,34 +592,44 @@ const createOrUpdateBill = async (req, res) => {
     booking.extraChargesTotal = parseFloat((totalAddonCharge || 0).toFixed(2));
     booking.markModified('extraCharges');
 
+    const { buildTaxBreakdown } = require('../../services/commissionService');
+    const billTaxBreakdown = buildTaxBreakdown({
+      source: 'vendor_bill',
+      isInstant: booking.bookingType === 'instant',
+      rates: {
+        sgstPct: vendorSgstPct,
+        cgstPct: vendorCgstPct,
+        platformCommPct: pricing ? Number(pricing.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
+        levelCommPct: pricing ? Number(pickLevelCommission(pricing, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct,
+        gstPct: marginGstPct,
+        gstIncluded: marginGstIncluded
+      },
+      vendorLevel: vendorCurrentLevel,
+      service: {
+        base: originalSettlement.vendorPayoutBase,
+        taxableBase: originalSettlement.vendorPayoutBase,
+        sgst: originalSettlement.sgstAmount,
+        cgst: originalSettlement.cgstAmount,
+        platformCommission: originalSettlement.platformCommissionAmount,
+        levelCommission: originalSettlement.levelCommissionAmount,
+        net: originalSettlement.vendorEarning
+      },
+      instant: instantDeductions,
+      partsPayout: vendorPartsEarning,
+      adminMarginGross,
+      adminMarginGst,
+      adminMarginNet,
+      instantMarkupTotal: instantMarkup
+    });
+    if (serviceChargeBreakdown) {
+      billTaxBreakdown.serviceCharge = serviceChargeBreakdown;
+    }
+    booking.taxBreakdown = billTaxBreakdown;
+    booking.markModified('taxBreakdown');
+
     // Never bump totalAmount here — it is the settled baseline. When finalAmount > totalAmount
     // after a prior online payment, the payment controller treats the difference as addon due.
     await booking.save();
-
-    // Min-cart charge waived above, and the customer already paid it online — refund it straight
-    // to their wallet, same pattern admin's own booking-cancellation refund uses. Cash bookings
-    // have nothing to refund here: the charge was never actually collected, so simply owing less
-    // at collection time (via the now-lower finalAmount) is enough.
-    if (minCartJustWaived > 0 && isAlreadyPaid) {
-      try {
-        const User = require('../../models/User');
-        const Transaction = require('../../models/Transaction');
-        await User.findByIdAndUpdate(booking.userId, { $inc: { 'wallet.balance': minCartJustWaived } });
-        const updatedUser = await User.findById(booking.userId).select('wallet.balance').lean();
-        await Transaction.create({
-          userId: booking.userId,
-          type: 'refund',
-          amount: minCartJustWaived,
-          status: 'completed',
-          paymentMethod: 'wallet',
-          description: `Refund of ₹${minCartJustWaived} minimum-cart charge for booking #${booking.bookingNumber} — waived after a same-category add-on brought the cart above the category minimum`,
-          bookingId: booking._id,
-          balanceAfter: updatedUser?.wallet?.balance || 0
-        });
-      } catch (refundErr) {
-        console.error('[CreateOrUpdateBill] Error refunding waived min-cart charge:', refundErr);
-      }
-    }
 
     const addonPaymentPending = isAlreadyPaid && booking.finalAmount > booking.totalAmount;
     const pendingAddonAmount = addonPaymentPending

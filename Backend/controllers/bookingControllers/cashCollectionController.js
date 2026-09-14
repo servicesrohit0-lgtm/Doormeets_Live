@@ -601,6 +601,109 @@ exports.confirmCashCollection = async (req, res) => {
     const VendorBill = require('../../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
 
+    // Fold extra items typed in right here at cash-collection time into the REAL bill/payout
+    // cascade — the extraCharges/extraChargesTotal write above (and in initiateCashCollection) is
+    // display-only and was never added to bill.grandTotal or bill.vendorTotalEarning, so an add-on
+    // entered this way used to silently vanish from what the customer was actually charged and
+    // what the vendor was actually paid, even though the "Pricing & Settlement" panel listed it as
+    // a line item (Grand Total never summed to it — see BookingDetails.jsx admin panel). Settled
+    // through the exact same cascade as the "Add Services" screen (vendorBillController.js), via
+    // the shared settleServiceLine util, so both add-on paths pay identically. Safe to run
+    // unconditionally here (never in initiateCashCollection) — the atomic cashCollected lock a few
+    // lines above already guarantees this function's body executes at most once per booking, so
+    // there's no risk of double-folding the same items on a retry/resend.
+    const hasAddonAlready = bill?.services && bill.services.some(s => s.isOriginal === false);
+    if (bill && extraItems && Array.isArray(extraItems) && extraItems.length > 0 && !hasAddonAlready) {
+      try {
+        const Settings = require('../../models/Settings');
+        const { settleServiceLine, pickLevelCommission } = require('../../utils/vendorBillSettlement');
+        const { getVendorTaxPercents } = require('../../services/commissionService');
+        const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+
+        const settings = await Settings.findOne({ type: 'global' });
+        const serviceSplitPct = settings?.servicePayoutPercentage ?? 70;
+        const serviceGstPct = settings?.serviceGstPercentage ?? 18;
+        const globalPlatformCommPct = settings?.commissionPercentage ?? 0;
+        const globalLevelDefaults = {
+          l1Commission: settings?.commissionRates?.level1 ?? 10,
+          l2Commission: settings?.commissionRates?.level2 ?? 15,
+          l3Commission: settings?.commissionRates?.level3 ?? 20
+        };
+        const vendorDoc = await Vendor.findById(bill.vendorId).select('currentLevel vendorType').lean();
+        const vendorCurrentLevel = vendorDoc?.currentLevel || 'L3';
+        const globalLevelCommPct = pickLevelCommission(globalLevelDefaults, vendorCurrentLevel, 0);
+        const { sgstPct: vendorSgstPct, cgstPct: vendorCgstPct } = getVendorTaxPercents(vendorDoc?.vendorType, settings);
+
+        let addedGrandTotal = 0;
+        let addedVendorEarning = 0;
+
+        for (const item of extraItems) {
+          const price = Number(item.price) || 0;
+          const qty = Number(item.qty) || Number(item.quantity) || 1;
+          if (price <= 0) continue;
+          const name = item.name || item.title || 'Extra Item';
+
+          const totalInclusive = r2(price * qty);
+          const gst = r2(totalInclusive * (serviceGstPct / 100));
+          const base = r2(totalInclusive - gst);
+          // No catalog link for a plain typed-in item — same flat serviceSplitPct fallback
+          // vendorBillController.js uses for a genuinely uncatalogued add-on.
+          const itemVendorPayoutBase = r2(base * (serviceSplitPct / 100));
+
+          const settlement = settleServiceLine({
+            itemTotal: totalInclusive,
+            vendorPayoutBase: itemVendorPayoutBase,
+            gstPct: serviceGstPct,
+            gstIncluded: true,
+            sgstPct: vendorSgstPct,
+            cgstPct: vendorCgstPct,
+            platformCommPct: globalPlatformCommPct,
+            levelCommPct: globalLevelCommPct
+          });
+
+          bill.services.push({
+            name,
+            price: base,
+            gstPercentage: serviceGstPct,
+            quantity: qty,
+            gstAmount: gst,
+            total: totalInclusive,
+            isOriginal: false,
+            vendorPayoutBase: itemVendorPayoutBase,
+            vendorEarning: settlement.vendorEarning,
+            adminMarginGross: settlement.adminMarginGross
+          });
+
+          bill.vendorServiceBase = r2((bill.vendorServiceBase || 0) + base);
+          bill.vendorServiceGST = r2((bill.vendorServiceGST || 0) + gst);
+          bill.totalServiceBase = r2((bill.totalServiceBase || 0) + base);
+          bill.totalGST = r2((bill.totalGST || 0) + gst);
+          bill.vendorServiceEarning = r2((bill.vendorServiceEarning || 0) + settlement.vendorEarning);
+          bill.vendorServiceSgst = r2((bill.vendorServiceSgst || 0) + settlement.sgstAmount);
+          bill.vendorServiceCgst = r2((bill.vendorServiceCgst || 0) + settlement.cgstAmount);
+          bill.platformCommissionAmount = r2((bill.platformCommissionAmount || 0) + settlement.platformCommissionAmount);
+          bill.levelCommissionAmount = r2((bill.levelCommissionAmount || 0) + settlement.levelCommissionAmount);
+          bill.adminMarginGross = r2((bill.adminMarginGross || 0) + settlement.adminMarginGross);
+          bill.adminMarginGst = r2((bill.adminMarginGst || 0) + settlement.adminMarginGst);
+          bill.adminMarginNet = r2((bill.adminMarginNet || 0) + settlement.adminMarginNet);
+          bill.totalAddonCharge = r2((bill.totalAddonCharge || 0) + totalInclusive);
+
+          addedGrandTotal = r2(addedGrandTotal + totalInclusive);
+          addedVendorEarning = r2(addedVendorEarning + settlement.vendorEarning);
+        }
+
+        if (addedGrandTotal > 0) {
+          bill.grandTotal = r2((bill.grandTotal || 0) + addedGrandTotal);
+          bill.vendorTotalEarning = r2((bill.vendorTotalEarning || 0) + addedVendorEarning);
+          bill.companyRevenue = r2(bill.grandTotal - bill.vendorTotalEarning);
+          bill.markModified('services');
+          await bill.save();
+        }
+      } catch (foldErr) {
+        console.error('[ConfirmCash] Failed to fold extra items into vendor bill:', foldErr);
+      }
+    }
+
     let vendorEarning = 0;
     let platformFeeAmount = 0;
     let grandTotal = collectionAmount;
@@ -659,6 +762,8 @@ exports.confirmCashCollection = async (req, res) => {
     // amount instead of the real total the customer paid across every visit.
     booking.finalAmount = grandTotal;
     booking.userPayableAmount = grandTotal;
+    booking.vendorShare = vendorEarning;
+    booking.adminCommission = platformFeeAmount;
     booking.cashCollected = true;
     booking.cashCollectedAt = new Date();
     booking.cashCollectedBy = userRole === 'vendor' ? 'vendor' : 'worker';
@@ -857,29 +962,29 @@ exports.verifyOnlinePayment = async (req, res) => {
 
         try {
           const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-          let targetEarningBase = bill ? bill.vendorTotalEarning : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
-          platformFeeAmount = parseFloat((totalBase - targetEarningBase).toFixed(2));
+          let targetEarningBase = bill ? (Number(bill.vendorTotalEarning) || 0) : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
+          vendorEarning = parseFloat(targetEarningBase.toFixed(2));
+          platformFeeAmount = bill ? (bill.companyRevenue ?? parseFloat((Number(bill.grandTotal || booking.finalAmount) - vendorEarning).toFixed(2))) : parseFloat((totalBase - vendorEarning).toFixed(2));
 
           if (!booking.invoiceGenerated && booking.vendorId) {
             const { generateVendorInvoice, generatePlatformInvoice } = require('../../services/invoiceService');
 
-            const vendorInv = await generateVendorInvoice(booking._id, booking.vendorId, booking.userId, targetEarningBase, transactionGroupId);
-            const platformInv = await generatePlatformInvoice(booking._id, booking.vendorId, booking.userId, platformFeeAmount, transactionGroupId);
-
-            vendorEarning = vendorInv ? vendorInv.baseAmount : targetEarningBase;
+            await generateVendorInvoice(booking._id, booking.vendorId, booking.userId, targetEarningBase, transactionGroupId);
+            await generatePlatformInvoice(booking._id, booking.vendorId, booking.userId, platformFeeAmount, transactionGroupId);
 
             // Mark booking as invoice generated
             booking.invoiceGenerated = true;
             await booking.save();
-          } else {
-            vendorEarning = targetEarningBase;
           }
         } catch (invoiceErr) {
           console.error('[INVOICE FLOW ERROR] Invoice generation failed during verify online payment but booking completed:', invoiceErr);
           const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-          vendorEarning = bill ? bill.vendorTotalEarning : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
-          platformFeeAmount = parseFloat((totalBase - vendorEarning).toFixed(2));
+          vendorEarning = bill ? (Number(bill.vendorTotalEarning) || 0) : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
+          platformFeeAmount = bill ? (bill.companyRevenue ?? parseFloat((Number(bill.grandTotal || booking.finalAmount) - vendorEarning).toFixed(2))) : parseFloat((totalBase - vendorEarning).toFixed(2));
         }
+
+        booking.vendorShare = vendorEarning;
+        booking.adminCommission = platformFeeAmount;
 
         if (bill) {
           bill.vendorTotalEarning = vendorEarning;
@@ -1014,29 +1119,29 @@ exports.confirmManualOnlinePayment = async (req, res) => {
 
     try {
       const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-      let targetEarningBase = bill ? bill.vendorTotalEarning : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
-      platformFeeAmount = parseFloat((totalBase - targetEarningBase).toFixed(2));
+      let targetEarningBase = bill ? (Number(bill.vendorTotalEarning) || 0) : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
+      vendorEarning = parseFloat(targetEarningBase.toFixed(2));
+      platformFeeAmount = bill ? (bill.companyRevenue ?? parseFloat((Number(bill.grandTotal || booking.finalAmount) - vendorEarning).toFixed(2))) : parseFloat((totalBase - vendorEarning).toFixed(2));
 
       if (!booking.invoiceGenerated && booking.vendorId) {
         const { generateVendorInvoice, generatePlatformInvoice } = require('../../services/invoiceService');
 
-        const vendorInv = await generateVendorInvoice(booking._id, booking.vendorId, booking.userId, targetEarningBase, transactionGroupId);
-        const platformInv = await generatePlatformInvoice(booking._id, booking.vendorId, booking.userId, platformFeeAmount, transactionGroupId);
-
-        vendorEarning = vendorInv ? vendorInv.baseAmount : targetEarningBase;
+        await generateVendorInvoice(booking._id, booking.vendorId, booking.userId, targetEarningBase, transactionGroupId);
+        await generatePlatformInvoice(booking._id, booking.vendorId, booking.userId, platformFeeAmount, transactionGroupId);
 
         // Mark booking as invoice generated
         booking.invoiceGenerated = true;
         await booking.save();
-      } else {
-        vendorEarning = targetEarningBase;
       }
     } catch (invoiceErr) {
       console.error('[INVOICE FLOW ERROR] Invoice generation failed during manual QR confirmation but booking completed:', invoiceErr);
       const totalBase = bill ? (bill.totalServiceBase + bill.totalPartsBase) : (booking.basePrice || (booking.finalAmount / 1.18));
-      vendorEarning = bill ? bill.vendorTotalEarning : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
-      platformFeeAmount = parseFloat((totalBase - vendorEarning).toFixed(2));
+      vendorEarning = bill ? (Number(bill.vendorTotalEarning) || 0) : (booking.vendorShare || parseFloat((totalBase * 0.8).toFixed(2)));
+      platformFeeAmount = bill ? (bill.companyRevenue ?? parseFloat((Number(bill.grandTotal || booking.finalAmount) - vendorEarning).toFixed(2))) : parseFloat((totalBase - vendorEarning).toFixed(2));
     }
+
+    booking.vendorShare = vendorEarning;
+    booking.adminCommission = platformFeeAmount;
 
     if (bill) {
       bill.vendorTotalEarning = vendorEarning;

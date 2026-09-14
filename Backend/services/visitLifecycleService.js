@@ -344,16 +344,19 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
       await enforceVendorCashLimit(updatedVendor);
 
       const visitLabel = `Visit ${visit.visitNumber}/${totalVisits} — booking #${booking.bookingNumber}`;
+      const intermediateAdminDue = parseFloat(Math.max(0, grossAmount - vendorShareAmount).toFixed(2));
       await Transaction.create({
         vendorId: booking.vendorId,
         bookingId: booking._id,
         zoneId: booking.zoneId || null,
-        amount: grossAmount,
+        amount: isCash ? intermediateAdminDue : grossAmount,
         type: isCash ? 'cash_collection' : 'online_collection',
         status: 'completed',
         paymentMethod: isCash ? 'cash' : 'online',
-        description: `${isCash ? 'Cash' : 'Online'} payment of ₹${grossAmount} collected for ${visitLabel}`,
-        metadata: { visitId: visit._id, visitNumber: visit.visitNumber, totalVisits, vendorShareAmount, multiVisit: true }
+        description: isCash
+          ? `COD Admin Due of ₹${intermediateAdminDue} for ${visitLabel} (Cash collected: ₹${grossAmount}, Vendor Profit: ₹${vendorShareAmount})`
+          : `Online payment of ₹${grossAmount} collected for ${visitLabel}`,
+        metadata: { visitId: visit._id, visitNumber: visit.visitNumber, totalVisits, vendorShareAmount, adminDue: isCash ? intermediateAdminDue : 0, multiVisit: true }
       });
 
       if (vendorShareAmount > 0) {

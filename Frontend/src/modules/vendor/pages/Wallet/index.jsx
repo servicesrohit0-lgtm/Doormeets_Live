@@ -280,12 +280,18 @@ const Wallet = () => {
   // credits and immediately cash them out; it's intentionally not surfaced as a second balance here.
   const rawCredits = wallet.credits || 0;
   const displayCredits = Number.isInteger(rawCredits) ? rawCredits : parseFloat(rawCredits).toFixed(2);
-  // ₹ equivalent kept only for the dues-netting math below, never rendered directly.
-  const rawAvailableBalance = wallet.availableBalance !== undefined ? wallet.availableBalance : rawCredits * (wallet.creditRate || 10);
-  // Net amount still owed back to admin — what's left of the gross cash the vendor is physically
-  // holding (wallet.dues) once their Available Balance is accounted for. wallet.dues alone is the
-  // GROSS cash held, not what's actually still owed.
-  const netDue = Math.max(0, (wallet.dues || 0) - rawAvailableBalance);
+  // Net amount owed back to admin (Admin Commission + Taxes from Cash collection)
+  const netDue = wallet.dues || 0;
+
+  // Every ₹ figure on this page reads in Credits instead — one currency unit throughout the
+  // wallet, matching the Available Balance card above (which has never shown a ₹ equivalent).
+  // Same admin-configurable ₹-per-Credit rate as everywhere else (wallet.creditRate, from
+  // Settings.walletCreditValue — see walletCreditHelper.js on the backend).
+  const creditRate = wallet.creditRate || 10;
+  const toCredits = (rupees) => {
+    const c = (Number(rupees) || 0) / creditRate;
+    return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));
+  };
 
   const getTransactionIcon = (txn) => {
     const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
@@ -329,7 +335,7 @@ const Wallet = () => {
     switch (txn.type) {
       case 'cash_collected':
       case 'cash_collection':
-        return 'Cash Collected';
+        return 'COD Admin Due';
       case 'earnings_credit':
         return 'Earnings Credited';
       case 'settlement':
@@ -439,7 +445,7 @@ const Wallet = () => {
                   ></div>
                   {/* Tooltip */}
                   <div className="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-[10px] py-1 px-2 rounded font-bold transition-opacity whitespace-nowrap z-30">
-                    ₹{data.amount.toLocaleString()}
+                    {toCredits(data.amount).toLocaleString()} Credits
                   </div>
                 </div>
                 <span className="text-[10px] font-semibold text-gray-400 mt-1">{data.day}</span>
@@ -534,9 +540,9 @@ const Wallet = () => {
           <div className="bg-white rounded-lg p-3.5 border border-gray-100 flex items-center justify-between">
             <div>
               <p className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">COD Dues</p>
-              <div className="flex items-baseline gap-1 mt-1">
-                <span className="text-lg font-bold text-gray-800">₹</span>
-                <h3 className="text-xl font-bold text-gray-800">{netDue.toLocaleString()}</h3>
+              <div className="flex items-baseline gap-1.5 mt-1">
+                <h3 className="text-xl font-bold text-gray-800">{toCredits(netDue).toLocaleString()}</h3>
+                <span className="text-xs font-semibold text-gray-500">Credits</span>
               </div>
             </div>
 
@@ -689,7 +695,7 @@ const Wallet = () => {
                             {isDebit ? '-' : '+'}
                             {txn.type.startsWith('credit_')
                               ? <>{Math.abs(txn.amount).toLocaleString()} <span className="text-[10px]">Credits</span></>
-                              : <>₹{Math.abs(txn.amount).toLocaleString()}</>}
+                              : <>{toCredits(Math.abs(txn.amount)).toLocaleString()} <span className="text-[10px]">Credits</span></>}
                           </p>
                         </div>
 
@@ -718,6 +724,42 @@ const Wallet = () => {
                     {/* Expanded Content */}
                     {expandedTxn === txn._id && (
                       <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+                        {/* Cash Collection Split — this is exactly the number vendors keep asking
+                            "how much did I actually get from this cash?" about. The backend already
+                            stores this breakdown in metadata (see commissionService.js#
+                            processBookingCompletion's cash_collection Transaction.create) but it was
+                            never rendered here, so a vendor could only see the raw ₹298 they
+                            physically collected with no visible link to their own ₹153.3 share or
+                            admin's ₹144.7 (GST-inclusive) share of it. adminDue is computed as
+                            amount - vendorShare (never from metadata.adminMarginGross directly) so it
+                            always reconciles exactly with the "Earnings Credited" row above it,
+                            regardless of how admin's own margin/GST/commission internally split. */}
+                        {(txn.type === 'cash_collected' || txn.type === 'cash_collection') && (txn.metadata?.vendorShare !== undefined || txn.metadata?.totalCashCollected !== undefined) && (
+                          <>
+                            <p className="text-[10px] font-bold text-gray-800 uppercase tracking-wider mb-1">Cash Collection Split</p>
+                            <div className="bg-gray-50 rounded-md p-2.5 space-y-1.5">
+                              <div className="flex justify-between text-xs">
+                                <span className="text-gray-500">Total Cash Collected</span>
+                                <span className="font-bold text-gray-900">
+                                  {toCredits(Number(txn.metadata?.totalCashCollected || (txn.metadata?.adminDue ? Number(txn.metadata.adminDue) + Number(txn.metadata?.vendorShare || 0) : Math.abs(txn.amount)))).toLocaleString()} Credits
+                                </span>
+                              </div>
+                              <div className="flex justify-between text-xs">
+                                <span className="text-gray-500">Your Earning (kept)</span>
+                                <span className="font-bold text-green-600">{toCredits(Number(txn.metadata?.vendorShare || 0)).toLocaleString()} Credits</span>
+                              </div>
+                              <div className="flex justify-between text-xs pt-1.5 border-t border-gray-200">
+                                <span className="text-gray-500">Admin Due (incl. GST)</span>
+                                <span className="font-bold text-red-600">
+                                  {toCredits(Number(txn.metadata?.adminDue !== undefined ? txn.metadata.adminDue : (txn.metadata?.totalCashCollected ? Math.abs(txn.amount) : Math.max(0, Math.abs(txn.amount) - Number(txn.metadata?.vendorShare || 0))))).toLocaleString()} Credits
+                                </span>
+                              </div>
+                              {txn.metadata?.adminMarginGst !== undefined && (
+                                <p className="text-[10px] text-gray-400">Includes {toCredits(Number(txn.metadata.adminMarginGst)).toLocaleString()} Credits GST on admin's margin.</p>
+                              )}
+                            </div>
+                          </>
+                        )}
                         {txn.bookingId ? (
                           <>
                             <p className="text-[10px] font-bold text-gray-800 uppercase tracking-wider mb-1">Booking Details</p>
@@ -737,7 +779,7 @@ const Wallet = () => {
                             <p className="text-[10px] font-bold text-gray-800 uppercase tracking-wider mb-1">Transaction Details</p>
                             <div className="bg-gray-50 rounded-md p-2.5 space-y-1">
                               <p className="text-xs"><span className="text-gray-500">Type:</span> <span className="font-semibold text-gray-900">{getTransactionLabel(txn)}</span></p>
-                              <p className="text-xs"><span className="text-gray-500">Amount:</span> <span className="font-semibold text-gray-900">{txn.type.startsWith('credit_') ? Math.abs(txn.amount) + ' Credits' : '₹' + Math.abs(txn.amount).toLocaleString()}</span></p>
+                              <p className="text-xs"><span className="text-gray-500">Amount:</span> <span className="font-semibold text-gray-900">{txn.type.startsWith('credit_') ? Math.abs(txn.amount) + ' Credits' : toCredits(Math.abs(txn.amount)).toLocaleString() + ' Credits'}</span></p>
                               {txn.description && <p className="text-xs"><span className="text-gray-500">Description:</span> <span className="font-semibold text-gray-900">{txn.description}</span></p>}
                               <p className="text-xs"><span className="text-gray-500">Date:</span> <span className="font-semibold text-gray-900">{formatDate(txn.createdAt)}</span></p>
                               <p className="text-xs"><span className="text-gray-500">Status:</span> <span className={`font-semibold ${txn.status === 'completed' ? 'text-green-700' : txn.status === 'pending' ? 'text-orange-700' : 'text-gray-700'}`}>{txn.status}</span></p>

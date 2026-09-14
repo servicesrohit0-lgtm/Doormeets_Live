@@ -8,17 +8,29 @@ import { vendorTheme as themeColors } from '../../../../../theme';
 const StatsCards = memo(({ stats }) => {
   const navigate = useNavigate();
 
+  // Every ₹ figure on this dashboard reads in Credits instead — same unit as the Wallet page.
+  // A vendor's wallet.credits is already a real, spendable Credits ledger (shown as-is); a worker
+  // has no such ledger — only a plain ₹ wallet.balance (see vendorDashboardController.js's worker
+  // branch) — so their balance is converted via the same admin-configurable ₹-per-Credit rate
+  // instead. todayEarnings is real ₹ from jobs for both roles, converted the same way.
+  const creditRate = stats.creditRate || 10;
+  const toCredits = (rupees) => {
+    const c = (Number(rupees) || 0) / creditRate;
+    return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));
+  };
+  const walletCreditsDisplay = stats.isWorkerRole ? toCredits(stats.walletBalance) : (stats.walletCredits || 0);
+
   const cards = [
     {
       title: "Wallet Balance",
-      value: `₹${(stats.walletBalance || 0).toLocaleString()}`,
+      value: `${walletCreditsDisplay.toLocaleString()} Credits`,
       icon: FaWallet,
       subtext: "Available Balance",
       onClick: () => navigate('/vendor/wallet')
     },
     {
       title: "Today's Earnings",
-      value: `₹${(stats.todayEarnings || 0).toLocaleString()}`,
+      value: `${toCredits(stats.todayEarnings).toLocaleString()} Credits`,
       icon: FiTrendingUp,
       subtext: stats.todayEarnings === 0 ? "No earnings today" : "Earned today",
       onClick: () => navigate('/vendor/earnings')

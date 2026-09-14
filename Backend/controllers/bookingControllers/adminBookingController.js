@@ -169,8 +169,27 @@ const getBookingById = async (req, res) => {
     // this reconciliation for a completely unrelated reason (the add-on, not missing tax), which
     // fabricated a fake "GST Tax" line (~18% of basePrice) that had nothing to do with the real
     // gap. Real GST on an add-on already lives inside the VendorBill's own totals, not here.
+    // 2. Fetch VendorBill if available for single source of truth
+    const VendorBill = require('../../models/VendorBill');
+    const bill = bObj.vendorBillId || (await VendorBill.findOne({ bookingId: bObj._id }).lean());
+
+    if (bill) {
+      bObj.adminCommission = bill.companyRevenue !== undefined ? bill.companyRevenue : bObj.adminCommission;
+      bObj.vendorShare = bill.vendorTotalEarning !== undefined ? bill.vendorTotalEarning : bObj.vendorShare;
+      bObj.vendorEarnings = bObj.vendorShare;
+      bObj.vendorBill = bill;
+      if (bill.grandTotal > 0) {
+        const priorReductions = (Number(bObj.promoDiscountAmount) || 0) + (Number(bObj.voucherDiscountAmount) || 0)
+          + (Number(bObj.loyaltyDiscountAmount) || 0) + (Number(bObj.walletAmountApplied) || 0);
+        bObj.finalAmount = Math.max(0, parseFloat((bill.grandTotal - priorReductions).toFixed(2)));
+      }
+    }
+
     if (!bObj.tax && bObj.basePrice && bObj.finalAmount) {
-      const knownComponents = (bObj.basePrice || 0)
+      const originalServiceAmount = bill
+        ? (Number(bill.originalServiceBase || 0) + Number(bill.originalGST || 0))
+        : (bObj.basePrice || 0);
+      const knownComponents = originalServiceAmount
         + (bObj.visitingCharges || 0)
         + (bObj.minCartServiceCharge || 0)
         + (bObj.instantMarkupCharged || 0)
@@ -182,17 +201,6 @@ const getBookingById = async (req, res) => {
       if (Math.round(knownComponents) !== Math.round(bObj.finalAmount)) {
         bObj.tax = Math.round(bObj.basePrice * 0.18);
       }
-    }
-
-    // 2. Fetch VendorBill if available for single source of truth
-    const VendorBill = require('../../models/VendorBill');
-    const bill = bObj.vendorBillId || (await VendorBill.findOne({ bookingId: bObj._id }).lean());
-
-    if (bill) {
-      bObj.adminCommission = bill.companyRevenue !== undefined ? bill.companyRevenue : bObj.adminCommission;
-      bObj.vendorShare = bill.vendorTotalEarning !== undefined ? bill.vendorTotalEarning : bObj.vendorShare;
-      bObj.vendorEarnings = bObj.vendorShare;
-      bObj.vendorBill = bill;
     }
 
     // 3. Fallback calculation if adminCommission still isn't populated.

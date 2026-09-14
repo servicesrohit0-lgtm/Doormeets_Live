@@ -2699,6 +2699,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                             <span className="font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
                                           </div>
 
+                                          {((booking.minCartApplied && parseFloat(booking.minCartServiceCharge) > 0) || parseFloat(booking.minCartServiceCharge) > 0) && (
+                                            <div className="flex justify-between text-gray-600">
+                                              <span>Minimum Cart Charge</span>
+                                              <span className="font-medium text-gray-600">₹{parseFloat(booking.minCartServiceCharge).toFixed(2)}</span>
+                                            </div>
+                                          )}
+
                                           {computedInstantFee > 0 && (
                                             <div className="flex justify-between text-gray-600">
                                               <span className="flex items-center gap-1">
@@ -3069,100 +3076,113 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                     {openDropdown === 'payment' ? <FiChevronUp className="w-3 h-3 text-gray-400" /> : <FiChevronDown className="w-3 h-3 text-gray-400" />}
                                   </button>
                                   {openDropdown === 'payment' && (() => {
-                                     const basePrice = parseFloat(booking.basePrice || 0);
-                                     const tax = parseFloat(booking.tax || 0);
-                                     const mainServiceTotal = (basePrice + tax) > 0 ? (basePrice + tax) : (parseFloat(booking.finalAmount) || 168);
-                                     
-                                     // Only show real extra work when distinct add-on items exist in workDoneDetails
-                                     const serviceTitle = (booking.serviceType || booking.serviceId?.title || '').toLowerCase().trim();
-                                     const extraWorkItems = (booking.workDoneDetails?.items || []).filter(item => {
-                                       const itemTitle = (item.title || item.name || '').toLowerCase().trim();
-                                       const itemPrice = parseFloat(item.price || 0);
-                                       return itemTitle !== serviceTitle && itemPrice !== mainServiceTotal && itemPrice !== basePrice;
-                                     });
+                                      const basePrice = parseFloat(booking.basePrice || 0);
+                                      const tax = parseFloat(booking.tax || 0);
+                                      const mainServiceTotal = booking.bill?.originalServiceBase
+                                        ? (parseFloat(booking.bill.originalServiceBase) + parseFloat(booking.bill.originalGST || 0))
+                                        : ((basePrice + tax) > 0 ? (basePrice + tax) : (parseFloat(booking.finalAmount) || 99));
+                                      
+                                      const minCartCharge = ((booking.minCartApplied && parseFloat(booking.minCartServiceCharge) > 0) || parseFloat(booking.minCartServiceCharge) > 0)
+                                        ? parseFloat(booking.minCartServiceCharge)
+                                        : 0;
 
-                                     const realExtraWork = extraWorkItems.length > 0
-                                       ? extraWorkItems.reduce((s, i) => s + ((parseFloat(i.price) || 0) * (parseInt(i.quantity) || 1)), 0)
-                                       : (booking.extraCharges && parseFloat(booking.extraCharges) > 0 && parseFloat(booking.extraCharges) !== mainServiceTotal ? parseFloat(booking.extraCharges) : 0);
-                                     
-                                     const computedInstantFee = booking.instantBookingFee || booking.instantFee || booking.instantCharges || booking.urgentBookingFee || (booking.bookingType === 'instant' || booking.isInstantBooking ? (booking.instantBookingPrice || 99) : null) || Math.max(0, (booking.finalAmount || 0) - (mainServiceTotal + realExtraWork));
-                                     const cgst = booking.cgst || (tax ? parseFloat((tax / 2).toFixed(2)) : 0);
-                                     const sgst = booking.sgst || (tax ? parseFloat((tax / 2).toFixed(2)) : 0);
+                                      // Extra work items: from bill, extraCharges, or workDoneDetails
+                                      const extraFromBill = booking.bill?.vendorServiceBase !== undefined
+                                        ? (parseFloat(booking.bill.vendorServiceBase || 0) + parseFloat(booking.bill.vendorServiceGST || 0) + parseFloat(booking.bill.totalPartsBase || 0))
+                                        : 0;
+                                      const extraFromCharges = booking.extraChargesTotal > 0
+                                        ? parseFloat(booking.extraChargesTotal)
+                                        : (Array.isArray(booking.extraCharges) && booking.extraCharges.length > 0
+                                            ? booking.extraCharges.reduce((s, i) => s + (parseFloat(i.total || i.price || 0) * (parseInt(i.quantity || i.qty || 1))), 0)
+                                            : 0);
+                                      const serviceTitle = (booking.serviceType || booking.serviceId?.title || '').toLowerCase().trim();
+                                      const extraWorkItems = (booking.workDoneDetails?.items || []).filter(item => {
+                                        const itemTitle = (item.title || item.name || '').toLowerCase().trim();
+                                        return itemTitle !== serviceTitle && !itemTitle.includes(serviceTitle);
+                                      });
+                                      const extraFromWorkDone = extraWorkItems.reduce((s, i) => s + ((parseFloat(i.price) || 0) * (parseInt(i.quantity || i.qty) || 1)), 0);
 
-                                     return (
-                                       <div className="px-3.5 py-3 bg-white border-t border-gray-100 space-y-3">
-                                         {/* 1. Service Name */}
-                                         <div>
-                                           <span className="text-xs font-bold text-gray-900 block capitalize">
-                                             {booking.serviceType || booking.serviceId?.title || 'Service'}
-                                           </span>
-                                         </div>
+                                      const realExtraWork = extraFromBill > 0 ? extraFromBill : (extraFromCharges > 0 ? extraFromCharges : extraFromWorkDone);
+                                      
+                                      const computedInstantFee = parseFloat(booking.instantMarkupCharged || booking.instantBookingFee || booking.instantFee || booking.instantCharges || booking.urgentBookingFee || (booking.bookingType === 'instant' || booking.isInstantBooking ? (booking.instantBookingPrice || 99) : 0) || 0);
+                                      
+                                      const displayGrandTotal = parseFloat(booking.bill?.grandTotal || booking.finalAmount || (mainServiceTotal + minCartCharge + computedInstantFee + realExtraWork)).toFixed(2);
+                                      const vendorProfit = parseFloat(booking.bill?.vendorTotalEarning || booking.vendorShare || 0);
 
-                                         {/* 2. Price Breakdown */}
-                                         <div className="pt-2 border-t border-gray-100 space-y-1">
-                                           <div className="flex items-center justify-between py-0.5">
-                                             <span className="text-[10px] text-gray-400">Service Amount (incl. tax)</span>
-                                             <span className="text-[10px] font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
-                                           </div>
-                                           {computedInstantFee > 0 && (
-                                             <div className="flex items-center justify-between py-0.5">
-                                               <span className="text-[10px] text-gray-400 flex items-center gap-1">
-                                                 <span className="text-amber-500 text-[10px]">⚡</span> Instant Booking Fee
-                                               </span>
-                                               <span className="text-[10px] font-medium text-gray-600">₹{parseFloat(computedInstantFee).toFixed(2)}</span>
-                                             </div>
-                                           )}
-                                           <div className="flex items-center justify-between py-0.5">
-                                             <span className="text-[10px] text-gray-400 flex items-center gap-1">
-                                               <FiCreditCard className="w-3 h-3 text-gray-400" /> Payment Method
-                                             </span>
-                                             <span className="text-[10px] font-semibold text-gray-700 capitalize">
-                                               {booking.paymentMethod ? booking.paymentMethod.replace(/_/g, ' ') : 'Cash'}
-                                             </span>
-                                           </div>
-                                           {booking.discount > 0 && (
-                                             <div className="flex items-center justify-between py-0.5">
-                                               <span className="text-[10px] text-green-600">Discount Applied</span>
-                                               <span className="text-[10px] font-medium text-green-600">-₹{Math.abs(booking.discount).toFixed(2)}</span>
-                                             </div>
-                                           )}
-                                           {booking.promoApplied && booking.promoDiscountAmount > 0 && (
-                                             <div className="flex items-center justify-between py-0.5">
-                                               <span className="text-[10px] text-indigo-600">Promo {booking.promoCode} <span className="text-indigo-300">(Sponsored by Platform)</span></span>
-                                               <span className="text-[10px] font-medium text-indigo-600">-₹{Math.abs(booking.promoDiscountAmount).toFixed(2)}</span>
-                                             </div>
-                                           )}
-                                           {booking.loyaltyDiscountAmount > 0 && (
-                                             <div className="flex items-center justify-between py-0.5">
-                                               <span className="text-[10px] text-violet-600">Loyalty {booking.loyaltyPointsRedeemed} pts <span className="text-violet-300">(Sponsored by Platform)</span></span>
-                                               <span className="text-[10px] font-medium text-violet-600">-₹{Math.abs(booking.loyaltyDiscountAmount).toFixed(2)}</span>
-                                             </div>
-                                           )}
-                                         </div>
+                                      return (
+                                        <div className="px-3.5 py-3 bg-white border-t border-gray-100 space-y-3">
+                                          {/* 1. Service Name */}
+                                          <div>
+                                            <span className="text-xs font-bold text-gray-900 block capitalize">
+                                              {booking.serviceType || booking.serviceId?.title || 'Service'}
+                                            </span>
+                                          </div>
 
-                                         {/* 3. Add-on / Extra Work (Only when extra work actually exists!) */}
-                                         {realExtraWork > 0 && (
-                                           <div className="pt-2 border-t border-gray-100">
-                                             <div className="flex items-start justify-between pl-6 py-0.5">
-                                               <div>
-                                                 <span className="text-xs font-semibold text-gray-800 block">Add-on / Extra Work</span>
-                                                 <span className="text-[9px] text-gray-400 block">Additional parts & labor</span>
-                                               </div>
-                                               <span className="text-xs font-bold text-gray-900">
-                                                 ₹{realExtraWork.toFixed(2)}
-                                               </span>
-                                             </div>
-                                           </div>
-                                         )}
-                                         {/* 4. Grand Total (End of Card) */}
-                                         <div className="flex items-center justify-between pt-2 border-t border-gray-200">
-                                           <span className="text-xs font-bold text-gray-900">Grand Total</span>
-                                           <span className="text-sm font-black" style={{ color: themeColors.button }}>
-                                             ₹{parseFloat(booking.finalAmount || booking.totalAmount || booking.basePrice || 0).toFixed(2)}
-                                           </span>
-                                         </div>
+                                          {/* 2. Price Breakdown */}
+                                          <div className="pt-2 border-t border-gray-100 space-y-1">
+                                            <div className="flex items-center justify-between py-0.5">
+                                              <span className="text-[10px] text-gray-400">Service Amount (incl. tax)</span>
+                                              <span className="text-[10px] font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
+                                            </div>
+                                            {minCartCharge > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-gray-400">Minimum Cart Charge</span>
+                                                <span className="text-[10px] font-medium text-gray-600">₹{minCartCharge.toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                            {computedInstantFee > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-gray-400 flex items-center gap-1">
+                                                  <span className="text-amber-500 text-[10px]">⚡</span> Instant Booking Fee
+                                                </span>
+                                                <span className="text-[10px] font-medium text-gray-600">₹{computedInstantFee.toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                            {realExtraWork > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-indigo-600 flex items-center gap-1 font-medium">
+                                                  <span>➕</span> Extra / Add-on Services
+                                                </span>
+                                                <span className="text-[10px] font-bold text-indigo-700">₹{realExtraWork.toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                            <div className="flex items-center justify-between py-0.5">
+                                              <span className="text-[10px] text-gray-400 flex items-center gap-1">
+                                                <FiCreditCard className="w-3 h-3 text-gray-400" /> Payment Method
+                                              </span>
+                                              <span className="text-[10px] font-semibold text-gray-700 capitalize">
+                                                {booking.paymentMethod ? booking.paymentMethod.replace(/_/g, ' ') : 'Cash'}
+                                              </span>
+                                            </div>
+                                            {booking.discount > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-green-600">Discount Applied</span>
+                                                <span className="text-[10px] font-medium text-green-600">-₹{Math.abs(booking.discount).toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                            {booking.promoApplied && booking.promoDiscountAmount > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-indigo-600">Promo {booking.promoCode} <span className="text-indigo-300">(Sponsored by Platform)</span></span>
+                                                <span className="text-[10px] font-medium text-indigo-600">-₹{Math.abs(booking.promoDiscountAmount).toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                            {booking.loyaltyDiscountAmount > 0 && (
+                                              <div className="flex items-center justify-between py-0.5">
+                                                <span className="text-[10px] text-violet-600">Loyalty {booking.loyaltyPointsRedeemed} pts <span className="text-violet-300">(Sponsored by Platform)</span></span>
+                                                <span className="text-[10px] font-medium text-violet-600">-₹{Math.abs(booking.loyaltyDiscountAmount).toFixed(2)}</span>
+                                              </div>
+                                            )}
+                                          </div>
 
-                                         {/* Admin-only: what the platform actually earned from this booking (commission +
+                                          {/* 3. Grand Total */}
+                                          <div className="flex items-center justify-between pt-2 border-t border-gray-200">
+                                            <span className="text-xs font-bold text-gray-900">Grand Total</span>
+                                            <span className="text-sm font-black" style={{ color: themeColors.button }}>
+                                              ₹{displayGrandTotal}
+                                            </span>
+                                          </div>
+
+                                          {/* Admin-only: what the platform actually earned from this booking (commission +
                                              GST — same figures Admin Revenue's "View Details" totals up), read straight off
                                              the already-loaded VendorBill (booking.bill) — no extra fetch. Never shown to a
                                              vendor viewing their own booking; this is the platform's internal cut. */}

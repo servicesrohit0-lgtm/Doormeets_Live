@@ -279,11 +279,17 @@ const markVideoWatched = async (req, res) => {
     // duration so a spoofed request can't claim more than the video actually contains.
     const watchedSeconds = Math.max(0, Math.min(Number(rawWatchedSeconds) || 0, video.durationSeconds || Number(rawWatchedSeconds) || 0));
     const requiredSeconds = video.minWatchSeconds != null ? video.minWatchSeconds : video.durationSeconds;
+    // Allow a 1.5s tolerance for video frame/codec duration differences (e.g. 9.7s rounded down to 9 on a 10s video),
+    // or if the client explicitly signaled completion upon video end.
+    const isCompleted = (watchedSeconds >= requiredSeconds) ||
+      (req.body.fullyWatched === true && watchedSeconds >= Math.max(0, requiredSeconds - 2)) ||
+      (requiredSeconds > 1 && watchedSeconds >= requiredSeconds - 1.5);
+
     const watchEntry = {
       videoId,
       watchedAt: new Date(),
-      watchedSeconds,
-      fullyWatched: watchedSeconds >= requiredSeconds
+      watchedSeconds: isCompleted ? Math.max(watchedSeconds, requiredSeconds) : watchedSeconds,
+      fullyWatched: isCompleted
     };
 
     if (progressAttempt) {
@@ -497,8 +503,14 @@ const getTestQuestions = async (req, res) => {
 
     // Fetch all active questions NOT tied to a specific video's checkpoint — those are covered
     // separately in getCheckpointQuestions and must never leak into the final certification pool.
-    const questions = await TrainingQuestion.find({ isActive: true, videoId: null })
+    let questions = await TrainingQuestion.find({ isActive: true, videoId: null })
       .select('-createdBy -totalAnswered -totalCorrect -__v');
+
+    // If no general questions exist, fallback to any active questions so the certification test is not empty
+    if (questions.length === 0) {
+      questions = await TrainingQuestion.find({ isActive: true })
+        .select('-createdBy -totalAnswered -totalCorrect -__v');
+    }
 
     if (questions.length === 0) {
       // Nothing to certify against yet — admin hasn't added any final-test questions (only

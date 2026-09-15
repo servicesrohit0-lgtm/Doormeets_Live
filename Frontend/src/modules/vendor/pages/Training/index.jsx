@@ -114,6 +114,7 @@ const TrainingPage = () => {
         if (res.data.fullyWatched) {
           toast.success('✅ Video completed!');
           stopTracking(videoId);
+          setActiveVideo(null);
           if (res.data.hasCheckpoint && !res.data.checkpointDone) {
             setCheckpointVideoId(videoId);
           } else {
@@ -147,9 +148,9 @@ const TrainingPage = () => {
     setWatchTimers(prev => (prev[video._id] === watched ? prev : { ...prev, [video._id]: watched }));
 
     const required = getRequiredSeconds(video);
-    if (watched >= required && !markedRef.current[video._id]) {
+    if ((watched >= required || (required > 1 && watched >= required - 1.5)) && !markedRef.current[video._id]) {
       markedRef.current[video._id] = true;
-      handleMarkWatched(video._id, watched, true);
+      handleMarkWatched(video._id, Math.max(watched, required), true);
     }
   };
 
@@ -175,6 +176,14 @@ const TrainingPage = () => {
         onReady: (e) => { try { e.target.playVideo(); } catch (err) { /* ignore */ } },
         onStateChange: (e) => {
           setIsYtPlaying(e.data === window.YT.PlayerState.PLAYING);
+          if (e.data === (window.YT?.PlayerState?.ENDED ?? 0)) {
+            const required = getRequiredSeconds(video);
+            const watched = Math.floor(maxWatchedRef.current[video._id] || 0);
+            if (!markedRef.current[video._id]) {
+              markedRef.current[video._id] = true;
+              handleMarkWatched(video._id, Math.max(watched, required), true);
+            }
+          }
         }
       }
     });
@@ -213,9 +222,10 @@ const TrainingPage = () => {
     setWatchTimers(prev => (prev[video._id] === watched ? prev : { ...prev, [video._id]: watched }));
 
     const required = getRequiredSeconds(video);
-    if (watched >= required && !markedRef.current[video._id]) {
+    const isAtEnd = el.ended || (el.duration > 0 && el.currentTime >= el.duration - 1);
+    if ((watched >= required || isAtEnd || (required > 1 && watched >= required - 1.5)) && !markedRef.current[video._id]) {
       markedRef.current[video._id] = true;
-      handleMarkWatched(video._id, watched, true);
+      handleMarkWatched(video._id, Math.max(watched, required), true);
     }
   };
 
@@ -387,10 +397,17 @@ const TrainingPage = () => {
                             <FiClock size={10} />
                             {formatDuration(video.durationSeconds)}
                           </span>
-                          <span className="flex items-center gap-1 text-gray-400 text-xs">
-                            <FiYoutube size={10} />
-                            YouTube
-                          </span>
+                          {isYouTubeVideo(video) ? (
+                            <span className="flex items-center gap-1 text-gray-400 text-xs">
+                              <FiYoutube size={10} />
+                              YouTube
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-1 text-gray-400 text-xs">
+                              <FiVideo size={10} />
+                              Video
+                            </span>
+                          )}
                           {!video.isWatched && watchTimers[video._id] != null && (
                             <span className="text-xs font-medium" style={{ color: BRAND }}>
                               Watched: {formatWatchTime(video._id)} / {formatDuration(required)}
@@ -422,14 +439,17 @@ const TrainingPage = () => {
                       </button>
                     )}
 
-                    {/* Missed checkpoint quiz re-opener */}
-                    {!video.locked && video.isWatched && video.hasCheckpoint && !video.checkpointDone && (
+                    {/* Checkpoint quiz trigger */}
+                    {!video.locked && (video.isWatched || (watchTimers[video._id] != null && watchTimers[video._id] >= required - 1.5)) && video.hasCheckpoint && !video.checkpointDone && (
                       <button
-                        onClick={() => setCheckpointVideoId(video._id)}
-                        className="mt-2 w-full py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm font-semibold border transition-colors"
+                        onClick={() => {
+                          setActiveVideo(null);
+                          setCheckpointVideoId(video._id);
+                        }}
+                        className="mt-2 w-full py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm font-semibold border transition-colors cursor-pointer shadow-xs"
                         style={{ backgroundColor: BRAND_LIGHT, borderColor: BRAND_BORDER, color: BRAND }}
                       >
-                        Complete Checkpoint Quiz
+                        <FiHelpCircle size={15} /> Complete Checkpoint Quiz
                       </button>
                     )}
                   </div>
@@ -461,6 +481,13 @@ const TrainingPage = () => {
                             className="absolute inset-0 w-full h-full object-cover"
                             onTimeUpdate={(e) => handleNativeTimeUpdate(video, e.currentTarget)}
                             onSeeking={(e) => handleNativeSeeking(video, e.currentTarget)}
+                            onEnded={() => {
+                              const required = getRequiredSeconds(video);
+                              if (!markedRef.current[video._id]) {
+                                markedRef.current[video._id] = true;
+                                handleMarkWatched(video._id, Math.max(Math.floor(maxWatchedRef.current[video._id] || 0), required), true);
+                              }
+                            }}
                           />
                         )}
                       </div>

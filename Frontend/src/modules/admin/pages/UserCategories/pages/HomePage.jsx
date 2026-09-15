@@ -278,7 +278,6 @@ const countItemsPerZone = (list, zonesList) => {
   return counts;
 };
 
-<<<<<<< HEAD
 // Inline editable section title component for Home page sections
 const EditableSectionTitle = ({
   titleKey,
@@ -393,8 +392,6 @@ const EditableSectionTitle = ({
   );
 };
 
-=======
->>>>>>> d813abb6d52bce9c411dd9478bf2c359f80b4e90
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
   // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used

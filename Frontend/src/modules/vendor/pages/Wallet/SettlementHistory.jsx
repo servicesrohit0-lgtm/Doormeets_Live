@@ -1,17 +1,17 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiClock, FiCheck, FiX, FiChevronRight } from 'react-icons/fi';
+import { FiClock, FiCheck, FiX, FiChevronRight, FiFileText } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import vendorWalletService from '../../../../services/vendorWalletService';
 import { toast } from 'react-hot-toast';
-import { FaRupeeSign } from 'react-icons/fa';
 
 const SettlementHistory = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [settlements, setSettlements] = useState([]);
+  const [creditRate, setCreditRate] = useState(10);
   const [filter, setFilter] = useState('all');
 
   useLayoutEffect(() => {
@@ -29,6 +29,14 @@ const SettlementHistory = () => {
       if (body) body.style.background = '';
       if (root) root.style.background = '';
     };
+  }, []);
+
+  useEffect(() => {
+    vendorWalletService.getWallet().then(wRes => {
+      if (wRes?.success && wRes.data?.creditRate) {
+        setCreditRate(wRes.data.creditRate);
+      }
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -59,7 +67,7 @@ const SettlementHistory = () => {
       case 'rejected':
         return <FiX className="w-5 h-5 text-red-500" />;
       default:
-        return <FaRupeeSign className="w-5 h-5 text-gray-500" />;
+        return <FiFileText className="w-5 h-5 text-gray-500" />;
     }
   };
 
@@ -134,7 +142,7 @@ const SettlementHistory = () => {
           </div>
         ) : settlements.length === 0 ? (
           <div className="bg-white rounded-2xl p-8 text-center shadow-md">
-            <FaRupeeSign className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+            <FiFileText className="w-16 h-16 mx-auto mb-4 text-gray-300" />
             <p className="text-gray-600 font-semibold mb-2">No settlements found</p>
             <p className="text-sm text-gray-500">Your settlement history will appear here</p>
           </div>
@@ -142,6 +150,10 @@ const SettlementHistory = () => {
           <div className="space-y-4">
             {settlements.map((settlement) => {
               const statusColors = getStatusColor(settlement.status);
+              const creditsVal = settlement.credits !== undefined && settlement.credits !== null && settlement.credits > 0
+                ? settlement.credits
+                : (settlement.amount / creditRate);
+              const displayCredits = Number.isInteger(creditsVal) ? creditsVal : parseFloat(creditsVal.toFixed(2));
               return (
                 <div
                   key={settlement._id}
@@ -160,7 +172,15 @@ const SettlementHistory = () => {
                     {/* Content */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between mb-1">
-                        <p className="font-bold text-gray-900">₹{settlement.amount.toLocaleString()}</p>
+                        <div className="flex items-baseline gap-1.5">
+                          <p className="font-bold text-gray-900 text-base">
+                            {displayCredits.toLocaleString()}
+                          </p>
+                          <span className="text-xs font-semibold text-gray-500">Credits</span>
+                          <span className="text-xs text-gray-400 font-normal">
+                            (₹{settlement.amount?.toLocaleString()})
+                          </span>
+                        </div>
                         <span className={`text-xs font-bold px-2 py-1 rounded-full ${statusColors.bg} ${statusColors.text}`}>
                           {settlement.status.toUpperCase()}
                         </span>

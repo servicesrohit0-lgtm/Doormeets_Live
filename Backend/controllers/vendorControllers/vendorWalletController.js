@@ -367,11 +367,15 @@ const requestSettlement = async (req, res) => {
       });
     }
 
+    const creditRate = vendor.wallet?.creditRate || 10;
+    const credits = req.body.credits !== undefined ? Number(req.body.credits) : (amount / creditRate);
+
     // Create settlement request
     const settlement = await Settlement.create({
       vendorId,
       zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
       amount,
+      credits,
       balanceBefore: currentDues,
       balanceAfter: currentDues - amount, // Dues will decrease
       paymentMethod: paymentMethod || 'upi',

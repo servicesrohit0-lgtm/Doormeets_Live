@@ -13,7 +13,7 @@ const SettlementRequest = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [wallet, setWallet] = useState({ amountDue: 0 });
+  const [wallet, setWallet] = useState({ amountDue: 0, creditRate: 10 });
   const [formData, setFormData] = useState({
     amount: '',
     paymentMethod: 'upi',
@@ -22,6 +22,12 @@ const SettlementRequest = () => {
     notes: ''
   });
   const [proofPreview, setProofPreview] = useState(null);
+
+  const creditRate = wallet.creditRate || 10;
+  const toCredits = (rupees, rate = creditRate) => {
+    const c = (Number(rupees) || 0) / rate;
+    return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));
+  };
 
   useLayoutEffect(() => {
     const html = document.documentElement;
@@ -49,8 +55,14 @@ const SettlementRequest = () => {
       setLoading(true);
       const res = await vendorWalletService.getWallet();
       if (res.success) {
-        setWallet(res.data);
-        setFormData(prev => ({ ...prev, amount: res.data.amountDue.toString() }));
+        const rate = res.data.creditRate || 10;
+        const dueRupees = res.data.amountDue !== undefined ? res.data.amountDue : (res.data.dues || 0);
+        setWallet({
+          amountDue: dueRupees,
+          creditRate: rate
+        });
+        const dueCredits = toCredits(dueRupees, rate);
+        setFormData(prev => ({ ...prev, amount: dueCredits > 0 ? dueCredits.toString() : '' }));
       }
     } catch (error) {
       toast.error('Failed to load wallet');
@@ -190,13 +202,16 @@ const SettlementRequest = () => {
   };
 
   const handleSubmit = async () => {
-    if (!formData.amount || parseFloat(formData.amount) <= 0) {
-      toast.error('Please enter a valid amount');
+    const enteredCredits = parseFloat(formData.amount);
+    const maxCredits = toCredits(wallet.amountDue);
+
+    if (!enteredCredits || enteredCredits <= 0) {
+      toast.error('Please enter a valid credit amount');
       return;
     }
 
-    if (parseFloat(formData.amount) > wallet.amountDue) {
-      toast.error(`Amount cannot exceed ₹${wallet.amountDue}`);
+    if (enteredCredits > maxCredits) {
+      toast.error(`Amount cannot exceed ${maxCredits} Credits`);
       return;
     }
 
@@ -212,8 +227,10 @@ const SettlementRequest = () => {
 
     try {
       setSubmitting(true);
+      const amountInRupees = enteredCredits * creditRate;
       const res = await vendorWalletService.requestSettlement({
-        amount: parseFloat(formData.amount),
+        amount: amountInRupees,
+        credits: enteredCredits,
         paymentMethod: formData.paymentMethod,
         paymentReference: formData.paymentReference,
         paymentProof: formData.paymentProof,
@@ -244,7 +261,7 @@ const SettlementRequest = () => {
   return (
     <div className="min-h-screen pb-24" style={{ background: themeColors.backgroundGradient }}>
       <Header
-        title="Pay to Admin"
+        title="Settle COD Dues"
         showBack={true}
         onBack={() => navigate('/vendor/wallet')}
       />
@@ -254,12 +271,25 @@ const SettlementRequest = () => {
         <div
           className="rounded-2xl p-5 mb-6"
           style={{
-            background: 'linear-gradient(135deg, #DC2626 0%, #B91C1C 100%)',
-            boxShadow: '0 8px 24px rgba(220, 38, 38, 0.3)'
+            background: 'linear-gradient(135deg, #B33A35 0%, #8B2521 100%)',
+            boxShadow: '0 8px 24px rgba(179, 58, 53, 0.3)'
           }}
         >
-          <p className="text-white/80 text-sm mb-1">Total Amount Due</p>
-          <p className="text-3xl font-bold text-white">₹{wallet.amountDue?.toLocaleString() || 0}</p>
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-white/80 text-xs font-bold uppercase tracking-wider">Total COD Dues</p>
+            <span className="text-[11px] font-bold bg-white/20 px-2.5 py-0.5 rounded-full text-white">
+              1 Credit = ₹{creditRate}
+            </span>
+          </div>
+          <div className="flex items-baseline gap-2 mt-1">
+            <p className="text-3xl font-extrabold text-white">
+              {toCredits(wallet.amountDue).toLocaleString()}
+            </p>
+            <span className="text-sm font-bold text-white/90">Credits</span>
+          </div>
+          <p className="text-xs text-white/70 mt-1.5 font-medium">
+            Equivalent Cash: ₹{(Number(wallet.amountDue) || 0).toLocaleString()}
+          </p>
         </div>
 
         {/* Settlement Form */}
@@ -267,20 +297,32 @@ const SettlementRequest = () => {
           {/* Amount */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Settlement Amount *
+              Settlement Amount (Credits) *
             </label>
             <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 font-bold">₹</span>
               <input
                 type="number"
+                step="any"
                 value={formData.amount}
                 onChange={(e) => setFormData(prev => ({ ...prev, amount: e.target.value }))}
-                className="w-full pl-10 pr-4 py-3 bg-gray-50 rounded-xl border-2 border-gray-100 focus:border-blue-400 focus:outline-none"
-                placeholder="Enter amount"
-                max={wallet.amountDue}
+                className="w-full pl-4 pr-24 py-3 bg-gray-50 rounded-xl border-2 border-gray-100 focus:border-blue-400 focus:outline-none font-bold text-gray-900 text-lg"
+                placeholder="Enter credits to settle"
+                max={toCredits(wallet.amountDue)}
               />
+              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold bg-gray-200 text-gray-700 px-2.5 py-1 rounded-md">
+                Credits
+              </span>
             </div>
-            <p className="text-xs text-gray-500 mt-1">Max: ₹{wallet.amountDue?.toLocaleString()}</p>
+            <div className="flex items-center justify-between mt-2 text-xs">
+              <span className="text-gray-500 font-medium">
+                Max: <strong className="text-gray-800">{toCredits(wallet.amountDue)} Credits</strong>
+              </span>
+              {parseFloat(formData.amount) > 0 && (
+                <span className="text-blue-600 font-bold bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                  Payable: ₹{(parseFloat(formData.amount) * creditRate).toLocaleString()}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Payment Method */}

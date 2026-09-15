@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from "react";
-import { FiGrid, FiPlus, FiTrash2, FiSave, FiEdit2 } from "react-icons/fi";
+import { FiGrid, FiPlus, FiTrash2, FiSave, FiEdit2, FiCheck } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
 import Modal from "../components/Modal";
@@ -276,6 +276,120 @@ const countItemsPerZone = (list, zonesList) => {
     counts[zId] = list.filter((item) => (!item.zoneIds || item.zoneIds.length === 0) || (item.zoneIds || []).map(String).includes(zId)).length;
   });
   return counts;
+};
+
+// Inline editable section title component for Home page sections
+const EditableSectionTitle = ({
+  titleKey,
+  subtitleKey = null,
+  defaultTitle,
+  titleClassName = "text-lg font-bold text-gray-900",
+  sectionHeaders = {},
+  onSave,
+  isSyncing
+}) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [tempTitle, setTempTitle] = useState("");
+  const [tempSubtitle, setTempSubtitle] = useState("");
+
+  const handleStartEditing = () => {
+    setTempTitle(sectionHeaders?.[titleKey] || "");
+    if (subtitleKey) {
+      setTempSubtitle(sectionHeaders?.[subtitleKey] || "");
+    }
+    setIsEditing(true);
+  };
+
+  const handleCancel = () => {
+    setIsEditing(false);
+  };
+
+  const handleSave = async () => {
+    await onSave({
+      [titleKey]: tempTitle.trim(),
+      ...(subtitleKey ? { [subtitleKey]: tempSubtitle.trim() } : {})
+    });
+    setIsEditing(false);
+  };
+
+  const currentTitle = sectionHeaders?.[titleKey] || defaultTitle;
+  const currentSubtitle = subtitleKey ? sectionHeaders?.[subtitleKey] : null;
+
+  if (isEditing) {
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 py-1 max-w-xl">
+        <div className="flex-1 space-y-1">
+          <input
+            type="text"
+            value={tempTitle}
+            onChange={(e) => setTempTitle(e.target.value)}
+            placeholder={`Title (default: ${defaultTitle})`}
+            className="w-full px-3 py-1.5 text-sm md:text-base font-bold border-2 border-blue-500 rounded-lg text-gray-900 focus:outline-none shadow-sm"
+            autoFocus
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !subtitleKey) handleSave();
+              if (e.key === "Escape") handleCancel();
+            }}
+          />
+          {subtitleKey && (
+            <input
+              type="text"
+              value={tempSubtitle}
+              onChange={(e) => setTempSubtitle(e.target.value)}
+              placeholder="Subtitle (optional)"
+              className="w-full px-3 py-1 text-xs text-gray-600 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSave();
+                if (e.key === "Escape") handleCancel();
+              }}
+            />
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 self-start sm:self-center">
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={handleSave}
+            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow flex items-center gap-1 transition-all"
+            title="Save title"
+          >
+            <FiCheck className="w-3.5 h-3.5" />
+            <span>{isSyncing ? "Saving..." : "Save"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={handleCancel}
+            className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-medium rounded-lg transition-all"
+            title="Cancel"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 group">
+        <div className={titleClassName}>
+          {currentTitle}
+        </div>
+        <button
+          type="button"
+          onClick={handleStartEditing}
+          className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+          title="Edit section title"
+        >
+          <FiEdit2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {currentSubtitle && (
+        <p className="text-xs text-gray-500 mt-0.5">{currentSubtitle}</p>
+      )}
+    </div>
+  );
 };
 
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
@@ -776,6 +890,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           ...(hc.noteworthy ? { newAndNoteworthy: addIds(hc.noteworthy) } : {}),
           ...(hc.booked ? { mostBooked: addIds(hc.booked) } : {}),
           ...(hc.promos ? { promoCarousel: addIds(hc.promos) } : {}),
+          ...(hc.sectionHeaders ? { sectionHeaders: hc.sectionHeaders } : {}),
           ...(hc.categorySections ? {
             categorySections: (hc.categorySections || []).map((sec, sIdx) => ({
               ...sec,
@@ -790,6 +905,9 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
         const updatedCatalog = { ...next, home: updatedHome };
         setCatalog(updatedCatalog);
         saveCatalog(updatedCatalog);
+        if (hc.sectionHeaders) {
+          setSectionHeaders(prev => ({ ...prev, ...hc.sectionHeaders }));
+        }
 
         publicCatalogService.invalidateCache();
         toast.success("Saved successfully!");
@@ -838,6 +956,14 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
     try {
       await patchHome({ sectionHeaders });
       toast.success('Section headers saved!');
+    } catch (error) {}
+  };
+
+  const handleUpdateSectionHeader = async (patch) => {
+    try {
+      const nextHeaders = { ...sectionHeaders, ...patch };
+      setSectionHeaders(nextHeaders);
+      await patchHome({ sectionHeaders: nextHeaders });
     } catch (error) {}
   };
 
@@ -1455,9 +1581,15 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
       <CardShell icon={FiGrid}>
         <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
           <div className="flex items-start justify-between gap-3 pb-2 mb-3 border-b border-gray-200">
-            <div>
-              <div className="text-lg font-bold text-gray-900">Thoughtful Curations</div>
-            </div>
+            <EditableSectionTitle
+              titleKey="curatedTitle"
+              subtitleKey="curatedSubtitle"
+              defaultTitle="Thoughtful Curations"
+              titleClassName="text-lg font-bold text-gray-900"
+              sectionHeaders={sectionHeaders}
+              onSave={handleUpdateSectionHeader}
+              isSyncing={isSyncing}
+            />
             {renderArrangementControls('curated')}
           </div>
           <div className="flex items-center gap-4">
@@ -1576,9 +1708,14 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
         {/* New & Noteworthy */}
         <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
           <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-gray-200">
-            <div>
-              <div className="text-xl font-bold text-gray-900">New & Noteworthy</div>
-            </div>
+            <EditableSectionTitle
+              titleKey="noteworthyTitle"
+              defaultTitle="New & Noteworthy"
+              titleClassName="text-xl font-bold text-gray-900"
+              sectionHeaders={sectionHeaders}
+              onSave={handleUpdateSectionHeader}
+              isSyncing={isSyncing}
+            />
             {renderArrangementControls('noteworthy')}
           </div>
           <div className="flex items-center gap-4">
@@ -1694,9 +1831,14 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
           {/* Most Booked */}
           <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
             <div className="flex items-start justify-between gap-3 pb-3 mb-4 border-b border-gray-200">
-              <div>
-                <div className="text-xl font-bold text-gray-900">Most Booked Services</div>
-              </div>
+              <EditableSectionTitle
+                titleKey="bookedTitle"
+                defaultTitle="Most Booked Services"
+                titleClassName="text-xl font-bold text-gray-900"
+                sectionHeaders={sectionHeaders}
+                onSave={handleUpdateSectionHeader}
+                isSyncing={isSyncing}
+              />
               {renderArrangementControls('booked')}
             </div>
             <div className="flex items-center gap-4">

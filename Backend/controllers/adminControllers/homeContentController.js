@@ -71,7 +71,16 @@ const getHomeContent = async (req, res) => {
         featuredSections: populatedSections.sort((a, b) => a.order - b.order),
         trustItems: homeContent.trustItems || [],
         ctaBanner: homeContent.ctaBanner || {},
-        sectionHeaders: homeContent.sectionHeaders || {},
+        sectionHeaders: {
+          promoTitle: homeContent.sectionHeaders?.promoTitle || itemSource.sectionHeaders?.promoTitle || '',
+          promoSubtitle: homeContent.sectionHeaders?.promoSubtitle || itemSource.sectionHeaders?.promoSubtitle || '',
+          curatedTitle: homeContent.sectionHeaders?.curatedTitle || itemSource.sectionHeaders?.curatedTitle || '',
+          curatedSubtitle: homeContent.sectionHeaders?.curatedSubtitle || itemSource.sectionHeaders?.curatedSubtitle || '',
+          noteworthyTitle: homeContent.sectionHeaders?.noteworthyTitle || itemSource.sectionHeaders?.noteworthyTitle || '',
+          bookedTitle: homeContent.sectionHeaders?.bookedTitle || itemSource.sectionHeaders?.bookedTitle || '',
+          sectionsTitle: homeContent.sectionHeaders?.sectionsTitle || itemSource.sectionHeaders?.sectionsTitle || '',
+          trustTitle: homeContent.sectionHeaders?.trustTitle || itemSource.sectionHeaders?.trustTitle || ''
+        },
         isActive: homeContent.isActive,
         isBannersVisible: homeContent.isBannersVisible ?? true,
         isPromosVisible: homeContent.isPromosVisible ?? true,
@@ -244,17 +253,23 @@ const updateHomeContent = async (req, res) => {
     }
     if (req.body.sectionHeaders !== undefined) {
       const sh = req.body.sectionHeaders || {};
-      homeContent.sectionHeaders = {
-        promoTitle: sh.promoTitle || '',
-        promoSubtitle: sh.promoSubtitle || '',
-        curatedTitle: sh.curatedTitle || '',
-        curatedSubtitle: sh.curatedSubtitle || '',
-        noteworthyTitle: sh.noteworthyTitle || '',
-        bookedTitle: sh.bookedTitle || '',
-        sectionsTitle: sh.sectionsTitle || '',
-        trustTitle: sh.trustTitle || ''
+      const currentSH = homeContent.sectionHeaders || {};
+      const newSH = {
+        promoTitle: sh.promoTitle !== undefined ? sh.promoTitle : (currentSH.promoTitle || ''),
+        promoSubtitle: sh.promoSubtitle !== undefined ? sh.promoSubtitle : (currentSH.promoSubtitle || ''),
+        curatedTitle: sh.curatedTitle !== undefined ? sh.curatedTitle : (currentSH.curatedTitle || ''),
+        curatedSubtitle: sh.curatedSubtitle !== undefined ? sh.curatedSubtitle : (currentSH.curatedSubtitle || ''),
+        noteworthyTitle: sh.noteworthyTitle !== undefined ? sh.noteworthyTitle : (currentSH.noteworthyTitle || ''),
+        bookedTitle: sh.bookedTitle !== undefined ? sh.bookedTitle : (currentSH.bookedTitle || ''),
+        sectionsTitle: sh.sectionsTitle !== undefined ? sh.sectionsTitle : (currentSH.sectionsTitle || ''),
+        trustTitle: sh.trustTitle !== undefined ? sh.trustTitle : (currentSH.trustTitle || '')
       };
+      homeContent.sectionHeaders = newSH;
       homeContent.markModified('sectionHeaders');
+      if (defaultDoc && defaultDoc !== homeContent) {
+        defaultDoc.sectionHeaders = newSH;
+        defaultDoc.markModified('sectionHeaders');
+      }
     }
 
     if (req.body.isActive !== undefined) homeContent.isActive = req.body.isActive;

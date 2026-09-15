@@ -453,9 +453,18 @@ homeContentSchema.statics.getHomeContent = async function (cityId = null, zoneId
     if (!specificContent.bottomSection || !specificContent.bottomSection.title) {
       specificContent.bottomSection = defaultContent.bottomSection || {};
     }
-    if (!specificContent.sectionHeaders || !specificContent.sectionHeaders.curatedTitle) {
-      specificContent.sectionHeaders = defaultContent.sectionHeaders || {};
-    }
+    const defSH = defaultContent.sectionHeaders ? (defaultContent.sectionHeaders.toObject ? defaultContent.sectionHeaders.toObject() : defaultContent.sectionHeaders) : {};
+    const specSH = specificContent.sectionHeaders ? (specificContent.sectionHeaders.toObject ? specificContent.sectionHeaders.toObject() : specificContent.sectionHeaders) : {};
+    specificContent.sectionHeaders = {
+      promoTitle: specSH.promoTitle || defSH.promoTitle || '',
+      promoSubtitle: specSH.promoSubtitle || defSH.promoSubtitle || '',
+      curatedTitle: specSH.curatedTitle || defSH.curatedTitle || '',
+      curatedSubtitle: specSH.curatedSubtitle || defSH.curatedSubtitle || '',
+      noteworthyTitle: specSH.noteworthyTitle || defSH.noteworthyTitle || '',
+      bookedTitle: specSH.bookedTitle || defSH.bookedTitle || '',
+      sectionsTitle: specSH.sectionsTitle || defSH.sectionsTitle || '',
+      trustTitle: specSH.trustTitle || defSH.trustTitle || ''
+    };
     if (!specificContent.sectionOrder || specificContent.sectionOrder.length === 0) {
       specificContent.sectionOrder = defaultContent.sectionOrder || [];
     }

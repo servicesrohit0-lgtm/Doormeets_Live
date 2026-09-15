@@ -23,6 +23,10 @@ const settlementSchema = new mongoose.Schema({
     required: true,
     min: 0
   },
+  credits: {
+    type: Number,
+    default: 0
+  },
   // Before settlement
   balanceBefore: {
     type: Number,

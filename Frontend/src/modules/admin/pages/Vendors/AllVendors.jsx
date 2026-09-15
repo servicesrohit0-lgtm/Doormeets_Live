@@ -1099,7 +1099,7 @@ const AllVendors = () => {
                                 className="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[9px] font-mono font-bold rounded border border-gray-200 shrink-0"
                                 title={`Full ID: ${vendor._id || vendor.id || 'N/A'}`}
                               >
-                                ID: #{(vendor.vendorId || (vendor._id || vendor.id || '').slice(-6)).toUpperCase()}
+                                ID: {(vendor.vendorId || (vendor._id || vendor.id || '').slice(-6)).toUpperCase()}
                               </span>
                               <span className={`w-1.5 h-1.5 rounded-full ${vendor.isOnline ? 'bg-green-500 animate-pulse' : 'bg-gray-400'}`} title={vendor.isOnline ? 'Online' : 'Offline'}></span>
                               <span className="text-[9px] text-gray-400 font-semibold lowercase">({vendor.isOnline ? 'online' : 'offline'})</span>
@@ -1426,7 +1426,7 @@ const AllVendors = () => {
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor ID</label>
                 <div className="text-gray-900 font-mono font-bold text-xs flex items-center gap-1.5">
                   <span className="px-2 py-0.5 bg-gray-100 rounded border border-gray-200">
-                    #{(selectedVendor.vendorId || (selectedVendor._id || selectedVendor.id || '').slice(-6)).toUpperCase()}
+                    {(selectedVendor.vendorId || (selectedVendor._id || selectedVendor.id || '').slice(-6)).toUpperCase()}
                   </span>
                   <span className="text-gray-400 font-normal text-[10px]">({selectedVendor._id || selectedVendor.id})</span>
                 </div>

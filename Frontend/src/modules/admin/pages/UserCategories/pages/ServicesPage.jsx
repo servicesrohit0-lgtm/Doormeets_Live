@@ -91,7 +91,7 @@ const getDefaultBlockData = (blockType) => {
     case 'process':          return { hasImages: false, title: 'How We Work', steps: [{ title: 'Book Online', desc: 'Select date & time' }, { title: 'Expert Arrives', desc: 'On-time arrival' }] };
     case 'brands':           return { title: 'Brands We Service', brandIds: [] };
     case 'whats_not_included': return { title: "Not Included", items: ['Outside area cleaning', 'Heavy furniture moving'] };
-    case 'rate_card':        return { title: 'View Rate Card', linkUrl: '', linkLabel: 'Download PDF' };
+    case 'rate_card':        return { title: 'Learn more about this service', linkUrl: '', linkLabel: 'Learn more about this service', iconType: 'document', iconUrl: '' };
     case 'how_it_works':     return { hasImages: false, title: 'How It Works', steps: [{ title: 'Step 1', desc: 'Book the service', imageUrl: '' }] };
     case 'comparison':       return { title: 'Compare Plans', linkUrl: '', linkLabel: 'View Comparison' };
     case 'offer_image':      return { imageUrl: '', altText: 'Special Offer', linkUrl: '' };
@@ -573,9 +573,152 @@ const BlockDataEditor = ({ block, onChange }) => {
 
     case 'rate_card':
       return (
-        <div className="space-y-3">
-          <div><label className={labelCls}>Button Label</label><input className={inputCls} value={data.linkLabel ?? 'View Rate Card'} onChange={e => update('linkLabel', e.target.value)} /></div>
-          <div><label className={labelCls}>Link URL (PDF or page)</label><input className={inputCls} value={data.linkUrl || ''} placeholder="https://..." onChange={e => update('linkUrl', e.target.value)} /></div>
+        <div className="space-y-3.5">
+          <div>
+            <label className={labelCls}>Link Text / Title</label>
+            <input
+              className={inputCls}
+              value={data.title !== undefined ? data.title : (data.linkLabel !== undefined ? data.linkLabel : '')}
+              placeholder="e.g. Learn more about types & causes of seepage"
+              onChange={e => {
+                const val = e.target.value;
+                onChange({ ...data, title: val, linkLabel: val });
+              }}
+            />
+          </div>
+
+          <div>
+            <label className={labelCls}>Icon Settings</label>
+            
+            {/* Custom Icon Upload Box */}
+            <div className="p-3 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50/70 dark:bg-zinc-800/50 space-y-2.5 mb-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-700 dark:text-zinc-300">Upload Icon Image / SVG</span>
+                {data.iconUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange({ ...data, iconUrl: '', iconType: data.iconType === 'custom' ? 'document' : (data.iconType || 'document') });
+                    }}
+                    className="text-[11px] text-red-500 font-bold hover:underline cursor-pointer"
+                  >
+                    Remove Icon
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-3">
+                {/* Icon Preview */}
+                <div className="w-12 h-12 rounded-xl border border-dashed border-gray-300 dark:border-zinc-600 bg-white dark:bg-zinc-900 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden">
+                  {data.iconUrl ? (
+                    <img src={data.iconUrl} alt="Icon preview" className="w-8 h-8 object-contain" />
+                  ) : (
+                    <span className="text-xl opacity-40">🖼️</span>
+                  )}
+                </div>
+
+                {/* Upload Action + URL Input */}
+                <div className="flex-1 flex gap-2">
+                  <input
+                    className={inputCls}
+                    value={data.iconUrl || ''}
+                    placeholder="https://icon-url... or click Upload"
+                    onChange={e => {
+                      const val = e.target.value;
+                      onChange({ ...data, iconUrl: val, iconType: val ? 'custom' : (data.iconType || 'document') });
+                    }}
+                  />
+                  <label className="px-3.5 py-2 bg-[#B33A35] hover:bg-[#962d29] text-white rounded-lg text-xs font-bold cursor-pointer shadow-sm flex items-center justify-center gap-1.5 shrink-0 transition-colors">
+                    <FiUpload className="w-3.5 h-3.5" />
+                    <span>Upload Icon</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          toast.loading('Uploading icon...', { id: 'icon-upload' });
+                          const { uploadToCloudinary } = await import('../../../../../utils/cloudinaryUpload');
+                          const url = await uploadToCloudinary(file, 'service_blocks');
+                          onChange({ ...data, iconUrl: url, iconType: 'custom' });
+                          toast.success('Uploaded icon successfully!', { id: 'icon-upload' });
+                        } catch (err) {
+                          console.error(err);
+                          toast.error('Icon upload failed', { id: 'icon-upload' });
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Default Icon Presets */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-medium text-gray-500 dark:text-zinc-400">Or Select from Default Icon Presets:</label>
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { key: 'document', label: 'Document (Default)', icon: '📄' },
+                  { key: 'book', label: 'Guide / Book', icon: '📖' },
+                  { key: 'info', label: 'Info Mark', icon: 'ℹ️' },
+                  { key: 'tag', label: 'Price Tag', icon: '🏷️' }
+                ].map(opt => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      onChange({ ...data, iconType: opt.key, iconUrl: '' });
+                    }}
+                    className={`p-2 rounded-lg border text-center text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                      (data.iconType || 'document') === opt.key && !data.iconUrl
+                        ? 'border-[#B33A35] bg-[#B33A35]/10 text-[#B33A35] font-bold shadow-2xs'
+                        : 'border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-gray-700 dark:text-zinc-300 hover:border-gray-300'
+                    }`}
+                  >
+                    <span className="text-sm">{opt.icon}</span>
+                    <span className="text-[10px] font-semibold truncate">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className={labelCls}>Link URL / Document (PDF or Page)</label>
+            <div className="flex gap-2">
+              <input
+                className={inputCls}
+                value={data.linkUrl || ''}
+                placeholder="https://... or upload PDF"
+                onChange={e => onChange({ ...data, linkUrl: e.target.value })}
+              />
+              <label className="px-3.5 py-2 bg-white dark:bg-zinc-800 border border-gray-300 dark:border-zinc-700 rounded-lg text-xs font-bold text-gray-700 dark:text-zinc-300 cursor-pointer shadow-sm hover:bg-gray-50 dark:hover:bg-zinc-700 flex items-center justify-center gap-1.5 shrink-0">
+                <FiUpload className="w-3.5 h-3.5" />
+                <span>Upload PDF</span>
+                <input
+                  type="file"
+                  accept="application/pdf,image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      toast.loading('Uploading document...', { id: 'doc-upload' });
+                      const { uploadToCloudinary } = await import('../../../../../utils/cloudinaryUpload');
+                      const url = await uploadToCloudinary(file, 'service_blocks');
+                      onChange({ ...data, linkUrl: url });
+                      toast.success('Uploaded document successfully!', { id: 'doc-upload' });
+                    } catch (err) {
+                      console.error(err);
+                      toast.error('Upload failed', { id: 'doc-upload' });
+                    }
+                  }}
+                />
+              </label>
+            </div>
+          </div>
         </div>
       );
 

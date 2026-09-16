@@ -279,26 +279,28 @@ const syncVendorRedis = async (vendorId, isOnline, availability) => {
 };
 
 const applyOffline = async (vendorId, requestId) => {
-  const vendor = await Vendor.findById(vendorId);
-  if (!vendor) return false;
-
-  vendor.isOnline = false;
-  vendor.availability = 'OFFLINE';
-  vendor.availabilityStatus = 'OFFLINE';
-  vendor.lastSeenAt = new Date();
-  vendor.activeOfflineRequestId = requestId;
-  await vendor.save();
+  const updated = await Vendor.findByIdAndUpdate(vendorId, {
+    $set: {
+      isOnline: false,
+      availability: 'OFFLINE',
+      availabilityStatus: 'OFFLINE',
+      lastSeenAt: new Date(),
+      activeOfflineRequestId: requestId
+    }
+  }, { new: true });
+  if (!updated) return false;
   await syncVendorRedis(vendorId, false, 'OFFLINE');
   return true;
 };
 
 const releaseOffline = async (vendorId) => {
-  const vendor = await Vendor.findById(vendorId);
-  if (!vendor) return false;
-
-  vendor.isOnline = true;
-  vendor.activeOfflineRequestId = null;
-  await vendor.save();
+  const updated = await Vendor.findByIdAndUpdate(vendorId, {
+    $set: {
+      isOnline: true,
+      activeOfflineRequestId: null
+    }
+  }, { new: true });
+  if (!updated) return false;
   await Vendor.updateWorkStatus(vendorId);
 
   const refreshed = await Vendor.findById(vendorId).select('availability isOnline').lean();

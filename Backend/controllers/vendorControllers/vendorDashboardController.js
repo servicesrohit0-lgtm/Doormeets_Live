@@ -245,19 +245,29 @@ const getDashboardStats = async (req, res) => {
       }
 
       if (!isWorkerRole) {
-        const { ensureVendorOnlineIfAllowed, getVendorOfflineSummary } = require('../../services/vendorOfflineService');
-        const [onlineResult, offlineSummary] = await Promise.all([
-          ensureVendorOnlineIfAllowed(vendorId),
-          getVendorOfflineSummary(vendorId)
-        ]);
-        if (onlineResult.changed && vendorProfile) {
-          vendorProfile.isOnline = onlineResult.isOnline;
+        try {
+          const { ensureVendorOnlineIfAllowed, getVendorOfflineSummary } = require('../../services/vendorOfflineService');
+          const [onlineResult, offlineSummary] = await Promise.all([
+            ensureVendorOnlineIfAllowed(vendorId).catch(err => {
+              console.error('ensureVendorOnlineIfAllowed non-fatal error:', err);
+              return { changed: false, isOnline: vendorProfile?.isOnline ?? false };
+            }),
+            getVendorOfflineSummary(vendorId).catch(err => {
+              console.error('getVendorOfflineSummary non-fatal error:', err);
+              return null;
+            })
+          ]);
+          if (onlineResult?.changed && vendorProfile) {
+            vendorProfile.isOnline = onlineResult.isOnline;
+          }
+          if (vendorProfile && vendorProfile.isActive === false) {
+            vendorProfile.isOnline = false;
+          }
+          vendorProfile = vendorProfile || {};
+          vendorProfile.offlineSchedule = offlineSummary;
+        } catch (offlineErr) {
+          console.error('Vendor offline service error (non-fatal):', offlineErr);
         }
-        if (vendorProfile && vendorProfile.isActive === false) {
-          vendorProfile.isOnline = false;
-        }
-        vendorProfile = vendorProfile || {};
-        vendorProfile.offlineSchedule = offlineSummary;
       }
     }
 

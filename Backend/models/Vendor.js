@@ -562,7 +562,7 @@ vendorSchema.pre('save', async function (next) {
  * stale and gets pulled back to the primary assigned zone. Vendors with no assignment are left
  * alone, so their address-derived zone still works.
  */
-vendorSchema.pre('save', function (next) {
+vendorSchema.pre('save', async function (next) {
   // If otherDocuments was stored as a legacy array in DB, convert to object
   if (Array.isArray(this.otherDocuments)) {
     const arr = this.otherDocuments;
@@ -572,6 +572,14 @@ vendorSchema.pre('save', function (next) {
       doc3: arr[2] || null,
       doc4: arr[3] || null
     };
+    if (this._id) {
+      try {
+        await this.constructor.collection.updateOne(
+          { _id: this._id, otherDocuments: { $type: 'array' } },
+          { $set: { otherDocuments: this.otherDocuments } }
+        );
+      } catch (e) {}
+    }
     this.markModified('otherDocuments');
   }
 
@@ -581,7 +589,7 @@ vendorSchema.pre('save', function (next) {
       this.zoneId = this.zoneIds[0];
     }
   }
-  next();
+  if (typeof next === 'function') next();
 });
 
 // Compare password method

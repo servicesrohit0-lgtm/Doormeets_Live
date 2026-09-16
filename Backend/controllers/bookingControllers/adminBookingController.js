@@ -1,4 +1,5 @@
 const Booking = require('../../models/Booking');
+const Zone = require('../../models/Zone');
 const { validationResult } = require('express-validator');
 const { BOOKING_STATUS } = require('../../utils/constants');
 const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
@@ -142,7 +143,8 @@ const getBookingById = async (req, res) => {
       .populate('categoryId', 'title name slug')
       .populate('subCategoryId', 'title name')
       .populate('workerId', 'name phone rating totalJobs completedJobs')
-      .populate('vendorBillId');
+      .populate('vendorBillId')
+      .populate('zoneId', 'name city state coordinates isActive');
 
     if (!booking) {
       return res.status(404).json({
@@ -152,6 +154,24 @@ const getBookingById = async (req, res) => {
     }
 
     const bObj = booking.toObject();
+
+    // If zoneId was not populated or missing on booking, resolve it
+    if (!bObj.zoneId) {
+      if (booking.zoneId) {
+        bObj.zoneId = await Zone.findById(booking.zoneId).select('name city state coordinates isActive').lean();
+      } else if (bObj.address?.lat && bObj.address?.lng) {
+        try {
+          const { findZoneByLocation } = require('../../services/zoneService');
+          const matchedZone = await findZoneByLocation(parseFloat(bObj.address.lat), parseFloat(bObj.address.lng));
+          if (matchedZone) {
+            bObj.zoneId = matchedZone;
+            Booking.updateOne({ _id: bObj._id }, { $set: { zoneId: matchedZone._id } }).exec().catch(() => {});
+          }
+        } catch (e) {
+          console.warn('Could not resolve zone for booking:', e);
+        }
+      }
+    }
 
     // 1. Fill missing tax and visiting charges if 0
     if (!bObj.visitingCharges && bObj.serviceId?.visitingCharges) {
@@ -341,33 +361,16 @@ const cancelBooking = async (req, res) => {
       }
     }
     // Refund upfront payment to user's wallet if payment was successful
-    const isPaidRefund = ['success', 'paid', 'partially_paid'].includes(booking.paymentStatus?.toLowerCase());
-    if (isPaidRefund) {
-      try {
-        const User = require('../../models/User');
-        const Transaction = require('../../models/Transaction');
-        
-        const refundAmt = booking.paymentStatus?.toLowerCase() === 'partially_paid' ? (booking.codAdvanceAmount || 0) : booking.finalAmount;
-        if (refundAmt > 0) {
-          await User.findByIdAndUpdate(booking.userId, { $inc: { 'wallet.balance': refundAmt } });
-          
-          await Transaction.create({
-            userId: booking.userId,
-            type: 'refund',
-            amount: refundAmt,
-            status: 'completed',
-            paymentMethod: 'wallet',
-            description: `Refund of ₹${refundAmt} online payment for booking #${booking.bookingNumber} (${booking.serviceName || 'Service'}) (admin cancellation)`,
-            bookingId: booking._id,
-            balanceAfter: (await User.findById(booking.userId)).wallet?.balance || 0
-          });
-          
-          booking.paymentStatus = 'refunded';
-          console.log(`[AdminCancel] Refunded upfront payment of ₹${refundAmt} to user ${booking.userId} wallet.`);
-        }
-      } catch (refundErr) {
-        console.error('[AdminCancel] Error refunding upfront payment to wallet:', refundErr);
+    try {
+      const { refundBookingToWallet } = require('../../utils/bookingRefund');
+      const refundAmt = await refundBookingToWallet(booking, {
+        reason: `Refund of ₹${booking.finalAmount} for booking #${booking.bookingNumber} (${booking.serviceName || 'Service'}) (admin cancellation)`
+      });
+      if (refundAmt > 0) {
+        console.log(`[AdminCancel] Refunded upfront payment of ₹${refundAmt} to user ${booking.userId} wallet.`);
       }
+    } catch (refundErr) {
+      console.error('[AdminCancel] Error refunding upfront payment to wallet:', refundErr);
     }
 
     // Refund vendor acceptance fee (lead fee) on cancellation
@@ -742,6 +745,17 @@ const assignVendor = async (req, res) => {
     booking.assignedAt = new Date();
     booking.adminAssignExpiresAt = new Date(Date.now() + 60 * 1000); // 1 minute expiry
 
+    // Calculate required credits for lead acceptance fee preview
+    let requiredCredits = 0;
+    try {
+      const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
+      requiredCredits = await getRequiredCreditsForBooking(booking);
+    } catch (creditErr) {
+      console.error('[AssignVendor] Error calculating required credits:', creditErr);
+    }
+    booking.requiredCredits = requiredCredits;
+    booking.deductionAmount = requiredCredits;
+
     // isSelfJob stays at its schema default (false) here otherwise, unlike acceptBooking's own
     // hasWorkers check — an admin-assigned booking never runs that check at all, so a vendor with
     // zero registered workers still had BookingDetails' "Assignment Details" card offer them a
@@ -795,6 +809,9 @@ const assignVendor = async (req, res) => {
           scheduledDate: booking.scheduledDate,
           scheduledTime: booking.scheduledTime,
           price: booking.finalAmount,
+          vendorEarnings: booking.vendorShare || 0,
+          requiredCredits: requiredCredits,
+          deductionAmount: requiredCredits,
           address: booking.address,
           distance: 0,
           serviceCategory: booking.serviceCategory,
@@ -840,11 +857,13 @@ const assignVendor = async (req, res) => {
     setTimeout(async () => {
       try {
         const freshBooking = await Booking.findById(booking._id);
-        if (freshBooking && freshBooking.status === 'requested' && freshBooking.assignedByAdmin) {
+        if (freshBooking && freshBooking.status === 'requested' && (freshBooking.assignedByAdmin || String(freshBooking.vendorId) === String(vendor._id))) {
           console.log(`[AdminAssign] Timer expired for booking ${freshBooking.bookingNumber}. Reverting to pending_admin.`);
           freshBooking.vendorId = null;
           freshBooking.status = 'pending_admin';
           freshBooking.assignedByAdmin = false;
+          freshBooking.isSelfJob = false;
+          freshBooking.adminAssignExpiresAt = null;
           freshBooking.cancellationReason = `Vendor ${vendor.businessName || vendor.name} did not respond to admin assignment within 1 minute.`;
           await freshBooking.save();
 
@@ -862,6 +881,10 @@ const assignVendor = async (req, res) => {
               bookingNumber: freshBooking.bookingNumber,
               status: 'pending_admin',
               message: `Vendor ${vendor.businessName || vendor.name} did not respond. Please reassign.`
+            });
+            io.to(`booking_${booking._id.toString()}`).emit('booking_updated', {
+              bookingId: booking._id.toString(),
+              status: 'pending_admin'
             });
             // Remove popup from vendor
             io.to(`vendor_${vendor._id.toString()}`).emit('booking_taken', {
@@ -910,7 +933,16 @@ const approveCancelBooking = async (req, res) => {
         
         const refundAmount = booking.paymentStatus?.toLowerCase() === 'partially_paid' ? (booking.codAdvanceAmount || 0) : booking.finalAmount;
 
-        if (refundAmount > 0) {
+        const existingTxn = await Transaction.findOne({
+          userId: booking.userId,
+          bookingId: booking._id,
+          type: 'refund'
+        });
+
+        if (existingTxn) {
+          booking.paymentStatus = 'refunded';
+          console.log(`[AdminApproveCancel] User refund already processed for booking #${booking.bookingNumber}`);
+        } else if (refundAmount > 0) {
           const userDoc = await User.findById(booking.userId);
           if (userDoc) {
             const balanceBefore = userDoc.wallet.balance || 0;

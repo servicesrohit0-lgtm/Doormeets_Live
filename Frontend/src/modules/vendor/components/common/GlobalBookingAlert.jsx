@@ -56,6 +56,7 @@ export default function GlobalBookingAlert() {
   const [activeAlertBookings, setActiveAlertBookings] = useState([]);
   const [activeWorkerAlerts, setActiveWorkerAlerts] = useState([]);
   const [activeRescheduleAlerts, setActiveRescheduleAlerts] = useState([]);
+  const [activeConsultationAlerts, setActiveConsultationAlerts] = useState([]);
   const ignoredBookingIds = useRef(new Set());
   const navigate = useNavigate();
   const location = useLocation();
@@ -300,17 +301,27 @@ export default function GlobalBookingAlert() {
     return () => socket.off('reschedule_request', handleRescheduleRequest);
   }, [socket]);
 
-  const [activeConsultationAlerts, setActiveConsultationAlerts] = useState([]);
-
   // Effect to manage sound based on pending bookings
   useEffect(() => {
-    if (activeAlertBookings.length > 0 || activeConsultationAlerts.length > 0 || activeWorkerAlerts.length > 0 || activeRescheduleAlerts.length > 0) {
+    const hasActiveAlerts =
+      activeAlertBookings.length > 0 ||
+      activeConsultationAlerts.length > 0 ||
+      activeWorkerAlerts.length > 0 ||
+      activeRescheduleAlerts.length > 0;
+
+    if (hasActiveAlerts) {
       playAlertRing(true); // Always loop for vendor/worker until actioned
     } else {
       stopAlertRing();
     }
-    return () => stopAlertRing();
   }, [activeAlertBookings.length, activeConsultationAlerts.length, activeWorkerAlerts.length, activeRescheduleAlerts.length]);
+
+  // Clean up sound on component unmount
+  useEffect(() => {
+    return () => {
+      stopAlertRing();
+    };
+  }, []);
 
   const handleAcceptConsultation = async (id) => {
     try {

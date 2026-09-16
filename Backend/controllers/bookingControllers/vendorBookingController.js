@@ -171,12 +171,15 @@ const getVendorBookings = async (req, res) => {
     // deliver it first. Scoped to just these rows since the credit computation isn't free and
     // every other tab (in-progress/completed/assigned) has no use for it.
     const openOffers = bookings.filter(b =>
-      !b.vendorId && [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED].includes(b.status)
+      (!b.vendorId || (b.assignedByAdmin && String(b.vendorId?._id || b.vendorId) === String(vendorId)) || (b.status === BOOKING_STATUS.REQUESTED && String(b.vendorId?._id || b.vendorId) === String(vendorId))) &&
+      [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED].includes(b.status)
     );
     if (openOffers.length > 0) {
       const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
       await Promise.all(openOffers.map(async (b) => {
-        b.requiredCredits = await getRequiredCreditsForBooking(b);
+        const credits = b.requiredCredits > 0 ? b.requiredCredits : await getRequiredCreditsForBooking(b);
+        b.requiredCredits = credits;
+        b.deductionAmount = credits;
         b.location = {
           address: b.address?.addressLine1 || 'Location shared',
           distance: null
@@ -299,12 +302,6 @@ const getBookingById = async (req, res) => {
 
           if (acceptanceFee === 0) {
             acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-          }
-          if (acceptanceFee === 0 && booking.categoryId) {
-            const cat = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
-            if (cat && cat.minWalletBalance > 0) {
-              acceptanceFee = cat.minWalletBalance;
-            }
           }
           // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
           // acceptBooking deducts from the vendor's wallet.
@@ -706,16 +703,6 @@ const acceptBooking = async (req, res) => {
     if (acceptanceFee === 0) {
       acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
     }
-    
-    // Fallback: If no pricing fee is set, default to the category's minWalletBalance
-    if (acceptanceFee === 0 && minWalletBalanceRs > 0) {
-      acceptanceFee = minWalletBalanceRs;
-    }
-    
-    // Cap the deduction amount so it never exceeds the minimum wallet balance (if defined)
-    if (minWalletBalanceRs > 0 && acceptanceFee > minWalletBalanceRs) {
-      acceptanceFee = minWalletBalanceRs;
-    }
 
     // ₹-per-Credit rate is admin-configurable (Settings.walletCreditValue) — see walletCreditHelper.js
     const requiredCreditsToDeduct = acceptanceFee > 0 ? (await rupeesToCredits(acceptanceFee)) : 0;
@@ -999,6 +986,21 @@ const acceptBooking = async (req, res) => {
         },
         message: isAcceptedOnly ? 'Vendor accepted, worker not assigned yet' : 'Vendor has accepted your request'
       });
+
+      // Emit real-time update to ADMINS
+      const adminPayload = {
+        bookingId: booking._id.toString(),
+        bookingNumber: booking.bookingNumber,
+        status: booking.status,
+        vendor: {
+          id: vendorId,
+          name: req.user.name,
+          businessName: req.user.businessName
+        },
+        message: `Vendor ${req.user.businessName || req.user.name} accepted booking #${booking.bookingNumber}`
+      };
+      io.to('all_admins').emit('admin_booking_accepted', adminPayload);
+      io.to('all_admins').emit('booking_updated', adminPayload);
     }
 
     // Send notification to user
@@ -1094,6 +1096,75 @@ const rejectBooking = async (req, res) => {
       }
     );
 
+    // Check if this booking was specifically assigned to this vendor by admin
+    const isAdminAssigned = booking.assignedByAdmin || (booking.status === BOOKING_STATUS.REQUESTED && booking.vendorId?.toString() === vendorId.toString());
+
+    if (isAdminAssigned) {
+      const Vendor = require('../../models/Vendor');
+      const vendorDoc = await Vendor.findById(vendorId).select('name businessName').lean();
+      const vendorName = vendorDoc?.businessName || vendorDoc?.name || 'Vendor';
+
+      booking.status = 'pending_admin';
+      booking.vendorId = null;
+      booking.assignedByAdmin = false;
+      booking.isSelfJob = false;
+      booking.adminAssignExpiresAt = null;
+      booking.notifiedVendors = [];
+      booking.cancellationReason = `Assigned vendor (${vendorName}) declined the booking: ${reason || 'Declined by vendor'}. Awaiting admin re-assignment.`;
+
+      await booking.save();
+
+      // Notify all admins via DB notification and Socket
+      try {
+        const User = require('../../models/User');
+        const { createNotification } = require('../notificationControllers/notificationController');
+        const admins = await User.find({ role: 'ADMIN' });
+        const notificationData = {
+          userId: null,
+          vendorId: null,
+          workerId: null,
+          type: 'admin_booking_requested',
+          title: 'Manual Reassignment Needed',
+          message: `Vendor ${vendorName} declined booking #${booking.bookingNumber}. Please reassign.`,
+          priority: 'high',
+          pushData: {
+            type: 'admin_booking_requested',
+            bookingId: booking._id.toString(),
+            link: `/admin/bookings/${booking._id}`
+          }
+        };
+        await Promise.all(admins.map(admin => createNotification({ ...notificationData, adminId: admin._id })));
+      } catch (err) {
+        console.error('[RejectBooking] Admin notification error:', err);
+      }
+
+      try {
+        const { getIO } = require('../../sockets');
+        const io = getIO();
+        if (io) {
+          const payload = {
+            bookingId: booking._id.toString(),
+            bookingNumber: booking.bookingNumber,
+            vendorName,
+            status: 'pending_admin',
+            message: `Vendor ${vendorName} declined booking #${booking.bookingNumber}. Please reassign.`
+          };
+          io.to('all_admins').emit('admin_booking_rejected', payload);
+          io.to('all_admins').emit('admin_booking_requested', payload);
+          io.to(`booking_${booking._id.toString()}`).emit('booking_updated', payload);
+          io.to(`user_${booking.userId.toString()}`).emit('booking_updated', payload);
+        }
+      } catch (sockErr) {
+        console.error('[RejectBooking] Socket emission failed:', sockErr);
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: 'Booking declined. Routed back to admin for re-assignment.',
+        data: { bookingId: id }
+      });
+    }
+
     // Remove vendor from notifiedVendors (they've responded)
     booking.notifiedVendors = booking.notifiedVendors.filter(
       v => v.toString() !== vendorId.toString()
@@ -1115,6 +1186,9 @@ const rejectBooking = async (req, res) => {
     if (pendingRequests === 0 && remainingPotential === 0) {
       // No vendors left - route to admin
       booking.status = 'pending_admin';
+      booking.vendorId = null;
+      booking.assignedByAdmin = false;
+      booking.isSelfJob = false;
       booking.cancellationReason = 'All vendors rejected the request. Awaiting admin review.';
 
       // Notify user that no vendors accepted and routed to admin
@@ -3483,12 +3557,6 @@ const getPendingBookings = async (req, res) => {
 
         if (acceptanceFee === 0) {
           acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-        }
-        if (acceptanceFee === 0 && r.bookingId.categoryId) {
-          const cat = await Category.findById(r.bookingId.categoryId).select('minWalletBalance').lean();
-          if (cat && cat.minWalletBalance > 0) {
-            acceptanceFee = cat.minWalletBalance;
-          }
         }
         // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
         // acceptBooking deducts from the vendor's wallet.

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
@@ -12,6 +12,7 @@ import { configService } from '../../../../services/configService';
 // than duplicated so the customer's and admin's invoices can never drift into two different
 // documents for the same booking.
 import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
+import { useSocket } from '../../../../context/SocketContext';
 
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
@@ -471,6 +472,7 @@ const BookingDetails = () => {
   const [vendors, setVendors] = useState([]);
   const [vendorsLoading, setVendorsLoading] = useState(false);
   const [vendorSearch, setVendorSearch] = useState('');
+  const [selectedZoneFilter, setSelectedZoneFilter] = useState('booking_zone');
   const [assigning, setAssigning] = useState(false);
 
   const fetchVendors = async (categoryId) => {
@@ -497,6 +499,7 @@ const BookingDetails = () => {
   };
 
   const handleOpenAssignModal = () => {
+    setSelectedZoneFilter('booking_zone');
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
     fetchVendors(categoryId);
     setShowAssignModal(true);
@@ -521,21 +524,100 @@ const BookingDetails = () => {
     }
   };
 
+  // Zone identification for booking
+  const bookingZone = booking?.zoneId;
+  const bookingZoneId = bookingZone?._id ? String(bookingZone._id) : (bookingZone ? String(bookingZone) : '');
+  const bookingZoneName = bookingZone?.name || (booking?.address?.addressLine1?.toLowerCase().includes('kudwa') ? 'Kudwa, Gondia' : '');
+
+  // Helper to extract clean zone names from a vendor
+  const getVendorZoneNames = (v) => {
+    const names = [];
+    if (v.zoneId?.name) names.push(v.zoneId.name);
+    if (Array.isArray(v.zoneIds)) {
+      v.zoneIds.forEach(z => {
+        const name = z?.name || (typeof z === 'string' ? '' : '');
+        if (name && !names.includes(name)) names.push(name);
+      });
+    }
+    if (names.length > 0) return names.join(', ');
+    if (v.address?.city && v.address.city.toLowerCase() !== 'city') return v.address.city;
+    return '';
+  };
+
+  // Helper to check if vendor belongs to target zone
+  const isVendorInZone = (vendor, targetZId, targetZName) => {
+    if (!targetZId && !targetZName) return false;
+
+    // 1. Check primary zoneId
+    const vPrimaryId = String(vendor.zoneId?._id || vendor.zoneId || '');
+    if (targetZId && vPrimaryId === String(targetZId)) return true;
+
+    const vPrimaryName = (vendor.zoneId?.name || '').trim().toLowerCase();
+    if (targetZName && vPrimaryName && vPrimaryName === targetZName.trim().toLowerCase()) return true;
+
+    // 2. Check multiple zoneIds array
+    if (Array.isArray(vendor.zoneIds)) {
+      for (const z of vendor.zoneIds) {
+        const zid = String(z?._id || z || '');
+        if (targetZId && zid === String(targetZId)) return true;
+        const zname = (z?.name || '').trim().toLowerCase();
+        if (targetZName && zname && zname === targetZName.trim().toLowerCase()) return true;
+      }
+    }
+
+    // 3. Fallback: Address text contains zone keyword (e.g. "Kudwa")
+    if (targetZName) {
+      const keyword = targetZName.split(',')[0].trim().toLowerCase();
+      const fullAddr = `${vendor.address?.fullAddress || ''} ${vendor.address?.addressLine1 || ''} ${vendor.address?.city || ''}`.toLowerCase();
+      if (keyword && fullAddr.includes(keyword)) return true;
+    }
+
+    return false;
+  };
+
+  // Available unique zones from vendors list + booking zone
+  const availableZones = useMemo(() => {
+    const zoneMap = new Map();
+    if (bookingZoneId && bookingZoneName) {
+      zoneMap.set(bookingZoneId, bookingZoneName);
+    }
+    vendors.forEach(v => {
+      if (v.zoneId?.name) {
+        zoneMap.set(String(v.zoneId._id || v.zoneId), v.zoneId.name);
+      }
+      if (Array.isArray(v.zoneIds)) {
+        v.zoneIds.forEach(z => {
+          if (z?.name) {
+            zoneMap.set(String(z._id || z), z.name);
+          }
+        });
+      }
+    });
+    return Array.from(zoneMap.entries()).map(([zid, name]) => ({ id: zid, name }));
+  }, [vendors, bookingZoneId, bookingZoneName]);
+
   const filteredVendors = vendors.filter(v => {
     const term = vendorSearch.toLowerCase();
     return (
       (v.name || '').toLowerCase().includes(term) ||
       (v.businessName || '').toLowerCase().includes(term) ||
-      (v.phone || '').toLowerCase().includes(term)
+      (v.phone || '').toLowerCase().includes(term) ||
+      getVendorZoneNames(v).toLowerCase().includes(term)
     );
   });
 
-  const bookingCity = booking?.address?.city || '';
-  const nearbyVendors = filteredVendors.filter(v => {
-    const vCity = (v.address?.city || '').trim().toLowerCase();
-    const bCity = bookingCity.trim().toLowerCase();
-    return vCity && bCity && vCity === bCity;
-  });
+  // Target zone for the "Nearby/Zone Vendors" column
+  const activeFilterZoneId = selectedZoneFilter === 'booking_zone' ? bookingZoneId : (selectedZoneFilter === 'all' ? '' : selectedZoneFilter);
+  const activeFilterZoneName = selectedZoneFilter === 'booking_zone' 
+    ? bookingZoneName 
+    : (availableZones.find(z => z.id === selectedZoneFilter)?.name || (selectedZoneFilter === 'all' ? 'All Zones' : ''));
+
+  const nearbyVendors = useMemo(() => {
+    if (selectedZoneFilter === 'all') {
+      return filteredVendors;
+    }
+    return filteredVendors.filter(v => isVendorInZone(v, activeFilterZoneId, activeFilterZoneName));
+  }, [filteredVendors, selectedZoneFilter, activeFilterZoneId, activeFilterZoneName]);
 
   const fetchBookingDetails = async () => {
     try {
@@ -554,15 +636,37 @@ const BookingDetails = () => {
     }
   };
 
+  const socket = useSocket();
+
   useEffect(() => {
     fetchBookingDetails();
 
     const handleRefresh = () => fetchBookingDetails();
     window.addEventListener('adminBookingUpdated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+
+    if (socket) {
+      socket.emit('join_booking', { bookingId: id });
+      socket.on('booking_updated', handleRefresh);
+      socket.on('booking_accepted', handleRefresh);
+      socket.on('admin_booking_accepted', handleRefresh);
+      socket.on('admin_booking_requested', handleRefresh);
+      socket.on('admin_booking_rejected', handleRefresh);
+    }
+
     return () => {
       window.removeEventListener('adminBookingUpdated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+      if (socket) {
+        socket.emit('leave_booking', { bookingId: id });
+        socket.off('booking_updated', handleRefresh);
+        socket.off('booking_accepted', handleRefresh);
+        socket.off('admin_booking_accepted', handleRefresh);
+        socket.off('admin_booking_requested', handleRefresh);
+        socket.off('admin_booking_rejected', handleRefresh);
+      }
     };
-  }, [id]);
+  }, [id, socket]);
 
   const handleCancelBooking = async () => {
     if (!cancelReason.trim()) {
@@ -719,7 +823,7 @@ const BookingDetails = () => {
         </div>
 
         <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
-          {booking.vendorId && (
+          {booking.vendorId && !['requested', 'pending_admin'].includes(booking.status) && (
             <button
               onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -743,16 +847,17 @@ const BookingDetails = () => {
               <FiFileText className="w-3.5 h-3.5" /> Download Invoice
             </button>
           )}
-          {booking.status === 'pending_admin' && (
+          {/* Allow Assign/Reassign if status is pending_admin OR requested with admin assignment/pending vendor response */}
+          {(booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt))) && (
             <button
               onClick={handleOpenAssignModal}
-              className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected')
-                ? 'bg-amber-500 hover:bg-amber-650'
+              className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
+                ? 'bg-amber-500 hover:bg-amber-600'
                 : 'bg-green-600 hover:bg-green-700'
                 }`}
             >
               <FiUser className="w-3.5 h-3.5" />
-              {booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected')
+              {booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
                 ? 'Reassign Vendor'
                 : 'Assign Vendor'}
             </button>
@@ -1097,11 +1202,18 @@ const BookingDetails = () => {
                   <p className="text-sm font-bold text-gray-800">{booking.workerId.name || 'Worker'}</p>
                   <p className="text-xs text-gray-600">{booking.workerId.phone || 'Phone hidden'}</p>
                 </div>
-              ) : booking.isSelfJob && booking.vendorId ? (
-                <div className="bg-indigo-50 p-3 rounded-lg border border-indigo-100 flex items-center justify-between gap-2">
+              ) : (!booking.acceptedAt && booking.status === 'requested' && booking.vendorId) ? (
+                <div className="bg-amber-50 p-3 rounded-lg border border-amber-100 flex items-center justify-between gap-2">
                   <p className="text-sm font-bold text-gray-800">{booking.vendorId.name || 'Vendor'}</p>
-                  <span className="text-[9px] font-bold uppercase text-indigo-700 bg-indigo-100 border border-indigo-200 px-1.5 py-0.5 rounded flex-shrink-0">
-                    Self Assigned
+                  <span className="text-[9px] font-bold uppercase text-amber-700 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded flex-shrink-0 animate-pulse">
+                    Awaiting Acceptance
+                  </span>
+                </div>
+              ) : (booking.acceptedAt || !['requested', 'pending_admin'].includes(booking.status)) && booking.vendorId ? (
+                <div className="bg-emerald-50 p-3 rounded-lg border border-emerald-100 flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-gray-800">{booking.vendorId.name || 'Vendor'}</p>
+                  <span className="text-[9px] font-bold uppercase text-emerald-700 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded flex-shrink-0 font-semibold">
+                    {booking.isSelfJob ? 'Self Assigned' : 'Accepted'}
                   </span>
                 </div>
               ) : (
@@ -1404,9 +1516,17 @@ const BookingDetails = () => {
             <div className="flex justify-between items-center border-b border-gray-150 pb-3">
               <div>
                 <h3 className="text-base font-bold text-gray-800">Assign Vendor Manually</h3>
-                {bookingCity && (
-                  <p className="text-xs text-gray-500 mt-0.5">Booking Location: <span className="font-bold text-blue-600">📍 {bookingCity}</span></p>
-                )}
+                <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                  Booking Zone: 
+                  <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                    📍 {bookingZoneName || 'Zone not identified'}
+                  </span>
+                  {booking?.address?.addressLine1 && (
+                    <span className="text-gray-400 text-[11px] truncate max-w-xs">
+                      • {booking.address.addressLine1}
+                    </span>
+                  )}
+                </p>
               </div>
               <button
                 onClick={() => setShowAssignModal(false)}
@@ -1416,15 +1536,35 @@ const BookingDetails = () => {
               </button>
             </div>
 
-            {/* Search Input */}
-            <div>
-              <input
-                type="text"
-                value={vendorSearch}
-                onChange={(e) => setVendorSearch(e.target.value)}
-                placeholder="Search vendor by name, business or phone..."
-                className="w-full border border-gray-200 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
-              />
+            {/* Search Input & Zone Filter */}
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="flex-1 relative">
+                <input
+                  type="text"
+                  value={vendorSearch}
+                  onChange={(e) => setVendorSearch(e.target.value)}
+                  placeholder="Search vendor by name, business or phone..."
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div className="sm:w-64">
+                <select
+                  value={selectedZoneFilter}
+                  onChange={(e) => setSelectedZoneFilter(e.target.value)}
+                  className="w-full border border-gray-200 rounded-lg p-2.5 text-xs bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none font-semibold text-gray-700"
+                >
+                  {bookingZoneName && (
+                    <option value="booking_zone">📍 Booking Zone: {bookingZoneName}</option>
+                  )}
+                  <option value="all">🌐 All Zones</option>
+                  {availableZones
+                    .filter(z => z.id !== bookingZoneId)
+                    .map(z => (
+                      <option key={z.id} value={z.id}>📍 {z.name}</option>
+                    ))
+                  }
+                </select>
+              </div>
             </div>
 
             {/* Split layout columns */}
@@ -1434,7 +1574,7 @@ const BookingDetails = () => {
               <div className="flex flex-col h-full border border-gray-100 rounded-xl p-3 bg-gray-50/50">
                 <div className="flex items-center justify-between pb-2 border-b border-gray-200 mb-2">
                   <span className="font-bold text-xs text-gray-700 uppercase tracking-wider flex items-center gap-1">
-                    📍 Nearby Vendors ({bookingCity || 'Same City'})
+                    📍 Nearby Vendors ({activeFilterZoneName || bookingZoneName || 'Booking Zone'})
                   </span>
                   <span className="bg-blue-100 text-blue-700 text-[10px] font-black px-2 py-0.5 rounded-full">
                     {nearbyVendors.length}
@@ -1447,7 +1587,7 @@ const BookingDetails = () => {
                     </div>
                   ) : nearbyVendors.length === 0 ? (
                     <p className="text-xs text-gray-500 text-center py-12 italic px-4">
-                      No vendors in {bookingCity || 'same city'} cover every service in this booking.
+                      No vendors in {activeFilterZoneName || bookingZoneName || 'this zone'} cover every service in this booking.
                     </p>
                   ) : (
                     nearbyVendors.map((vendor) => (
@@ -1463,8 +1603,10 @@ const BookingDetails = () => {
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
                           )}
                           <p className="text-gray-500 text-[10px]">{vendor.phone}</p>
-                          {vendor.address?.city && (
-                            <p className="text-gray-400 text-[9px] mt-0.5">📍 {vendor.address.city}</p>
+                          {getVendorZoneNames(vendor) && (
+                            <p className="text-emerald-700 bg-emerald-50 border border-emerald-200/60 rounded px-1.5 py-0.5 text-[9px] font-medium mt-1 inline-flex items-center gap-1">
+                              📍 {getVendorZoneNames(vendor)}
+                            </p>
                           )}
                         </div>
                         <button
@@ -1514,8 +1656,10 @@ const BookingDetails = () => {
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
                           )}
                           <p className="text-gray-500 text-[10px]">{vendor.phone}</p>
-                          {vendor.address?.city && (
-                            <p className="text-gray-400 text-[9px] mt-0.5">📍 {vendor.address.city}</p>
+                          {getVendorZoneNames(vendor) && (
+                            <p className="text-emerald-700 bg-emerald-50 border border-emerald-200/60 rounded px-1.5 py-0.5 text-[9px] font-medium mt-1 inline-flex items-center gap-1">
+                              📍 {getVendorZoneNames(vendor)}
+                            </p>
                           )}
                         </div>
                         <button

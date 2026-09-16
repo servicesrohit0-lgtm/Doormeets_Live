@@ -120,31 +120,54 @@ export const playSingleBeep = () => {
 // Play urgent ring for booking alerts
 let currentAudio = null; // Global variable to track current playing audio
 
-export const playAlertRing = (loop = false) => {
+export const playAlertRing = (loop = true) => {
   try {
-    // If audio is already playing, do nothing if we want to sustain it, or restart ??
-    // Actually, proper behavior: if playing, stop previous and start new to ensure fresh start
+    // If audio is already playing and set to loop, keep it playing smoothly without interruption
+    if (currentAudio && !currentAudio.paused) {
+      if (loop) {
+        currentAudio.loop = true;
+        return true;
+      }
+    }
+
     if (currentAudio) {
       currentAudio.pause();
       currentAudio.currentTime = 0;
+      currentAudio.onended = null;
+      currentAudio = null;
     }
 
     const audio = new Audio('/booking-alert.mp3');
-    if (loop) audio.loop = true;
+    audio.loop = !!loop;
     currentAudio = audio; // Track the new audio instance
 
-    audio.play().catch(e => {
-      if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
-        console.error('Error playing alert file:', e);
-      }
-    });
-
-    // Cleanup when audio finishes (if not looping)
+    // Both native HTML5 loop and onended fallback for guaranteed continuous looping across all browsers
     audio.onended = () => {
       if (currentAudio === audio) {
-        currentAudio = null;
+        if (loop) {
+          audio.currentTime = 0;
+          const playPromise = audio.play();
+          if (playPromise !== undefined) {
+            playPromise.catch(e => {
+              if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
+                console.warn('Audio loop replay failed:', e);
+              }
+            });
+          }
+        } else {
+          currentAudio = null;
+        }
       }
     };
+
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise.catch(e => {
+        if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
+          console.error('Error playing alert file:', e);
+        }
+      });
+    }
 
     return true;
   } catch (error) {
@@ -155,8 +178,14 @@ export const playAlertRing = (loop = false) => {
 
 export const stopAlertRing = () => {
   if (currentAudio) {
-    currentAudio.pause();
-    currentAudio.currentTime = 0;
+    try {
+      currentAudio.pause();
+      currentAudio.currentTime = 0;
+      currentAudio.loop = false;
+      currentAudio.onended = null;
+    } catch (e) {
+      console.warn('Error stopping alert ring:', e);
+    }
     currentAudio = null;
   }
 };

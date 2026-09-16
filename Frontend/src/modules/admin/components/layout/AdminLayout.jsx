@@ -260,11 +260,19 @@ const AdminLayout = () => {
       playNotificationSound().catch(e => console.warn('Admin notification sound failed:', e));
     };
 
+    const handleBookingStatusChange = (data) => {
+      console.log('💼 Booking status update event received in AdminLayout:', data);
+      window.dispatchEvent(new CustomEvent('adminBookingUpdated'));
+    };
+
     socket.on('new_vendor_registered', handleNewVendorRegistered);
     socket.on('notification', handleGenericNotification);
     socket.on('sos_alert_triggered', handleSOSAlert);
     socket.on('admin_booking_requested', handleAdminBookingRequest);
     socket.on('admin_booking_rejected', handleAdminBookingRejected);
+    socket.on('admin_booking_accepted', handleBookingStatusChange);
+    socket.on('booking_accepted', handleBookingStatusChange);
+    socket.on('booking_updated', handleBookingStatusChange);
     socket.on('booking_escalation', handleBookingEscalation);
     return () => {
       socket.off('new_vendor_registered', handleNewVendorRegistered);
@@ -272,6 +280,9 @@ const AdminLayout = () => {
       socket.off('sos_alert_triggered', handleSOSAlert);
       socket.off('admin_booking_requested', handleAdminBookingRequest);
       socket.off('admin_booking_rejected', handleAdminBookingRejected);
+      socket.off('admin_booking_accepted', handleBookingStatusChange);
+      socket.off('booking_accepted', handleBookingStatusChange);
+      socket.off('booking_updated', handleBookingStatusChange);
       socket.off('booking_escalation', handleBookingEscalation);
       stopSirenAlarm(); // Ensure sound stops if layout unmounts
     };

@@ -34,6 +34,13 @@ const refundBookingToWallet = async (booking, { reason } = {}) => {
   const User = require('../models/User');
   const Transaction = require('../models/Transaction');
 
+  const existingTxn = await Transaction.findOne({
+    userId: booking.userId,
+    bookingId: booking._id,
+    type: 'refund'
+  });
+  if (existingTxn) return 0;
+
   const user = await User.findById(booking.userId);
   if (!user) return 0;
 

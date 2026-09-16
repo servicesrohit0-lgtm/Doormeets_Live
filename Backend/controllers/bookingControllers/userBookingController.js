@@ -1307,18 +1307,22 @@ const createBooking = async (req, res) => {
           let acceptanceFee = 0;
           try {
             const Service = require('../../models/Service');
-            const serviceDoc = await Service.findById(booking.serviceId).select('serviceType packages serviceGroups').lean();
-            const { calculateTotalAcceptanceFee } = require('../../utils/acceptanceFeeHelper');
+            const serviceDoc = await Service.findById(booking.serviceId).select('serviceType packages serviceGroups variants').lean();
+            const { calculateTotalAcceptanceFee, calculateVariantAcceptanceFee } = require('../../utils/acceptanceFeeHelper');
             acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, booking.bookedItems);
+            if (acceptanceFee === 0) {
+              acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, booking.dynamicFields, pricings, {
+                zoneId: booking.zoneId,
+                cityId: booking.cityId,
+                brandId: booking.brandId
+              });
+            }
           } catch (err) {
             console.error('[CreateBooking] Error checking sub-package acceptance fee:', err);
           }
 
           if (acceptanceFee === 0) {
             acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-          }
-          if (acceptanceFee === 0 && category?.minWalletBalance > 0) {
-            acceptanceFee = category.minWalletBalance;
           }
           // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
           // acceptBooking deducts from the vendor's wallet.

@@ -77,14 +77,6 @@ const getRequiredCreditsForBooking = async (populatedBooking) => {
     if (acceptanceFee === 0) {
       acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
     }
-    if (acceptanceFee === 0 && populatedBooking.categoryId) {
-      const Category = require('../models/Category');
-      const catId = populatedBooking.categoryId._id || populatedBooking.categoryId;
-      const cat = await Category.findById(catId).select('minWalletBalance').lean();
-      if (cat && cat.minWalletBalance > 0) {
-        acceptanceFee = cat.minWalletBalance;
-      }
-    }
     // In Credits, at the admin-configurable ₹-per-Credit rate (Settings.walletCreditValue) — so
     // the fee previewed here before accept can never disagree with what acceptBooking's deduction
     // actually takes out of the vendor's wallet.
@@ -157,6 +149,62 @@ class BookingScheduler {
         console.error('[BookingScheduler] Settings fetch error:', sErr);
       }
 
+      // --- CHECK AND REVERT EXPIRED ADMIN ASSIGNMENTS ---
+      let adminAssignmentsProcessed = false;
+      try {
+        const expiredAdminBookings = await Booking.find({
+          status: BOOKING_STATUS.REQUESTED,
+          $or: [
+            { assignedByAdmin: true, adminAssignExpiresAt: { $lte: new Date() } },
+            { assignedByAdmin: true, assignedAt: { $lte: new Date(Date.now() - 65 * 1000) } }
+          ]
+        });
+
+        if (expiredAdminBookings.length > 0) {
+          adminAssignmentsProcessed = true;
+          for (const bk of expiredAdminBookings) {
+            console.log(`[BookingScheduler] Booking #${bk.bookingNumber}: Admin assignment expired. Reverting to pending_admin.`);
+            const oldVendorId = bk.vendorId;
+            bk.status = 'pending_admin';
+            bk.vendorId = null;
+            bk.assignedByAdmin = false;
+            bk.isSelfJob = false;
+            bk.adminAssignExpiresAt = null;
+            bk.notifiedVendors = [];
+            bk.cancellationReason = 'Assigned vendor did not respond within time limit. Awaiting admin re-assignment.';
+            await bk.save();
+
+            if (oldVendorId) {
+              await BookingRequest.updateMany(
+                { bookingId: bk._id, vendorId: oldVendorId, status: 'PENDING' },
+                { status: 'EXPIRED', respondedAt: new Date() }
+              );
+
+              if (this.io) {
+                this.io.to(`vendor_${oldVendorId.toString()}`).emit('booking_taken', {
+                  bookingId: bk._id.toString(),
+                  message: 'Admin assignment expired. You did not respond in time.'
+                });
+              }
+            }
+
+            if (this.io) {
+              const payload = {
+                bookingId: bk._id.toString(),
+                bookingNumber: bk.bookingNumber,
+                status: 'pending_admin',
+                message: `Vendor did not respond in time for booking #${bk.bookingNumber}. Please reassign.`
+              };
+              this.io.to('all_admins').emit('admin_booking_requested', payload);
+              this.io.to(`booking_${bk._id.toString()}`).emit('booking_updated', payload);
+              this.io.to(`user_${bk.userId.toString()}`).emit('booking_updated', payload);
+            }
+          }
+        }
+      } catch (adminExpErr) {
+        console.error('[BookingScheduler] Error checking expired admin assignments:', adminExpErr);
+      }
+
       // --- CIRCUIT BREAKER: Fast query to detect if any work is needed ---
       const activeBookings = await Booking.find(
         {
@@ -168,7 +216,7 @@ class BookingScheduler {
       ).lean();
 
       if (activeBookings.length === 0) {
-        return false; // Idle — caller will use longer interval
+        return adminAssignmentsProcessed; // Return true if admin assignments were processed to stay active
       }
 
       const now = Date.now();

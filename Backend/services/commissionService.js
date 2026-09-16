@@ -530,21 +530,6 @@ async function processBookingCompletion(bookingId) {
         }
       }
 
-      // Fallback for acceptanceFee from Category if still 0
-      if (acceptanceFee === 0 && booking.categoryId) {
-        try {
-          const Category = require('../models/Category');
-          const cat = await Category.findById(booking.categoryId).select('minWalletBalance').lean();
-          if (cat && cat.minWalletBalance > 0) {
-            acceptanceFee = cat.minWalletBalance;
-          }
-        } catch (err) {
-          // Leave acceptanceFee at 0 and continue; a lookup failure here must not
-          // abort commission calculation, but it must not pass silently either.
-          console.error('Category acceptanceFee lookup failed:', err);
-        }
-      }
-
       // Vendor level drives the level-commission rate. Resolved here, above the branch, so the
       // Price Matrix path and the percentage-fallback path apply the same rate to the instant share.
       const vendorDocForLevel = booking.vendorId ? await Vendor.findById(booking.vendorId) : null;

@@ -281,8 +281,8 @@ export const SocketProvider = ({ children }) => {
       newSocket.on('new_booking_request', (data) => {
         // console.log('🚨 New Booking Request Alert:', data);
 
-        // Play urgent alert ring
-        playAlertRing();
+        // Play urgent alert ring (loop continuously until actioned or expired)
+        playAlertRing(true);
 
         // Save to localStorage for the Alert screen and Dashboard to read
         // Note: Even though we are moving to backend, keeping this for immediate UI responsiveness before potential refresh lag
@@ -452,8 +452,8 @@ export const SocketProvider = ({ children }) => {
      // Listen for special Worker Job Assignments
      if (userType === 'worker') {
       newSocket.on('new_job_assigned', (data) => {
-        // Play urgent alert ring
-        playAlertRing();
+        // Play urgent alert ring (loop continuously until actioned or expired)
+        playAlertRing(true);
 
         const newJob = {
           id: data.bookingId,

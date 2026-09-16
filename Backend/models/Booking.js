@@ -580,6 +580,25 @@ const bookingSchema = new mongoose.Schema({
     enum: ['PENDING', 'ACCEPTED', 'REJECTED'],
     default: 'PENDING'
   },
+  // Admin Manual Assignment tracking
+  assignedByAdmin: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
+  adminAssignExpiresAt: {
+    type: Date,
+    default: null,
+    index: true
+  },
+  requiredCredits: {
+    type: Number,
+    default: 0
+  },
+  deductionAmount: {
+    type: Number,
+    default: 0
+  },
   // Timestamps
   acceptedAt: { type: Date, default: null },
   acceptedDistanceKm: { type: Number, default: null },

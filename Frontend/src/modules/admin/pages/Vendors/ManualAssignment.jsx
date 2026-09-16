@@ -310,7 +310,7 @@ const ManualAssignment = () => {
               <div>
                 <h3 className="text-base font-bold text-gray-800">Assign Vendor Manually</h3>
                 {bookingCityForModal && (
-                  <p className="text-xs text-gray-500 mt-0.5">Booking Location: <span className="font-bold text-blue-600">📍 {bookingCityForModal}</span></p>
+                  <p className="text-xs text-gray-500 mt-0.5">Booking Zone: <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">📍 {bookingCityForModal}</span></p>
                 )}
               </div>
               <button 
@@ -359,6 +359,11 @@ const ManualAssignment = () => {
                         <p className="text-blue-600 font-medium text-[11px] mt-0.5">{vendor.businessName}</p>
                       )}
                       <p className="text-gray-500 mt-0.5">{vendor.phone}</p>
+                      {vendor.zoneId?.name && (
+                        <p className="text-emerald-700 bg-emerald-50 border border-emerald-200/60 rounded px-1.5 py-0.5 text-[9px] font-medium mt-1 inline-flex items-center gap-1">
+                          📍 {vendor.zoneId.name}
+                        </p>
+                      )}
                     </div>
                     <button
                       onClick={() => handleAssignVendor(vendor._id)}

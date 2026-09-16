@@ -229,7 +229,33 @@ const Wallet = () => {
         <main className="max-w-[1360px] mx-auto px-3 md:px-8 lg:px-12 py-3 md:py-6">
 
           {/* Main Cards Block */}
-          <div className="mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            {/* Wallet Balance Card */}
+            <div
+              className="rounded-xl p-3.5 text-white shadow-sm relative overflow-hidden flex items-center justify-between"
+              style={{ background: 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)' }}
+            >
+              <div className="relative z-10 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-xl shrink-0">
+                  <MdAccountBalanceWallet className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <p className="text-teal-200 text-[10px] font-extrabold uppercase tracking-widest mb-0.5">
+                    Wallet Balance
+                  </p>
+                  <h2 className="text-xl font-black text-white flex items-baseline gap-1">
+                    ₹{walletBalance.toLocaleString('en-IN')}
+                  </h2>
+                  <p className="text-[9px] text-teal-200 font-semibold mt-0.5">
+                    100% usable on your next booking
+                  </p>
+                </div>
+              </div>
+              <span className="text-[9px] bg-white/15 px-2.5 py-1 rounded-lg text-teal-100 font-extrabold uppercase tracking-wider shrink-0">
+                Active
+              </span>
+            </div>
+
             {/* Compact Loyalty Points Card */}
             <div
               onClick={() => setShowLoyaltyModal(true)}

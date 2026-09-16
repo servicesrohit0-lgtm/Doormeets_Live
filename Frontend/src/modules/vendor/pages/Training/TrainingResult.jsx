@@ -189,7 +189,7 @@ const TrainingResult = () => {
             <FiCheckCircle className="text-[#01245d] flex-shrink-0 mt-0.5" size={18} />
             <div>
               <p className="text-[#01245d] font-bold text-xs">Training Passed! 🎉</p>
-              <p className="text-[#01245d] text-[10px] mt-0.5 leading-tight">Your account is now pending admin review. You'll be notified once approved.</p>
+              <p className="text-[#01245d] text-[10px] mt-0.5 leading-tight">Congratulations! Your training is completed and your dashboard is now unlocked.</p>
             </div>
           </div>
         ) : (
@@ -277,11 +277,11 @@ const TrainingResult = () => {
         <div className="space-y-2.5">
           {passed ? (
             <button
-              onClick={() => navigate('/vendor/verification')}
+              onClick={() => navigate('/vendor/dashboard')}
               className="w-full py-2.5 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 hover:opacity-90 active:scale-98 shadow-md"
               style={{ backgroundColor: BRAND }}
             >
-              Proceed to Next Step <FiArrowRight size={16} />
+              Go to Dashboard <FiArrowRight size={16} />
             </button>
           ) : (
             <button

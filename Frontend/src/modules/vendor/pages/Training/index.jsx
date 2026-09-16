@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import {
   FiPlay, FiPause, FiCheckCircle, FiClock, FiLock, FiArrowRight,
-  FiYoutube, FiBookOpen, FiAward, FiAlertCircle
+  FiYoutube, FiBookOpen, FiAward, FiAlertCircle, FiVideo, FiHelpCircle
 } from 'react-icons/fi';
 import { getTrainingVideos, markVideoWatched, getTrainingStatus } from '../../../../services/trainingService';
 import CheckpointQuiz from '../../components/training/CheckpointQuiz';
@@ -48,6 +48,7 @@ const TrainingPage = () => {
   const [videos, setVideos] = useState([]);
   const [status, setStatus] = useState(null);
   const [canTakeTest, setCanTakeTest] = useState(false);
+  const [hasStandaloneTest, setHasStandaloneTest] = useState(false);
   const [zoneNotAssigned, setZoneNotAssigned] = useState(false);
   const [hasNewVideo, setHasNewVideo] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -70,6 +71,17 @@ const TrainingPage = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (checkpointVideoId) {
+      setTimeout(() => {
+        const el = document.getElementById(`checkpoint-${checkpointVideoId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 100);
+    }
+  }, [checkpointVideoId]);
+
   const loadData = async () => {
     try {
       setLoading(true);
@@ -79,6 +91,7 @@ const TrainingPage = () => {
       ]);
       setVideos(videosRes.data || []);
       setCanTakeTest(!!videosRes.canTakeTest);
+      setHasStandaloneTest(!!videosRes.hasStandaloneTest);
       setZoneNotAssigned(!!videosRes.zoneNotAssigned);
       setHasNewVideo(!!videosRes.hasNewVideo);
       setStatus(statusRes.data);
@@ -236,9 +249,12 @@ const TrainingPage = () => {
     }
   };
 
-  const handleCheckpointComplete = () => {
+  const handleCheckpointComplete = (data) => {
     setCheckpointVideoId(null);
     setActiveVideo(null);
+    if (data?.trainingCompleted) {
+      toast.success('🎉 All training completed! Your dashboard is now unlocked.');
+    }
     loadData();
   };
 
@@ -506,45 +522,66 @@ const TrainingPage = () => {
 
                 {/* Checkpoint quiz */}
                 {checkpointVideoId === video._id && (
-                  <CheckpointQuiz videoId={video._id} onComplete={handleCheckpointComplete} />
+                  <div id={`checkpoint-${video._id}`} className="mt-3">
+                    <CheckpointQuiz videoId={video._id} onComplete={handleCheckpointComplete} />
+                  </div>
                 )}
               </React.Fragment>
             );
           })}
         </div>
 
-        {/* Take Test CTA */}
-        <div className="mt-5">
-          {canTakeTest ? (
+        {/* Dynamic Training Status / CTA Area */}
+        {status?.training?.status === 'completed' ? (
+          <div className="mt-6 p-5 bg-blue-50 border border-blue-200 rounded-xl text-center shadow-xs">
+            <FiCheckCircle className="text-[#01245d] mx-auto mb-2" size={32} />
+            <p className="font-bold text-base" style={{ color: '#01245d' }}>Training Completed! 🎉</p>
+            <p className="text-sm mt-1" style={{ color: '#01245d' }}>
+              Score: {status.trainingScore ?? 100}% — Level {status.currentLevel || 'L1'}
+            </p>
+            <p className="text-xs mt-1 text-gray-500">Your training is completed and your dashboard is fully active.</p>
             <button
-              onClick={() => navigate('/vendor/training/test')}
-              className="w-full py-2.5 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:opacity-90 active:scale-98 shadow-md"
+              onClick={() => navigate('/vendor/dashboard')}
+              className="mt-4 w-full py-3 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:opacity-90 active:scale-98 shadow-md"
               style={{ backgroundColor: BRAND }}
             >
-              <FiAward size={20} />
-              Start Certification Test
-              <FiArrowRight size={20} />
+              Go to Dashboard <FiArrowRight size={16} />
             </button>
-          ) : (
-            <div className="w-full py-4 rounded-lg bg-white border border-gray-200 flex items-center justify-center gap-3 shadow-sm">
-              <FiLock className="text-gray-400" size={18} />
-              <div className="text-left">
-                <p className="text-gray-700 font-semibold text-sm">Test Locked</p>
-                <p className="text-gray-400 text-xs">Watch all required videos (and any checkpoint quizzes) to unlock the test</p>
+          </div>
+        ) : canTakeTest ? (
+          <div className="mt-6">
+            {hasStandaloneTest ? (
+              <button
+                onClick={() => navigate('/vendor/training/test')}
+                className="w-full py-3 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:opacity-90 active:scale-98 shadow-md"
+                style={{ backgroundColor: BRAND }}
+              >
+                <FiAward size={20} />
+                Start Final Certification Test
+                <FiArrowRight size={20} />
+              </button>
+            ) : (
+              <div className="p-5 bg-blue-50 border border-blue-200 rounded-xl text-center shadow-xs">
+                <FiCheckCircle className="text-[#01245d] mx-auto mb-2" size={32} />
+                <p className="font-bold text-base" style={{ color: '#01245d' }}>All Training Videos & Quizzes Completed! 🎉</p>
+                <p className="text-xs mt-1 text-gray-500">You have successfully watched all required videos and completed their checkpoint quizzes.</p>
+                <button
+                  onClick={() => navigate('/vendor/dashboard')}
+                  className="mt-4 w-full py-3 rounded-lg font-bold text-white text-sm flex items-center justify-center gap-2 transition-all duration-200 hover:opacity-90 active:scale-98 shadow-md"
+                  style={{ backgroundColor: BRAND }}
+                >
+                  Go to Dashboard <FiArrowRight size={16} />
+                </button>
               </div>
+            )}
+          </div>
+        ) : (
+          <div className="mt-6 w-full py-4 rounded-lg bg-white border border-gray-200 flex items-center justify-center gap-3 shadow-sm">
+            <FiLock className="text-gray-400" size={18} />
+            <div className="text-left">
+              <p className="text-gray-700 font-semibold text-sm">Training In Progress</p>
+              <p className="text-gray-400 text-xs">Watch all required videos (and complete video quizzes) to unlock your dashboard</p>
             </div>
-          )}
-        </div>
-
-        {/* Already completed */}
-        {status?.training?.status === 'completed' && (
-          <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded-lg text-center">
-            <FiCheckCircle className="text-[#01245d] mx-auto mb-2" size={26} />
-            <p className="font-bold" style={{ color: '#01245d' }}>Training Completed!</p>
-            <p className="text-sm mt-1" style={{ color: '#01245d' }}>
-              Score: {status.trainingScore}% — Level {status.currentLevel}
-            </p>
-            <p className="text-xs mt-1" style={{ color: '#3B82F6' }}>Awaiting admin approval to go live.</p>
           </div>
         )}
       </div>

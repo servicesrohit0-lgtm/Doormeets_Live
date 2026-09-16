@@ -24,6 +24,11 @@ const creditTransactionSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId, // Could be Booking ID or Payment ID
     default: null
   },
+  bookingId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Booking',
+    default: null
+  },
   paymentDetails: {
     razorpayOrderId: String,
     razorpayPaymentId: String,
@@ -44,4 +49,4 @@ const creditTransactionSchema = new mongoose.Schema({
   timestamps: true
 });
 
-module.exports = mongoose.model('CreditTransaction', creditTransactionSchema);
+module.exports = mongoose.models.CreditTransaction || mongoose.model('CreditTransaction', creditTransactionSchema);

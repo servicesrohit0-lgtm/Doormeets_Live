@@ -188,10 +188,10 @@ api.interceptors.response.use(
           window.location.href = '/vendor/training';
         }
       } else if (code === 'ACCOUNT_PENDING') {
-        console.warn('Account is pending. Redirecting to verification...');
+        console.warn('Account is pending. Redirecting...');
         const path = window.location.pathname;
-        if (!path.includes('/vendor/verification') && !path.includes('/vendor/login') && !path.includes('/vendor/register')) {
-          window.location.href = '/vendor/verification';
+        if (!path.includes('/vendor/pending-approval') && !path.includes('/vendor/verification') && !path.includes('/vendor/login') && !path.includes('/vendor/register')) {
+          window.location.href = '/vendor/pending-approval';
         }
       } else if (code === 'ACCOUNT_FROZEN') {
         console.error('Account frozen:', error.response.data.message);

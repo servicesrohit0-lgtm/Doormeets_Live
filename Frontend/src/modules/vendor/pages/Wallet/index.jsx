@@ -150,7 +150,7 @@ const Wallet = () => {
       if (creditRes?.data?.success && creditRes?.data?.data) {
         const formattedCredits = creditRes.data.data.map(c => ({
           _id: c._id,
-          type: c.type === 'purchase' ? 'credit_purchase' : (c.type === 'lead_deduct' ? 'credit_deduct' : 'credit_txn'),
+          type: c.type === 'purchase' ? 'credit_purchase' : (c.type === 'lead_deduct' ? 'credit_deduct' : (c.type === 'refund' ? 'credit_refund' : 'credit_txn')),
           amount: c.amount,
           status: 'completed',
           createdAt: c.createdAt,
@@ -306,6 +306,7 @@ const Wallet = () => {
         return <FiArrowDown className="w-5 h-5 text-red-500" />;
       case 'earnings_credit':
       case 'refund':
+      case 'credit_refund':
         return <FiArrowUp className="w-5 h-5 text-green-500" />;
       case 'settlement':
         return <FiArrowUp className="w-5 h-5 text-green-500" />;
@@ -352,6 +353,7 @@ const Wallet = () => {
       case 'debit':
         return 'Amount Debited';
       case 'refund':
+      case 'credit_refund':
         return 'Refund Credited';
       case 'credit_purchase':
         return 'Credits Purchased';
@@ -674,7 +676,7 @@ const Wallet = () => {
                         style={{
                           backgroundColor:
                             ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
-                              isIncentive || txn.type === 'settlement' || txn.type === 'earnings_credit' || txn.type === 'refund' ? '#D1FAE5' :
+                              isIncentive || txn.type === 'settlement' || txn.type === 'earnings_credit' || txn.type === 'refund' || txn.type === 'credit_refund' ? '#D1FAE5' :
                                 txn.type === 'withdrawal' ? '#EDE9FE' :
                                   txn.type === 'tds_deduction' ? '#FEF3C7' :
                                     txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :

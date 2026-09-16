@@ -203,6 +203,22 @@ const getTrainingVideos = async (req, res) => {
       return state && state.isWatched && (!state.hasCheckpoint || state.checkpointDone);
     });
 
+    const hasStandaloneTest = !!(await TrainingQuestion.exists({ isActive: true, videoId: null }));
+
+    // If all required videos and checkpoints are done and no standalone test exists,
+    // ensure vendor's training is marked completed so the dashboard is unlocked.
+    if (canTakeTest && !hasStandaloneTest && req.user?.training?.status !== 'completed') {
+      await Vendor.findByIdAndUpdate(req.user.id, {
+        $set: {
+          'training.status': 'completed',
+          'training.completedAt': new Date(),
+          'training.score': 100,
+          trainingScore: 100,
+          currentLevel: req.user?.currentLevel || 'L1'
+        }
+      });
+    }
+
     // Vendor already passed the final test before, but a required video is now unwatched from
     // their perspective — either a new one was added to their zone, or an existing one was
     // edited after they watched it (see computeVideoSequenceState) — so canTakeTest naturally
@@ -217,7 +233,8 @@ const getTrainingVideos = async (req, res) => {
       totalRequired: requiredVideos.length,
       totalWatched: requiredVideos.filter(v => byId.get(v._id.toString())?.isWatched).length,
       canTakeTest,
-      hasNewVideo
+      hasNewVideo,
+      hasStandaloneTest
     });
   } catch (error) {
     console.error('[Training] getTrainingVideos error:', error);
@@ -471,10 +488,65 @@ const submitCheckpoint = async (req, res) => {
       await progressAttempt.save();
     }
 
+    // Check if this completes all required videos and checkpoints
+    const zoneMatch = buildVendorZoneMatch(req.user);
+    const { byId: updatedById } = await computeVideoSequenceState(req.user.id, zoneMatch);
+    const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...zoneMatch }).select('_id');
+    const allDone = allRequiredVideos.every(v => {
+      const s = updatedById.get(v._id.toString());
+      return s && s.isWatched && (!s.hasCheckpoint || s.checkpointDone);
+    });
+
+    const hasStandaloneTest = !!(await TrainingQuestion.exists({ isActive: true, videoId: null }));
+    let trainingCompleted = false;
+
+    if (allDone && !hasStandaloneTest) {
+      const checkpoints = progressAttempt.checkpointsCompleted || [];
+      const totalQ = checkpoints.reduce((acc, c) => acc + (c.totalQuestions || 0), 0);
+      const totalC = checkpoints.reduce((acc, c) => acc + (c.correctAnswers || 0), 0);
+      const scorePercent = totalQ > 0 ? Math.round((totalC / totalQ) * 100) : 100;
+
+      const Settings = require('../../models/Settings');
+      const settings = await Settings.findOne({ type: 'global' });
+      const minL1 = settings?.mcqMinScoreL1 !== undefined ? settings.mcqMinScoreL1 : 80;
+      const minL2 = settings?.mcqMinScoreL2 !== undefined ? settings.mcqMinScoreL2 : 50;
+      const levelAssigned = calculateLevel(scorePercent, minL1, minL2);
+      const levelNumber = levelAssigned === 'L1' ? 1 : levelAssigned === 'L2' ? 2 : 3;
+
+      await Vendor.findByIdAndUpdate(req.user.id, {
+        $set: {
+          'training.status': 'completed',
+          'training.score': scorePercent,
+          'training.totalQuestions': totalQ,
+          'training.correctAnswers': totalC,
+          'training.assignedLevel': levelNumber,
+          'training.completedAt': new Date(),
+          trainingScore: scorePercent,
+          currentLevel: levelAssigned
+        }
+      });
+
+      progressAttempt.completedAt = new Date();
+      progressAttempt.score = scorePercent;
+      progressAttempt.totalQuestions = totalQ;
+      progressAttempt.correctAnswers = totalC;
+      progressAttempt.levelAssigned = levelAssigned;
+      await progressAttempt.save();
+
+      trainingCompleted = true;
+    }
+
     res.status(200).json({
       success: true,
-      message: 'Checkpoint recorded',
-      data: { videoId, totalQuestions: questions.length, correctAnswers }
+      message: trainingCompleted ? 'All training completed successfully!' : 'Checkpoint recorded',
+      data: {
+        videoId,
+        totalQuestions: questions.length,
+        correctAnswers,
+        allDone,
+        trainingCompleted,
+        hasStandaloneTest
+      }
     });
   } catch (error) {
     console.error('[Training] submitCheckpoint error:', error);
@@ -506,33 +578,21 @@ const getTestQuestions = async (req, res) => {
     let questions = await TrainingQuestion.find({ isActive: true, videoId: null })
       .select('-createdBy -totalAnswered -totalCorrect -__v');
 
-    // If no general questions exist, fallback to any active questions so the certification test is not empty
     if (questions.length === 0) {
-      questions = await TrainingQuestion.find({ isActive: true })
-        .select('-createdBy -totalAnswered -totalCorrect -__v');
-    }
-
-    if (questions.length === 0) {
-      // Nothing to certify against yet — admin hasn't added any final-test questions (only
-      // checkpoint questions, which are scoped to a specific video, may exist). Rather than
-      // leaving every vendor stuck on a dead-end "no test available" screen until content is
-      // added, treat training as complete so they can reach their dashboard. Once admin adds
-      // real questions, use "Retrain" (assignRetraining) on a vendor to have them take a real
-      // test — this path is only for a genuinely unconfigured test, not a shortcut around it.
       await Vendor.findByIdAndUpdate(req.user.id, {
         $set: {
           'training.status': 'completed',
           'training.completedAt': new Date(),
-          currentLevel: 'L2',
-          level: 2,
-          approvalStatus: 'approved'
+          currentLevel: 'L1',
+          level: 1,
+          trainingScore: 100
         }
       });
 
       return res.status(200).json({
         success: true,
         autoCompleted: true,
-        message: 'No certification test is configured yet — your training has been marked complete.',
+        message: 'All training completed — no separate final test required.',
         data: []
       });
     }

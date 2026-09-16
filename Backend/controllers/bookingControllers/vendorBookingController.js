@@ -3897,14 +3897,22 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
     const booking = await Booking.findById(bookingId);
     if (!booking) return;
 
+    if (booking.leadFeeRefunded) {
+      console.log(`[RefundLeadFee] Booking #${booking.bookingNumber} lead fee already marked as refunded`);
+      return;
+    }
+
     const vendorId = specificVendorId || booking.vendorId;
     if (!vendorId) return;
 
     // 2. Find if there is a 'lead_deduct' transaction for this booking and vendor
     const txn = await CreditTransaction.findOne({
-      referenceId: booking._id,
       vendorId: vendorId,
-      type: 'lead_deduct'
+      type: 'lead_deduct',
+      $or: [
+        { referenceId: booking._id },
+        { bookingId: booking._id }
+      ]
     });
 
     if (!txn) {
@@ -3914,13 +3922,17 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
 
     // 3. Check if we already refunded this booking for this vendor
     const existingRefund = await CreditTransaction.findOne({
-      referenceId: booking._id,
       vendorId: vendorId,
-      type: 'refund'
+      type: 'refund',
+      $or: [
+        { referenceId: booking._id },
+        { bookingId: booking._id }
+      ]
     });
 
     if (existingRefund) {
       console.log(`[RefundLeadFee] Refund already processed for booking #${booking.bookingNumber} and vendor ${vendorId}`);
+      await Booking.findByIdAndUpdate(booking._id, { leadFeeRefunded: true });
       return;
     }
 
@@ -3933,12 +3945,15 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
 
       await CreditTransaction.create({
         vendorId: vendorId,
+        referenceId: booking._id,
         bookingId: booking._id,
         type: 'refund',
         amount: refundCredits,
         description: `Refund for cancelled booking #${booking.bookingNumber}`,
         status: 'completed'
       });
+
+      await Booking.findByIdAndUpdate(booking._id, { leadFeeRefunded: true });
 
       // Mirror the reversal on admin's own revenue ledger — the acceptance fee was recorded as
       // admin income the moment the vendor accepted (see acceptBooking's 'booking_acceptance'

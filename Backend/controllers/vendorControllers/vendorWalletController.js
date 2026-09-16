@@ -87,14 +87,11 @@ const getTransactions = async (req, res) => {
     const vendorId = req.user.id;
     const { page = 1, limit = 20, type, status } = req.query;
 
-    // booking_acceptance is admin's own revenue ledger entry for the lead-acceptance fee — the
-    // vendor's side of that same event is already the CreditTransaction ('lead_deduct') shown
-    // via the credits history merge on the frontend (Wallet/index.jsx). Showing this Transaction
-    // row too duplicated the exact same event a second time, and — since 'booking_acceptance'
-    // wasn't in the frontend's negative-amount type list — it rendered with a misleading '+'
-    // sign right under the correct '-2 Credits' deduction, looking like the fee had just been
-    // refunded back to the vendor when nothing was ever credited to their wallet at all.
-    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance'] } };
+    // booking_acceptance and refund are admin's own revenue ledger entries for the lead-acceptance fee
+    // and its reversal — the vendor's side of those same events are already the CreditTransaction
+    // ('lead_deduct' and 'refund') shown via the credits history merge on the frontend (Wallet/index.jsx).
+    // Showing these Transaction rows too duplicated the exact same event a second time.
+    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance', 'refund'] } };
     if (type) {
       if (type === 'cash_collected' || type === 'cash_collection') {
         query.type = { $in: ['cash_collected', 'cash_collection'] };

@@ -1346,7 +1346,10 @@ const BookingDetails = () => {
               )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
-                <span className="text-green-600">{formatCurrency(booking.vendorBill?.grandTotal || booking.finalAmount || 0)}</span>
+                {/* booking.finalAmount is the true payable amount — vendorBill.grandTotal is the
+                    GROSS figure before the promo/voucher/loyalty/wallet reductions shown above,
+                    so using it here made Grand Total ignore those discount lines. */}
+                <span className="text-green-600">{formatCurrency(booking.finalAmount || booking.vendorBill?.grandTotal || 0)}</span>
               </div>
 
               {/* Settlement Summary */}

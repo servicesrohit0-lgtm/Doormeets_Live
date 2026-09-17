@@ -453,9 +453,18 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
 
   // Instant-booking fee split — computed fresh from the flat total actually charged
   // (booking.instantMarkupCharged) and the currently-configured vendor share (Settings →
-  // instantBookingVendorShare), rather than trusted off whatever taxBreakdown/VendorBill happens
-  // to already carry. Folded into each page's Gross Amount below through the exact same GST
+  // instantBookingVendorShare), for the FALLBACK branches below only (no taxBreakdown/bill at
+  // all — booking.adminCommission/vendorShare's crude 40/60 percentage guess never accounted
+  // for the instant fee). Folded into each page's Gross Amount through the exact same GST
   // treatment as the rest of that page's figure, instead of being a separate unlabeled line.
+  //
+  // When tb.admin/tb.vendor.totals ARE present, this must NOT be folded in again: buildTaxBreakdown
+  // (commissionService.js) and deriveBreakdownFromBill above already fold the instant fee's
+  // admin/vendor shares into tb.admin.marginGross and tb.vendor.totals.base respectively — see
+  // vendorBillController.js's adminMarginGross (includes adminInstantMarkupShare) and
+  // buildTaxBreakdown's `totals = sumDeductions(service, instant)`. Re-adding it here on top used
+  // to double-count the instant fee across the two invoice pages, inflating TOTAL AMOUNT by an
+  // extra ₹99 (or whatever the fee was) beyond bill.grandTotal.
   const isInstantBooking = booking.bookingType === 'instant' && Number(booking.instantMarkupCharged) > 0;
   const instantMarkupTotal = isInstantBooking ? round2(Number(booking.instantMarkupCharged) || 0) : 0;
   const vendorInstantShare = isInstantBooking
@@ -463,26 +472,42 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
     : 0;
   const adminInstantShare = isInstantBooking ? round2(instantMarkupTotal - vendorInstantShare) : 0;
 
+  // Promo, voucher and loyalty discounts are platform-funded — the Booking model keeps the vendor
+  // payout protected from them — so they belong on the platform document, not the partner's.
+  // Computed here (rather than after platformSplit, where it used to live) because it must actually
+  // reduce platformSplit's taxable/total below, not just appear as a cosmetic "Gross Amount minus
+  // Discount" pair that both still landed on the same Taxable Value — that display bug left the
+  // invoice's TOTAL AMOUNT (and so grandTotal-page1 + page2) higher than what the customer was
+  // actually charged/booking.finalAmount by the full discount amount. Subtracted flat, same as
+  // vendorBillController.js's own priorReductions subtraction from grandTotal (no GST recompute).
+  const platformDiscount = round2(
+    (booking.promoDiscountAmount || 0) + (booking.voucherDiscountAmount || 0) + (booking.loyaltyDiscountAmount || 0)
+  );
+
   let platformSplit;
   {
-    let baseTaxable, baseTax;
+    let baseTaxable, baseTax, foldInstant = true;
     if (tb?.admin) {
       const gross = round2(tb.admin.marginGross);
       const gst = round2(tb.admin.gstOnMargin);
       baseTaxable = gstAddedOnTop ? gross : round2(gross - gst);
       baseTax = gst;
+      foldInstant = false;
     } else {
       const fallback = splitInclusive(booking.adminCommission ?? grandTotal * 0.4, platformRate, platformInterState);
       baseTaxable = fallback.taxable;
       baseTax = fallback.tax;
     }
-    const folded = foldInExtra(baseTaxable, baseTax, adminInstantShare, platformRate, gstIncluded);
-    platformSplit = makeSplit({ taxable: folded.taxable, tax: folded.tax, isInterState: platformInterState });
+    const folded = foldInstant
+      ? foldInExtra(baseTaxable, baseTax, adminInstantShare, platformRate, gstIncluded)
+      : { taxable: baseTaxable, tax: baseTax };
+    const afterDiscount = round2(Math.max(0, folded.taxable - platformDiscount));
+    platformSplit = makeSplit({ taxable: afterDiscount, tax: folded.tax, isInterState: platformInterState });
   }
 
   let partnerSplit;
   {
-    let baseTaxable, baseTax, baseCgst, baseSgst;
+    let baseTaxable, baseTax, baseCgst, baseSgst, foldInstant = true;
     if (tb?.vendor?.totals) {
       const { base, cgst, sgst } = tb.vendor.totals;
       const partsPayout = round2(tb.vendor.partsPayout || 0);
@@ -494,6 +519,7 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       baseTax = taxTotal;
       baseCgst = round2(cgst);
       baseSgst = round2(sgst);
+      foldInstant = false;
     } else {
       const fallbackTotal = booking.vendorShare ?? round2(grandTotal - (booking.adminCommission ?? grandTotal * 0.4));
       const fallback = splitInclusive(fallbackTotal, partnerRate, partnerInterState);
@@ -502,7 +528,9 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       baseCgst = fallback.cgst;
       baseSgst = fallback.sgst;
     }
-    const folded = foldInExtra(baseTaxable, baseTax, vendorInstantShare, partnerRate, gstIncluded);
+    const folded = foldInstant
+      ? foldInExtra(baseTaxable, baseTax, vendorInstantShare, partnerRate, gstIncluded)
+      : { taxable: baseTaxable, tax: baseTax };
     // Split the newly-added tax evenly across cgst/sgst, matching makeSplit's own halving
     // convention for intra-state supply (ignored by makeSplit anyway when isInterState is true).
     const extraTax = round2(folded.tax - baseTax);
@@ -515,12 +543,6 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       isInterState: partnerInterState
     });
   }
-
-  // Promo, voucher and loyalty discounts are platform-funded — the Booking model keeps the vendor
-  // payout protected from them — so they belong on the platform document, not the partner's.
-  const platformDiscount = round2(
-    (booking.promoDiscountAmount || 0) + (booking.voucherDiscountAmount || 0) + (booking.loyaltyDiscountAmount || 0)
-  );
 
   const addressLine = [
     booking.address?.addressLine1,

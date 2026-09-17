@@ -182,9 +182,9 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
           </div>
         </div>
 
-
         {/* Right: Notifications & Logout */}
         <div className="flex items-center gap-4">
+
           {/* Notifications */}
           <div className="relative">
             <Button

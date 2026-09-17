@@ -69,11 +69,12 @@ const fetchTranslations = async (texts, lang) => {
 };
 
 const isEligibleTextNode = (node) => {
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) return false;
   const text = node.nodeValue;
   if (!text || !text.trim() || !HAS_LETTER.test(text)) return false;
   const parent = node.parentElement;
   if (!parent || SKIP_TAGS.has(parent.tagName)) return false;
-  if (parent.closest('[data-no-translate]')) return false;
+  if (parent.closest('[data-no-translate]') || parent.closest('.notranslate') || parent.closest('[translate="no"]')) return false;
   return true;
 };
 
@@ -90,11 +91,19 @@ const collectTextNodes = (root) => {
   return nodes;
 };
 
-const collectPlaceholderEls = (root) =>
-  Array.from(root.querySelectorAll('input[placeholder], textarea[placeholder]')).filter((el) => {
+const collectPlaceholderEls = (root) => {
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) return [];
+  return Array.from(root.querySelectorAll('input[placeholder], textarea[placeholder]')).filter((el) => {
     const val = el.dataset.i18nOriginalPlaceholder || el.getAttribute('placeholder') || '';
-    return val.trim() && HAS_LETTER.test(val) && !el.closest('[data-no-translate]');
+    return (
+      val.trim() &&
+      HAS_LETTER.test(val) &&
+      !el.closest('[data-no-translate]') &&
+      !el.closest('.notranslate') &&
+      !el.closest('[translate="no"]')
+    );
   });
+};
 
 const resolveTextNodeSource = (node) => {
   let source = originalTextByNode.get(node);
@@ -180,6 +189,7 @@ const translateBatch = async (nodes, placeholderEls, lang) => {
  */
 export const translatePage = (lang) => {
   if (typeof document === 'undefined') return Promise.resolve();
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) return Promise.resolve();
   const nodes = collectTextNodes(document.body);
   const placeholderEls = collectPlaceholderEls(document.body);
   return translateBatch(nodes, placeholderEls, lang);
@@ -196,6 +206,7 @@ export const startObserving = (getLang) => {
   observer = new MutationObserver(() => {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) return;
       const lang = getLang();
       if (!lang || lang === 'en') return;
       translatePage(lang);

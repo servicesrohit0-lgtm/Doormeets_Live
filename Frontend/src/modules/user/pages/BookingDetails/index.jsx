@@ -851,9 +851,30 @@ const BookingDetails = () => {
   // Instant Booking Markup
   const instantMarkup = parseFloat(booking.instantMarkupCharged) || 0;
 
+  // Minimum Cart Charge — applied at checkout when the original item alone was below the
+  // category's minimum cart amount (Category.minCartAmount). See vendorBillController.js.
+  const minCartCharge = (booking.minCartApplied && parseFloat(booking.minCartServiceCharge) > 0)
+    ? parseFloat(booking.minCartServiceCharge)
+    : 0;
+
+  // Promo/voucher/loyalty discounts and wallet balance applied at checkout — all platform-funded
+  // reductions subtracted from the gross bill total, same fields vendorBillController.js sums as
+  // `priorReductions` when computing booking.finalAmount.
+  const promoDiscount = parseFloat(booking.promoDiscountAmount) || 0;
+  const voucherDiscount = parseFloat(booking.voucherDiscountAmount) || 0;
+  const loyaltyDiscount = parseFloat(booking.loyaltyDiscountAmount) || 0;
+  const walletApplied = parseFloat(booking.walletAmountApplied) || 0;
+  const priorReductions = promoDiscount + voucherDiscount + loyaltyDiscount + walletApplied;
+
   // Final Total
   const hasBill = !!bill;
-  const finalTotal = bill?.grandTotal || (booking.finalAmount || booking.totalAmount || 0);
+  // booking.finalAmount is the true payable/collected amount — bill.grandTotal is the GROSS
+  // figure before promo/voucher/loyalty/wallet reductions (see vendorBillController.js's
+  // `customerPayable` comment). Preferring the gross figure here made Grand Total ignore the
+  // Promo Discount line shown just above it.
+  const finalTotal = hasBill
+    ? Math.max(0, (bill.grandTotal || 0) - priorReductions)
+    : (booking.finalAmount || booking.totalAmount || 0);
   // finalAmount stays permanently higher than totalAmount once an add-on is billed — that alone
   // can't signal "still owed", or this banner/button never goes away even after the add-on is
   // paid. status only reaches 'completed' once the vendor has actually collected the (add-on
@@ -1719,6 +1740,22 @@ const BookingDetails = () => {
                                   <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
                                     <span className="flex items-center gap-1 text-xs">⚡ Instant Booking Fee</span>
                                     <span className="font-bold text-dark-text">₹{instantMarkup.toFixed(2)}</span>
+                                  </div>
+                                )}
+
+                                {minCartCharge > 0 && (
+                                  <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
+                                    <span className="text-xs">Minimum Cart Charge</span>
+                                    <span className="font-bold text-dark-text">₹{minCartCharge.toFixed(2)}</span>
+                                  </div>
+                                )}
+
+                                {priorReductions > 0 && (
+                                  <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5 border-t border-dashed border-border-color">
+                                    <span className="text-xs">
+                                      {promoDiscount > 0 && booking.promoCode ? `Promo Discount (${booking.promoCode})` : 'Discount Applied'}
+                                    </span>
+                                    <span className="font-bold">-₹{priorReductions.toFixed(2)}</span>
                                   </div>
                                 )}
                               </div>

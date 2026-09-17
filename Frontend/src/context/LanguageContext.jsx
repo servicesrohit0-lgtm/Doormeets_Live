@@ -40,6 +40,11 @@ export const LanguageProvider = ({ children }) => {
 
   const applyDocumentDirection = useCallback((langCode) => {
     if (typeof document === 'undefined') return;
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+      document.documentElement.dir = 'ltr';
+      document.documentElement.lang = 'en';
+      return;
+    }
     document.documentElement.dir = RTL_LANGS.has(langCode) ? 'rtl' : 'ltr';
     document.documentElement.lang = langCode;
   }, []);
@@ -66,6 +71,9 @@ export const LanguageProvider = ({ children }) => {
     fetchUserLang();
 
     if (currentLanguage !== 'en') {
+      if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+        return;
+      }
       setIsTranslating(true);
       translatePage(currentLanguage).finally(() => setIsTranslating(false));
       startObserving(() => currentLanguageRef.current);

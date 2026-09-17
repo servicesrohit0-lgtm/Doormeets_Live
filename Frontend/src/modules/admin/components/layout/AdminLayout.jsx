@@ -62,6 +62,17 @@ const AdminLayout = () => {
   }, []);
 
   useEffect(() => {
+    // Admin panel is strictly English only - ensure document language & direction are reset
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = 'en';
+      document.documentElement.dir = 'ltr';
+      if (localStorage.getItem('appLanguage') && localStorage.getItem('appLanguage') !== 'en') {
+        localStorage.setItem('appLanguage', 'en');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     // Set admin side favicon dynamically
     let link = document.querySelector("link[rel*='icon']");
     if (!link) {
@@ -289,7 +300,7 @@ const AdminLayout = () => {
   }, [socket]);
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-gray-50 flex notranslate" data-no-translate="true" translate="no">
       <AdminSidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}

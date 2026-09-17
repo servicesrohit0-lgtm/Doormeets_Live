@@ -37,6 +37,7 @@ const listVideos = async (req, res) => {
 
     const videos = await TrainingVideo.find(query)
       .populate('zoneIds', 'name')
+      .populate('professionIds', 'name')
       .sort({ order: 1, createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(parseInt(limit));
@@ -72,7 +73,7 @@ const listVideos = async (req, res) => {
  */
 const createVideo = async (req, res) => {
   try {
-    const { title, description, videoUrl, videoSource, thumbnailUrl, durationSeconds, minWatchSeconds, isRequired, order, categoryId, zoneIds } = req.body;
+    const { title, description, videoUrl, videoSource, thumbnailUrl, durationSeconds, minWatchSeconds, isRequired, order, professionIds, zoneIds } = req.body;
 
     if (!title || !videoUrl) {
       return res.status(400).json({ success: false, message: 'Title and videoUrl are required' });
@@ -88,7 +89,7 @@ const createVideo = async (req, res) => {
       minWatchSeconds: (minWatchSeconds === '' || minWatchSeconds == null) ? null : Number(minWatchSeconds),
       isRequired: isRequired !== false,
       order: order || 0,
-      categoryId: categoryId || null,
+      professionIds: Array.isArray(professionIds) ? professionIds : [],
       zoneIds: zoneIds || [],
       isActive: true,
       createdBy: req.user.id

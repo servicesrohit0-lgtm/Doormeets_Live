@@ -648,7 +648,12 @@ const acceptBooking = async (req, res) => {
     } else if (hasCustomItems && customItemsPayoutSum > 0) {
       calculatedVendorShare = customItemsPayoutSum;
     } else if (pricing) {
-      calculatedVendorShare = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+      // × booked quantity — the row prices one unit, the booking may contain several (see
+      // bookedQuantityForRow). Kept in step with the settlement paths so the share previewed at
+      // accept time matches what completion actually pays.
+      const { bookedQuantityForRow } = require('../../utils/pricingResolver');
+      const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+      calculatedVendorShare = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
     } else {
       const Settings = require('../../models/Settings');
       const settings = await Settings.findOne({ type: 'global' });
@@ -2481,7 +2486,12 @@ const completeSelfJob = async (req, res) => {
       if (packageVendorPayout > 0) {
         basePayout = packageVendorPayout;
       } else if (pricing) {
-        basePayout = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+        // × booked quantity — the row is per-unit while originalBase below already covers every
+        // unit booked, so settling a 2-unit job against one unit's payout underpaid the vendor
+        // and inflated admin's cut by the difference. See bookedQuantityForRow.
+        const { bookedQuantityForRow } = require('../../utils/pricingResolver');
+        const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+        basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
       } else {
         basePayout = parseFloat((originalBase * (serviceSplitPct / 100)).toFixed(2));
       }

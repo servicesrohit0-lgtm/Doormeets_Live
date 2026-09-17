@@ -9,7 +9,6 @@ import CombinedCategoriesPage from "./pages/CombinedCategoriesPage";
 import ServicesPage from "./pages/ServicesPage";
 import BrandsPage from "./pages/BrandsPage";
 import SubCategoriesPage from "./pages/SubCategoriesPage";
-import PricingMatrixPage from "./pages/PricingMatrixPage";
 import VendorServicesPage from "./pages/VendorServicesPage";
 import VendorPartsPage from "./pages/VendorPartsPage";
 import FeaturedSectionsManager from "../Services/FeaturedSectionsManager";

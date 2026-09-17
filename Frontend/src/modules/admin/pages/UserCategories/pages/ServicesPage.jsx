@@ -7,6 +7,7 @@ import { publicCatalogService } from '../../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 import { toAssetUrl } from '../utils';
 import useAdminRole from '../../../hooks/useAdminRole';
+import { calculateLiveSplitPreview } from '../../../../../utils/vendorSettlementCalculator';
 
 // ────────────────────────────────────────────────────────────────────
 // SERVICE TYPE CONFIG
@@ -1489,17 +1490,9 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     }
   };
 
-  // ── Live pricing split calculations (mirrors PricingMatrixPage logic)
+  // ── Live pricing split preview — delegates to the shared vendorSettlementCalculator so this
+  // panel can never again drift from what a real booking actually settles for.
   const getInlinePricingCalcs = () => {
-    const cp = Number(pricingForm.customerPrice) || 0;
-    const gstPct = Number(globalSettings?.serviceGstPercentage ?? 18);
-    const gstInc = true; // GST is included in price
-    const pCommPct = Number(globalSettings?.commissionPercentage ?? 25);
-    const l1Pct = Number(globalSettings?.commissionRates?.level1 ?? 0);
-    const l2Pct = Number(globalSettings?.commissionRates?.level2 ?? 0);
-    const l3Pct = Number(globalSettings?.commissionRates?.level3 ?? 0);
-
-    const vPayoutBase = Number(pricingForm.vendorPayoutBase) || 0;
     // vendorSgstPercentage/vendorCgstPercentage are the OLD flat pair — Settings.
     // vendorTaxRatesByType (registration-type-specific, see commissionService.js#
     // getVendorTaxPercents) is what actually applies at booking completion. This pricing config
@@ -1508,90 +1501,19 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     // sync with the real rate instead of silently drifting from it if admin ever changes
     // per-type rates without touching the legacy fields.
     const vendorTotalTaxPct = Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5);
-    const vSgstPct = vendorTotalTaxPct / 2;
-    const vCgstPct = vendorTotalTaxPct / 2;
 
-    const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
-
-    // ── Vendor cascade — mirrors services/commissionService.js#applyVendorDeductions ──
-    //   base − SGST − CGST − platform commission  = level basis
-    //   level basis − level commission            = net payout
-    //
-    // Vendor GST is already included in the configured vendor payout base. Extract it before
-    // commissions: Rs.800 at 5% becomes Rs.761.90 taxable value + Rs.38.10 tax.
-    const vendorTaxPct = vSgstPct + vCgstPct;
-    const vendorTaxPerHead = vendorTaxPct > 0 ? r2((vPayoutBase - (vPayoutBase * 100 / (100 + vendorTaxPct))) / 2) : 0;
-    const cgstAmount = vendorTaxPerHead;
-    const sgstAmount = vendorTaxPerHead;
-    const vendorTaxTotal = r2(cgstAmount + sgstAmount);
-    const platformCommissionAmount = r2(vPayoutBase * (pCommPct / 100));
-
-    // What the "After SGST & CGST" line means, literally.
-    const afterVendorTaxes = Math.max(0, r2(vPayoutBase - sgstAmount - cgstAmount));
-    const levelBasis = Math.max(0, r2(afterVendorTaxes - platformCommissionAmount));
-
-    const l1CommAmount = r2(levelBasis * (l1Pct / 100));
-    const l2CommAmount = r2(levelBasis * (l2Pct / 100));
-    const l3CommAmount = r2(levelBasis * (l3Pct / 100));
-
-    const payoutL1 = Math.max(0, r2(levelBasis - l1CommAmount));
-    const payoutL2 = Math.max(0, r2(levelBasis - l2CommAmount));
-    const payoutL3 = Math.max(0, r2(levelBasis - l3CommAmount));
-
-    // ── Admin side ──
-    // Gross margin is customer price minus the vendor's GROSS base: the SGST/CGST and
-    // commissions withheld above are the vendor's own liabilities, collected by the platform,
-    // not part of the margin the platform pays its own GST on.
-    const customerShareMargin = Math.max(0, r2(cp - vPayoutBase));
-    const marginTaxPerHead = gstPct > 0 ? r2((customerShareMargin - (customerShareMargin * 100 / (100 + gstPct))) / 2) : 0;
-    const marginGstAmount = r2(marginTaxPerHead * 2);
-    const marginTaxableBase = r2(customerShareMargin - marginGstAmount);
-
-    const adminGrossMargin = r2(customerShareMargin + platformCommissionAmount);
-    const adminTaxableBase = r2(marginTaxableBase + platformCommissionAmount);
-
-    // Admin keeps its net margin plus whatever the vendor's tier gave up.
-    const profitL1 = r2(marginTaxableBase + platformCommissionAmount + l1CommAmount);
-    const profitL2 = r2(marginTaxableBase + platformCommissionAmount + l2CommAmount);
-    const profitL3 = r2(marginTaxableBase + platformCommissionAmount + l3CommAmount);
-
-    return {
-      totalCustomerPay: cp,
-
-      // Vendor
-      vendorSgstAmount: r2(sgstAmount),
-      vendorCgstAmount: r2(cgstAmount),
-      vendorTaxTotal,
-      remainingBase: r2(afterVendorTaxes),
-      levelBasis: r2(levelBasis),
-      // What the vendor is left with before their tier's level commission.
-      vendorShare: r2(levelBasis),
-      l1CommAmount: r2(l1CommAmount),
-      l2CommAmount: r2(l2CommAmount),
-      l3CommAmount: r2(l3CommAmount),
-      payoutL1: r2(payoutL1),
-      payoutL2: r2(payoutL2),
-      payoutL3: r2(payoutL3),
-      vendorTaxableBase: r2(levelBasis),
-
-      // Admin
-      platformCommissionAmount: r2(platformCommissionAmount),
-      adminGrossMargin: r2(adminGrossMargin),
-      adminTaxableBase: r2(adminTaxableBase),
-      adminGstAmount: r2(marginGstAmount),
-      marginTaxableBase: r2(marginTaxableBase),
-      platformTaxableBase: r2(adminTaxableBase),
-      profitL1: r2(profitL1),
-      profitL2: r2(profitL2),
-      profitL3: r2(profitL3),
-
-      // Totals
-      taxableAmount: r2(adminTaxableBase + levelBasis),
-      gstAmount: r2(marginGstAmount + sgstAmount + cgstAmount),
-      cgstAmount: r2((marginGstAmount / 2) + cgstAmount),
-      sgstAmount: r2((marginGstAmount / 2) + sgstAmount),
-      tdsAmount: 0
-    };
+    return calculateLiveSplitPreview({
+      customerPrice: pricingForm.customerPrice,
+      vendorPayoutBase: pricingForm.vendorPayoutBase,
+      gstPct: Number(globalSettings?.serviceGstPercentage ?? 18),
+      gstIncluded: true,
+      sgstPct: vendorTotalTaxPct / 2,
+      cgstPct: vendorTotalTaxPct / 2,
+      platformCommPct: Number(globalSettings?.commissionPercentage ?? 25),
+      l1Pct: Number(globalSettings?.commissionRates?.level1 ?? 0),
+      l2Pct: Number(globalSettings?.commissionRates?.level2 ?? 0),
+      l3Pct: Number(globalSettings?.commissionRates?.level3 ?? 0)
+    });
   };
 
   const handleSavePricingConfig = async (e) => {
@@ -3307,23 +3229,35 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                               const l1Pct = Number(config.l1Commission ?? globalSettings?.commissionRates?.level1 ?? 10);
                               const l2Pct = Number(config.l2Commission ?? globalSettings?.commissionRates?.level2 ?? 15);
                               const l3Pct = Number(config.l3Commission ?? globalSettings?.commissionRates?.level3 ?? 20);
-                              
+                              const vendorTotalTaxPct = Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5);
+
                               let totalCustomerPay = cp;
                               if (!gstInc) {
                                 const platformBase = cp * (pCommPct / 100);
                                 const vendorBase = cp - platformBase;
                                 const platformGST = platformBase * (gstPct / 100);
-                                const vendorGST = vendorBase * 0.05;
+                                const vendorGST = vendorBase * (vendorTotalTaxPct / 100);
                                 const platformFeeInclusive = platformBase + platformGST;
                                 const vendorShareInclusive = vendorBase + vendorGST;
                                 totalCustomerPay = platformFeeInclusive + vendorShareInclusive;
                               }
 
-                              const displayTaxable = Math.round(gstInc ? cp - (cp * (gstPct / 100)) : cp);
-                              const displayPlatComm = Math.round(displayTaxable * (pCommPct / 100));
-                              const profL1 = Math.round(displayPlatComm + (displayTaxable * (l1Pct / 100)));
-                              const profL2 = Math.round(displayPlatComm + (displayTaxable * (l2Pct / 100)));
-                              const profL3 = Math.round(displayPlatComm + (displayTaxable * (l3Pct / 100)));
+                              // "Admin Profit (L1/L2/L3)" — must be driven by the SAME vendorPayoutBase
+                              // this config actually pays out at booking completion (settleServiceLine),
+                              // not re-derived from customerPrice x platformCommission%, which silently
+                              // ignored vendorPayoutBase and showed a profit figure with no relation to
+                              // what a real booking against this row would ever settle for.
+                              const rowSplit = calculateLiveSplitPreview({
+                                customerPrice: totalCustomerPay,
+                                vendorPayoutBase: config.vendorPayoutBase,
+                                gstPct, gstIncluded: gstInc,
+                                sgstPct: vendorTotalTaxPct / 2, cgstPct: vendorTotalTaxPct / 2,
+                                platformCommPct: pCommPct,
+                                l1Pct, l2Pct, l3Pct
+                              });
+                              const profL1 = Math.round(rowSplit.profitL1);
+                              const profL2 = Math.round(rowSplit.profitL2);
+                              const profL3 = Math.round(rowSplit.profitL3);
                               return (
                                 <tr key={config._tempId || config._id || idx} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                                   <td className="p-2.5">

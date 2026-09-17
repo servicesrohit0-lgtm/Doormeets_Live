@@ -254,6 +254,7 @@ app.get('/api/test/redis', async (req, res) => {
 // API Routes
 
 app.use('/api/public/cities', require('./routes/public-routes/city.routes.js'));
+app.use('/api/public/translate', require('./routes/public-routes/translate.routes.js'));
 
 
 // User routes

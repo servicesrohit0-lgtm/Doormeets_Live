@@ -62,6 +62,39 @@ const buildVendorZoneMatch = (user) => {
 };
 
 /**
+ * Training videos are also profession-scoped (admin assigns each video to one or more entries
+ * from the same Profession list managed under Admin → Manage Professions — e.g. Carpenter,
+ * Electrician; empty = every profession, same "no restriction" convention as the zone scoping
+ * above). A vendor only sees a video whose professionIds is empty or overlaps their own
+ * assigned professions — vendor.professions (set at signup, see vendorAuthController's
+ * registration flow) is the authoritative field for "what profession(s) is this vendor",
+ * distinct from vendor.categories/service which is the finer-grained catalog scope booking
+ * dispatch matches against.
+ */
+const buildVendorProfessionMatch = (user) => {
+  const vendorProfessionIds = (Array.isArray(user?.professions) ? user.professions : [])
+    .map(String)
+    .filter(Boolean);
+  return {
+    $or: [
+      { professionIds: { $exists: false } },
+      { professionIds: { $size: 0 } },
+      { professionIds: { $in: vendorProfessionIds } }
+    ]
+  };
+};
+
+/**
+ * Combined zone + profession visibility filter for a vendor's training video query — every
+ * call site that used to pass buildVendorZoneMatch alone now passes this instead, so a
+ * profession-scoped video (e.g. Carpenter-only) never leaks to a vendor of a different
+ * profession the same way an out-of-zone video never leaked to a vendor outside its zones.
+ */
+const buildVendorTrainingMatch = (user) => ({
+  $and: [buildVendorZoneMatch(user), buildVendorProfessionMatch(user)]
+});
+
+/**
  * Sequential video-lock + checkpoint state for one vendor. The first video is always unlocked;
  * each following video stays locked until the previous one is fully watched AND — if it has a
  * checkpoint quiz (a TrainingQuestion with videoId pointing at it) — that checkpoint has been
@@ -179,7 +212,7 @@ const getTrainingVideos = async (req, res) => {
       });
     }
 
-    const zoneMatch = buildVendorZoneMatch(req.user);
+    const zoneMatch = buildVendorTrainingMatch(req.user);
     const videos = await TrainingVideo.find({ isActive: true, ...zoneMatch })
       .sort({ order: 1, createdAt: 1 })
       .select('-createdBy -totalViews');
@@ -263,7 +296,7 @@ const markVideoWatched = async (req, res) => {
     // Sequential lock — reject watching a video whose predecessor isn't done yet. Defense in
     // depth: the frontend already hides/disables locked videos, but this is what actually
     // enforces it.
-    const { byId: lockStateById } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
+    const { byId: lockStateById } = await computeVideoSequenceState(req.user.id, buildVendorTrainingMatch(req.user));
     const lockState = lockStateById.get(videoId.toString());
     if (lockState?.locked) {
       return res.status(403).json({
@@ -335,7 +368,7 @@ const markVideoWatched = async (req, res) => {
     }
 
     // Recompute overall sequence state now that this watch was recorded
-    const watchZoneMatch = buildVendorZoneMatch(req.user);
+    const watchZoneMatch = buildVendorTrainingMatch(req.user);
     const { byId } = await computeVideoSequenceState(req.user.id, watchZoneMatch);
     const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...watchZoneMatch }).select('_id');
     const requiredCount = allRequiredVideos.length;
@@ -379,7 +412,7 @@ const getCheckpointQuestions = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Training video not found' });
     }
 
-    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
+    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorTrainingMatch(req.user));
     const state = byId.get(videoId.toString());
     if (!state || state.locked) {
       return res.status(403).json({ success: false, message: 'Watch this video first.' });
@@ -439,7 +472,7 @@ const submitCheckpoint = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Training video not found' });
     }
 
-    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorZoneMatch(req.user));
+    const { byId } = await computeVideoSequenceState(req.user.id, buildVendorTrainingMatch(req.user));
     const state = byId.get(videoId.toString());
     if (!state || state.locked) {
       return res.status(403).json({ success: false, message: 'Watch this video first.' });
@@ -489,7 +522,7 @@ const submitCheckpoint = async (req, res) => {
     }
 
     // Check if this completes all required videos and checkpoints
-    const zoneMatch = buildVendorZoneMatch(req.user);
+    const zoneMatch = buildVendorTrainingMatch(req.user);
     const { byId: updatedById } = await computeVideoSequenceState(req.user.id, zoneMatch);
     const allRequiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...zoneMatch }).select('_id');
     const allDone = allRequiredVideos.every(v => {
@@ -862,7 +895,7 @@ const submitTest = async (req, res) => {
  */
 const hasNewRequiredVideo = async (vendor) => {
   if (vendor?.training?.status !== 'completed') return false;
-  const zoneMatch = buildVendorZoneMatch(vendor);
+  const zoneMatch = buildVendorTrainingMatch(vendor);
   const requiredVideos = await TrainingVideo.find({ isActive: true, isRequired: true, ...zoneMatch }).select('_id');
   if (requiredVideos.length === 0) return false;
   const { byId } = await computeVideoSequenceState(vendor._id || vendor.id, zoneMatch);

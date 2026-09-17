@@ -160,17 +160,23 @@ const estimateVendorShare = async (booking) => {
 
   let payout = 0;
   const serviceDoc = await Service.findById(booking.serviceId).select('packages serviceGroups serviceType').lean();
-  const bookedTitle = booking.bookedItems?.[0]?.card?.title || booking.bookedItems?.[0]?.title;
+  const firstLine = booking.bookedItems?.[0];
+  const bookedTitle = firstLine?.card?.title || firstLine?.title;
+
+  // Both figures below are per-unit; the amounts they are settled against cover every unit
+  // booked, so each has to be scaled by quantity the same way every other payout path does
+  // (see bookedQuantityForRow) — otherwise a multi-unit booking releases one unit's worth.
+  const { bookedQuantityForRow } = require('../utils/pricingResolver');
 
   if (serviceDoc && bookedTitle) {
     const matchedPkg = matchPackageByTitle(serviceDoc.packages, bookedTitle);
     if (matchedPkg?.vendorPayout) {
-      payout = Number(matchedPkg.vendorPayout);
+      payout = Number(matchedPkg.vendorPayout) * (Number(firstLine?.quantity) || 1);
     }
   }
 
   if (!payout && pricing?.vendorPayoutBase) {
-    payout = Number(pricing.vendorPayoutBase);
+    payout = Number(pricing.vendorPayoutBase) * bookedQuantityForRow(booking, pricing);
   }
 
   if (!payout) {

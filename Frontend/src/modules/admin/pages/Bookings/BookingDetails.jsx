@@ -715,6 +715,17 @@ const BookingDetails = () => {
     );
   }
 
+  // Vendor-added extras only. The bill's own totalAddonCharge is the authoritative figure —
+  // it is built from the add-on lines alone (vendorServiceBase + its GST + parts), whereas
+  // booking.extraChargesTotal is rewritten by the cash-collection flow from whatever line items
+  // the vendor app posts, and that payload includes the ORIGINAL service line. On a cash job it
+  // therefore equals the whole grand total, so this row used to read "+ Extra/Add-on Services:
+  // ₹667" on a booking whose add-on was ₹289. Once a bill exists it is trusted absolutely (even
+  // at 0), exactly as every other figure in the Pricing & Settlement card already does.
+  const addonChargeTotal = booking.vendorBill
+    ? (booking.vendorBill.totalAddonCharge || 0)
+    : (booking.extraChargesTotal || 0);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 15 }}
@@ -1289,11 +1300,11 @@ const BookingDetails = () => {
                   <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
                 </div>
               )}
-              {/* Vendor-added extras/add-ons */}
-              {(booking.extraChargesTotal > 0 || booking.vendorBill?.totalAddonCharge > 0) && (
+              {/* Vendor-added extras/add-ons — see addonChargeTotal above for why the bill wins. */}
+              {addonChargeTotal > 0 && (
                 <div className="flex justify-between text-xs text-indigo-700 font-medium">
                   <span>+ Extra/Add-on Services:</span>
-                  <span className="font-semibold">{formatCurrency(booking.extraChargesTotal || booking.vendorBill?.totalAddonCharge || 0)}</span>
+                  <span className="font-semibold">{formatCurrency(addonChargeTotal)}</span>
                 </div>
               )}
               {/* Addon GST-inclusive note */}

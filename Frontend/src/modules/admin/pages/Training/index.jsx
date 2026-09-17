@@ -12,7 +12,7 @@ import {
 } from '../../../../services/adminTrainingService';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import { uploadToCloudinaryFull } from '../../../../utils/cloudinaryUpload';
-import { zoneService } from '../../../../services/catalogService';
+import { zoneService, professionService } from '../../../../services/catalogService';
 import useAdminRole from '../../hooks/useAdminRole';
 
 // ────────────────────── CONSTANTS ──────────────────────
@@ -116,14 +116,15 @@ const StatsTab = ({ stats }) => {
 const VideosTab = ({ canEdit = true, canDelete = true }) => {
   const [videos, setVideos] = useState([]);
   const [zones, setZones] = useState([]);
+  const [professions, setProfessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingVideo, setEditingVideo] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: 0, allZones: true, zoneIds: [] });
+  const [form, setForm] = useState({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: 0, allProfessions: true, professionIds: [], allZones: true, zoneIds: [] });
 
-  useEffect(() => { loadVideos(); loadZones(); }, []);
+  useEffect(() => { loadVideos(); loadZones(); loadProfessions(); }, []);
 
   const loadVideos = async () => {
     try {
@@ -141,20 +142,30 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
     } catch { /* zones optional here — video still saves as global */ }
   };
 
+  const loadProfessions = async () => {
+    try {
+      const res = await professionService.getAll();
+      const list = res.data || res.professions || [];
+      setProfessions(list.filter((p) => p.status !== 'deleted' && p.status !== 'inactive'));
+    } catch { /* professions optional here — video still saves as global */ }
+  };
+
   const openCreate = () => {
     setEditingVideo(null);
-    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: videos.length, allZones: true, zoneIds: [] });
+    setForm({ title: '', description: '', videoUrl: '', videoSource: 'youtube', durationSeconds: 300, minWatchMinutes: '', isRequired: true, order: videos.length, allProfessions: true, professionIds: [], allZones: true, zoneIds: [] });
     setShowModal(true);
   };
 
   const openEdit = (video) => {
     setEditingVideo(video);
     const existingZoneIds = (video.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
+    const existingProfessionIds = (video.professionIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)));
     setForm({
       title: video.title, description: video.description, videoUrl: video.videoUrl, videoSource: video.videoSource,
       durationSeconds: video.durationSeconds,
       minWatchMinutes: video.minWatchSeconds != null ? Math.round(video.minWatchSeconds / 60 * 10) / 10 : '',
       isRequired: video.isRequired, order: video.order,
+      allProfessions: existingProfessionIds.length === 0, professionIds: existingProfessionIds,
       allZones: existingZoneIds.length === 0, zoneIds: existingZoneIds
     });
     setShowModal(true);
@@ -202,14 +213,21 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
 
   const handleSave = async () => {
     if (!form.title || !form.videoUrl) return toast.error('Title and Video URL are required');
-    const { allZones, minWatchMinutes, ...rest } = form;
+    const { allZones, allProfessions, minWatchMinutes, ...rest } = form;
     const durationSeconds = form.durationSeconds === '' ? 0 : form.durationSeconds;
     const order = form.order === '' ? 0 : form.order;
     const minWatchSeconds = minWatchMinutes === '' || minWatchMinutes == null ? null : Math.round(Number(minWatchMinutes) * 60);
     if (minWatchSeconds != null && minWatchSeconds > (durationSeconds || 0)) {
       return toast.error('Minimum watch time can\'t exceed the video duration');
     }
-    const payload = { ...rest, durationSeconds, order, minWatchSeconds, zoneIds: allZones ? [] : (form.zoneIds || []) };
+    const payload = {
+      ...rest,
+      durationSeconds,
+      order,
+      minWatchSeconds,
+      professionIds: allProfessions ? [] : (form.professionIds || []),
+      zoneIds: allZones ? [] : (form.zoneIds || [])
+    };
     try {
       if (editingVideo) {
         await updateVideo(editingVideo._id, payload);
@@ -267,17 +285,24 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
               <span className={`inline-block mt-2 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${video.checkpointQuestionCount > 0 ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-gray-50 text-gray-400 border-gray-200'}`}>
                 {video.checkpointQuestionCount > 0 ? `${video.checkpointQuestionCount} checkpoint question${video.checkpointQuestionCount === 1 ? '' : 's'}` : 'No checkpoint quiz'}
               </span>
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {(!video.professionIds || video.professionIds.length === 0) ? (
+                  <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">🛠️ All Professions</span>
+                ) : (
+                  video.professionIds.map((p, i) => (
+                    <span key={i} className="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200">
+                      🛠️ {p.name || p}
+                    </span>
+                  ))
+                )}
                 {(!video.zoneIds || video.zoneIds.length === 0) ? (
                   <span className="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-gray-50 text-gray-500 border-gray-200">All Zones</span>
                 ) : (
-                  <span className="inline-flex flex-wrap gap-1">
-                    {video.zoneIds.map((z, i) => (
-                      <span key={i} className="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200">
-                        {z.name || z}
-                      </span>
-                    ))}
-                  </span>
+                  video.zoneIds.map((z, i) => (
+                    <span key={i} className="text-xs font-semibold px-2.5 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200">
+                      {z.name || z}
+                    </span>
+                  ))
                 )}
               </div>
             </div>
@@ -451,6 +476,62 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
               >
                 {form.isRequired ? '✓ Required Video' : 'Optional Video'}
               </button>
+            </div>
+
+            {/* Profession Targeting */}
+            <div className="border border-amber-200 rounded-xl p-4 bg-amber-50/50">
+              <label className="block text-sm font-bold text-gray-900 mb-3">🛠️ Profession Availability</label>
+              <div className="flex items-center gap-3 mb-3">
+                <input
+                  id="videoAllProfessionsToggle"
+                  type="checkbox"
+                  checked={form.allProfessions}
+                  onChange={(e) => {
+                    const isChecked = e.target.checked;
+                    setForm(f => ({ ...f, allProfessions: isChecked, professionIds: isChecked ? [] : f.professionIds }));
+                  }}
+                  className="h-4 w-4 accent-amber-600"
+                />
+                <label htmlFor="videoAllProfessionsToggle" className="text-sm font-semibold text-gray-800">
+                  All Professions (visible to every vendor)
+                </label>
+              </div>
+              {!form.allProfessions && (
+                <div className="space-y-2">
+                  <p className="text-xs text-gray-500 mb-2">Only vendors registered under one of these professions will see this video — e.g. a Carpenter + Electrician selection reaches both, but never a Plumber. Managed under Manage Professions.</p>
+                  {professions.length === 0 ? (
+                    <p className="text-xs text-gray-400 font-medium">No professions configured yet in Manage Professions.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {professions.map(prof => {
+                        const pid = String(prof._id || prof.id);
+                        const isSelected = (form.professionIds || []).some(id => String(id) === pid);
+                        return (
+                          <button
+                            key={pid}
+                            type="button"
+                            onClick={() => {
+                              setForm(f => {
+                                const newProfessionIds = isSelected
+                                  ? (f.professionIds || []).filter(id => String(id) !== pid)
+                                  : [...(f.professionIds || []), pid];
+                                return { ...f, professionIds: newProfessionIds };
+                              });
+                            }}
+                            className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${
+                              isSelected
+                                ? 'bg-amber-600 text-white border-amber-600 shadow-md'
+                                : 'bg-white text-gray-600 border-gray-300 hover:border-amber-400'
+                            }`}
+                          >
+                            {isSelected ? '✓ ' : ''}{prof.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Zone Availability */}

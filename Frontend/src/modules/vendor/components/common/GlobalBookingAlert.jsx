@@ -153,6 +153,31 @@ export default function GlobalBookingAlert() {
                   updated = true;
                 }
               });
+
+              // Prune the other direction too: a pendingJob whose booking is no longer in this
+              // fresh, authoritative serverJobs list (cancelled by the user/admin, taken by
+              // another vendor, or otherwise no longer searching/requested for this vendor) has
+              // to come down even if the live 'removeVendorBooking' socket event that should have
+              // done this was missed (brief disconnect, backgrounded tab, reconnect gap — the
+              // exact scenarios the comment above already accounts for on the ADD side). Without
+              // this, a cancelled booking's popup just sat there until its own local countdown
+              // ran out, up to a full wave duration later, looking like cancelling did nothing.
+              const serverJobIds = new Set(serverJobs.map(sj => String(sj.id)));
+              const beforePrune = pendingJobs.length;
+              pendingJobs = pendingJobs.filter((job) => {
+                const jid = String(job.id || job._id);
+                if (serverJobIds.has(jid)) return true;
+                // Only prune a job old enough that it should already have been picked up by a
+                // prior poll if it were still active — never race a job added by THIS SAME
+                // request (e.g. an admin-assigned one whose 'requested' status briefly lags on
+                // the read replica) or one just added by the live socket path a moment ago.
+                const started = new Date(job.createdAt || job.assignedAt || now).getTime();
+                return (now - started) < 4000;
+              });
+              if (pendingJobs.length !== beforePrune) {
+                updated = true;
+              }
+
               if (updated) localStorage.setItem('vendorPendingJobs', JSON.stringify(pendingJobs));
             }
           } catch (e) { console.error("Server sync error:", e); }

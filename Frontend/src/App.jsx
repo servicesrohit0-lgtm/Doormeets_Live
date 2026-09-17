@@ -5,11 +5,12 @@ import { Toaster, toast } from 'react-hot-toast';
 // App-wide: no red error toasts anywhere (user/vendor/admin/worker) — every call site still runs
 // its own error handling (state, redirects, etc.), this only silences the toast.error() popup
 // itself. Patched once here since every module imports the same 'react-hot-toast' singleton.
-toast.error = () => '';
+toast.error = () => ''; 
 import AppRoutes from './routes';
 import { SocketProvider } from './context/SocketContext';
 import { CartProvider } from './context/CartContext';
 import { CityProvider } from './context/CityContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { LocationPermissionChecker } from './components/common';
 import BidAlertModal from './modules/user/components/booking/BidAlertModal';
 import { initializePushNotifications, setupForegroundNotificationHandler } from './services/pushNotificationService';
@@ -124,38 +125,40 @@ function App() {
     <BrowserRouter>
       <ScrollToTop />
       <ThemeRouteManager />
-      <SocketProvider>
-        <CityProvider>
-          <CartProvider>
-            <div className="App">
-              <AppRoutes />
-              <LocationPermissionChecker />
-              <BidAlertModal />
-              <Toaster
-                position="top-center"
-                reverseOrder={false}
-                containerStyle={{ zIndex: 999999 }}
-                toastOptions={{
-                  duration: 2000,
-                  style: {
-                    background: '#333',
-                    color: '#fff',
-                    borderRadius: '10px',
-                    padding: '12px 20px',
-                    zIndex: 999999,
-                  },
-                  success: {
-                    duration: 1000,
+      <LanguageProvider>
+        <SocketProvider>
+          <CityProvider>
+            <CartProvider>
+              <div className="App">
+                <AppRoutes />
+                <LocationPermissionChecker />
+                <BidAlertModal />
+                <Toaster
+                  position="top-center"
+                  reverseOrder={false}
+                  containerStyle={{ zIndex: 999999 }}
+                  toastOptions={{
+                    duration: 2000,
                     style: {
+                      background: '#333',
+                      color: '#fff',
+                      borderRadius: '10px',
+                      padding: '12px 20px',
                       zIndex: 999999,
                     },
-                  },
-                }}
-              />
-            </div>
-          </CartProvider>
-        </CityProvider>
-      </SocketProvider>
+                    success: {
+                      duration: 1000,
+                      style: {
+                        zIndex: 999999,
+                      },
+                    },
+                  }}
+                />
+              </div>
+            </CartProvider>
+          </CityProvider>
+        </SocketProvider>
+      </LanguageProvider>
     </BrowserRouter>
   );
 }

@@ -54,12 +54,18 @@ const trainingVideoSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
-  // Optional: per-category training (null = global, applies to all vendors)
-  categoryId: {
+  // Professions this video applies to (empty = every profession — same "no restriction"
+  // convention as zoneIds below). References the same Profession list admin manages under
+  // Manage Professions (Category is a finer-grained catalog concept — sub-services, painting
+  // packages, etc. — and has far more entries than a vendor's actual profession, so scoping
+  // training by Profession directly, and matching against Vendor.professions, is what
+  // "profession-wise" means here). A video can target several professions at once, e.g. a
+  // shared safety-training video for both Electrician and Plumber.
+  professionIds: [{
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Category',
-    default: null
-  },
+    ref: 'Profession',
+    index: true
+  }],
   // Zones this video is available in (empty = every zone — same "no restriction" convention as
   // Category.zoneIds and the vendor add-on catalogs). A vendor only ever sees a video whose
   // zoneIds is empty or includes one of their own assigned zones.
@@ -87,6 +93,6 @@ const trainingVideoSchema = new mongoose.Schema({
 });
 
 trainingVideoSchema.index({ isActive: 1, order: 1 });
-trainingVideoSchema.index({ categoryId: 1, isActive: 1 });
+trainingVideoSchema.index({ professionIds: 1, isActive: 1 });
 
 module.exports = mongoose.model('TrainingVideo', trainingVideoSchema);

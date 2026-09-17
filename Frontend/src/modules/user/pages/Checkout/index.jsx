@@ -2011,6 +2011,33 @@ const Checkout = () => {
     return sum + (itemCodAdvance * countVal);
   }, 0);
 
+  // COD (Pay At Home) is only offered when every item in the cart still has it enabled —
+  // admin can disable it per service/package; if any item has it off, only online payment
+  // should be shown for this booking (mirrors the backend's COD_DISABLED rejection).
+  const isCodAvailable = cartItems.every((item) => {
+    if (item.codEnabled === false) return false;
+    if (item.serviceId) {
+      if (Array.isArray(item.serviceId.packages)) {
+        const selectedPkgField = item.dynamicFields?.find(f => f.name === 'Selected Package' || f.label === 'Selected Package');
+        const targetPkgTitle = selectedPkgField ? selectedPkgField.value : item.title;
+        const matchedPkg = item.serviceId.packages.find(pkg => pkg.title === targetPkgTitle);
+        if (matchedPkg && matchedPkg.codEnabled === false) return false;
+      } else if (item.serviceId.codEnabled === false) {
+        return false;
+      }
+    }
+    if (item.packageId?.codEnabled === false || item.comboId?.codEnabled === false) return false;
+    return true;
+  });
+
+  // If COD was selected but a cart change (or admin disabling it) makes it unavailable,
+  // fall back to online payment rather than letting the user submit a disabled method.
+  useEffect(() => {
+    if (!isCodAvailable && paymentMethod === 'pay_at_home') {
+      setPaymentMethod('online');
+    }
+  }, [isCodAvailable, paymentMethod]);
+
   const baseTotalAmount = netAfterLoyalty;
   const baseAdvanceAmount = customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
@@ -3425,6 +3452,7 @@ const Checkout = () => {
         onClose={() => setShowPaymentMethodModal(false)}
         paymentMethod={paymentMethod}
         setPaymentMethod={setPaymentMethod}
+        isCodAvailable={isCodAvailable}
         finalCodAdvanceAmount={finalCodAdvanceAmount}
         finalCodRemainingAmount={finalCodRemainingAmount}
         onConfirm={handleSearchVendors}

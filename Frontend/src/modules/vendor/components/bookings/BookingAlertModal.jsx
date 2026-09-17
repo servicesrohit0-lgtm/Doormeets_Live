@@ -45,10 +45,23 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
   const [loadingAction, setLoadingAction] = useState(null);
   const [showRejectConfirm, setShowRejectConfirm] = useState(false);
 
-  // Calculate initial time
+  // Calculate initial time. `booking.expiresAt` is the authoritative deadline the server
+  // already computed (bookingScheduler's _buildNewBookingPayload / admin assignVendor) — using
+  // it directly means the countdown always reflects how much time is ACTUALLY left, however this
+  // card reached the vendor (live socket push, or the 5s REST poll fallback in
+  // GlobalBookingAlert's syncAlerts picking up a booking that was already created — and whose
+  // wave already started — several seconds or more earlier). Reconstructing "start + 60s" from
+  // booking.createdAt instead (the previous approach) used the booking's original creation
+  // timestamp as if the vendor had just received it that instant, so a booking surfaced via the
+  // poll after any delay showed a countdown already partway gone — this is what made the popup
+  // look like it "closed after 15-20 seconds" (or on the next tap, once it silently hit zero).
   const calculateInitialRemaining = () => {
     try {
-      // Wave duration is 1 minute (60s)
+      if (booking.expiresAt) {
+        const left = Math.floor((new Date(booking.expiresAt).getTime() - Date.now()) / 1000);
+        return Math.max(0, left);
+      }
+      // Fallback only for older payloads that never carried expiresAt at all.
       const start = new Date(booking.createdAt || booking.sentAt || Date.now()).getTime();
       const end = start + (60 * 1000); // 1 minute from creation/send time
       const left = Math.floor((end - Date.now()) / 1000);

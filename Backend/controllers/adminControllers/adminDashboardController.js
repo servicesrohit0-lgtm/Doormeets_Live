@@ -46,6 +46,7 @@ const getDashboardStats = async (req, res) => {
     // City Admin Filters
     const cityFilter = await getCityOnlyFilter(req.user);
     const vendorFilter = await getVendorQueryFilter(req.user);
+
     const workerFilter = await getWorkerQueryFilter(req.user);
     const bookingFilter = await getBookingQueryFilter(req.user);
 
@@ -240,7 +241,7 @@ const getRevenueAnalytics = async (req, res) => {
     const revenueMatch = await getAggregateMatchFilter(req.user, 'booking');
 
     // Revenue analytics
-    const revenueDataRaw = await Booking.aggregate([
+    const revenueData = await Booking.aggregate([
       {
         $match: {
           ...revenueMatch,
@@ -264,43 +265,6 @@ const getRevenueAnalytics = async (req, res) => {
       },
       { $sort: { _id: 1 } }
     ]);
-
-    // Fill continuous timeline
-    const pad = (n) => (n < 10 ? '0' + n : '' + n);
-    const getISOWeek = (date) => {
-      const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-      const dayNum = d.getUTCDay() || 7;
-      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-      const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
-      return `${d.getUTCFullYear()}-${pad(weekNo)}`;
-    };
-
-    const trendsMap = new Map(revenueDataRaw.map(item => [item._id, item]));
-    const now = new Date();
-    const revenueData = [];
-
-    if (period === 'daily') {
-      for (let i = 13; i >= 0; i--) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - i);
-        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-        revenueData.push(trendsMap.get(key) || { _id: key, revenue: 0, bookings: 0, platformCommission: 0 });
-      }
-    } else if (period === 'weekly') {
-      for (let i = 7; i >= 0; i--) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - i * 7);
-        const key = getISOWeek(d);
-        revenueData.push(trendsMap.get(key) || { _id: key, revenue: 0, bookings: 0, platformCommission: 0 });
-      }
-    } else {
-      for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-        revenueData.push(trendsMap.get(key) || { _id: key, revenue: 0, bookings: 0, platformCommission: 0 });
-      }
-    }
 
     res.status(200).json({
       success: true,

@@ -3,7 +3,7 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
-const { resolvePricingRow } = require('../../utils/pricingResolver');
+const { resolvePricingRow, bookedQuantityForRow } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
 const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
@@ -338,12 +338,21 @@ const getTransactionStats = async (req, res) => {
 
       const bookingsForTaxes = await Booking.find(bookingQuery)
         .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
-        .populate('vendorId', 'level')
+        .populate('vendorId', 'level vendorType')
         .lean();
 
       const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
       const PricingConfig = require('../../models/PricingConfig');
       const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
+
+      // Vendor's own SGST/CGST is driven by their registration type (Settings.
+      // vendorTaxRatesByType), exactly like every real settlement path — the flat 2.5%/2.5% this
+      // no-bill fallback estimate used before ignored that entirely, so a report full of
+      // registered/composite vendors (different configured rates) still showed the unregistered
+      // default for all of them.
+      const Settings = require('../../models/Settings');
+      const { getVendorTaxPercents } = require('../../services/commissionService');
+      const settingsForTax = await Settings.findOne({ type: 'global' }).lean();
 
       const pricingMap = {};
       pricings.forEach(p => {
@@ -383,11 +392,12 @@ const getTransactionStats = async (req, res) => {
         const pricing = resolvePricingRow(list, booking);
 
         const cp = Number(booking.finalAmount || booking.basePrice || 0);
-        let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
+        // × booked quantity — the row is per-unit while `cp` above is the whole booking. See
+        // bookedQuantityForRow; keeps this estimate in step with what settlement actually paid.
+        let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
 
         const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
-        const vSgstPct = pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-        const vCgstPct = pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+        const { sgstPct: vSgstPct, cgstPct: vCgstPct } = getVendorTaxPercents(booking.vendorId?.vendorType, settingsForTax);
         // platformCommission is the field real bookings are actually settled against in
         // services/commissionService.js — read the same one here so this report can't
         // disagree with the money that was actually moved.
@@ -488,7 +498,7 @@ const getEarningsBreakdown = async (req, res) => {
     const bookings = await Booking.find(bookingQuery)
       .select('bookingNumber createdAt userId vendorId finalAmount basePrice serviceId cityId brandId completedAt updatedAt serviceName serviceCategory vendorShare adminCommission vendorBillId')
       .populate('userId', 'name email phone')
-      .populate('vendorId', 'name email phone businessName level currentLevel')
+      .populate('vendorId', 'name email phone businessName level currentLevel vendorType')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -612,11 +622,16 @@ const getEarningsBreakdown = async (req, res) => {
 
       // Calculations
       const cp = Number(booking.finalAmount || booking.basePrice || 0);
-      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
+      // × booked quantity — the row is per-unit while the booking total it is compared against
+      // covers every unit. See bookedQuantityForRow.
+      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
       
       const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
-      const vSgstPct = pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-      const vCgstPct = pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+      // Vendor's own SGST/CGST is driven by their registration type (Settings.
+      // vendorTaxRatesByType) — same source real settlement reads, not a flat 2.5%/2.5% blind to
+      // whether this vendor is registered/unregistered/composite.
+      const { getVendorTaxPercents } = require('../../services/commissionService');
+      const { sgstPct: vSgstPct, cgstPct: vCgstPct } = getVendorTaxPercents(booking.vendorId?.vendorType, settingsDoc);
       // platformCommission is the field real bookings are actually settled against in
       // services/commissionService.js — read the same one here so this report can't
       // disagree with the money that was actually moved.
@@ -764,7 +779,7 @@ const getGstOverview = async (req, res) => {
 
     const bookingsForTaxes = await Booking.find(bookingQuery)
       .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
-      .populate('vendorId', 'level')
+      .populate('vendorId', 'level vendorType')
       .lean();
 
     const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
@@ -776,6 +791,13 @@ const getGstOverview = async (req, res) => {
       if (!pricingMap[sId]) pricingMap[sId] = [];
       pricingMap[sId].push(p);
     });
+
+    // Vendor's own SGST/CGST is driven by their registration type (Settings.
+    // vendorTaxRatesByType), same source real settlement reads — not a flat 2.5%/2.5% blind to
+    // whether this vendor is registered/unregistered/composite.
+    const { getVendorTaxPercents } = require('../../services/commissionService');
+    const Settings = require('../../models/Settings');
+    const settingsForTax = await Settings.findOne({ type: 'global' }).lean();
 
     const billIds = bookingsForTaxes.map(b => b.vendorBillId).filter(Boolean);
     const bills = billIds.length > 0
@@ -801,9 +823,10 @@ const getGstOverview = async (req, res) => {
       const list = pricingMap[sId] || [];
       const pricing = resolvePricingRow(list, booking);
 
-      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) : 0;
-      const vSgstPct = pricing ? Number(pricing.vendorSgstPercentage ?? 2.5) : 2.5;
-      const vCgstPct = pricing ? Number(pricing.vendorCgstPercentage ?? 2.5) : 2.5;
+      // × booked quantity — the row is per-unit while the booking total it is compared against
+      // covers every unit. See bookedQuantityForRow.
+      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
+      const { sgstPct: vSgstPct, cgstPct: vCgstPct } = getVendorTaxPercents(booking.vendorId?.vendorType, settingsForTax);
       const pCommPct = pricing ? Number(pricing.platformCommission ?? 0) : 0;
       const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
 

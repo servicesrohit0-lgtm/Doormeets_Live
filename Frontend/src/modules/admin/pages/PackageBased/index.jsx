@@ -5,6 +5,7 @@ import api from '../../../../services/api';
 import toast from 'react-hot-toast';
 import { serviceService } from '../../../../services/catalogService';
 import { FaRupeeSign } from 'react-icons/fa';
+import { applyVendorDeductions } from '../../../../utils/vendorSettlementCalculator';
 
 // Price Matrix Calculator
 const calcPriceMatrix = (pkg) => {
@@ -27,15 +28,29 @@ const calcPriceMatrix = (pkg) => {
   return { basePrice, gstAmount, finalPrice, platformEarning };
 };
 
-const PayoutMatrixPreview = ({ vendorPayout, acceptanceFee }) => {
+/**
+ * Vendor-side breakdown for a package/combo item's payout — uses the SAME inclusive, chained
+ * cascade real bookings settle through (applyVendorDeductions), driven by the admin's actual
+ * configured rates (globalSettings), instead of the hardcoded 25%/2.5%/2.5% flat deduction this
+ * used to show. A completed package booking runs its vendorPayout through this identical cascade
+ * (services/commissionService.js, via settleServiceLine) at the vendor's real tier — L1/L2/L3 are
+ * shown side by side here for the same reason ServicesPage's pricing preview does: there is no
+ * single vendor in context yet, so admin needs to see what every tier would actually be paid.
+ */
+const PayoutMatrixPreview = ({ vendorPayout, acceptanceFee, globalSettings }) => {
   const vPayoutBase = Math.max(0, Number(vendorPayout || 0) - Number(acceptanceFee || 0));
-  const platformCommission = vPayoutBase * 0.25;
-  const sgst = vPayoutBase * 0.025;
-  const cgst = vPayoutBase * 0.025;
-  const totalDeductions = platformCommission + sgst + cgst;
-  const finalVendorProfit = Math.max(0, vPayoutBase - totalDeductions);
-  
   if (Number(vendorPayout) <= 0) return null;
+
+  const vendorTotalTaxPct = Number(globalSettings?.vendorTaxRatesByType?.unregistered ?? 5);
+  const platformCommPct = Number(globalSettings?.commissionPercentage ?? 0);
+  const l1Pct = Number(globalSettings?.commissionRates?.level1 ?? 0);
+  const l2Pct = Number(globalSettings?.commissionRates?.level2 ?? 0);
+  const l3Pct = Number(globalSettings?.commissionRates?.level3 ?? 0);
+  const rates = { sgstPct: vendorTotalTaxPct / 2, cgstPct: vendorTotalTaxPct / 2, platformCommPct };
+
+  const l1 = applyVendorDeductions(vPayoutBase, { ...rates, levelCommPct: l1Pct });
+  const l2 = applyVendorDeductions(vPayoutBase, { ...rates, levelCommPct: l2Pct });
+  const l3 = applyVendorDeductions(vPayoutBase, { ...rates, levelCommPct: l3Pct });
 
   return (
     <div className="mt-4 p-4 bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-100 rounded-xl shadow-sm col-span-2">
@@ -58,20 +73,27 @@ const PayoutMatrixPreview = ({ vendorPayout, acceptanceFee }) => {
           <span>₹{vPayoutBase.toFixed(2)}</span>
         </div>
         <div className="flex justify-between items-center text-gray-500 text-xs">
-          <span>Platform Commission (25%)</span>
-          <span className="font-medium text-red-500">- ₹{platformCommission.toFixed(2)}</span>
-        </div>
-        <div className="flex justify-between items-center text-gray-500 text-xs">
-          <span>SGST (2.5%)</span>
-          <span className="font-medium text-red-500">- ₹{sgst.toFixed(2)}</span>
+          <span>Vendor SGST + CGST ({vendorTotalTaxPct}%)</span>
+          <span className="font-medium text-red-500">- ₹{(l1.sgst + l1.cgst).toFixed(2)}</span>
         </div>
         <div className="flex justify-between items-center text-gray-500 text-xs pb-2 border-b border-indigo-200">
-          <span>CGST (2.5%)</span>
-          <span className="font-medium text-red-500">- ₹{cgst.toFixed(2)}</span>
+          <span>Platform Commission ({platformCommPct}%)</span>
+          <span className="font-medium text-red-500">- ₹{l1.platformCommission.toFixed(2)}</span>
         </div>
-        <div className="flex justify-between items-center text-green-700 font-black pt-1 text-base bg-green-50 p-2 rounded-lg mt-1 border border-green-100">
-          <span>Final Vendor Profit</span>
-          <span>₹{finalVendorProfit.toFixed(2)}</span>
+        <div className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider pt-1">Final Vendor Profit, by tier</div>
+        <div className="grid grid-cols-3 gap-2">
+          <div className="text-center bg-white/70 rounded-lg p-2 border border-indigo-100">
+            <div className="text-[9px] font-bold text-gray-400 uppercase">L1 ({l1Pct}%)</div>
+            <div className="font-black text-green-700">₹{l1.net.toFixed(2)}</div>
+          </div>
+          <div className="text-center bg-white/70 rounded-lg p-2 border border-indigo-100">
+            <div className="text-[9px] font-bold text-gray-400 uppercase">L2 ({l2Pct}%)</div>
+            <div className="font-black text-green-700">₹{l2.net.toFixed(2)}</div>
+          </div>
+          <div className="text-center bg-white/70 rounded-lg p-2 border border-indigo-100">
+            <div className="text-[9px] font-bold text-gray-400 uppercase">L3 ({l3Pct}%)</div>
+            <div className="font-black text-green-700">₹{l3.net.toFixed(2)}</div>
+          </div>
         </div>
       </div>
     </div>
@@ -112,14 +134,20 @@ const PackageBased = () => {
   // Search/Filters
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [globalSettings, setGlobalSettings] = useState(null);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [catRes, subRes, srvRes] = await Promise.all([
+      const [catRes, subRes, srvRes, settingsRes] = await Promise.all([
         api.get('/admin/categories'),
         api.get('/admin/subcategories'),
-        api.get('/admin/services')
+        api.get('/admin/services'),
+        api.get('/admin/settings').catch(() => null)
       ]);
+      if (settingsRes?.data?.success) {
+        setGlobalSettings(settingsRes.data.settings);
+      }
       const allCats = catRes.data.categories || catRes.data.data || [];
       const packageCats = allCats.filter(cat => cat.templateId === '6a28fb25c692d0d224c480e2');
       setCategories(packageCats);
@@ -1426,7 +1454,7 @@ const PackageBased = () => {
                         </div>
                       </div>
 
-                      <PayoutMatrixPreview vendorPayout={item.vendorPayout} acceptanceFee={item.vendorAcceptanceFee} />
+                      <PayoutMatrixPreview vendorPayout={item.vendorPayout} acceptanceFee={item.vendorAcceptanceFee} globalSettings={globalSettings} />
                       {/* Item Image Upload */}
                       <div className="pt-1 space-y-1.5">
                         <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Item Image (shown in options modal)</label>
@@ -1829,7 +1857,7 @@ const PackageBased = () => {
                   );
                 })()}
                 
-                <PayoutMatrixPreview vendorPayout={comboForm.vendorPayout} acceptanceFee={comboForm.vendorAcceptanceFee} />
+                <PayoutMatrixPreview vendorPayout={comboForm.vendorPayout} acceptanceFee={comboForm.vendorAcceptanceFee} globalSettings={globalSettings} />
               </div>
 
               <div className="flex gap-3 pt-3">

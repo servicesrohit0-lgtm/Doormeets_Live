@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiBell, FiMail, FiPhone, FiMessageCircle, FiShield, FiChevronRight, FiLogOut, FiTrash2, FiSmartphone, FiSun, FiMoon, FiCheck } from 'react-icons/fi';
+import { FiArrowLeft, FiBell, FiMail, FiPhone, FiMessageCircle, FiShield, FiChevronRight, FiLogOut, FiTrash2, FiSmartphone, FiSun, FiMoon, FiCheck, FiGlobe } from 'react-icons/fi';
 import { FaWhatsapp } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
 import { userAuthService } from '../../../../services/authService';
 import { registerFCMToken, removeFCMToken } from '../../../../services/pushNotificationService';
 import { useTheme } from '../../../../context/ThemeContext';
+import { useLanguage, SUPPORTED_LANGUAGES } from '../../../../context/LanguageContext';
 import { useCart } from '../../../../context/CartContext';
 import { apiCache } from '../../../../utils/apiCache';
 import BottomNav from '../../components/layout/BottomNav';
@@ -15,6 +16,7 @@ const Settings = () => {
   const navigate = useNavigate();
   const { resetCart } = useCart();
   const { themeMode, setThemeMode, isDark } = useTheme();
+  const { currentLanguage, changeLanguage, isTranslating, supportedLanguages } = useLanguage();
 
   // State for notification toggles
   const [notifications, setNotifications] = useState({
@@ -149,12 +151,64 @@ const Settings = () => {
       </header>
 
       <main className="px-4 py-4 max-w-5xl mx-auto">
-        {/* Order Related Messages Section */}
+        {/* Language Section */}
         <div className="mb-6">
-          <h2 className="text-base font-bold tracking-tight mb-2" style={{ color: 'var(--text-primary)' }}>Order related messages</h2>
-          <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Order related messages can't be turned off as they are important for service experience.
-          </p>
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-red-500/10">
+              <FiGlobe className="w-4 h-4 text-red-500" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Language / भाषा</h2>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Choose your preferred language for DoorMeets</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {supportedLanguages.map((lang) => {
+              const isSelected = currentLanguage === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  onClick={() => {
+                    if (currentLanguage !== lang.code) {
+                      changeLanguage(lang.code);
+                      toast.success(`Language set to ${lang.name}`);
+                    }
+                  }}
+                  disabled={isTranslating}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between active:scale-[0.98] ${
+                    isSelected
+                      ? 'border-brand shadow-sm font-bold'
+                      : 'hover:border-gray-300'
+                  }`}
+                  style={{
+                    backgroundColor: isSelected ? 'var(--brand)' : 'var(--card-bg)',
+                    borderColor: isSelected ? 'var(--brand)' : 'var(--border)',
+                    color: isSelected ? '#ffffff' : 'var(--text-primary)'
+                  }}
+                >
+                  <div className="flex flex-col">
+                    <span className="text-sm font-bold leading-tight flex items-center gap-1.5">
+                      <span>{lang.flag}</span>
+                      <span>{lang.nativeName}</span>
+                    </span>
+                    <span
+                      className="text-[11px] mt-0.5"
+                      style={{ color: isSelected ? 'rgba(255,255,255,0.85)' : 'var(--text-secondary)' }}
+                    >
+                      {lang.name}
+                    </span>
+                  </div>
+                  {isSelected && (
+                    <div className="w-5 h-5 rounded-full bg-white text-brand flex items-center justify-center text-xs shrink-0 ml-1 shadow-xs">
+                      <FiCheck className="w-3.5 h-3.5 stroke-[3]" />
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Account Actions Section */}

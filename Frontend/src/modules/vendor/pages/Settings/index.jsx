@@ -7,6 +7,7 @@ import { vendorAuthService, workerAuthService } from '../../../../services/authS
 import { registerFCMToken, removeFCMToken } from '../../../../services/pushNotificationService';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
+import { useLanguage } from '../../../../context/LanguageContext';
 
 const Settings = () => {
   const navigate = useNavigate();
@@ -88,10 +89,13 @@ const Settings = () => {
     }
   };
 
+  const { currentLanguage, changeLanguage, supportedLanguages } = useLanguage();
+
   const handleLanguageChange = (lang) => {
     const updated = { ...settings, language: lang };
     setSettings(updated);
     localStorage.setItem('vendorSettings', JSON.stringify(updated));
+    changeLanguage(lang);
   };
 
   const handleLogout = async () => {
@@ -268,29 +272,35 @@ const Settings = () => {
           </div>
 
           <div className="space-y-1.5">
-            {[
-              { code: 'en', name: 'English' },
-              { code: 'hi', name: 'हिंदी' },
-            ].map((lang) => (
-              <button
-                key={lang.code}
-                onClick={() => handleLanguageChange(lang.code)}
-                className={`w-full py-2 px-3 rounded-md text-left text-xs font-bold transition-all ${settings.language === lang.code
-                  ? 'text-white'
-                  : 'bg-gray-50 text-gray-700 hover:bg-gray-100'
+            {supportedLanguages.map((lang) => {
+              const isSelected = (currentLanguage || settings.language) === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  onClick={() => handleLanguageChange(lang.code)}
+                  className={`w-full py-2 px-3 rounded-md text-left text-xs font-bold transition-all flex items-center justify-between ${
+                    isSelected
+                      ? 'text-white'
+                      : 'bg-gray-50 text-gray-700 hover:bg-gray-100'
                   }`}
-                style={
-                  settings.language === lang.code
-                    ? {
-                      background: themeColors.button,
-                      boxShadow: `0 2px 6px ${themeColors.button}30`,
-                    }
-                    : {}
-                }
-              >
-                {lang.name}
-              </button>
-            ))}
+                  style={
+                    isSelected
+                      ? {
+                          background: themeColors.button,
+                          boxShadow: `0 2px 6px ${themeColors.button}30`,
+                        }
+                      : {}
+                  }
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span>{lang.flag}</span>
+                    <span>{lang.nativeName}</span>
+                    <span className="text-[11px] opacity-75 font-normal">({lang.name})</span>
+                  </span>
+                  {isSelected && <span>✓</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
 

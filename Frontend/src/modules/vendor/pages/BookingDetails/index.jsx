@@ -372,7 +372,14 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                     name: pkg.title || pkg.name || s.title,
                     price: Number(pkg.price || pkg.originalPrice || s.basePrice || s.price || 0),
                     isPart: false,
-                    isCategoryService: true
+                    isCategoryService: true,
+                    // This tile's own `_id` above is synthetic (not a real Mongo id) and gets
+                    // stripped before the save request reaches the server — realServiceId +
+                    // packageTitle survive that strip and are what actually let the backend match
+                    // this package's own configured vendorPayout instead of falling back to a
+                    // flat default (see vendorBillController.js's add-on resolution).
+                    realServiceId: s.id,
+                    packageTitle: pkg.title || pkg.name || ''
                   });
                 });
               } else if (s.variants && s.variants.length > 0) {
@@ -393,7 +400,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                     name: variantTitle ? `${s.title} - ${variantTitle}` : (s.title || s.name),
                     price: variantPrice > 0 ? variantPrice : basePrice,
                     isPart: false,
-                    isCategoryService: true
+                    isCategoryService: true,
+                    // Same reasoning as the package branch above — this tile's synthetic `_id`
+                    // gets stripped before saving, realServiceId + variantId are what survive.
+                    realServiceId: s.id,
+                    variantId: v._id || v.id || null
                   });
                 });
               } else {
@@ -402,7 +413,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   name: s.title || s.name,
                   price: Number(s.basePrice || s.price || 0),
                   isPart: false,
-                  isCategoryService: true
+                  isCategoryService: true,
+                  realServiceId: s.id
                 });
               }
             });
@@ -554,7 +566,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         price: item.price,
         quantity: 1,
         note: '',
-        isPart: !!item.isPart
+        isPart: !!item.isPart,
+        // Previously dropped here entirely — the server's own isCategoryService branch (the one
+        // that actually resolves this item's configured vendorPayoutBase) was unreachable without
+        // it, silently paying every "Services" tab add-on off the flat default instead. See
+        // vendorBillController.js's add-on resolution and the comment on isSameAddon above.
+        isCategoryService: !!item.isCategoryService,
+        realServiceId: item.realServiceId || null,
+        variantId: item.variantId || null,
+        packageTitle: item.packageTitle || null
       }];
     });
   };

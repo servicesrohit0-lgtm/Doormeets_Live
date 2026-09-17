@@ -233,7 +233,7 @@ const getDashboardStats = async (req, res) => {
         // the dashboard's "Wallet Balance" card silently showed ₹0 for every vendor regardless of
         // their real balance (the Wallet page itself reads wallet via a different endpoint —
         // vendorWalletController.getWallet — so that page was never affected by this).
-        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription zoneIds zoneId wallet').lean()
+        Vendor.findById(vendorId).select('performanceScore level commissionRate isOnline isActive isSubscriptionActive currentLevel training subscription zoneIds zoneId wallet professions').lean()
       ]);
 
       globalSettings = globalSettingsResult;

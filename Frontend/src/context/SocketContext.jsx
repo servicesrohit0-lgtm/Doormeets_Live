@@ -214,8 +214,16 @@ export const SocketProvider = ({ children }) => {
 
     // Listen for generic notifications
     newSocket.on('notification', (data) => {
-      // Skip screen popup for worker assignment notifications
-      if (data.type === 'worker_assigned' || data.title?.includes('Assigned')) {
+      // Skip the generic toast only for the two notifications that already have their own
+      // dedicated in-app popup (user: worker_assigned; worker: their "New Job Assigned" job
+      // alert modal — see GlobalBookingAlert's showWorkerJobAlert) — a toast on top would just
+      // duplicate that. This used to be `data.title?.includes('Assigned')`, a substring match
+      // broad enough to also silently eat completely unrelated notifications whose title happens
+      // to contain the word "Assigned" — e.g. admin's "📚 Retraining Assigned" (Training →
+      // Vendor Attempts → Retrain Zone) and painting's "🎨 Vendor Assigned!", neither of which has
+      // any other UI surfacing them, so vendors never saw those at all while online in the app.
+      const SUPPRESSED_EXACT_TITLES = new Set(['Service Provider Assigned', 'New Job Assigned']);
+      if (data.type === 'worker_assigned' || SUPPRESSED_EXACT_TITLES.has(data.title)) {
         return;
       }
 

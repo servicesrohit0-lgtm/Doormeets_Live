@@ -150,33 +150,39 @@ const getCategoryBrands = async (req, res) => {
  * Get services and their pricing under a specific brand
  * GET /api/vendors/categories/:categoryId/brands/:brandId/services
  */
-// Mirrors PricingConfig's post-save vendorProfit formula exactly (models/PricingConfig.js) —
-// computed here inline because that legacy sync writes to ServiceBrandPricing, a table that
-// (until just now) silently never actually got written due to a schema mismatch, and even once
-// fixed only covers pricing saved/edited *after* the fix. Reading PricingConfig directly means
-// vendor payout is always correct regardless of the legacy sync's health.
-const computeVendorProfitFromConfig = (pc) => {
+// Vendor payout preview for browsing the catalog — must use the SAME cascade real bookings
+// settle through (services/commissionService.js#applyVendorDeductions: inclusive tax extraction,
+// chained platform-then-level commission), driven by THIS vendor's own registration type and
+// tier, not the flat 2.5%/2.5%-and-no-level-commission estimate PricingConfig.vendorSgstPercentage/
+// vendorCgstPercentage used to give — those fields are vestigial display defaults (always 2.5%
+// regardless of who's actually looking), not what a completed booking is ever settled against
+// (see vendorBookingController.js's own comment on that field for confirmation). A vendor
+// browsing brands used to see a profit estimate with no relation to their real registration type
+// or level, exactly the class of bug already fixed on the admin-facing pricing previews.
+const computeVendorProfitFromConfig = (pc, vendorType, currentLevel, settings) => {
   const vPayoutBase = pc.vendorPayoutBase || 0;
-  const vSgstPct = pc.vendorSgstPercentage || 2.5;
-  const vCgstPct = pc.vendorCgstPercentage || 2.5;
-  const vTdsPct = pc.vendorTdsPercentage || 0;
-  const vCommPct = pc.platformCommission || 0;
+  const globalPlatformCommPct = settings?.commissionPercentage ?? 0;
 
   if (vPayoutBase > 0) {
-    const { calculateInclusiveTaxSplit } = require('../../utils/gstCalculator');
-    const vendorTax = calculateInclusiveTaxSplit(vPayoutBase, { cgstPct: vCgstPct, sgstPct: vSgstPct });
-    const sgstAmount = vendorTax.sgst;
-    const cgstAmount = vendorTax.cgst;
-    const tdsAmount = vPayoutBase * (vTdsPct / 100);
-    const remainingBase = Math.max(0, vPayoutBase - sgstAmount - cgstAmount - tdsAmount);
-    const platformCommAmt = remainingBase * (vCommPct / 100);
-    return Math.max(0, remainingBase - platformCommAmt);
+    const { getVendorTaxPercents, applyVendorDeductions } = require('../../services/commissionService');
+    const { sgstPct, cgstPct } = getVendorTaxPercents(vendorType, settings);
+    const levelKey = String(currentLevel || 'L3').toUpperCase();
+    const levelCommPct = levelKey === 'L1'
+      ? (pc.l1Commission ?? settings?.commissionRates?.level1 ?? 0)
+      : levelKey === 'L2'
+        ? (pc.l2Commission ?? settings?.commissionRates?.level2 ?? 0)
+        : (pc.l3Commission ?? settings?.commissionRates?.level3 ?? 0);
+    const platformCommPct = pc.platformCommission ?? globalPlatformCommPct;
+
+    const deductions = applyVendorDeductions(vPayoutBase, { sgstPct, cgstPct, platformCommPct, levelCommPct });
+    return deductions.net;
   }
 
   // No explicit vendor payout base configured — fall back to taxable-amount-minus-commission.
   const gstPct = pc.gstPercentage || 18;
   const price = Number(pc.customerPrice) || 0;
   const taxableAmount = pc.gstIncluded ? price - (price * (gstPct / 100)) : price;
+  const vCommPct = pc.platformCommission ?? globalPlatformCommPct;
   return Math.max(0, taxableAmount - (taxableAmount * (vCommPct / 100)));
 };
 
@@ -199,6 +205,9 @@ const getBrandServicesAndPricing = async (req, res) => {
     const vendorZoneId = req.user?.zoneId
       ? req.user.zoneId.toString()
       : (Array.isArray(req.user?.zoneIds) && req.user.zoneIds.length > 0 ? req.user.zoneIds[0].toString() : null);
+
+    const Settings = require('../../models/Settings');
+    const settings = await Settings.findOne({ type: 'global' }).lean();
 
     const PricingConfig = require('../../models/PricingConfig');
     const configRows = await PricingConfig.find({
@@ -227,7 +236,9 @@ const getBrandServicesAndPricing = async (req, res) => {
       const scoped = vendorZoneId ? rows.filter(r => r.zoneId && r.zoneId.toString() === vendorZoneId) : [];
       if (scoped.length === 0) return;
 
-      const profits = scoped.map(computeVendorProfitFromConfig).filter(p => p > 0);
+      const profits = scoped
+        .map(r => computeVendorProfitFromConfig(r, req.user?.vendorType, req.user?.currentLevel, settings))
+        .filter(p => p > 0);
       const baseRow = scoped.find(r => !r.variantId) || scoped[0];
 
       servicesWithPricing.push({

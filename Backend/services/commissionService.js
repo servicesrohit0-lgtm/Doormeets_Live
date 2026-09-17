@@ -524,7 +524,13 @@ async function processBookingCompletion(bookingId) {
           // `pricing` also supplies the commission/GST rates used further down. Only take its
           // vendorPayoutBase when the per-variant sum above didn't already produce one.
           if (!variantPayoutResolved) {
-            basePayout = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+            // × booked quantity — the row is per-unit while the customer total it settles against
+            // already covers every unit (see bookedQuantityForRow). The per-variant branch above
+            // and the package branch further up both already multiply; this base-service row was
+            // the one path still paying a single unit for a multi-unit booking.
+            const { bookedQuantityForRow } = require('../utils/pricingResolver');
+            const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+            basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
           }
           acceptanceFee = pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
         }

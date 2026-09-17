@@ -116,3 +116,59 @@ test('a booking with no zone still resolves to a global row', () => {
   const rows = [row({ zoneId: INDORE, vendorAcceptanceFee: 20 }), row({ vendorAcceptanceFee: 30 })];
   assert.strictEqual(resolvePricingRow(rows, {}).vendorAcceptanceFee, 30);
 });
+
+/**
+ * A PricingConfig row prices ONE unit, but booking.basePrice already covers every unit booked
+ * (userBookingController's totalServiceValue sums price × quantity). Any payout derived from a
+ * row's per-unit vendorPayoutBase must be scaled the same way.
+ *
+ * The bug: the base-service branch in the bill generator, the commission engine, the accept-time
+ * share preview and the self-job settlement all assigned `pricing.vendorPayoutBase` raw. A
+ * customer booking the same service twice paid for two units while the vendor was paid for one,
+ * and the missing unit silently became admin margin (and, on a cash job, dues the vendor still
+ * owed). Packages, variants and catalog add-ons all multiplied already — this was the last leak.
+ */
+const { bookedQuantityForRow } = require('../utils/pricingResolver');
+
+test('THE BUG: a base-service row is scaled by the booked quantity', () => {
+  const booking = { bookedItems: [{ card: { title: 'Channel Repair' }, quantity: 2 }] };
+  assert.strictEqual(bookedQuantityForRow(booking, row({})), 2);
+  // ₹151/unit against a 2-unit ₹378 customer total is ₹302 to the vendor, not ₹151.
+  assert.strictEqual(151 * bookedQuantityForRow(booking, row({})), 302);
+});
+
+test('quantities sum across every booked line for a base-service row', () => {
+  const booking = { bookedItems: [{ quantity: 2 }, { quantity: 3 }, {}] };
+  assert.strictEqual(bookedQuantityForRow(booking, row({})), 6);
+});
+
+test('a variant row counts only its own lines, at per-variant x line quantity', () => {
+  const other = 'variantBathroom';
+  const booking = {
+    bookedItems: [
+      { quantity: 2, selectedVariants: [{ variantId: VARIANT, quantity: 3 }] },
+      { quantity: 5, selectedVariants: [{ variantId: other, quantity: 1 }] }
+    ]
+  };
+  assert.strictEqual(bookedQuantityForRow(booking, row({ variantId: VARIANT })), 6);
+  assert.strictEqual(bookedQuantityForRow(booking, row({ variantId: other })), 5);
+});
+
+test('legacy variant line shapes are counted', () => {
+  assert.strictEqual(
+    bookedQuantityForRow({ bookedItems: [{ quantity: 4, variantIds: [VARIANT] }] }, row({ variantId: VARIANT })),
+    4
+  );
+  assert.strictEqual(
+    bookedQuantityForRow({ bookedItems: [{ variantId: VARIANT }] }, row({ variantId: VARIANT })),
+    1
+  );
+});
+
+test('missing quantity information never zeroes a payout', () => {
+  assert.strictEqual(bookedQuantityForRow({ bookedItems: [] }, row({})), 1);
+  assert.strictEqual(bookedQuantityForRow({}, row({})), 1);
+  assert.strictEqual(bookedQuantityForRow(null, null), 1);
+  // A variant row with no matching line must not wipe the payout out either.
+  assert.strictEqual(bookedQuantityForRow({ bookedItems: [{ quantity: 2 }] }, row({ variantId: VARIANT })), 1);
+});

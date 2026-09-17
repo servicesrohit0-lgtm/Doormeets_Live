@@ -9,7 +9,7 @@ const getUserCart = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    let cart = await Cart.findOne({ userId }).populate('items.serviceId', 'title iconUrl slug codAdvanceAmount packages').populate('items.categoryId', 'title slug minCartAmount minCartServiceCharge');
+    let cart = await Cart.findOne({ userId }).populate('items.serviceId', 'title iconUrl slug codAdvanceAmount codEnabled packages').populate('items.categoryId', 'title slug minCartAmount minCartServiceCharge');
 
     if (!cart) {
       // Create empty cart if doesn't exist

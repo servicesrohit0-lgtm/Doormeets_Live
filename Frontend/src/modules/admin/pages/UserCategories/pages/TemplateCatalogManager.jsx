@@ -9,7 +9,6 @@ import CategoriesPage from "./CategoriesPage";
 import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
-import PricingMatrixPage from "./PricingMatrixPage";
 import ConsultantProductsPage from "./ConsultantProductsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
@@ -254,13 +253,6 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             selectedZone={selectedZone}
             zones={zones}
             filterTemplateId={template._id}
-          />
-        )}
-        {activeTab === "pricing" && (
-          <PricingMatrixPage
-            selectedZone={selectedZone}
-            filterTemplateId={template._id}
-            filterTemplateCode={template.code}
           />
         )}
         {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (

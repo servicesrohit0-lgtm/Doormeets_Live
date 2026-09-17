@@ -891,16 +891,29 @@ const createBooking = async (req, res) => {
     let computedCodAdvanceAmount = 0;
     if (paymentMethod === 'pay_at_home' && service) {
       const actualServiceType = service.serviceType || service.type;
+      let codIsEnabledForItem = true;
       if (actualServiceType === 'package_base' && service.packages && service.packages.length > 0) {
         const pkgTitle = formattedBookedItems[0]?.card?.title || service.title;
         const matchedPkg = service.packages.find(p => p.title === pkgTitle);
+        codIsEnabledForItem = !matchedPkg || matchedPkg.codEnabled !== false;
         if (matchedPkg && matchedPkg.codEnabled !== false) {
           computedCodAdvanceAmount = matchedPkg.codAdvanceAmount || 0;
         }
       } else {
+        codIsEnabledForItem = service.codEnabled !== false;
         if (service.codEnabled !== false) {
           computedCodAdvanceAmount = service.codAdvanceAmount || 0;
         }
+      }
+
+      // Admin-created bookings (adminNoOtp) collect cash at home regardless — the toggle only
+      // governs what regular customers are offered at checkout, not admin's own manual bookings.
+      if (!codIsEnabledForItem && !req.body.adminNoOtp) {
+        return res.status(400).json({
+          success: false,
+          code: 'COD_DISABLED',
+          message: 'Pay At Home (COD) is not available for this service. Please pay online.'
+        });
       }
     }
 
@@ -1358,7 +1371,11 @@ const createBooking = async (req, res) => {
               categoryIcon: booking.categoryIcon,
               bookedItems: booking.bookedItems || [],
               createdAt: booking.createdAt || new Date(),
-              expiresAt: new Date(new Date(booking.createdAt || Date.now()).getTime() + (60 * 1000)).toISOString(),
+              // Use the booking's own persisted deadline (searchExpiresAt, computed above from the
+              // admin-configured waveDuration) rather than re-deriving a hardcoded 60s window here —
+              // the two could disagree whenever waveDuration isn't exactly 60s, handing the vendor's
+              // popup a countdown shorter (or longer) than the search actually stays open for.
+              expiresAt: (booking.expiresAt ? new Date(booking.expiresAt) : new Date(Date.now() + 60 * 1000)).toISOString(),
               status: booking.status,
               serviceType: booking.serviceType || 'service',
               playSound: true,

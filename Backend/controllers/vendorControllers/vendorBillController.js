@@ -125,13 +125,51 @@ const createOrUpdateBill = async (req, res) => {
         // falling back to the flat serviceSplitPercentage default meant for genuinely
         // uncatalogued add-ons. The exact same real service, added as an add-on instead of
         // booked originally, then paid the vendor a completely different, unintended percentage.
+        // Frontend's Add Services modal never actually sent `isCategoryService` on this payload
+        // (BookingDetails.jsx#handleToggleAddon dropped it), so this branch was unreachable in
+        // practice — every "Services" tab add-on fell straight to the `else if (item.catalogId)`
+        // VendorServiceCatalog lookup below, which always returned null for a real Service id
+        // (disjoint collection), silently discarding the admin's configured vendorPayoutBase for
+        // the flat serviceSplitPercentage fallback. Frontend now sends the flag, plus — for a
+        // variant/package service, whose catalog tile only ever had a synthetic, non-ObjectId
+        // `_id` (`<serviceId>_<variantOrPackageId>`) that gets stripped before the request even
+        // reaches here — the real `realServiceId` and the specific `variantId`/`packageTitle`
+        // selected, so this can resolve the exact row instead of never running at all.
         let servicePricingRow = null;
-        if (item.isCategoryService && item.catalogId) {
+        const realCategoryServiceId = item.isCategoryService
+          ? (item.catalogId || item.realServiceId)
+          : null;
+        if (realCategoryServiceId && item.packageTitle) {
+          // Package-based services price per package on the Service document itself
+          // (Service.packages[].vendorPayout), never through PricingConfig — same source
+          // acceptanceFeeHelper.js/commissionService.js read for a package-priced original line.
+          try {
+            const ServiceModel = require('../../models/Service');
+            const svcDoc = await ServiceModel.findById(realCategoryServiceId).select('packages').lean();
+            const matchedPkg = svcDoc?.packages?.find(p => p.title === item.packageTitle);
+            if (matchedPkg) {
+              servicePricingRow = {
+                customerPrice: matchedPkg.price || matchedPkg.originalPrice || 0,
+                vendorPayoutBase: matchedPkg.vendorPayout || 0,
+                gstPercentage: serviceGstPct,
+                gstIncluded: true
+              };
+            }
+          } catch (pkgErr) {
+            console.error('[CreateOrUpdateBill] Error resolving package pricing for add-on:', pkgErr);
+          }
+        } else if (realCategoryServiceId) {
           try {
             const PricingConfig = require('../../models/PricingConfig');
             const { resolvePricingRow } = require('../../utils/pricingResolver');
-            const pricings = await PricingConfig.find({ serviceId: item.catalogId });
-            servicePricingRow = resolvePricingRow(pricings, booking);
+            const pricings = await PricingConfig.find({ serviceId: realCategoryServiceId });
+            // A variant service's own booking (this add-on) has to be matched by ITS selected
+            // variant, not the original booking's — passing `booking` as-is here resolved
+            // whatever variant the customer originally booked, not the one the vendor just added.
+            const matchTarget = item.variantId
+              ? { ...booking, bookedItems: [{ selectedVariants: [{ variantId: item.variantId, quantity: 1 }] }] }
+              : booking;
+            servicePricingRow = resolvePricingRow(pricings, matchTarget);
           } catch (pricingErr) {
             console.error('[CreateOrUpdateBill] Error resolving service pricing for add-on:', pricingErr);
           }
@@ -345,7 +383,13 @@ const createOrUpdateBill = async (req, res) => {
     if (packageVendorPayout > 0) {
       originalVendorPayoutBase = packageVendorPayout;
     } else if (pricing) {
-      originalVendorPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+      // × the booked quantity: the row is priced per unit, while originalServiceBaseForBill above
+      // comes from booking.basePrice, which already covers every unit. Paying the raw per-unit
+      // figure against a multi-unit customer total underpaid the vendor by one unit for each extra
+      // one booked and quietly moved that money into admin's margin. See bookedQuantityForRow.
+      const { bookedQuantityForRow } = require('../../utils/pricingResolver');
+      const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
+      originalVendorPayoutBase = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
     } else {
       originalVendorPayoutBase = parseFloat((originalServiceBaseForBill * (serviceSplitPct / 100)).toFixed(2));
     }

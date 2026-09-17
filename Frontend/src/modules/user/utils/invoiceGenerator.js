@@ -176,7 +176,7 @@ const foldInExtra = (taxable, tax, extraGross, ratePercent, gstIncluded) => {
  * non-zero for older bills).
  */
 const deriveBreakdownFromBill = (booking) => {
-  const bill = booking?.bill;
+  const bill = booking?.bill || booking?.vendorBill;
   if (!bill) return null;
 
   const vendorNet = bill.vendorTotalEarning || 0;
@@ -290,10 +290,10 @@ const documentBody = ({ customer, supplier, item, split, ratePercent, discount }
           ? item.items.map((it) => `
             <div style="margin-bottom:7px;">
               <div style="font-size:9.5px;font-weight:700;color:#111;line-height:1.35;">
-                ${escapeHtml(it.title)}${Number(it.quantity) > 1 ? ` <span style="font-weight:400;color:#666;">&times;${Number(it.quantity)}</span>` : ''}
+                ${escapeHtml(it.title)}${Number(it.quantity) > 1 ? ` <span style="font-weight:400;color:#666;">&times; ${Number(it.quantity)}</span>` : ''}
               </div>
             </div>`).join('')
-          : `<div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}</div>`}
+          : `<div style="font-size:10px;font-weight:700;color:#111;line-height:1.4;">${escapeHtml(item.title)}${Number(item.quantity) > 1 ? ` <span style="font-weight:400;color:#666;">&times; ${Number(item.quantity)}</span>` : ''}</div>`}
         <div style="font-size:9px;color:#555;margin-top:4px;">SAC: ${escapeHtml(item.sac)}</div>
       </td>
       <td style="width:56%;vertical-align:top;padding-right:12px;">
@@ -411,7 +411,43 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
    *   true  — tax is carved out of the customer's price. Taxable = base - tax, total = base,
    *           so the two documents still sum to exactly what the customer was charged.
    */
-  const tb = booking.taxBreakdown || deriveBreakdownFromBill(booking);
+  const bill = booking?.bill || booking?.vendorBill;
+  const derivedTb = deriveBreakdownFromBill({ ...booking, bill });
+
+  let tb = booking.taxBreakdown;
+  if (!tb) {
+    tb = derivedTb;
+  } else if (derivedTb) {
+    const storedVendorBase = round2(tb.vendor?.totals?.base || 0);
+    const billVendorBase = round2(derivedTb.vendor?.totals?.base || 0);
+    if (billVendorBase > storedVendorBase) {
+      tb = {
+        ...tb,
+        vendor: {
+          ...tb.vendor,
+          totals: {
+            ...tb.vendor?.totals,
+            base: billVendorBase,
+            cgst: derivedTb.vendor.totals.cgst,
+            sgst: derivedTb.vendor.totals.sgst
+          },
+          partsPayout: derivedTb.vendor.partsPayout ?? tb.vendor?.partsPayout
+        }
+      };
+    }
+    const storedAdminMargin = round2(tb.admin?.marginGross || 0);
+    const billAdminMargin = round2(derivedTb.admin?.marginGross || 0);
+    if (billAdminMargin > storedAdminMargin) {
+      tb = {
+        ...tb,
+        admin: {
+          ...tb.admin,
+          marginGross: billAdminMargin,
+          gstOnMargin: derivedTb.admin.gstOnMargin
+        }
+      };
+    }
+  }
   const gstAddedOnTop = tb?.rates?.gstIncluded === false;
   const gstIncluded = !gstAddedOnTop;
 
@@ -620,11 +656,33 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
               || 'India',
             state: `${vendorState} ${vendorStateCode}`.trim()
           },
-          // One "Service Charges - {service}" line, same as page 1's own item line — not the
-          // itemised booked-items breakdown (that only reads right when a booking has several
-          // distinct services; for the common single-service case it dropped the "Service
-          // Charges" label entirely and printed just the raw service title).
-          item: { title: `${partnerItemTitle} - ${serviceName}`, sac: partnerSac },
+          // If the bill contains multiple services (e.g. original service + add-on services),
+          // itemise each one so that add-ons are clearly shown on the partner invoice.
+          item: (() => {
+            const billServices = (bill?.services || []).filter(Boolean);
+            const originalBookingQuantity = (() => {
+              if (Array.isArray(booking.bookedItems) && booking.bookedItems.length > 0) {
+                const sum = booking.bookedItems.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0);
+                if (sum > 0) return sum;
+              }
+              return Number(booking.quantity) || 1;
+            })();
+
+            if (billServices.length > 1) {
+              return {
+                items: billServices.map((s) => ({
+                  title: s.isOriginal ? `${partnerItemTitle} - ${s.name}` : `Add-on - ${s.name}`,
+                  quantity: s.isOriginal ? (Number(s.quantity) > 1 ? Number(s.quantity) : originalBookingQuantity) : (Number(s.quantity) || 1)
+                })),
+                sac: partnerSac
+              };
+            }
+            return {
+              title: `${partnerItemTitle} - ${serviceName}`,
+              quantity: originalBookingQuantity,
+              sac: partnerSac
+            };
+          })(),
           split: partnerSplit,
           ratePercent: partnerRate,
           discount: 0

@@ -531,19 +531,30 @@ const acceptBooking = async (req, res) => {
       console.error('Error fetching category minWalletBalance:', err);
     }
 
-    const vendorCredits = vendorDoc.wallet?.credits || 0;
-    const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
+    const { rupeesToCredits, creditsToRupees, getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    const creditRate = await getWalletCreditValue();
+
+    // The vendor's usable balance for accepting bookings incorporates BOTH job earnings and admin incentives
+    const totalRupeeBalance = (Number(vendorDoc.wallet?.earnings) || 0) + (Number(vendorDoc.wallet?.incentives) || 0);
+    const balanceInCredits = totalRupeeBalance / creditRate;
+    let vendorCredits = Math.max(Number(vendorDoc.wallet?.credits) || 0, balanceInCredits);
+
+    // If wallet.credits was out of sync with (earnings + incentives), align it in the background
+    if ((Number(vendorDoc.wallet?.credits) || 0) < balanceInCredits) {
+      Vendor.updateOne({ _id: vendorId }, { $set: { 'wallet.credits': balanceInCredits } }).catch(() => {});
+    }
 
     if (minWalletBalanceRs > 0) {
       const requiredMinCredits = await rupeesToCredits(minWalletBalanceRs);
-      if (vendorCredits < requiredMinCredits) {
+      // If vendor has neither the minimum category balance nor enough credits/rupees:
+      if (vendorCredits < requiredMinCredits && totalRupeeBalance < minWalletBalanceRs) {
         return res.status(400).json({
           success: false,
           code: 'WALLET_RECHARGE_REQUIRED',
           requiredAmount: minWalletBalanceRs,
           requiredCredits: requiredMinCredits,
           currentCredits: vendorCredits,
-          currentBalance: await creditsToRupees(vendorCredits),
+          currentBalance: Math.max(vendorCredits * creditRate, totalRupeeBalance),
           message: `Please recharge your wallet with ₹${minWalletBalanceRs} (${requiredMinCredits.toFixed(2)} Credits) — this category requires a minimum wallet balance of ₹${minWalletBalanceRs} to accept bookings.`
         });
       }
@@ -713,32 +724,58 @@ const acceptBooking = async (req, res) => {
     const requiredCreditsToDeduct = acceptanceFee > 0 ? (await rupeesToCredits(acceptanceFee)) : 0;
 
     if (requiredCreditsToDeduct > 0) {
-      if (vendorCredits < requiredCreditsToDeduct) {
-        // Fallback check — the minWalletBalance check above usually covers this, but a
-        // package/variant-specific acceptance fee can exceed a vendor's balance even when the
-        // category itself has no minWalletBalance set (so that earlier check never ran). This
-        // runs after the atomic claim, so — same reasoning as that check — a failure here must
-        // release the claim, or the booking is left permanently stuck on a vendor who was just
-        // told they can't afford it, invisible to every other vendor it was broadcast to.
+      if (vendorCredits < requiredCreditsToDeduct && totalRupeeBalance < acceptanceFee) {
+        // Fallback check — release claim if balance is insufficient
         await Booking.updateOne(
           { _id: id },
           { $set: { vendorId: claimResult.vendorId, status: claimResult.status } }
         );
         return res.status(400).json({
           success: false,
+          code: 'WALLET_RECHARGE_REQUIRED',
+          requiredAmount: acceptanceFee,
+          requiredCredits: requiredCreditsToDeduct,
+          currentCredits: vendorCredits,
+          currentBalance: Math.max(vendorCredits * creditRate, totalRupeeBalance),
           message: `Insufficient balance. You need ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) to accept this lead.`
         });
       }
 
-      // Atomic update to ensure wallet never goes into minus, even on concurrent requests
+      // Deduct from wallet.credits AND proportionately from incentives / earnings
+      const feeInRupees = acceptanceFee;
+      let decIncentives = 0;
+      let decEarnings = 0;
+
+      const currentIncentives = Number(vendorDoc.wallet?.incentives) || 0;
+      if (currentIncentives >= feeInRupees) {
+        decIncentives = feeInRupees;
+      } else if (currentIncentives > 0) {
+        decIncentives = currentIncentives;
+        decEarnings = feeInRupees - currentIncentives;
+      } else {
+        decEarnings = feeInRupees;
+      }
+
+      // Atomic update
       const updateResult = await Vendor.updateOne(
-        { _id: vendorId, 'wallet.credits': { $gte: requiredCreditsToDeduct } },
-        { $inc: { 'wallet.credits': -requiredCreditsToDeduct } }
+        { _id: vendorId },
+        {
+          $inc: {
+            'wallet.credits': -requiredCreditsToDeduct,
+            ...(decIncentives > 0 ? { 'wallet.incentives': -decIncentives } : {}),
+            ...(decEarnings > 0 ? { 'wallet.earnings': -decEarnings } : {})
+          }
+        }
       );
 
       if (updateResult.modifiedCount === 0) {
+        await Booking.updateOne(
+          { _id: id },
+          { $set: { vendorId: claimResult.vendorId, status: claimResult.status } }
+        );
         return res.status(400).json({
           success: false,
+          code: 'WALLET_RECHARGE_REQUIRED',
           message: `Insufficient balance. You need ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) to accept this lead.`
         });
       }
@@ -2666,13 +2703,17 @@ const completeSelfJob = async (req, res) => {
       // STEP 6: PERSIST BILL
       // ═══════════════════════════════════════════
 
+      const originalServiceQuantity = (Array.isArray(booking.bookedItems) && booking.bookedItems.length > 0)
+        ? booking.bookedItems.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0) || 1
+        : (Number(booking.quantity) || 1);
+
       // Include original service as line item for completeness
       allServices = [
         {
           name: booking.serviceName || 'Original Service',
           price: originalBase,
           gstPercentage: serviceGstPct,
-          quantity: 1,
+          quantity: originalServiceQuantity,
           gstAmount: originalGST,
           total: parseFloat((originalBase + originalGST).toFixed(2)),
           isOriginal: true
@@ -4017,8 +4058,14 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
     // 4. Refund the credits to vendor
     const refundCredits = txn.amount;
     if (refundCredits > 0) {
+      const { creditsToRupees } = require('../../utils/walletCreditHelper');
+      const refundRupees = await creditsToRupees(refundCredits);
+
       await Vendor.findByIdAndUpdate(vendorId, {
-        $inc: { 'wallet.credits': refundCredits }
+        $inc: {
+          'wallet.credits': refundCredits,
+          'wallet.incentives': refundRupees
+        }
       });
 
       await CreditTransaction.create({
@@ -4037,7 +4084,6 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
       // admin income the moment the vendor accepted (see acceptBooking's 'booking_acceptance'
       // Transaction); refunding the vendor without also reversing that would leave admin's
       // history overstating revenue that was actually given back.
-      const { creditsToRupees } = require('../../utils/walletCreditHelper');
       const Transaction = require('../../models/Transaction');
       await Transaction.create({
         vendorId: vendorId,

@@ -136,6 +136,22 @@ const adminVendorService = {
   getIncentiveHistory: async () => {
     const response = await api.get('/admin/vendors/incentives/history');
     return response.data;
+  },
+
+  /**
+   * Adjust vendor wallet (credit / debit balance or dues)
+   */
+  adjustVendorWallet: async (id, data) => {
+    const response = await api.post(`/admin/vendors/${id}/wallet/adjust`, data);
+    return response.data;
+  },
+
+  /**
+   * Freeze / unfreeze vendor wallet
+   */
+  toggleVendorWalletFreeze: async (id, data) => {
+    const response = await api.patch(`/admin/vendors/${id}/wallet/freeze`, data);
+    return response.data;
   }
 };
 

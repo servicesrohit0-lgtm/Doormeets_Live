@@ -227,6 +227,7 @@ const createOrUpdateBill = async (req, res) => {
           platformCommPct: commissionSource ? Number(commissionSource.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
           levelCommPct: commissionSource ? Number(pickLevelCommission(commissionSource, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
         });
+        addonSettlement.vendorPayoutBase = itemVendorPayoutBase;
         addonServiceSettlements.push(addonSettlement);
 
         processedServices.push({
@@ -409,6 +410,7 @@ const createOrUpdateBill = async (req, res) => {
       platformCommPct: pricing ? Number(pricing.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
       levelCommPct: pricing ? Number(pickLevelCommission(pricing, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
     });
+    originalSettlement.vendorPayoutBase = originalVendorPayoutBase;
 
     // Instant booking markup — a flat convenience fee on top of the cascade above, split
     // between vendor and platform by instantBookingVendorShare. The vendor's half goes through
@@ -503,12 +505,16 @@ const createOrUpdateBill = async (req, res) => {
     // ═══════════════════════════════════════
     // 6. ALL SERVICES (original + vendor-added)
     // ═══════════════════════════════════════
+    const originalServiceQuantity = (Array.isArray(booking.bookedItems) && booking.bookedItems.length > 0)
+      ? booking.bookedItems.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0) || 1
+      : (Number(booking.quantity) || 1);
+
     const allServices = [
       {
         name: booking.serviceName || 'Original Service',
         price: originalServiceBaseForBill,
         gstPercentage: serviceGstPct,
-        quantity: 1,
+        quantity: originalServiceQuantity,
         gstAmount: originalGST,
         total: parseFloat((originalServiceBaseForBill + originalGST).toFixed(2)),
         isOriginal: true,
@@ -637,6 +643,37 @@ const createOrUpdateBill = async (req, res) => {
     booking.markModified('extraCharges');
 
     const { buildTaxBreakdown } = require('../../services/commissionService');
+    const totalServiceVendorBase = parseFloat((
+      (originalSettlement.vendorPayoutBase || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.vendorPayoutBase || 0), 0)
+    ).toFixed(2));
+    const totalServiceSgst = parseFloat((
+      (originalSettlement.sgstAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.sgstAmount || 0), 0) +
+      (serviceChargeBreakdown?.vendorSgst || 0)
+    ).toFixed(2));
+    const totalServiceCgst = parseFloat((
+      (originalSettlement.cgstAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.cgstAmount || 0), 0) +
+      (serviceChargeBreakdown?.vendorCgst || 0)
+    ).toFixed(2));
+    const totalServicePlatformComm = parseFloat((
+      (originalSettlement.platformCommissionAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.platformCommissionAmount || 0), 0) +
+      (serviceChargeBreakdown?.vendorPlatformCommission || 0)
+    ).toFixed(2));
+    const totalServiceLevelComm = parseFloat((
+      (originalSettlement.levelCommissionAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.levelCommissionAmount || 0), 0) +
+      (serviceChargeBreakdown?.vendorLevelCommission || 0)
+    ).toFixed(2));
+    const totalServiceNet = parseFloat((
+      (originalSettlement.vendorEarning || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.vendorEarning || 0), 0) +
+      (serviceChargeBreakdown?.vendorNet || 0)
+    ).toFixed(2));
+    const totalServiceTaxableBase = parseFloat(Math.max(0, totalServiceVendorBase - totalServiceSgst - totalServiceCgst).toFixed(2));
+
     const billTaxBreakdown = buildTaxBreakdown({
       source: 'vendor_bill',
       isInstant: booking.bookingType === 'instant',
@@ -650,13 +687,13 @@ const createOrUpdateBill = async (req, res) => {
       },
       vendorLevel: vendorCurrentLevel,
       service: {
-        base: originalSettlement.vendorPayoutBase,
-        taxableBase: originalSettlement.vendorPayoutBase,
-        sgst: originalSettlement.sgstAmount,
-        cgst: originalSettlement.cgstAmount,
-        platformCommission: originalSettlement.platformCommissionAmount,
-        levelCommission: originalSettlement.levelCommissionAmount,
-        net: originalSettlement.vendorEarning
+        base: totalServiceVendorBase,
+        taxableBase: totalServiceTaxableBase,
+        sgst: totalServiceSgst,
+        cgst: totalServiceCgst,
+        platformCommission: totalServicePlatformComm,
+        levelCommission: totalServiceLevelComm,
+        net: totalServiceNet
       },
       instant: instantDeductions,
       partsPayout: vendorPartsEarning,

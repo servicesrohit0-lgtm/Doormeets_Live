@@ -20,6 +20,7 @@ const {
   getIncentiveHistory,
   getVendorWallets,
   toggleVendorWalletFreeze,
+  adjustVendorWallet,
   updateVendor,
   createVendor,
   getVendorLeaderboard,
@@ -40,6 +41,7 @@ router.post('/vendors/:id/incentive', authenticate, isAdmin, canZoneEdit, [ body
 // Wallet Management Routes
 router.get('/vendors/wallets', authenticate, isAdmin, getVendorWallets);
 router.patch('/vendors/:id/wallet/freeze', authenticate, isAdmin, canZoneEdit, toggleVendorWalletFreeze);
+router.post('/vendors/:id/wallet/adjust', authenticate, isAdmin, canZoneEdit, adjustVendorWallet);
 
 router.get('/vendors', authenticate, isAdmin, getAllVendors);
 router.post('/vendors', authenticate, isAdmin, canZoneEdit, createVendor);

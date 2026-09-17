@@ -42,6 +42,7 @@ const getWallet = async (req, res) => {
     // to their bank account, so bank withdrawals stay limited to what was actually earned
     // (+ incentives), even though day-to-day spending draws from the combined `credits` balance.
     const earnings = vendor.wallet?.earnings || 0;
+    const incentives = vendor.wallet?.incentives || 0;
     const credits = vendor.wallet?.credits || 0;
     const availableBalance = credits * creditRate;
     const totalWithdrawn = vendor.wallet?.totalWithdrawn || 0;
@@ -53,6 +54,8 @@ const getWallet = async (req, res) => {
       data: {
         dues,
         earnings,
+        incentives,
+        totalEarnings: earnings + incentives,
         credits,
         availableBalance,
         creditRate,

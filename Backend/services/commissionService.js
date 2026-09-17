@@ -568,10 +568,14 @@ async function processBookingCompletion(bookingId) {
               svcCatalogItems.forEach(item => { svcCatalogMap[item._id.toString()] = item; });
 
               bill.services.forEach(s => {
-                if (s.catalogId) {
-                  const catalogItem = svcCatalogMap[s.catalogId.toString()];
-                  if (catalogItem && catalogItem.vendorPayoutBase > 0) {
-                    basePayout += catalogItem.vendorPayoutBase * (s.quantity || 1);
+                if (!s.isOriginal) {
+                  if (s.vendorPayoutBase > 0) {
+                    basePayout += s.vendorPayoutBase;
+                  } else if (s.catalogId) {
+                    const catalogItem = svcCatalogMap[s.catalogId.toString()];
+                    if (catalogItem && catalogItem.vendorPayoutBase > 0) {
+                      basePayout += catalogItem.vendorPayoutBase * (s.quantity || 1);
+                    }
                   }
                 }
               });

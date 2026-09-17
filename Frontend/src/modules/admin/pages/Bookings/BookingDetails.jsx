@@ -73,7 +73,7 @@ const DeductionRow = ({ label, rate, amount, tone = 'debit' }) => (
  * hardcode the split.
  */
 const deriveBreakdownFromBill = (booking) => {
-  const bill = booking?.vendorBill;
+  const bill = booking?.vendorBill || booking?.bill;
   if (!bill) return null;
 
   const vendorNet = bill.vendorTotalEarning || 0;
@@ -118,6 +118,37 @@ const deriveBreakdownFromBill = (booking) => {
     instantMarkup: { total: 0, adminGross: 0 },
     totalTax: round2(taxWithheld + marginGst)
   };
+};
+
+const getEffectiveBreakdown = (booking) => {
+  const derived = deriveBreakdownFromBill(booking);
+  const stored = booking?.taxBreakdown;
+  if (!stored) return derived;
+  if (!derived) return stored;
+  if (round2(derived.vendor?.totals?.base || 0) > round2(stored.vendor?.totals?.base || 0)) {
+    return {
+      ...stored,
+      vendor: {
+        ...stored.vendor,
+        service: {
+          ...stored.vendor?.service,
+          base: derived.vendor.service.base,
+          taxableBase: derived.vendor.service.taxableBase,
+          sgst: derived.vendor.service.sgst,
+          cgst: derived.vendor.service.cgst,
+          platformCommission: derived.vendor.service.platformCommission,
+          levelCommission: derived.vendor.service.levelCommission,
+          net: derived.vendor.service.net
+        },
+        totals: derived.vendor.totals,
+        taxPaid: derived.vendor.taxPaid,
+        commissionPaid: derived.vendor.commissionPaid,
+        netPayout: derived.vendor.netPayout
+      },
+      totalTax: round2((derived.vendor.taxPaid || 0) + (stored.admin?.taxPaid || 0))
+    };
+  }
+  return stored;
 };
 
 /**
@@ -464,7 +495,7 @@ const BookingDetails = () => {
   // `booking.vendorBill` (see the "Vendor Bill & Extra Services" card above), so it's aliased
   // here rather than duplicating the whole generator's field-reading logic under a second name.
   const handleDownloadInvoice = () => {
-    downloadInvoice({ ...booking, bill: booking.vendorBill || booking.bill }, companyDetails);
+    downloadInvoice({ ...booking, bill: booking.vendorBill || booking.bill, taxBreakdown: getEffectiveBreakdown(booking) }, companyDetails);
   };
 
   // Assign Vendor States
@@ -1480,7 +1511,7 @@ const BookingDetails = () => {
                 breakdown from the VendorBill (see deriveBreakdownFromBill above) for bookings
                 completed before that snapshot was wired into the self-job path — otherwise this
                 panel silently showed nothing at all for most real completed bookings. */}
-            <TaxBreakdownPanel breakdown={booking.taxBreakdown || deriveBreakdownFromBill(booking)} />
+            <TaxBreakdownPanel breakdown={getEffectiveBreakdown(booking)} />
           </div>
         </div>
       </div>

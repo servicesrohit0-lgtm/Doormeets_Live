@@ -1331,18 +1331,22 @@ const giveVendorIncentive = async (req, res) => {
     }
 
     // Credit the incentive to the vendor's incentives pool and their spendable credits pool,
-    // keeping wallet.earnings strictly reserved for real job income from customer bookings.
-    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
-    const currentIncentives = vendor.wallet?.incentives || 0;
-    const currentCredits = vendor.wallet?.credits || 0;
-    vendor.wallet = {
-      ...vendor.wallet,
-      incentives: currentIncentives + parsedAmount,
-      credits: currentCredits + (await rupeesToCredits(parsedAmount))
-    };
-    await vendor.save();
+    // so it immediately functions as usable balance for accepting bookings.
+    const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
+    const creditsToAdd = await rupeesToCredits(parsedAmount);
 
-    // Create completed credit transaction
+    const updatedVendor = await Vendor.findByIdAndUpdate(
+      id,
+      {
+        $inc: {
+          'wallet.incentives': parsedAmount,
+          'wallet.credits': creditsToAdd
+        }
+      },
+      { new: true }
+    );
+
+    // Create completed credit transaction for rupees ledger
     const Transaction = require('../../models/Transaction');
     await Transaction.create({
       vendorId: vendor._id,
@@ -1352,6 +1356,20 @@ const giveVendorIncentive = async (req, res) => {
       status: 'completed',
       referenceType: 'admin_adjustment'
     });
+
+    // Create CreditTransaction for vendor's credits history
+    try {
+      const CreditTransaction = require('../../models/CreditTransaction');
+      await CreditTransaction.create({
+        vendorId: vendor._id,
+        type: 'recharge',
+        amount: creditsToAdd,
+        description: notes || `Admin Incentive of ₹${parsedAmount} awarded (${creditsToAdd.toFixed(2)} Credits)`,
+        status: 'completed'
+      });
+    } catch (creditErr) {
+      console.error('Error logging CreditTransaction for incentive:', creditErr.message);
+    }
 
     // Notify vendor
     try {
@@ -1373,14 +1391,18 @@ const giveVendorIncentive = async (req, res) => {
       console.error('FCM/Notification error during incentive:', notifErr.message);
     }
 
+    const totalCombinedEarnings = (Number(updatedVendor.wallet?.earnings) || 0) + (Number(updatedVendor.wallet?.incentives) || 0);
+
     res.status(200).json({
       success: true,
       message: `Incentive of ₹${parsedAmount} successfully credited to ${vendor.businessName || vendor.name}`,
       data: {
-        earnings: vendor.wallet.earnings,
-        credits: vendor.wallet.credits,
-        availableBalance: await creditsToRupees(vendor.wallet.credits),
-        dues: vendor.wallet.dues
+        earnings: updatedVendor.wallet?.earnings || 0,
+        incentives: updatedVendor.wallet?.incentives || 0,
+        totalEarnings: totalCombinedEarnings,
+        credits: updatedVendor.wallet?.credits || 0,
+        availableBalance: await creditsToRupees(updatedVendor.wallet?.credits || 0),
+        dues: updatedVendor.wallet?.dues || 0
       }
     });
   } catch (error) {
@@ -1417,18 +1439,62 @@ const getVendorWallets = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const vendors = await Vendor.find(query)
-      .select('name businessName phone profilePhoto approvalStatus isActive wallet createdAt')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
+    // Global stats filter scoped to admin's zone permissions (across all vendors, not just current page)
+    const statsQuery = { isDeleted: { $ne: true } };
+    Object.assign(statsQuery, adminFilter);
 
-    const total = await Vendor.countDocuments(query);
+    const [vendors, total, statsAgg] = await Promise.all([
+      Vendor.find(query)
+        .select('name businessName phone profilePhoto approvalStatus isActive wallet createdAt')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Vendor.countDocuments(query),
+      Vendor.aggregate([
+        { $match: statsQuery },
+        {
+          $group: {
+            _id: null,
+            totalVendors: { $sum: 1 },
+            frozenWallets: {
+              $sum: { $cond: [{ $eq: ['$wallet.isBlocked', true] }, 1, 0] }
+            },
+            totalEarnings: { $sum: { $ifNull: ['$wallet.earnings', 0] } },
+            totalIncentives: { $sum: { $ifNull: ['$wallet.incentives', 0] } },
+            totalDues: { $sum: { $ifNull: ['$wallet.dues', 0] } },
+            totalCashCollected: { $sum: { $ifNull: ['$wallet.totalCashCollected', 0] } },
+            totalWithdrawn: { $sum: { $ifNull: ['$wallet.totalWithdrawn', 0] } }
+          }
+        }
+      ])
+    ]);
+
+    const statsData = (statsAgg && statsAgg[0]) || {
+      totalVendors: total,
+      frozenWallets: 0,
+      totalEarnings: 0,
+      totalIncentives: 0,
+      totalDues: 0,
+      totalCashCollected: 0,
+      totalWithdrawn: 0
+    };
+
+    const combinedTotalEarnings = (Number(statsData.totalEarnings) || 0) + (Number(statsData.totalIncentives) || 0);
 
     res.status(200).json({
       success: true,
       data: vendors,
+      stats: {
+        totalVendors: statsData.totalVendors,
+        frozenWallets: statsData.frozenWallets,
+        totalEarnings: statsData.totalEarnings,
+        totalIncentives: statsData.totalIncentives,
+        combinedTotalEarnings,
+        totalDues: statsData.totalDues,
+        totalCashCollected: statsData.totalCashCollected,
+        totalWithdrawn: statsData.totalWithdrawn
+      },
       pagination: {
         page: parseInt(page),
         limit: parseInt(limit),
@@ -1490,6 +1556,276 @@ const toggleVendorWalletFreeze = async (req, res) => {
   } catch (error) {
     console.error('Toggle vendor wallet freeze error:', error);
     res.status(500).json({ success: false, message: 'Failed to update wallet status.' });
+  }
+};
+
+/**
+ * Adjust a vendor's wallet (credit/debit earnings/incentives, or dues)
+ * Admin action: kam karna (debit) ya jyada karna (credit)
+ */
+const adjustVendorWallet = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { amount, type = 'credit', target = 'balance', reason } = req.body;
+
+    const parsedAmount = parseFloat(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid positive amount is required.'
+      });
+    }
+
+    if (!['credit', 'debit'].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Type must be either "credit" (increase) or "debit" (decrease).'
+      });
+    }
+
+    if (!['balance', 'dues'].includes(target)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Target must be either "balance" or "dues".'
+      });
+    }
+
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      return res.status(404).json({
+        success: false,
+        message: 'Vendor not found.'
+      });
+    }
+
+    // Initialize wallet object if missing
+    if (!vendor.wallet) {
+      vendor.wallet = {
+        credits: 0,
+        dues: 0,
+        earnings: 0,
+        incentives: 0,
+        totalCashCollected: 0,
+        totalWithdrawn: 0,
+        totalSettled: 0,
+        isBlocked: false
+      };
+    }
+
+    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+    const Transaction = require('../../models/Transaction');
+    const CreditTransaction = require('../../models/CreditTransaction');
+
+    const curEarnings = Number(vendor.wallet.earnings) || 0;
+    const curIncentives = Number(vendor.wallet.incentives) || 0;
+    const curTotalEarnings = curEarnings + curIncentives;
+    const curDues = Number(vendor.wallet.dues) || 0;
+    const curCredits = Number(vendor.wallet.credits) || 0;
+
+    let balanceBefore = curTotalEarnings;
+    let balanceAfter = curTotalEarnings;
+
+    if (target === 'balance') {
+      if (type === 'credit') {
+        // Admin increases vendor's wallet balance / incentive
+        const creditsToAdd = await rupeesToCredits(parsedAmount);
+
+        vendor.wallet.incentives = Math.round((curIncentives + parsedAmount) * 100) / 100;
+        vendor.wallet.credits = Math.round((curCredits + creditsToAdd) * 100) / 100;
+
+        balanceAfter = Math.round((curTotalEarnings + parsedAmount) * 100) / 100;
+
+        await Transaction.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          type: 'credit',
+          amount: parsedAmount,
+          status: 'completed',
+          paymentMethod: 'system',
+          referenceType: 'admin_adjustment',
+          balanceBefore,
+          balanceAfter,
+          description: reason ? `Admin Credit: ${reason}` : `Admin credited ₹${parsedAmount} to wallet balance`
+        });
+
+        try {
+          await CreditTransaction.create({
+            vendorId: vendor._id,
+            type: 'admin_adjustment',
+            amount: creditsToAdd,
+            description: reason ? `Admin Credit: ${reason} (+${creditsToAdd.toFixed(2)} Credits)` : `Admin added ₹${parsedAmount} (+${creditsToAdd.toFixed(2)} Credits)`,
+            status: 'completed'
+          });
+        } catch (creditErr) {
+          console.error('CreditTransaction error on admin credit:', creditErr.message);
+        }
+
+        // Notify vendor
+        try {
+          await createNotification({
+            vendorId: vendor._id,
+            type: 'wallet_topup',
+            title: '💰 Wallet Credited!',
+            message: `Admin has added ₹${parsedAmount} to your wallet balance.${reason ? ` Reason: ${reason}` : ''}`,
+            data: { amount: parsedAmount, reason },
+            pushData: { type: 'wallet_update', link: '/vendor/wallet' }
+          });
+        } catch (nErr) {
+          console.error('Notification error on admin credit:', nErr.message);
+        }
+
+      } else {
+        // type === 'debit' (Kam karna / deduct)
+        if (parsedAmount > curTotalEarnings) {
+          return res.status(400).json({
+            success: false,
+            message: `Cannot deduct ₹${parsedAmount}. Vendor only has ₹${curTotalEarnings.toFixed(2)} available in total earnings/incentives.`
+          });
+        }
+
+        // Deduct from incentives first, remainder from earnings
+        const deductFromIncentives = Math.min(curIncentives, parsedAmount);
+        const deductFromEarnings = Math.round((parsedAmount - deductFromIncentives) * 100) / 100;
+
+        vendor.wallet.incentives = Math.max(0, Math.round((curIncentives - deductFromIncentives) * 100) / 100);
+        vendor.wallet.earnings = Math.max(0, Math.round((curEarnings - deductFromEarnings) * 100) / 100);
+
+        const creditsToDeduct = await rupeesToCredits(parsedAmount);
+        vendor.wallet.credits = Math.max(0, Math.round((curCredits - creditsToDeduct) * 100) / 100);
+
+        balanceAfter = Math.round((curTotalEarnings - parsedAmount) * 100) / 100;
+
+        await Transaction.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          type: 'debit',
+          amount: parsedAmount,
+          status: 'completed',
+          paymentMethod: 'system',
+          referenceType: 'admin_adjustment',
+          balanceBefore,
+          balanceAfter,
+          description: reason ? `Admin Debit: ${reason}` : `Admin deducted ₹${parsedAmount} from wallet balance`
+        });
+
+        try {
+          await CreditTransaction.create({
+            vendorId: vendor._id,
+            type: 'admin_adjustment',
+            amount: -creditsToDeduct,
+            description: reason ? `Admin Debit: ${reason} (-${creditsToDeduct.toFixed(2)} Credits)` : `Admin deducted ₹${parsedAmount} (-${creditsToDeduct.toFixed(2)} Credits)`,
+            status: 'completed'
+          });
+        } catch (creditErr) {
+          console.error('CreditTransaction error on admin debit:', creditErr.message);
+        }
+
+        // Notify vendor
+        try {
+          await createNotification({
+            vendorId: vendor._id,
+            type: 'general',
+            title: '⚠️ Wallet Deducted',
+            message: `Admin has deducted ₹${parsedAmount} from your wallet balance.${reason ? ` Reason: ${reason}` : ''}`,
+            data: { amount: parsedAmount, reason },
+            pushData: { type: 'wallet_update', link: '/vendor/wallet' }
+          });
+        } catch (nErr) {
+          console.error('Notification error on admin debit:', nErr.message);
+        }
+      }
+    } else if (target === 'dues') {
+      // Adjusting COD dues
+      balanceBefore = curDues;
+      if (type === 'debit') {
+        // Admin reduces/clears dues owed by vendor
+        const duesReduction = Math.min(curDues, parsedAmount);
+        vendor.wallet.dues = Math.max(0, Math.round((curDues - duesReduction) * 100) / 100);
+        balanceAfter = vendor.wallet.dues;
+
+        await Transaction.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          type: 'settlement',
+          amount: duesReduction,
+          status: 'completed',
+          paymentMethod: 'system',
+          referenceType: 'admin_adjustment',
+          balanceBefore,
+          balanceAfter,
+          description: reason ? `Admin Dues Reduction: ${reason}` : `Admin reduced COD dues by ₹${duesReduction}`
+        });
+
+        try {
+          await createNotification({
+            vendorId: vendor._id,
+            type: 'general',
+            title: '✅ COD Dues Reduced',
+            message: `Admin has reduced your COD dues by ₹${duesReduction}.${reason ? ` Reason: ${reason}` : ''}`,
+            data: { amount: duesReduction, reason },
+            pushData: { type: 'wallet_update', link: '/vendor/wallet' }
+          });
+        } catch (nErr) {
+          console.error('Notification error on admin dues reduction:', nErr.message);
+        }
+      } else {
+        // type === 'credit': Admin increases dues owed by vendor
+        vendor.wallet.dues = Math.round((curDues + parsedAmount) * 100) / 100;
+        balanceAfter = vendor.wallet.dues;
+
+        await Transaction.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          type: 'debit',
+          amount: parsedAmount,
+          status: 'completed',
+          paymentMethod: 'system',
+          referenceType: 'admin_adjustment',
+          balanceBefore,
+          balanceAfter,
+          description: reason ? `Admin Dues Added: ${reason}` : `Admin added ₹${parsedAmount} to COD dues`
+        });
+
+        try {
+          await createNotification({
+            vendorId: vendor._id,
+            type: 'general',
+            title: '⚠️ COD Dues Added',
+            message: `Admin has added ₹${parsedAmount} to your COD dues.${reason ? ` Reason: ${reason}` : ''}`,
+            data: { amount: parsedAmount, reason },
+            pushData: { type: 'wallet_update', link: '/vendor/wallet' }
+          });
+        } catch (nErr) {
+          console.error('Notification error on admin dues addition:', nErr.message);
+        }
+      }
+    }
+
+    await vendor.save();
+
+    const finalTotalEarnings = (Number(vendor.wallet.earnings) || 0) + (Number(vendor.wallet.incentives) || 0);
+
+    return res.status(200).json({
+      success: true,
+      message: `Vendor wallet ${target} successfully ${type === 'credit' ? (target === 'dues' ? 'increased' : 'credited') : (target === 'dues' ? 'reduced' : 'debited')} by ₹${parsedAmount}.`,
+      data: {
+        vendorId: vendor._id,
+        earnings: vendor.wallet.earnings,
+        incentives: vendor.wallet.incentives,
+        totalEarnings: finalTotalEarnings,
+        credits: vendor.wallet.credits,
+        dues: vendor.wallet.dues,
+        target,
+        type,
+        amount: parsedAmount
+      }
+    });
+  } catch (error) {
+    console.error('Adjust vendor wallet error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to adjust vendor wallet: ' + error.message
+    });
   }
 };
 
@@ -1851,6 +2187,7 @@ module.exports = {
   getIncentiveHistory,
   getVendorWallets,
   toggleVendorWalletFreeze,
+  adjustVendorWallet,
   getVendorLeaderboard,
   assignVendorSubscription,
   extendVendorSubscription

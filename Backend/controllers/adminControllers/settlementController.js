@@ -750,7 +750,7 @@ module.exports = {
       // package (verifyCreditsPurchase) — approving a withdrawal against that combined balance
       // let a vendor buy ₹1000 of lead credits and immediately withdraw the same ₹1000 back out
       // as cash, for money that was never actually earned from a job.
-      const availableBalance = Number(vendor.wallet?.earnings) || 0;
+      const availableBalance = (Number(vendor.wallet?.earnings) || 0) + (Number(vendor.wallet?.incentives) || 0);
       if (availableBalance < withdrawal.amount) {
         return res.status(400).json({
           success: false,
@@ -774,12 +774,21 @@ module.exports = {
       const platformFeeAmount = 0;
       const netAmount = grossAmount - commissionAmount - tdsAmount - platformFeeAmount;
 
-      // Deduct full amount from vendor earnings (gross) — same NaN-safety as the availableBalance
-      // check above, so a missing wallet.earnings field can't turn this into NaN either.
-      // Deducted from wallet.earnings, not wallet.credits: withdrawing real earned money must
-      // not touch the separate lead-acceptance spending pool (a vendor's ability to accept new
-      // leads shouldn't shrink just because they cashed out their job income).
-      vendor.wallet.earnings = (Number(vendor.wallet?.earnings) || 0) - grossAmount;
+      // Deduct from vendor incentives and earnings proportionately
+      const currentIncentives = Number(vendor.wallet?.incentives) || 0;
+      let decIncentives = 0;
+      let decEarnings = 0;
+      if (currentIncentives >= grossAmount) {
+        decIncentives = grossAmount;
+      } else if (currentIncentives > 0) {
+        decIncentives = currentIncentives;
+        decEarnings = grossAmount - currentIncentives;
+      } else {
+        decEarnings = grossAmount;
+      }
+
+      vendor.wallet.earnings = (Number(vendor.wallet?.earnings) || 0) - decEarnings;
+      vendor.wallet.incentives = (Number(vendor.wallet?.incentives) || 0) - decIncentives;
       vendor.wallet.totalWithdrawn = (vendor.wallet.totalWithdrawn || 0) + grossAmount;
       await vendor.save();
 

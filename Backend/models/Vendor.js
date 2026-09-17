@@ -273,6 +273,10 @@ const vendorSchema = new mongoose.Schema({
       type: Number,
       default: 0 // Amount owed BY admin (net income from jobs)
     },
+    incentives: {
+      type: Number,
+      default: 0 // Financial incentives/promos awarded by admin
+    },
     totalCashCollected: {
       type: Number,
       default: 0

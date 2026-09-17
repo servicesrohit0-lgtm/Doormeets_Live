@@ -1330,17 +1330,14 @@ const giveVendorIncentive = async (req, res) => {
       });
     }
 
-    // Credit the incentive to both the vendor's real (withdrawable) earnings AND their spendable
-    // credits pool — the same pairing a completed job's commission gets in
-    // commissionService.applyVendorWalletSettlement — so it shows up immediately in the unified
-    // Available Balance (wallet.credits) the vendor sees and spends from, not just in a separate
-    // earnings figure nobody looks at when deciding whether they can afford to accept a job.
-    const { rupeesToCredits, creditsToRupees } = require('../../utils/walletCreditHelper');
-    const currentEarnings = vendor.wallet?.earnings || 0;
+    // Credit the incentive to the vendor's incentives pool and their spendable credits pool,
+    // keeping wallet.earnings strictly reserved for real job income from customer bookings.
+    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+    const currentIncentives = vendor.wallet?.incentives || 0;
     const currentCredits = vendor.wallet?.credits || 0;
     vendor.wallet = {
       ...vendor.wallet,
-      earnings: currentEarnings + parsedAmount,
+      incentives: currentIncentives + parsedAmount,
       credits: currentCredits + (await rupeesToCredits(parsedAmount))
     };
     await vendor.save();

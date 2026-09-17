@@ -457,7 +457,7 @@ const requestWithdrawal = async (req, res) => {
     // to let a vendor withdraw real cash for a lead-acceptance credit package they'd just
     // bought: credits (and therefore the old credits*10 "earnings") rose the moment the purchase
     // was verified, with nothing distinguishing purchased credits from ones actually earned.
-    const currentEarnings = vendor.wallet?.earnings || 0;
+    const currentEarnings = (Number(vendor.wallet?.earnings) || 0) + (Number(vendor.wallet?.incentives) || 0);
 
     // Check pending withdrawals?
     const pendingWithdrawals = await Withdrawal.aggregate([

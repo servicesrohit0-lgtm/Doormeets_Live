@@ -166,8 +166,17 @@ const createOrUpdateBill = async (req, res) => {
             // A variant service's own booking (this add-on) has to be matched by ITS selected
             // variant, not the original booking's — passing `booking` as-is here resolved
             // whatever variant the customer originally booked, not the one the vendor just added.
+            // `booking` is a live Mongoose document, not a plain object — its schema fields
+            // (zoneId, brandId, ...) are getters on the prototype, not own enumerable properties,
+            // so `{ ...booking, ... }` silently dropped every one of them (spread only copies own
+            // enumerable props: `$__`, `$isNew`, `_doc`). resolvePricingRow's zone match then
+            // always failed, and since this service's PricingConfig rows are all zone-specific
+            // (no global/zone-less row), the variant lookup returned null entirely — silently
+            // falling back to the flat serviceSplitPercentage payout instead of the configured
+            // per-variant vendorPayoutBase. Passing the needed fields explicitly instead of
+            // spreading fixes this regardless of whether `booking` is a document or a lean object.
             const matchTarget = item.variantId
-              ? { ...booking, bookedItems: [{ selectedVariants: [{ variantId: item.variantId, quantity: 1 }] }] }
+              ? { zoneId: booking.zoneId, brandId: booking.brandId, bookedItems: [{ selectedVariants: [{ variantId: item.variantId, quantity: 1 }] }] }
               : booking;
             servicePricingRow = resolvePricingRow(pricings, matchTarget);
           } catch (pricingErr) {

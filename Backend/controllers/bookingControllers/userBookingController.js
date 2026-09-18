@@ -1306,118 +1306,19 @@ const createBooking = async (req, res) => {
           });
         }
 
-        // Calculate vendor deduction amount
-        let deductionAmount = 0;
-        try {
-          const PricingConfig = require('../../models/PricingConfig');
-          const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
-          let pricing = null;
-          // Zone/variant-aware selection, shared with the payout engine and the vendor
-          // pop-up so the fee quoted, charged and paid can never disagree.
-          const { resolvePricingRow } = require('../../utils/pricingResolver');
-          pricing = resolvePricingRow(pricings, booking);
-          // Summed across every booked item — must match what acceptBooking actually charges.
-          let acceptanceFee = 0;
-          try {
-            const Service = require('../../models/Service');
-            const serviceDoc = await Service.findById(booking.serviceId).select('serviceType packages serviceGroups variants').lean();
-            const { calculateTotalAcceptanceFee, calculateVariantAcceptanceFee } = require('../../utils/acceptanceFeeHelper');
-            acceptanceFee = calculateTotalAcceptanceFee(serviceDoc, booking.bookedItems);
-            if (acceptanceFee === 0) {
-              acceptanceFee = calculateVariantAcceptanceFee(serviceDoc, booking.dynamicFields, pricings, {
-                zoneId: booking.zoneId,
-                cityId: booking.cityId,
-                brandId: booking.brandId
-              });
-            }
-          } catch (err) {
-            console.error('[CreateBooking] Error checking sub-package acceptance fee:', err);
-          }
-
-          if (acceptanceFee === 0) {
-            acceptanceFee = (pricing && pricing.vendorAcceptanceFee) ? Number(pricing.vendorAcceptanceFee) : 0;
-          }
-          // In Credits, at the admin-configurable ₹-per-Credit rate — matches exactly what
-          // acceptBooking deducts from the vendor's wallet.
-          if (acceptanceFee > 0) {
-            const { rupeesToCredits } = require('../../utils/walletCreditHelper');
-            deductionAmount = await rupeesToCredits(acceptanceFee);
-          }
-        } catch (err) {
-          console.error('[CreateBooking] Error calculating deductionAmount:', err);
-        }
-
-        // Send notifications to initial wave vendors ONLY
-        // 1. Emit Socket.IO event FIRST (Instant & Reliable)
-        const { getIO } = require('../../sockets');
-        const io = getIO();
-        if (io) {
-          console.log(`[CreateBooking] Emitting Socket.IO events to ${initialWaveVendors.length} vendors in Wave ${initialWave}...`);
-          initialWaveVendors.forEach(vendor => {
-            const vendorRoom = `vendor_${vendor._id.toString()}`;
-            console.log(`[Wave ${initialWave}] Emitting to ${vendorRoom} (dist: ${vendor.distance?.toFixed(1) || 'N/A'}km)`);
-            io.to(vendorRoom).emit('new_booking_request', {
-              bookingId: booking._id,
-              serviceName: service.title,
-              customerName: sanitizeCustomerNameForVendor(user.name),
-              scheduledDate: scheduledDate,
-              scheduledTime: scheduledTime,
-              price: finalAmount,
-              address: address,
-              distance: vendor.distance,
-              serviceCategory: booking.serviceCategory,
-              brandName: booking.brandName,
-              brandIcon: booking.brandIcon,
-              categoryIcon: booking.categoryIcon,
-              bookedItems: booking.bookedItems || [],
-              createdAt: booking.createdAt || new Date(),
-              // Use the booking's own persisted deadline (searchExpiresAt, computed above from the
-              // admin-configured waveDuration) rather than re-deriving a hardcoded 60s window here —
-              // the two could disagree whenever waveDuration isn't exactly 60s, handing the vendor's
-              // popup a countdown shorter (or longer) than the search actually stays open for.
-              expiresAt: (booking.expiresAt ? new Date(booking.expiresAt) : new Date(Date.now() + 60 * 1000)).toISOString(),
-              status: booking.status,
-              serviceType: booking.serviceType || 'service',
-              playSound: true,
-              deductionAmount: deductionAmount,
-              message: `New booking request within ${vendor.distance?.toFixed(1) || '?'}km!`
-            });
-          });
-        }
-
-        // 2. Send Firebase/FCM notifications (External service - call AFTER socket)
-        try {
-          const { createNotification } = require('../notificationControllers/notificationController');
-          const vendorNotifications = initialWaveVendors.map(vendor =>
-            createNotification({
-              vendorId: vendor._id,
-              type: 'booking_request',
-              title: 'New Booking Request',
-              message: `New service request for ${service.title} from ${sanitizeCustomerNameForVendor(user.name)}`,
-              relatedId: booking._id,
-              relatedType: 'booking',
-              data: {
-                bookingId: booking._id,
-                serviceName: service.title,
-                customerName: sanitizeCustomerNameForVendor(user.name),
-                scheduledDate: scheduledDate,
-                scheduledTime: scheduledTime,
-                location: address,
-                price: finalAmount,
-                distance: vendor.distance,
-                bookedItems: booking.bookedItems || []
-              },
-              pushData: {
-                type: 'new_booking',
-                dataOnly: false,
-                link: `/vendor/booking/${booking._id}`
-              }
-            })
-          );
-          await Promise.all(vendorNotifications);
-        } catch (notifError) {
-          console.error('[CreateBooking] Firebase/Notification Error (Non-blocking):', notifError.message);
-        }
+        // Vendor alert (socket 'new_booking_request' with the correct `requiredCredits`, plus the
+        // per-vendor DB/FCM "New Booking Request" notification) is already sent above via
+        // `scheduler.notifyVendors(booking, booking.potentialVendors)`. A second, independent
+        // implementation used to live here — its own deductionAmount calculation, its own
+        // 'new_booking_request' emit (field named `deductionAmount` instead of `requiredCredits`,
+        // which BookingAlertModal.jsx doesn't read at all), and its own duplicate FCM notification
+        // loop. Both fired for every booking, racing each other over the same socket room; whichever
+        // arrived second silently overwrote the first in the vendor's UI, so the credits badge came
+        // and went depending on which one happened to lose the race — this is what made an instant
+        // booking's alert intermittently show no credits requirement while a scheduled one's didn't.
+        // Removed rather than fixed-in-place: scheduler.notifyVendors is the one implementation also
+        // shared with the REST polling fallback (GlobalBookingAlert.jsx) and with replayPendingAlertsForVendor,
+        // so it's the single source of truth this needed to converge on.
 
         // NOTIFY USER: Send actionable notification so they can track status
         try {

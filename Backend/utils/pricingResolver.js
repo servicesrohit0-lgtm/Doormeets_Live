@@ -125,4 +125,69 @@ const resolvePricingRow = (pricings, booking) => {
   );
 };
 
-module.exports = { resolvePricingRow, bookedVariantIds, bookedQuantityForRow };
+/**
+ * Total vendor payout BASE across every DISTINCT service/variant a booking actually books, at
+ * per-unit rates resolved from PricingConfig.
+ *
+ * resolvePricingRow was built around a booking that books ONE service (at any quantity); every
+ * payout path multiplied that single row's vendorPayoutBase by the booking's total quantity via
+ * bookedQuantityForRow. That silently dropped every OTHER service's payout the moment a booking
+ * bundled several DIFFERENT services/variants together in one booking.bookedItems array (e.g.
+ * "Regular switch" + "Power switch (16 AMP)" booked as two separate lines) — resolvePricingRow
+ * only ever returns ONE row, so only the first-matched service got paid; the rest silently
+ * became extra admin margin instead of vendor payout.
+ *
+ * For a single-service booking (at any quantity) this returns exactly what
+ * `resolvePricingRow(pricings, booking).vendorPayoutBase * bookedQuantityForRow(...)` already
+ * gave — fully backward compatible. For a booking with multiple distinct booked variants, it
+ * resolves and pays each one separately (each against its OWN zone-matched row, and each line's
+ * own quantity), then sums.
+ *
+ * services/commissionService.js#processBookingCompletion has carried the same per-variant
+ * summing logic inline for its own path since before this was extracted; this is that same
+ * logic, factored out so vendor payout can never again drift back to the single-row shortcut
+ * (see vendorBillController.js#createOrUpdateBill's original-service payout, which used to).
+ *
+ * @param {Array} pricings - PricingConfig rows for this booking's serviceId.
+ * @param {Object} booking - needs bookedItems, zoneId, brandId.
+ * @returns {{ totalPayoutBase: number, pricing: Object|null }} pricing is the first-matched row
+ *   (kept for callers that also need its GST%/commission rates), null if nothing matched.
+ */
+const resolveTotalVendorPayoutBase = (pricings, booking) => {
+  if (!Array.isArray(pricings) || pricings.length === 0) return { totalPayoutBase: 0, pricing: null };
+
+  const variantIds = bookedVariantIds(booking);
+
+  if (variantIds.length > 0) {
+    let total = 0;
+    let matched = 0;
+    let firstRow = null;
+
+    for (const item of booking?.bookedItems || []) {
+      const lineQty = Number(item?.quantity) || 1;
+      for (const { variantId, quantity } of lineVariants(item)) {
+        const variantPricings = pricings.filter(p => p.variantId && String(p.variantId) === String(variantId));
+        if (variantPricings.length === 0) continue;
+        const row = resolvePricingRow(variantPricings, booking);
+        if (!row) continue;
+        matched += 1;
+        if (!firstRow) firstRow = row;
+        total += (Number(row.vendorPayoutBase) || 0) * quantity * lineQty;
+      }
+    }
+
+    if (matched > 0) {
+      return { totalPayoutBase: parseFloat(total.toFixed(2)), pricing: firstRow };
+    }
+  }
+
+  // No variants at all (or none resolved against a PricingConfig row) — a plain base-service
+  // booking, unchanged single-row behavior.
+  const row = resolvePricingRow(pricings, booking);
+  if (!row) return { totalPayoutBase: 0, pricing: null };
+  const perUnitPayoutBase = row.vendorPayoutBase !== undefined && row.vendorPayoutBase !== null ? row.vendorPayoutBase : 0;
+  const qty = bookedQuantityForRow(booking, row);
+  return { totalPayoutBase: parseFloat((perUnitPayoutBase * qty).toFixed(2)), pricing: row };
+};
+
+module.exports = { resolvePricingRow, bookedVariantIds, bookedQuantityForRow, resolveTotalVendorPayoutBase };

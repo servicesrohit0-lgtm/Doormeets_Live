@@ -371,21 +371,26 @@ const createOrUpdateBill = async (req, res) => {
 
     const PricingConfig = require('../../models/PricingConfig');
     let pricing = null;
+    let totalVendorPayoutBaseFromPricing = 0;
     if (packageVendorPayout === 0 && booking.serviceId) {
       const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
       // Zone/variant-aware selection, shared with the payout engine (completeSelfJob,
       // processBookingCompletion), the acceptance-fee quote and every other place vendor money is
       // derived — see pricingResolver.js's own doc comment for why this must be the one place
-      // this logic lives. This used to be reimplemented here by zoneId/cityId/brandId alone with
-      // no variantId check at all, so a multi-variant service (e.g. "Switch socket repair and
-      // replacement" priced separately per variant — ₹49/₹89/₹129, each with its own
-      // vendorPayoutBase) could settle the vendor's bill against WHICHEVER row came first for
-      // that zone, regardless of which variant the customer actually booked — underpaying (or
-      // overpaying) the vendor on every bill generated for a multi-variant service. Every other
-      // payout path already used resolvePricingRow; this bill-generation path was the one place
-      // still left on the old, unsafe lookup.
-      const { resolvePricingRow } = require('../../utils/pricingResolver');
-      pricing = resolvePricingRow(pricings, booking);
+      // this logic lives. This used to resolve a SINGLE row here (resolvePricingRow), so a
+      // booking that bundles multiple DIFFERENT services/variants together in one booking
+      // (booking.bookedItems with more than one distinct variant — e.g. "Regular switch" +
+      // "Power switch (16 AMP)" booked together) only ever paid the vendor for whichever ONE
+      // service resolvePricingRow happened to match; the other service's payout silently
+      // disappeared into admin's margin. resolveTotalVendorPayoutBase resolves and sums EVERY
+      // distinct booked variant's own row (the same per-variant summing
+      // commissionService.js#processBookingCompletion already does for its own path), and falls
+      // back to the old single-row-by-quantity behavior for a plain single-service booking, so
+      // this is fully backward compatible for the common case.
+      const { resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
+      const resolved = resolveTotalVendorPayoutBase(pricings, booking);
+      pricing = resolved.pricing;
+      totalVendorPayoutBaseFromPricing = resolved.totalPayoutBase;
     }
 
     // Original service's vendor payout BASE (before the sgst/cgst/commission cascade below).
@@ -393,13 +398,7 @@ const createOrUpdateBill = async (req, res) => {
     if (packageVendorPayout > 0) {
       originalVendorPayoutBase = packageVendorPayout;
     } else if (pricing) {
-      // × the booked quantity: the row is priced per unit, while originalServiceBaseForBill above
-      // comes from booking.basePrice, which already covers every unit. Paying the raw per-unit
-      // figure against a multi-unit customer total underpaid the vendor by one unit for each extra
-      // one booked and quietly moved that money into admin's margin. See bookedQuantityForRow.
-      const { bookedQuantityForRow } = require('../../utils/pricingResolver');
-      const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
-      originalVendorPayoutBase = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
+      originalVendorPayoutBase = totalVendorPayoutBaseFromPricing;
     } else {
       originalVendorPayoutBase = parseFloat((originalServiceBaseForBill * (serviceSplitPct / 100)).toFixed(2));
     }

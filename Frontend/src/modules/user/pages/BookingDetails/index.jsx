@@ -1618,13 +1618,6 @@ const BookingDetails = () => {
                         return null;
                       })()}
 
-                      {(booking.tax || booking.cgst || booking.sgst) > 0 && (
-                        <div className="flex justify-between text-secondary-text">
-                          <span>Taxes & GST</span>
-                          <span className="font-semibold text-dark-text">₹{(booking.tax || ((booking.cgst || 0) + (booking.sgst || 0))).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        </div>
-                      )}
-
                       {booking.discount > 0 && (
                         <div className="flex justify-between text-emerald-600 font-medium">
                           <span>Discount Coupon</span>
@@ -1720,15 +1713,6 @@ const BookingDetails = () => {
                                     <span className="font-mono text-xs text-dark-text">₹{(parseFloat(s.total) || ((parseFloat(s.price) || 0) * (parseFloat(s.quantity) || 1))).toFixed(2)}</span>
                                   </div>
                                 ))}
-
-                                {(originalGST + extraServiceGST) > 0 && (
-                                  <div className="flex justify-between items-center text-secondary-text border-t border-dashed border-border-color pt-1 mt-1 text-xs">
-                                    {/* Approved customer-facing billing format — the actual GST
-                                        calculation underneath is unchanged, this is a label only. */}
-                                    <span>Taxes & Platform Charges</span>
-                                    <span className="font-mono">₹{(originalGST + extraServiceGST).toFixed(2)}</span>
-                                  </div>
-                                )}
 
                                 {/* Service Subtotal */}
                                 <div className="flex justify-between font-bold text-dark-text pt-1 text-xs md:text-sm">

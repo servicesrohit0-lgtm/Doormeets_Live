@@ -5,7 +5,7 @@ const { validationResult } = require('express-validator');
 const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { sendNotificationToUser, sendNotificationToVendor, sendNotificationToWorker } = require('../../services/firebaseAdmin');
-const { calculateTotalAcceptanceFee, calculateTotalPackagePayout, calculateVariantAcceptanceFee } = require('../../utils/acceptanceFeeHelper');
+const { calculateTotalAcceptanceFee, calculateTotalPackagePayout, calculateVariantAcceptanceFee, calculateAcceptanceFeeForBookedVariants } = require('../../utils/acceptanceFeeHelper');
 
 /**
  * Get vendor bookings with filters
@@ -295,6 +295,13 @@ const getBookingById = async (req, res) => {
                 cityId: booking.cityId,
                 brandId: booking.brandId
               });
+            }
+
+            // Several SEPARATE bookedItems, each its own variant-based service line (e.g. two
+            // different services booked together) — sum each distinct variant's own fee once,
+            // rather than falling through to a single arbitrary PricingConfig record below.
+            if (acceptanceFee === 0) {
+              acceptanceFee = calculateAcceptanceFeeForBookedVariants(booking, pricings, { zoneId: booking.zoneId });
             }
           } catch (err) {
             console.error('[getBookingById] Error checking sub-package acceptance fee:', err);
@@ -710,6 +717,14 @@ const acceptBooking = async (req, res) => {
           cityId: booking.cityId,
           brandId: booking.brandId
         });
+      }
+
+      // Several SEPARATE bookedItems, each its own variant-based service line (e.g. two
+      // different services booked together) — sum each distinct variant's own fee once, rather
+      // than falling through to a single arbitrary PricingConfig record below. Deduplicated by
+      // variantId, so the same variant added multiple times is still only charged once.
+      if (acceptanceFee === 0) {
+        acceptanceFee = calculateAcceptanceFeeForBookedVariants(booking, pricings, { zoneId: booking.zoneId });
       }
     } catch (err) {
       console.error('[AcceptBooking] Error checking sub-package acceptance fee:', err);
@@ -3601,6 +3616,13 @@ const getPendingBookings = async (req, res) => {
               cityId: r.bookingId.cityId,
               brandId: r.bookingId.brandId
             });
+          }
+
+          // Several SEPARATE bookedItems, each its own variant-based service line — sum each
+          // distinct variant's own fee once, rather than falling through to a single arbitrary
+          // PricingConfig record below.
+          if (acceptanceFee === 0) {
+            acceptanceFee = calculateAcceptanceFeeForBookedVariants(r.bookingId, pricings, { zoneId: r.bookingId.zoneId });
           }
         } catch (err) {
           console.error('[getPendingBookings] Error checking sub-package acceptance fee:', err);

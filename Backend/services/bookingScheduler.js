@@ -18,7 +18,7 @@ const Booking = require('../models/Booking');
 const Vendor = require('../models/Vendor');
 const { BOOKING_STATUS } = require('../utils/constants');
 const { createNotification } = require('../controllers/notificationControllers/notificationController');
-const { calculateTotalAcceptanceFee, calculateVariantAcceptanceFee } = require('../utils/acceptanceFeeHelper');
+const { calculateTotalAcceptanceFee, calculateVariantAcceptanceFee, calculateAcceptanceFeeForBookedVariants } = require('../utils/acceptanceFeeHelper');
 
 const Settings = require('../models/Settings');
 
@@ -69,6 +69,13 @@ const getRequiredCreditsForBooking = async (populatedBooking) => {
           cityId: populatedBooking.cityId,
           brandId: populatedBooking.brandId
         });
+      }
+
+      // Several SEPARATE bookedItems, each its own variant-based service line (e.g. two
+      // different services booked together) — sum each distinct variant's own fee once, rather
+      // than falling through to a single arbitrary PricingConfig record below.
+      if (acceptanceFee === 0) {
+        acceptanceFee = calculateAcceptanceFeeForBookedVariants(populatedBooking, pricings, { zoneId: populatedBooking.zoneId });
       }
     } catch (err) {
       console.error('[BookingScheduler] Error checking sub-package acceptance fee:', err);

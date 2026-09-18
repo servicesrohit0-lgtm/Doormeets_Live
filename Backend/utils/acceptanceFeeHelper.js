@@ -152,4 +152,52 @@ const calculateTotalPackagePayout = (serviceDoc, bookedItems) => {
   return total;
 };
 
-module.exports = { calculateTotalAcceptanceFee, calculateTotalPackagePayout, calculateVariantAcceptanceFee };
+/**
+ * Sum the acceptance fee across every DISTINCT variant actually booked — once per variant,
+ * never once per bookedItems line and never multiplied by quantity/repeat count. This is the
+ * case neither of the two functions above handle: several SEPARATE booking.bookedItems entries,
+ * each its own variant-based service line (e.g. "Switch socket repair - Regular switch" +
+ * "Switch socket repair - Power switch (16 AMP)" booked together as two lines), as opposed to
+ * one package_base bookedItem (calculateTotalAcceptanceFee) or one bookedItems entry that
+ * combines several variants via dynamicFields' "Selected Variants" text (calculateVariantAcceptanceFee).
+ *
+ * Before this existed, every call site fell through to a single resolvePricingRow(pricings,
+ * booking) call for the whole booking — which, per pricingResolver.js's own matching rules,
+ * returns exactly ONE row (the first booked variant it finds a match for), so a 2-service
+ * booking only ever charged the vendor for one of them, and the fee silently vanished for the
+ * rest. Deduplicating by variantId also gives the other half of the fix: adding the SAME variant
+ * to a booking 4 times must still charge the vendor once for that variant, not 4x — this is a
+ * per-service-type fee, not a per-unit-booked fee.
+ *
+ * @param {Object} booking - needs bookedItems (any shape pricingResolver.js#lineVariants reads) and zoneId.
+ * @param {Array} pricings - PricingConfig rows already fetched for this serviceId.
+ * @param {Object} context - { zoneId } tie-break; falls back to a zone-less row for that variant if present.
+ * @returns {number} Total acceptance fee in rupees, once per distinct variant booked.
+ */
+const calculateAcceptanceFeeForBookedVariants = (booking, pricings, context = {}) => {
+  let total = 0;
+  if (!Array.isArray(pricings) || pricings.length === 0) return total;
+
+  const { bookedVariantIds } = require('./pricingResolver');
+  const variantIds = [...new Set(bookedVariantIds(booking))];
+  if (variantIds.length === 0) return total;
+
+  const zoneId = context.zoneId ? String(context.zoneId) : (booking?.zoneId ? String(booking.zoneId) : null);
+
+  for (const variantId of variantIds) {
+    const variantPricings = pricings.filter(p => p.variantId && String(p.variantId) === variantId);
+    if (variantPricings.length === 0) continue;
+
+    const matched = (zoneId && variantPricings.find(p => p.zoneId && String(p.zoneId) === zoneId))
+      || variantPricings.find(p => !p.zoneId)
+      || variantPricings[0];
+
+    if (matched && matched.vendorAcceptanceFee > 0) {
+      total += Number(matched.vendorAcceptanceFee);
+    }
+  }
+
+  return total;
+};
+
+module.exports = { calculateTotalAcceptanceFee, calculateTotalPackagePayout, calculateVariantAcceptanceFee, calculateAcceptanceFeeForBookedVariants };

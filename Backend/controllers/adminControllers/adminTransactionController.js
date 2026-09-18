@@ -3,7 +3,7 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
-const { resolvePricingRow, bookedQuantityForRow } = require('../../utils/pricingResolver');
+const { resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
 const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
@@ -388,13 +388,15 @@ const getTransactionStats = async (req, res) => {
         const sId = booking.serviceId ? booking.serviceId.toString() : '';
         const list = pricingMap[sId] || [];
         // Same zone/variant-aware selection the payout engine uses, so this report reflects
-        // the row the booking was actually settled against.
-        const pricing = resolvePricingRow(list, booking);
+        // the row the booking was actually settled against. Summed across every distinct booked
+        // variant (resolveTotalVendorPayoutBase) rather than one resolved row × the whole
+        // booking's quantity, which silently dropped every service beyond the first one matched
+        // whenever a booking bundled several different services/variants together.
+        const resolvedPayout = resolveTotalVendorPayoutBase(list, booking);
+        const pricing = resolvedPayout.pricing;
+        let vPayoutBase = resolvedPayout.totalPayoutBase;
 
         const cp = Number(booking.finalAmount || booking.basePrice || 0);
-        // × booked quantity — the row is per-unit while `cp` above is the whole booking. See
-        // bookedQuantityForRow; keeps this estimate in step with what settlement actually paid.
-        let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
 
         const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
         const { sgstPct: vSgstPct, cgstPct: vCgstPct } = getVendorTaxPercents(booking.vendorId?.vendorType, settingsForTax);
@@ -617,14 +619,16 @@ const getEarningsBreakdown = async (req, res) => {
 
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
       const list = pricingMap[sId] || [];
-      // Same zone/variant-aware selection the payout engine uses.
-      const pricing = resolvePricingRow(list, booking);
+      // Same zone/variant-aware selection the payout engine uses. Summed across every distinct
+      // booked variant (resolveTotalVendorPayoutBase), not one resolved row × the whole
+      // booking's quantity — see its own doc comment for why that silently dropped every
+      // service beyond the first one matched.
+      const resolvedPayout = resolveTotalVendorPayoutBase(list, booking);
+      const pricing = resolvedPayout.pricing;
 
       // Calculations
       const cp = Number(booking.finalAmount || booking.basePrice || 0);
-      // × booked quantity — the row is per-unit while the booking total it is compared against
-      // covers every unit. See bookedQuantityForRow.
-      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
+      let vPayoutBase = resolvedPayout.totalPayoutBase;
       
       const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;
       // Vendor's own SGST/CGST is driven by their registration type (Settings.
@@ -818,14 +822,12 @@ const getGstOverview = async (req, res) => {
       }
 
       // No bill yet (still mid-flow, or predates VendorBill tracking) — same PricingConfig
-      // fallback estimate getTransactionStats uses.
+      // fallback estimate getTransactionStats uses, summed across every distinct booked variant.
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
       const list = pricingMap[sId] || [];
-      const pricing = resolvePricingRow(list, booking);
-
-      // × booked quantity — the row is per-unit while the booking total it is compared against
-      // covers every unit. See bookedQuantityForRow.
-      let vPayoutBase = pricing ? Number(pricing.vendorPayoutBase || 0) * bookedQuantityForRow(booking, pricing) : 0;
+      const resolvedPayout = resolveTotalVendorPayoutBase(list, booking);
+      const pricing = resolvedPayout.pricing;
+      let vPayoutBase = resolvedPayout.totalPayoutBase;
       const { sgstPct: vSgstPct, cgstPct: vCgstPct } = getVendorTaxPercents(booking.vendorId?.vendorType, settingsForTax);
       const pCommPct = pricing ? Number(pricing.platformCommission ?? 0) : 0;
       const gstPct = pricing ? Number(pricing.gstPercentage ?? 18) : 18;

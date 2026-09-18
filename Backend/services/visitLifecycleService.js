@@ -154,19 +154,13 @@ const estimateVendorShare = async (booking) => {
   if (booking.vendorShare > 0) return Number(booking.vendorShare);
 
   const PricingConfig = require('../models/PricingConfig');
-  const { resolvePricingRow } = require('../utils/pricingResolver');
+  const { resolveTotalVendorPayoutBase } = require('../utils/pricingResolver');
   const pricings = await PricingConfig.find({ serviceId: booking.serviceId, isActive: { $ne: false } }).lean();
-  const pricing = pricings.length ? resolvePricingRow(pricings, booking) : null;
 
   let payout = 0;
   const serviceDoc = await Service.findById(booking.serviceId).select('packages serviceGroups serviceType').lean();
   const firstLine = booking.bookedItems?.[0];
   const bookedTitle = firstLine?.card?.title || firstLine?.title;
-
-  // Both figures below are per-unit; the amounts they are settled against cover every unit
-  // booked, so each has to be scaled by quantity the same way every other payout path does
-  // (see bookedQuantityForRow) — otherwise a multi-unit booking releases one unit's worth.
-  const { bookedQuantityForRow } = require('../utils/pricingResolver');
 
   if (serviceDoc && bookedTitle) {
     const matchedPkg = matchPackageByTitle(serviceDoc.packages, bookedTitle);
@@ -175,8 +169,12 @@ const estimateVendorShare = async (booking) => {
     }
   }
 
-  if (!payout && pricing?.vendorPayoutBase) {
-    payout = Number(pricing.vendorPayoutBase) * bookedQuantityForRow(booking, pricing);
+  // Sums every distinct booked variant's own payout (e.g. two different services booked
+  // together), not just one resolved row × the booking's whole quantity — see
+  // resolveTotalVendorPayoutBase's own doc comment for why a single-row lookup silently drops
+  // every service beyond the first one it matches.
+  if (!payout && pricings.length) {
+    payout = resolveTotalVendorPayoutBase(pricings, booking).totalPayoutBase;
   }
 
   if (!payout) {

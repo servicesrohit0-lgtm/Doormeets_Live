@@ -620,6 +620,7 @@ const acceptBooking = async (req, res) => {
     const PricingConfig = require('../../models/PricingConfig');
     let pricing = null;
     let pricings = [];
+    let totalVendorPayoutBaseFromPricing = 0;
     if (booking.serviceId) {
       pricings = await PricingConfig.find({ serviceId: booking.serviceId });
       // Zone/variant-aware selection, shared with getBookingById's pop-up preview and the
@@ -630,8 +631,12 @@ const acceptBooking = async (req, res) => {
       // zone — whichever came first — regardless of which variant was actually booked. The
       // preview pop-up (resolvePricingRow-based) showed the correct fee; this is what actually
       // got charged, and the two could silently disagree.
-      const { resolvePricingRow } = require('../../utils/pricingResolver');
+      const { resolvePricingRow, resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
       pricing = resolvePricingRow(pricings, booking);
+      // Sums every distinct booked variant's own payout (e.g. two different services booked
+      // together) instead of resolving a single row and multiplying by the whole booking's
+      // quantity, which only ever paid for whichever ONE service `pricing` above matched.
+      totalVendorPayoutBaseFromPricing = resolveTotalVendorPayoutBase(pricings, booking).totalPayoutBase;
     }
 
     let calculatedVendorShare = 0;
@@ -666,12 +671,7 @@ const acceptBooking = async (req, res) => {
     } else if (hasCustomItems && customItemsPayoutSum > 0) {
       calculatedVendorShare = customItemsPayoutSum;
     } else if (pricing) {
-      // × booked quantity — the row prices one unit, the booking may contain several (see
-      // bookedQuantityForRow). Kept in step with the settlement paths so the share previewed at
-      // accept time matches what completion actually pays.
-      const { bookedQuantityForRow } = require('../../utils/pricingResolver');
-      const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
-      calculatedVendorShare = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
+      calculatedVendorShare = totalVendorPayoutBaseFromPricing;
     } else {
       const Settings = require('../../models/Settings');
       const settings = await Settings.findOne({ type: 'global' });
@@ -2524,26 +2524,31 @@ const completeSelfJob = async (req, res) => {
 
       const PricingConfig = require('../../models/PricingConfig');
       let pricing = null;
+      let totalVendorPayoutBaseFromPricing = 0;
       if (packageVendorPayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
         // Zone/variant-aware selection (pricingResolver.js) — this used to match only by
         // cityId/brandId with no variantId or zoneId check at all, so a service with several
         // priced variants could settle the completed job against WHICHEVER row came first for
-        // that city/brand, not the variant actually booked and accepted.
-        const { resolvePricingRow } = require('../../utils/pricingResolver');
-        pricing = resolvePricingRow(pricings, booking);
+        // that city/brand, not the variant actually booked and accepted. It then resolved a
+        // SINGLE row for the whole booking, so a booking bundling multiple DIFFERENT
+        // services/variants together (booking.bookedItems with more than one distinct variant)
+        // only ever paid the vendor for whichever one that single row matched — the other
+        // service's payout silently became extra admin margin. resolveTotalVendorPayoutBase sums
+        // every distinct booked variant's own row (same per-variant summing
+        // commissionService.js#processBookingCompletion already does), and falls back to the old
+        // single-row-by-quantity behavior for a plain single-service booking.
+        const { resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
+        const resolved = resolveTotalVendorPayoutBase(pricings, booking);
+        pricing = resolved.pricing;
+        totalVendorPayoutBaseFromPricing = resolved.totalPayoutBase;
       }
 
       let basePayout = 0;
       if (packageVendorPayout > 0) {
         basePayout = packageVendorPayout;
       } else if (pricing) {
-        // × booked quantity — the row is per-unit while originalBase below already covers every
-        // unit booked, so settling a 2-unit job against one unit's payout underpaid the vendor
-        // and inflated admin's cut by the difference. See bookedQuantityForRow.
-        const { bookedQuantityForRow } = require('../../utils/pricingResolver');
-        const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
-        basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
+        basePayout = totalVendorPayoutBaseFromPricing;
       } else {
         basePayout = parseFloat((originalBase * (serviceSplitPct / 100)).toFixed(2));
       }

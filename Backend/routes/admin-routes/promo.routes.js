@@ -9,7 +9,8 @@ const {
   deletePromo,
   getPromoAnalytics,
   getPromoUsageHistory,
-  getServiceEarning
+  getServiceEarning,
+  getPromoMarginPreview
 } = require('../../controllers/adminControllers/promoController');
 
 // All routes require authentication, admin role and promo management permission
@@ -19,6 +20,7 @@ router.use(authenticate, isAdmin, hasPermission('manage_promos'));
 router.get('/analytics', getPromoAnalytics);
 router.get('/usage-history', getPromoUsageHistory);
 router.get('/service-earning/:serviceId', getServiceEarning);
+router.get('/margin-preview', getPromoMarginPreview);
 
 router.post('/', createPromo);
 router.get('/', getAllPromos);

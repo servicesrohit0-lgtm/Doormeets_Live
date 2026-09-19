@@ -13,39 +13,30 @@ const PublicRoute = ({ children, userType = 'user', redirectTo = null }) => {
   useEffect(() => {
     const checkAuth = () => {
       let tokenKey = 'accessToken';
-      let refreshTokenKey = 'refreshToken';
-      let dataKey = 'userData';
 
-      // Determine keys based on userType
       switch (userType) {
         case 'vendor':
           tokenKey = 'vendorAccessToken';
-          refreshTokenKey = 'vendorRefreshToken';
-          dataKey = 'vendorData';
           break;
         case 'worker':
           tokenKey = 'workerAccessToken';
-          refreshTokenKey = 'workerRefreshToken';
-          dataKey = 'workerData';
           break;
         case 'admin':
           tokenKey = 'adminAccessToken';
-          refreshTokenKey = 'adminRefreshToken';
-          dataKey = 'adminData';
           break;
         case 'user':
         default:
           tokenKey = 'accessToken';
-          refreshTokenKey = 'refreshToken';
-          dataKey = 'userData';
           break;
       }
 
       const token = sessionStorage.getItem(tokenKey) || localStorage.getItem(tokenKey);
-      const refreshToken = sessionStorage.getItem(refreshTokenKey) || localStorage.getItem(refreshTokenKey);
-      const userData = sessionStorage.getItem(dataKey) || localStorage.getItem(dataKey);
 
-      if (token || refreshToken) {
+      // Only an access token counts as "logged in" here — the same rule ProtectedRoute and the
+      // header's Login button use. A leftover refreshToken alone (access token cleared/expired,
+      // refresh token stale) used to count too, so /login instantly redirected back to /home
+      // while the header still showed "Login": clicking it looked like it did nothing.
+      if (token) {
         setIsAuthenticated(true);
       } else {
         setIsAuthenticated(false);

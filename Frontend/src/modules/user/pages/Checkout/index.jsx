@@ -173,6 +173,18 @@ const Checkout = () => {
 
       const quantity = firstItem?.serviceCount || 1;
 
+      // Which variant of which service each cart line holds — only used server-side to check a
+      // promo that's limited to specific variants of a service.
+      const buildLineVariants = (items) => items.flatMap((item) => {
+        const sid = typeof item?.serviceId === 'object'
+          ? item.serviceId._id || item.serviceId.id
+          : item?.serviceId || item?._id;
+        return (Array.isArray(item?.selectedVariants) ? item.selectedVariants : [])
+          .filter((v) => v && v.variantId)
+          .map((v) => ({ serviceId: String(sid), variantId: String(v.variantId) }));
+      });
+      const lineVariants = buildLineVariants(cartItems);
+
       // Multi-category checkout: one group per category, each with its OWN subtotal and service
       // ids — so a service/category-scoped promo is matched, and its discount computed, against
       // just that one category rather than the combined cart total (e.g. 15% off a ₹881
@@ -188,6 +200,7 @@ const Checkout = () => {
                 ? item.serviceId._id || item.serviceId.id
                 : item?.serviceId || item?._id))
               .filter(Boolean),
+            lineVariants: buildLineVariants(group.items),
             quantity: group.items.reduce((sum, item) => sum + (item.serviceCount || 1), 0)
           }))
         : undefined;
@@ -201,7 +214,8 @@ const Checkout = () => {
           quantity,
           { lat: addressDetails?.lat, lng: addressDetails?.lng },
           serviceIds,
-          categoryGroups
+          categoryGroups,
+          lineVariants
         );
 
         if (response.success) {
@@ -3437,6 +3451,7 @@ const Checkout = () => {
         isOpen={showCouponsModal}
         onClose={() => setShowCouponsModal(false)}
         applying={promoLoading}
+        coords={{ lat: addressDetails?.lat, lng: addressDetails?.lng }}
         // Only a real promo code (never a gift voucher, which this modal doesn't list at all)
         // shows as "Applied" here.
         appliedCode={appliedPromo?.source === 'promo' ? appliedPromo.code : null}

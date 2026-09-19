@@ -24,6 +24,10 @@ const FinancialInfo = () => {
     serviceGstPercentage: 18,
     vendorCashLimit: 10000,
     walletCreditValue: 10,
+    // How much of one booking a CUSTOMER may pay from their wallet balance (refunds, referral
+    // rewards, gift cards). Not to be confused with walletCreditValue above, which is the vendor
+    // wallet's ₹-per-Credit rate.
+    maxWalletUsagePercentage: 30,
     vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 }
   });
   const [loading, setLoading] = useState(false);
@@ -60,6 +64,7 @@ const FinancialInfo = () => {
             serviceGstPercentage: res.settings.serviceGstPercentage ?? 18,
             vendorCashLimit: res.settings.vendorCashLimit || 10000,
             walletCreditValue: res.settings.walletCreditValue || 10,
+            maxWalletUsagePercentage: res.settings.maxWalletUsagePercentage ?? 30,
             vendorTaxRatesByType: {
               unregistered: res.settings.vendorTaxRatesByType?.unregistered ?? 5,
               registered: res.settings.vendorTaxRatesByType?.registered ?? 5,
@@ -112,12 +117,17 @@ const FinancialInfo = () => {
 
   const handleFinancialSave = async (e) => {
     e.preventDefault();
+    if (financialSettings.maxWalletUsagePercentage < 0 || financialSettings.maxWalletUsagePercentage > 100) {
+      toast.error('User wallet usage must be between 0 and 100');
+      return;
+    }
     setLoading(true);
     try {
       await updateSettings({
         serviceGstPercentage: financialSettings.serviceGstPercentage,
         vendorCashLimit: financialSettings.vendorCashLimit,
         walletCreditValue: financialSettings.walletCreditValue,
+        maxWalletUsagePercentage: financialSettings.maxWalletUsagePercentage,
         vendorTaxRatesByType: financialSettings.vendorTaxRatesByType
       });
       toast.success('Financial settings updated');
@@ -228,6 +238,32 @@ const FinancialInfo = () => {
                 min="0.01" step="0.01"
                 className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
               <p className="text-[10px] text-gray-400 mt-1">1 Credit = this many ₹ everywhere a vendor's wallet is shown, earned, or spent (job commission, incentives, booking-acceptance fees).</p>
+            </div>
+
+            {/* User wallet — how much of a booking a customer can pay from their wallet balance */}
+            <div className="md:col-span-2 pt-2 border-t border-gray-100">
+              <label className="block text-xs font-semibold text-gray-500 uppercase mb-1">User Wallet Usage</label>
+              <p className="text-[10px] text-gray-400 mb-3">
+                The customer&apos;s own wallet (refunds, referral rewards, gift cards) — how much of ONE booking they may pay from it. The rest they pay online or in cash.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                <div>
+                  <label className="block text-[10px] font-semibold text-gray-500 uppercase mb-1.5">Max wallet usage per booking (%)</label>
+                  <div className="relative">
+                    <input type="number" name="maxWalletUsagePercentage" value={financialSettings.maxWalletUsagePercentage} onChange={handleFinancialChange}
+                      min="0" max="100" step="1"
+                      className="w-full pl-4 pr-10 py-2.5 bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-green-500 transition-all font-bold text-gray-800" />
+                    <span className="absolute inset-y-0 right-3 flex items-center text-sm font-bold text-gray-400">%</span>
+                  </div>
+                  <p className="text-[10px] text-gray-400 mt-1">0 = customers cannot use their wallet on bookings. 100 = they can pay a whole booking from it.</p>
+                </div>
+                <div className="rounded-lg bg-green-50/60 border border-green-100 p-3 text-xs text-gray-600 leading-relaxed">
+                  <p className="font-semibold text-green-800 mb-0.5">Example</p>
+                  On a ₹1,000 booking a customer can use up to{' '}
+                  <b className="text-green-800">₹{Math.round(1000 * (Math.min(100, Math.max(0, Number(financialSettings.maxWalletUsagePercentage) || 0)) / 100)).toLocaleString('en-IN')}</b>{' '}
+                  from their wallet (or their full balance, if that is lower).
+                </div>
+              </div>
             </div>
 
             <div className="md:col-span-2 pt-2 border-t border-gray-100">

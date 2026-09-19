@@ -865,6 +865,15 @@ const BookingDetails = () => {
   const loyaltyDiscount = parseFloat(booking.loyaltyDiscountAmount) || 0;
   const walletApplied = parseFloat(booking.walletAmountApplied) || 0;
   const priorReductions = promoDiscount + voucherDiscount + loyaltyDiscount + walletApplied;
+  // The booking only stores the promo's ₹ discount, never its %/discountType — derived here from
+  // the same GST-inclusive service total the "Total Service" line above shows, since that's what
+  // the discount was computed against. Only meaningful for a percentage-type promo; a flat-₹
+  // promo's derived "%" here is just an equivalent ratio, not a real configured value, but flat
+  // promos are a retired/legacy path (see PromoManagement) so this is the common case going forward.
+  const promoServiceBase = originalBase + extraServiceBase + originalGST + extraServiceGST;
+  const promoPercent = promoDiscount > 0 && promoServiceBase > 0
+    ? Math.round((promoDiscount / promoServiceBase) * 1000) / 10
+    : 0;
 
   // Final Total
   const hasBill = !!bill;
@@ -1693,18 +1702,19 @@ const BookingDetails = () => {
                                 <FiCheckCircle className="w-3.5 h-3.5" /> SERVICES
                               </h4>
                               <div className="space-y-1.5 md:space-y-2 pl-1">
-                                {/* Original Base */}
-                                <div className="flex justify-between items-center text-secondary-text">
-                                  <span>Original Booking : {originalServiceFromBill?.name || booking.serviceName || 'Service'}</span>
-                                  {isPlanBenefit ? (
+                                {/* The original service's own base+GST split (e.g. ₹123 + ₹27)
+                                    is intentionally not itemised here — only the combined,
+                                    GST-inclusive "Total Service" figure is shown to the customer,
+                                    same as the tax line is never broken out separately. */}
+                                {isPlanBenefit && (
+                                  <div className="flex justify-between items-center text-secondary-text">
+                                    <span>{originalServiceFromBill?.name || booking.serviceName || 'Service'}</span>
                                     <div className="flex items-center gap-2">
                                       <span className="line-through text-secondary-text opacity-50 text-xs">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                       <span className="text-emerald-500 font-bold text-[10px] bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">FREE</span>
                                     </div>
-                                  ) : (
-                                    <span className="font-medium text-dark-text">₹{originalBase.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                                  )}
-                                </div>
+                                  </div>
+                                )}
 
                                 {/* Extra Services */}
                                 {services.map((s, i) => (
@@ -1720,6 +1730,20 @@ const BookingDetails = () => {
                                   <span>₹{(originalBase + extraServiceBase + originalGST + extraServiceGST).toFixed(2)}</span>
                                 </div>
 
+                                {/* The discount comes off the service amount (e.g. 10% of the
+                                    service, not of the instant fee), so it sits directly under
+                                    "Total Service" — before any separate fee is added on. */}
+                                {priorReductions > 0 && (
+                                  <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5">
+                                    <span className="text-xs">
+                                      {promoDiscount > 0 && booking.promoCode
+                                      ? `Promo Discount (${booking.promoCode}${promoPercent > 0 ? ` · ${promoPercent}%` : ''})`
+                                      : 'Discount Applied'}
+                                    </span>
+                                    <span className="font-bold">-₹{priorReductions.toFixed(2)}</span>
+                                  </div>
+                                )}
+
                                 {instantMarkup > 0 && (
                                   <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
                                     <span className="flex items-center gap-1 text-xs">⚡ Instant Booking Fee</span>
@@ -1731,15 +1755,6 @@ const BookingDetails = () => {
                                   <div className="flex justify-between items-center text-secondary-text pt-1.5 mt-1.5 border-t border-dashed border-border-color">
                                     <span className="text-xs">Minimum Cart Charge</span>
                                     <span className="font-bold text-dark-text">₹{minCartCharge.toFixed(2)}</span>
-                                  </div>
-                                )}
-
-                                {priorReductions > 0 && (
-                                  <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5 border-t border-dashed border-border-color">
-                                    <span className="text-xs">
-                                      {promoDiscount > 0 && booking.promoCode ? `Promo Discount (${booking.promoCode})` : 'Discount Applied'}
-                                    </span>
-                                    <span className="font-bold">-₹{priorReductions.toFixed(2)}</span>
                                   </div>
                                 )}
                               </div>

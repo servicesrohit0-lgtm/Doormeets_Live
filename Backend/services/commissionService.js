@@ -746,22 +746,77 @@ async function processBookingCompletion(bookingId) {
       booking.taxBreakdown = taxBreakdown;
     }
 
-    // Promo Discount and Loyalty Points Redemption are both Platform Marketing Expense. Applied
-    // HERE, once, centrally — after vendorShare/adminMarginNet have already been computed above
-    // (against `amount`, which prefers booking.originalAmount — a total that already excludes
-    // both discount types, see userBookingController.js) without any awareness of either
-    // discount — so they can only ever reduce the platform's own profit, never vendor earnings,
-    // never GST, never the commission calculation itself.
-    const promoDiscountAmount = Number(booking.promoDiscountAmount) || 0;
+    // Voucher discount and Loyalty Points Redemption are both 100% Platform Marketing Expense.
+    // Applied HERE, once, centrally — after vendorShare/adminMarginNet have already been computed
+    // above (against `amount`, which prefers booking.originalAmount — a total that already
+    // excludes all three discount types, see userBookingController.js) without any awareness of
+    // them — so they can only ever reduce the platform's own profit, never vendor earnings, never
+    // GST, never the commission calculation itself.
     const loyaltyDiscountAmount = Number(booking.loyaltyDiscountAmount) || 0;
-    // Gift vouchers are a platform-funded giveaway exactly like promos, so they land here too.
+    // Gift vouchers are a platform-funded giveaway exactly like loyalty, so they land here too.
     // They are already excluded from `amount` via booking.originalAmount, so the vendor's payout
     // never sees them — this line is what makes the platform, not the vendor, actually eat the cost.
     const voucherDiscountAmount = Number(booking.voucherDiscountAmount) || 0;
+
+    // A promo code is different: it's split 50/50 between admin's margin and the vendor's own
+    // payout (see Booking.promoAdminShare's doc comment and utils/promoValidator.js for how this
+    // was computed and capped at booking-creation time). promoVendorShare is deducted from
+    // vendorShare HERE — the single authoritative settlement point every completion path (direct,
+    // self-job, cash-collection) funnels through — so it's reflected consistently in the vendor's
+    // wallet credit, the ledger Transaction, and (below) the underlying VendorBill's own stored
+    // figures, never just in this one booking field.
+    // Guards against a retry (a partial/crashed prior run that already saved the bill before
+    // failing later, or any other re-trigger) applying this deduction a second time — see
+    // VendorBill.promoDeductionApplied's own doc comment. When the bill already carries the
+    // flag, `vendorShare`/`adminCommission` above were already seeded from its post-deduction
+    // vendorTotalEarning/companyRevenue, so there's nothing left to subtract.
+    const alreadyAppliedPromo = bill?.promoDeductionApplied === true;
+    const promoVendorShare = alreadyAppliedPromo ? 0 : Math.min(vendorShare, Number(booking.promoVendorShare) || 0);
+    const promoAdminShare = alreadyAppliedPromo ? 0 : (Number(booking.promoAdminShare) || 0);
+    if (promoVendorShare > 0 || promoAdminShare > 0) {
+      vendorShare = r2(vendorShare - promoVendorShare);
+      booking.vendorShare = vendorShare;
+      // THE FIX: admin's own commission/revenue figure must lose ITS OWN half of the promo
+      // (promoAdminShare), never gain the vendor's forgone half. `adminCommission += promoVendorShare`
+      // preserved the old "adminCommission = amount - vendorShare" identity, which silently handed
+      // the vendor's entire discount contribution to admin — so admin's displayed "kept" revenue
+      // went UP the moment a promo made the vendor's share go down, instead of both sides losing
+      // their own 50%. The pool actually split between vendor+admin after a promo is
+      // `amount - totalDiscount` (= actualCollected below), not the full gross `amount` anymore —
+      // the discount is money neither side receives, not admin's windfall.
+      adminCommission = r2(adminCommission - promoAdminShare);
+      booking.adminCommission = adminCommission;
+
+      // Keep the VendorBill itself (the "single source of truth" the admin Revenue Split panel
+      // reads bill.vendorTotalEarning/companyRevenue directly from — see
+      // adminTransactionController.js) in sync, or that panel would keep showing the pre-split
+      // "Vendor Got"/"Admin Kept" figures even though the wallet credit below is already the
+      // reduced amount.
+      if (bill) {
+        bill.vendorServiceEarning = r2((bill.vendorServiceEarning || 0) - promoVendorShare);
+        bill.vendorTotalEarning = r2((bill.vendorTotalEarning || 0) - promoVendorShare);
+        bill.companyRevenue = r2((bill.companyRevenue || 0) - promoAdminShare);
+        bill.promoDeductionApplied = true;
+        await bill.save();
+      }
+    }
+
     booking.platformCommission = adminMarginNet;
     booking.platformProfit = parseFloat(
-      (adminMarginNet - promoDiscountAmount - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+      (adminMarginNet - promoAdminShare - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
     );
+
+    // What the customer actually paid/handed over — `amount` above is deliberately GROSS (never
+    // discount-aware, see its own comment) so vendor-share/admin-margin RATIOS are never distorted
+    // by a promo/voucher/loyalty discount. But for a CASH booking specifically, `amount` was also
+    // being used as if it were the literal cash the vendor physically collected from the customer
+    // — it isn't; the customer only ever handed over `finalAmount` (or the current bill's
+    // equivalent, net of these same reductions). Using gross `amount` there overstated "Cash
+    // collected" in the vendor's own wallet history, and overstated admin's due back from the
+    // vendor, by the exact size of the discount, on every discounted cash booking.
+    const actualCollected = Math.max(0, parseFloat(
+      (amount - (Number(booking.promoDiscountAmount) || 0) - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+    ));
 
     // 4. Map paymentMethod and set status values
     const originalMethod = (booking.paymentMethod || '').toLowerCase();
@@ -782,20 +837,27 @@ async function processBookingCompletion(bookingId) {
     // 5. Create Ledger Transaction entry
     const vendorId = booking.vendorId || null;
     const type = isCash ? 'cash_collection' : 'online_collection';
-    const adminDue = parseFloat(Math.max(0, amount - vendorShare).toFixed(2));
+    // For a cash job that also had an add-on paid in cash, that add-on's cash, vendor share and
+    // admin due were already recorded separately (collectAddonCash) — only the REST belongs in
+    // this entry, or the booking's ledger would count the add-on's cash and due twice.
+    const cashCollectedNow = Math.max(0, actualCollected - (Number(booking.addonCashCollected) || 0));
+    const adminDue = parseFloat(Math.max(0, cashCollectedNow - (vendorShare - (Number(booking.addonVendorShareCredited) || 0))).toFixed(2));
+    // An add-on paid in CASH on an otherwise online booking was already recorded on its own
+    // (collectAddonCash), so it must not be counted again inside this "online collection" total.
+    const onlineCollected = parseFloat(Math.max(0, actualCollected - (Number(booking.addonCashCollected) || 0)).toFixed(2));
 
     await Transaction.create({
       userId: booking.userId || null,
       vendorId: vendorId,
       bookingId: booking._id,
       zoneId: booking.zoneId || null,
-      amount: isCash ? adminDue : amount,
+      amount: isCash ? adminDue : onlineCollected,
       type: type,
       status: 'completed',
       paymentMethod: isCash ? 'cash' : 'online',
       description: isCash
-        ? `COD Admin Due of ₹${adminDue} recorded for booking #${booking.bookingNumber} (Cash collected: ₹${amount}, Vendor Profit: ₹${vendorShare})`
-        : `Online payment collection of ₹${amount} recorded for booking #${booking.bookingNumber}`,
+        ? `COD Admin Due of ₹${adminDue} recorded for booking #${booking.bookingNumber} (Cash collected: ₹${cashCollectedNow}, Vendor Profit: ₹${vendorShare})`
+        : `Online payment collection of ₹${onlineCollected} recorded for booking #${booking.bookingNumber}`,
       metadata: {
         adminCommission,
         adminMarginGross,
@@ -803,7 +865,7 @@ async function processBookingCompletion(bookingId) {
         adminMarginNet,
         vendorShare,
         adminDue: isCash ? adminDue : 0,
-        totalCashCollected: isCash ? amount : 0,
+        totalCashCollected: isCash ? cashCollectedNow : 0,
         commissionPercentage: commissionPct,
         taxBreakdown: taxBreakdown || undefined
       }
@@ -834,8 +896,8 @@ async function processBookingCompletion(bookingId) {
         ? parseFloat(Math.max(0, vendorShare - alreadyReleased).toFixed(2))
         : parseFloat(Math.max(0, vendorShare - addonAlreadyCredited).toFixed(2));
       const walletGrossAmount = isMultiVisit
-        ? parseFloat(Math.max(0, amount - alreadyCollectedGross).toFixed(2))
-        : parseFloat(Math.max(0, amount - addonCashCollected).toFixed(2));
+        ? parseFloat(Math.max(0, actualCollected - alreadyCollectedGross).toFixed(2))
+        : parseFloat(Math.max(0, actualCollected - addonCashCollected).toFixed(2));
 
       const updatedVendor = await applyVendorWalletSettlement(vendorId, { isCash, grossAmount: walletGrossAmount, vendorShareAmount: walletVendorShare, skipVendorCredit: isWorkerCashJob });
       if (updatedVendor) {
@@ -879,7 +941,7 @@ async function processBookingCompletion(bookingId) {
         paymentMethod: 'system',
         description: isWorkerCashJob
           ? `Cash earnings ₹${finalWalletCredit} credited to worker's wallet for booking #${booking.bookingNumber}`
-          : `Earnings ₹${vendorShare} credited for booking #${booking.bookingNumber}`,
+          : `Earnings ₹${finalWalletCredit} credited for booking #${booking.bookingNumber}`,
         metadata: {
           type: 'earnings_increase',
           vendorShare,

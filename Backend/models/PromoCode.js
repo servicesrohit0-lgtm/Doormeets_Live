@@ -53,6 +53,31 @@ const promoCodeSchema = new mongoose.Schema({
     ref: 'Category',
     default: null
   },
+  // Only meaningful when appliesTo === 'service': limits the promo to these variants of that
+  // service (Service.variants[]._id). Empty = every variant. Enforced in utils/promoValidator.js
+  // against the variants actually booked, and always cleared when the scope isn't a single service.
+  variantIds: [{
+    type: mongoose.Schema.Types.ObjectId
+  }],
+  // Per-service exceptions to `discountValue`, for a category/all-scoped promo where the default
+  // % would push admin's margin (its 50% share, see utils/promoValidator.js's split) negative on
+  // some services but not others. Admin sets a lower value here for just those flagged services
+  // (surfaced by GET /admin/promos/margin-preview) instead of the whole promo being blocked or
+  // silently capped at redemption time. Same discountType as the promo itself — only the value
+  // differs per service.
+  serviceOverrides: [{
+    serviceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Service',
+      required: true
+    },
+    discountValue: {
+      type: Number,
+      required: true,
+      min: [0, 'Override discount value cannot be negative']
+    },
+    _id: false
+  }],
   expiryDate: {
     type: Date,
     required: [true, 'Expiry date is required']

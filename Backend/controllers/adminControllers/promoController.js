@@ -41,6 +41,15 @@ exports.createPromo = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Select at least one user for a specific-user promo code.' });
     }
 
+    // Per-service overrides — see PromoCode.serviceOverrides' own doc comment. Each entry needs
+    // both a serviceId and a non-negative discountValue; anything malformed is silently dropped
+    // rather than failing the whole create, since the margin-preview UI is what populates this.
+    const finalServiceOverrides = Array.isArray(req.body.serviceOverrides)
+      ? req.body.serviceOverrides
+          .filter(o => o && o.serviceId && o.discountValue !== undefined && o.discountValue !== null && Number(o.discountValue) >= 0)
+          .map(o => ({ serviceId: o.serviceId, discountValue: Number(o.discountValue) }))
+      : [];
+
     const promo = await PromoCode.create({
       code: uppercaseCode,
       discountType,
@@ -49,6 +58,9 @@ exports.createPromo = async (req, res) => {
       appliesTo: appliesTo || 'all',
       serviceId: serviceId || null,
       categoryId: categoryId || null,
+      // Variant limit only makes sense for a single-service promo
+      variantIds: (appliesTo === 'service' && Array.isArray(req.body.variantIds)) ? req.body.variantIds.filter(Boolean) : [],
+      serviceOverrides: finalServiceOverrides,
       zoneIds: finalZoneIds,
       expiryDate: expDate,
       usageLimit: usageLimit ? Number(usageLimit) : null,
@@ -80,9 +92,10 @@ exports.getAllPromos = async (req, res) => {
     if (Object.keys(zoneFilter).length > 0) Object.assign(query, zoneFilter);
 
     const promos = await PromoCode.find(query)
-      .populate('serviceId', 'title')
+      .populate('serviceId', 'title variants._id variants.title')
       .populate('categoryId', 'title')
       .populate('allowedUserIds', 'name phone')
+      .populate('serviceOverrides.serviceId', 'title')
       .sort({ createdAt: -1 });
 
     res.status(200).json({ success: true, data: promos });
@@ -152,6 +165,33 @@ exports.updatePromo = async (req, res) => {
     if (firstBookingOnly !== undefined) updateFields.firstBookingOnly = Boolean(firstBookingOnly);
     if (maxDiscountAmount !== undefined) updateFields.maxDiscountAmount = maxDiscountAmount ? Number(maxDiscountAmount) : null;
     if (maxDiscountQty !== undefined) updateFields.maxDiscountQty = maxDiscountQty ? Number(maxDiscountQty) : null;
+    // Variant limit: kept only while the scope is still a single service; switching the scope
+    // away from 'service' clears it so a stale list can't silently restrict a later promo.
+    if (req.body.variantIds !== undefined || appliesTo !== undefined) {
+      const effectiveScope = appliesTo !== undefined ? appliesTo : promo.appliesTo;
+      const incoming = req.body.variantIds !== undefined ? req.body.variantIds : promo.variantIds;
+      updateFields.variantIds = (effectiveScope === 'service' && Array.isArray(incoming)) ? incoming.filter(Boolean) : [];
+    }
+
+    // Zones this promo is limited to (empty = every zone). Same rule as createPromo: a Zone Admin
+    // can only ever scope to their own zone(s). Previously update ignored zoneIds entirely, so a
+    // promo's zones could be set at creation but never edited afterwards.
+    if (req.body.zoneIds !== undefined) {
+      let ids = Array.isArray(req.body.zoneIds) ? req.body.zoneIds : [];
+      const zoneScope = req.zoneScope;
+      if (zoneScope && !zoneScope.isSuperAdmin) {
+        ids = ids.filter(z => zoneScope.zoneIds.includes(z.toString()));
+        if (ids.length === 0) ids = zoneScope.zoneIds;
+      }
+      updateFields.zoneIds = ids;
+    }
+    if (req.body.serviceOverrides !== undefined) {
+      updateFields.serviceOverrides = Array.isArray(req.body.serviceOverrides)
+        ? req.body.serviceOverrides
+            .filter(o => o && o.serviceId && o.discountValue !== undefined && o.discountValue !== null && Number(o.discountValue) >= 0)
+            .map(o => ({ serviceId: o.serviceId, discountValue: Number(o.discountValue) }))
+        : [];
+    }
 
     const updatedPromo = await PromoCode.findByIdAndUpdate(
       req.params.id,
@@ -193,7 +233,9 @@ exports.applyPromo = async (req, res) => {
     // see bookingGroupController) — one entry per category, each with its OWN basePrice/
     // serviceIds. A single-category checkout never sends it, so that path is completely
     // unchanged below.
-    const { code, serviceId, serviceIds, basePrice, quantity, lat, lng, categoryGroups } = req.body;
+    // `lineVariants` ([{ serviceId, variantId }]) = the variants actually in the cart; needed only
+    // to check a variant-limited promo (booking creation builds its own from the booked items).
+    const { code, serviceId, serviceIds, basePrice, quantity, lat, lng, categoryGroups, lineVariants } = req.body;
 
     // Resolve the zone the same way createBooking does — from coordinates, server-side, never
     // from a client-supplied zoneId. Keeping both call sites on findZoneByLocation is what stops
@@ -223,6 +265,7 @@ exports.applyPromo = async (req, res) => {
           label: g.categoryTitle,
           basePrice: g.basePrice,
           serviceIds: g.serviceIds,
+          lineVariants: g.lineVariants,
           quantity: g.quantity
         })),
         userId: req.user?.id || null,
@@ -254,6 +297,7 @@ exports.applyPromo = async (req, res) => {
     // Preview runs the same validation the booking will, including the per-user limit and zone
     // scope, so the customer is never shown a discount that will be rejected at checkout.
     const { discountAmount, promo } = await validateAndCalculatePromo({
+      lineVariants,
       code,
       basePrice,
       serviceId,
@@ -307,20 +351,51 @@ exports.getActivePublicPromos = async (req, res) => {
     const today = new Date();
     const userId = softResolveUserId(req);
 
+    // Zone the customer is in, resolved from their coordinates the same way checkout/booking
+    // creation does. A promo limited to specific zones (PromoCode.zoneIds) must only be LISTED to
+    // customers in those zones — it used to be listed everywhere and only rejected ("not
+    // available in your area") once tapped. With no usable coordinates the zone is unknown, so
+    // only promos that work in every zone are listed rather than guessing.
+    let zoneId = null;
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (req.query.lat !== undefined && req.query.lng !== undefined && Number.isFinite(lat) && Number.isFinite(lng)) {
+      try {
+        const { findZoneByLocation } = require('../../services/zoneService');
+        const zone = await findZoneByLocation(lat, lng);
+        zoneId = zone?._id || null;
+      } catch (zoneErr) {
+        console.error('Public promos: zone resolution failed, listing zone-free promos only:', zoneErr);
+      }
+    }
+
     const promos = await PromoCode.find({
       isActive: true,
       expiryDate: { $gt: today },
       // Hidden promos are redeemable (by typing the exact code) but never listed here — for
       // 'all'-audience and 'specific'-audience promos alike.
       isHidden: { $ne: true },
-      // A 'specific'-audience promo only appears in the list for the exact customers it targets;
-      // a guest (no resolvable userId) never sees one. 'all'-audience promos are unaffected.
-      $or: [
-        { userScope: { $ne: 'specific' } },
-        ...(userId ? [{ userScope: 'specific', allowedUserIds: userId }] : [])
+      $and: [
+        // A 'specific'-audience promo only appears in the list for the exact customers it targets;
+        // a guest (no resolvable userId) never sees one. 'all'-audience promos are unaffected.
+        {
+          $or: [
+            { userScope: { $ne: 'specific' } },
+            ...(userId ? [{ userScope: 'specific', allowedUserIds: userId }] : [])
+          ]
+        },
+        // Zone: every-zone promos (empty/absent zoneIds) always; a zone-limited one only when the
+        // customer's zone is among its zones.
+        {
+          $or: [
+            { zoneIds: { $exists: false } },
+            { zoneIds: { $size: 0 } },
+            ...(zoneId ? [{ zoneIds: zoneId }] : [])
+          ]
+        }
       ]
     })
-      .populate('serviceId', 'title')
+      .populate('serviceId', 'title variants._id variants.title')
       .populate('categoryId', 'title')
       .sort({ createdAt: -1 });
 
@@ -510,5 +585,169 @@ exports.getServiceEarning = async (req, res) => {
   } catch (error) {
     console.error('Get service earning error:', error);
     res.status(500).json({ success: false, message: 'Server error while fetching service earning' });
+  }
+};
+
+/**
+ * Full "who keeps what, after this promo" picture for the admin's Create/Edit Promo screen —
+ * feeds https://doormeets.com/admin/promos "20% off → admin keeps ₹X, vendor keeps ₹Y" table.
+ *
+ * A promo's discount is split 50/50 between admin's margin and the vendor's payout (see
+ * Booking.promoAdminShare's doc comment and utils/promoValidator.js). For every service in scope
+ * (one service, a whole category, or — with no filter — every service that has pricing configured),
+ * this resolves that service's real PricingConfig figures and computes: what admin/vendor each
+ * keep BEFORE the promo, what each would keep AFTER the given discount is split, and whether that
+ * split is safe (never pushes either side negative). A service can have several PricingConfig
+ * rows (one per zone/variant) — this uses the WORST-margin row for the safety flag/cap, since a
+ * promo that's safe on the tightest row is safe everywhere; the admin can still see every row
+ * as `rows` inside `lowestRow` context isn't needed here, this returns the summary the table
+ * needs, same convention as getServiceEarning's own minAdminEarning-across-rows choice.
+ *
+ * Query: serviceId (single service) OR categoryId (every service in it) OR neither (every priced
+ * service — capped to avoid returning a runaway payload). discountType/discountValue describe the
+ * promo being drafted; promoId (optional) merges in that promo's already-saved serviceOverrides
+ * so a reopened edit shows what's currently configured.
+ *
+ * GET /admin/promos/margin-preview
+ */
+exports.getPromoMarginPreview = async (req, res) => {
+  try {
+    const { serviceId, categoryId, promoId } = req.query;
+    const discountType = req.query.discountType === 'flat' ? 'flat' : 'percentage';
+    const discountValue = Number(req.query.discountValue) || 0;
+
+    // Zones the promo is limited to (comma-separated ids). When given, only pricing rows for those
+    // zones (plus zone-less/global rows) count — so safety is judged against the zones the promo
+    // will actually run in, and services not sold there don't show up at all. Empty = all zones.
+    const zoneIdSet = new Set(
+      String(req.query.zoneIds || '').split(',').map(z => z.trim()).filter(Boolean)
+    );
+    // Variants the promo is limited to (single-service promos only): safety is judged on just
+    // those variants' pricing, not the service's other variants.
+    const variantIdSet = new Set(
+      String(req.query.variantIds || '').split(',').map(v => v.trim()).filter(Boolean)
+    );
+
+    const Service = require('../../models/Service');
+    const PricingConfig = require('../../models/PricingConfig');
+
+    let targetServices;
+    const SERVICE_CAP = 1000; // sane upper bound for the no-filter ("all services") case
+    if (serviceId) {
+      targetServices = await Service.find({ _id: serviceId }).select('title categoryId basePrice variants._id variants.title').lean();
+    } else if (categoryId) {
+      targetServices = await Service.find({ categoryId }).select('title categoryId basePrice variants._id variants.title').lean();
+    } else {
+      targetServices = await Service.find({}).select('title categoryId basePrice variants._id variants.title').limit(SERVICE_CAP).lean();
+    }
+
+    if (targetServices.length === 0) {
+      return res.status(200).json({ success: true, data: { services: [], truncated: false } });
+    }
+
+    let existingOverrides = {};
+    if (promoId) {
+      const promo = await PromoCode.findById(promoId).select('serviceOverrides').lean();
+      (promo?.serviceOverrides || []).forEach(o => { existingOverrides[String(o.serviceId)] = o.discountValue; });
+    }
+
+    const serviceIds = targetServices.map(s => s._id);
+    const allRows = await PricingConfig.find({ serviceId: { $in: serviceIds } })
+      .select('serviceId customerPrice vendorPayoutBase zoneId variantId')
+      .populate('zoneId', 'name')
+      .lean();
+
+    const rowsByService = {};
+    allRows.forEach(r => {
+      if (zoneIdSet.size > 0 && r.zoneId && !zoneIdSet.has(String(r.zoneId._id || r.zoneId))) return;
+      if (variantIdSet.size > 0 && serviceId && !(r.variantId && variantIdSet.has(String(r.variantId)))) return;
+      const key = String(r.serviceId);
+      if (!rowsByService[key]) rowsByService[key] = [];
+      rowsByService[key].push(r);
+    });
+
+    const computeForRow = (customerPrice, vendorPayoutBase, value) => {
+      const adminMargin = Math.max(0, parseFloat((customerPrice - vendorPayoutBase).toFixed(2)));
+      const rawDiscount = discountType === 'flat' ? value : (customerPrice * value) / 100;
+      const cappedDiscount = Math.min(rawDiscount, customerPrice);
+      const requiredShare = parseFloat((cappedDiscount / 2).toFixed(2));
+      const isSafe = requiredShare <= adminMargin && requiredShare <= vendorPayoutBase;
+      const safeCeiling = Math.min(adminMargin, vendorPayoutBase) * 2;
+      const maxSafeDiscountValue = discountType === 'flat'
+        ? parseFloat(safeCeiling.toFixed(2))
+        : parseFloat((customerPrice > 0 ? Math.min(100, (safeCeiling / customerPrice) * 100) : 0).toFixed(2));
+      return {
+        customerPrice,
+        vendorPayoutBase,
+        adminMarginBefore: adminMargin,
+        vendorPayoutBefore: vendorPayoutBase,
+        discountAmount: parseFloat(cappedDiscount.toFixed(2)),
+        adminShare: requiredShare,
+        vendorShare: requiredShare,
+        adminMarginAfter: parseFloat(Math.max(0, adminMargin - requiredShare).toFixed(2)),
+        vendorPayoutAfter: parseFloat(Math.max(0, vendorPayoutBase - requiredShare).toFixed(2)),
+        isSafe,
+        maxSafeDiscountValue
+      };
+    };
+
+    const services = targetServices.map(svc => {
+      const key = String(svc._id);
+      const rows = rowsByService[key] || [];
+      const effectiveValue = existingOverrides[key] !== undefined ? existingOverrides[key] : discountValue;
+
+      if (rows.length === 0) {
+        return {
+          serviceId: svc._id,
+          title: svc.title,
+          hasPricing: false,
+          isSafe: null,
+          currentOverride: existingOverrides[key] !== undefined ? existingOverrides[key] : null
+        };
+      }
+
+      // Variant names live on the Service itself (Service.variants[]), not in a separate
+      // collection — so they're looked up here; a plain service with no variants has none.
+      const variantTitle = (variantId) => (
+        variantId ? (svc.variants || []).find(v => String(v._id) === String(variantId))?.title || null : null
+      );
+      const rowResults = rows.map(r => ({
+        zoneName: r.zoneId?.name || 'Global',
+        variantTitle: variantTitle(r.variantId),
+        ...computeForRow(Number(r.customerPrice) || 0, Number(r.vendorPayoutBase) || 0, effectiveValue)
+      }));
+      // Worst-margin row drives the safety flag/cap — a split safe on the tightest row is safe
+      // on every row (see doc comment above).
+      const worst = rowResults.reduce((min, r) => (r.maxSafeDiscountValue < min.maxSafeDiscountValue ? r : min));
+
+      return {
+        serviceId: svc._id,
+        title: svc.title,
+        hasPricing: true,
+        rows: rowResults,
+        ...worst,
+        currentOverride: existingOverrides[key] !== undefined ? existingOverrides[key] : null
+      };
+    });
+
+    // With a zone filter, a service that has no pricing in the chosen zones isn't sold there —
+    // leave it out rather than list it as "no pricing configured" (unless it was asked for by id).
+    const zoneFiltered = zoneIdSet.size > 0 && !serviceId;
+    const visibleServices = zoneFiltered ? services.filter(s => s.hasPricing) : services;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        discountType,
+        discountValue,
+        services: visibleServices,
+        zoneFiltered,
+        hiddenNotInZones: zoneFiltered ? services.length - visibleServices.length : 0,
+        truncated: !serviceId && !categoryId && targetServices.length === SERVICE_CAP
+      }
+    });
+  } catch (error) {
+    console.error('Get promo margin preview error:', error);
+    res.status(500).json({ success: false, message: 'Server error while computing promo margin preview' });
   }
 };

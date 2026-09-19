@@ -44,6 +44,84 @@ const isUserAllowedForPromo = (promo, userId) => {
 };
 
 /**
+ * The discount VALUE (same discountType as the promo, just a different number) actually in
+ * effect for one specific service — the promo's own `discountValue` unless admin set a
+ * per-service override for that exact service (PromoCode.serviceOverrides), which wins. Used so
+ * a category/all-scoped promo can run a lower % on a thin-margin service without needing a whole
+ * separate promo code — see PromoCode.serviceOverrides' own doc comment for why this exists.
+ */
+const resolveEffectiveDiscountValue = (promo, primaryServiceId) => {
+  if (!primaryServiceId || !Array.isArray(promo.serviceOverrides) || promo.serviceOverrides.length === 0) {
+    return promo.discountValue;
+  }
+  const override = promo.serviceOverrides.find((o) => String(o.serviceId) === String(primaryServiceId));
+  return override ? Number(override.discountValue) : promo.discountValue;
+};
+
+/**
+ * A promo's cost is split 50/50 between admin's own margin and the vendor's payout (unlike
+ * voucher/loyalty, which stay 100% platform-funded — see Booking.promoAdminShare's doc comment).
+ * This resolves the actual admin-margin and vendor-payout ceiling for the PRIMARY booked service
+ * (allServiceIds[0] — the same "check just the first resolvable line" simplification the
+ * category-scope check above already uses for a cart that's already constrained to one category),
+ * so the split can be capped against real numbers instead of trusting a discount value that was
+ * only sane at promo-creation time.
+ *
+ * Returns null when there's no PricingConfig row to check against (e.g. package-priced services,
+ * or a promo with no resolvable service) — the caller treats that as "cannot verify, allow it"
+ * since the admin-facing margin-preview UI at promo-creation time is the primary defense; this is
+ * just a safety-net cap for the common single-service case, not the only line of defense.
+ */
+const resolvePromoMarginCeiling = async ({ primaryServiceId, zoneId, eligiblePrice, price, unitPrice, variantIds }) => {
+  if (!primaryServiceId || !price) return null;
+  try {
+    const PricingConfig = require('../models/PricingConfig');
+    const rows = await PricingConfig.find({ serviceId: primaryServiceId, isActive: { $ne: false } }).lean();
+    if (rows.length === 0) return null;
+
+    // A service has one pricing row per zone AND variant, each with a different margin. This
+    // function isn't told which variant was booked, so it used to take the first row of the zone
+    // — often a different (fatter-margin) variant — and the safety check could pass a discount
+    // that pushes the actually-booked variant's admin/vendor share negative. The booked unit
+    // price identifies the variant: prefer the row in this zone (or a global one) whose
+    // customerPrice equals it, and only fall back to "first row" when nothing matches exactly
+    // (e.g. a cart mixing several services, where the summed price matches no single row).
+    const inScope = rows.filter((r) => (zoneId ? (r.zoneId && String(r.zoneId) === String(zoneId)) || !r.zoneId : !r.zoneId));
+    const scopeRows = inScope.length > 0 ? inScope : rows;
+    // When the booked variant(s) are known, only their rows can be the right one.
+    const ofBookedVariant = Array.isArray(variantIds) && variantIds.length > 0
+      ? scopeRows.filter((r) => r.variantId && variantIds.includes(String(r.variantId)))
+      : [];
+    const candidates = ofBookedVariant.length > 0 ? ofBookedVariant : scopeRows;
+    const exact = unitPrice > 0
+      ? candidates.filter((r) => Math.abs((Number(r.customerPrice) || 0) - unitPrice) < 0.01)
+      : [];
+    // Several variants can share a price; take the tightest margin among them — safe for all.
+    const tightest = (list) => list.reduce((a, b) =>
+      (Math.min(a.customerPrice - a.vendorPayoutBase, a.vendorPayoutBase) <= Math.min(b.customerPrice - b.vendorPayoutBase, b.vendorPayoutBase) ? a : b));
+
+    const zoneRow = zoneId ? rows.find((r) => r.zoneId && String(r.zoneId) === String(zoneId)) : null;
+    const row = exact.length > 0 ? tightest(exact) : (zoneRow || rows.find((r) => !r.zoneId) || rows[0]);
+    const customerPrice = Number(row.customerPrice) || 0;
+    if (customerPrice <= 0) return null;
+
+    const vendorPayoutBase = Number(row.vendorPayoutBase) || 0;
+    const adminMargin = Math.max(0, customerPrice - vendorPayoutBase);
+
+    // Scale both ceilings down to the eligible portion of this line (maxDiscountQty may make
+    // eligiblePrice smaller than the full price), same ratio-of-price approach used for
+    // discountAmount itself just below.
+    const ratio = eligiblePrice / customerPrice;
+    return {
+      adminMarginCeiling: parseFloat((adminMargin * ratio).toFixed(2)),
+      vendorPayoutCeiling: parseFloat((vendorPayoutBase * ratio).toFixed(2))
+    };
+  } catch (_err) {
+    return null;
+  }
+};
+
+/**
  * Single source of truth for "is this promo code valid, and what's the discount?" — used by
  * both the checkout preview endpoint (applyPromo) and the real booking-creation path
  * (createBooking). Previously this logic only existed in applyPromo, a stateless preview that
@@ -66,7 +144,7 @@ const isUserAllowedForPromo = (promo, userId) => {
  * @returns {Promise<{ promo: Object, discountAmount: number }>}
  * @throws {PromoValidationError} with a user-facing message on any validation failure
  */
-const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceIds, quantity, userId, zoneId }) => {
+const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceIds, quantity, userId, zoneId, lineVariants }) => {
   if (!code) {
     throw new PromoValidationError('Promo code is required.');
   }
@@ -179,6 +257,27 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
     if (!matchesServiceScope(allServiceIds, promo.serviceId)) {
       throw new PromoValidationError('This promo code is not applicable to the selected service.');
     }
+
+    // Variant limit: every booked variant OF THIS PROMO'S SERVICE must be one the promo covers
+    // (other services in the cart are irrelevant here). The discount is computed on the whole
+    // line price, so a mixed line — one covered variant plus one that isn't — can't be split
+    // fairly and is rejected instead of over-discounting the uncovered variant.
+    if (Array.isArray(promo.variantIds) && promo.variantIds.length > 0) {
+      const allowed = new Set(promo.variantIds.map(String));
+      const bookedForThisService = (lineVariants || [])
+        .filter((l) => String(l.serviceId) === String(promo.serviceId))
+        .map((l) => String(l.variantId))
+        .filter(Boolean);
+      if (bookedForThisService.length === 0 || bookedForThisService.some((v) => !allowed.has(v))) {
+        const svc = await Service.findById(promo.serviceId).select('variants._id variants.title').lean();
+        const names = (svc?.variants || []).filter((v) => allowed.has(String(v._id))).map((v) => v.title).join(', ');
+        throw new PromoValidationError(
+          names
+            ? `This promo code is valid only on: ${names}.`
+            : 'This promo code is valid only on selected variants of this service.'
+        );
+      }
+    }
   } else if (promo.appliesTo === 'category') {
     // A checkout is already constrained to one category per booking (MIXED_CATEGORY_BOOKING),
     // so any single line's category already equals every other line's — checking just the first
@@ -195,11 +294,22 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
   const unitPrice = price / itemQty;
   const eligiblePrice = unitPrice * eligibleQty;
 
+  // The service whose margin/override governs this discount: for a single-service promo that is
+  // the promo's own service (it may be the 2nd+ line in the cart), otherwise the first line.
+  const primaryServiceId = (promo.appliesTo === 'service' && promo.serviceId)
+    ? String(promo.serviceId)
+    : (allServiceIds[0] || null);
+  const primaryVariantIds = (lineVariants || [])
+    .filter((l) => String(l.serviceId) === String(primaryServiceId))
+    .map((l) => String(l.variantId))
+    .filter(Boolean);
+  const effectiveDiscountValue = resolveEffectiveDiscountValue(promo, primaryServiceId);
+
   let discountAmount = 0;
   if (promo.discountType === 'flat') {
-    discountAmount = promo.discountValue * eligibleQty;
+    discountAmount = effectiveDiscountValue * eligibleQty;
   } else {
-    discountAmount = (eligiblePrice * promo.discountValue) / 100;
+    discountAmount = (eligiblePrice * effectiveDiscountValue) / 100;
     if (promo.maxDiscountAmount !== null && discountAmount > promo.maxDiscountAmount) {
       discountAmount = promo.maxDiscountAmount;
     }
@@ -207,10 +317,26 @@ const validateAndCalculatePromo = async ({ code, basePrice, serviceId, serviceId
 
   if (discountAmount > eligiblePrice) discountAmount = eligiblePrice;
   if (discountAmount > price) discountAmount = price;
+  discountAmount = Number(discountAmount.toFixed(2));
+
+  // Split 50/50 between admin's margin and the vendor's payout (see
+  // resolvePromoMarginCeiling's doc comment) — capped so neither side is ever pushed negative.
+  // When the ceiling can't be resolved (no matching pricing row), the split still happens but is
+  // not capped here — the promo simply isn't blocked mid-checkout in that case, matching the
+  // "fail open, rely on the creation-time margin-preview UI" design.
+  let adminShare = parseFloat((discountAmount / 2).toFixed(2));
+  let vendorShare = parseFloat((discountAmount - adminShare).toFixed(2));
+
+  const ceiling = await resolvePromoMarginCeiling({ primaryServiceId, zoneId, eligiblePrice, price, unitPrice, variantIds: primaryVariantIds });
+  if (ceiling && (adminShare > ceiling.adminMarginCeiling || vendorShare > ceiling.vendorPayoutCeiling)) {
+    throw new PromoValidationError('This promo code is not valid for the selected service.');
+  }
 
   return {
     promo,
-    discountAmount: Number(discountAmount.toFixed(2))
+    discountAmount,
+    adminShare,
+    vendorShare
   };
 };
 
@@ -242,15 +368,16 @@ const resolvePromoAcrossGroups = async ({ code, groups, userId, zoneId }) => {
   for (let i = 0; i < groups.length; i += 1) {
     const group = groups[i];
     try {
-      const { promo, discountAmount } = await validateAndCalculatePromo({
+      const { promo, discountAmount, adminShare, vendorShare } = await validateAndCalculatePromo({
         code,
         basePrice: group.basePrice,
         serviceIds: group.serviceIds,
+        lineVariants: group.lineVariants,
         quantity: group.quantity,
         userId,
         zoneId
       });
-      return { groupIndex: i, label: group.label, promo, discountAmount };
+      return { groupIndex: i, label: group.label, promo, discountAmount, adminShare, vendorShare };
     } catch (err) {
       lastError = err;
     }
@@ -292,5 +419,7 @@ module.exports = {
   // exported for unit tests
   normalizeServiceIds,
   matchesServiceScope,
-  isUserAllowedForPromo
+  isUserAllowedForPromo,
+  resolveEffectiveDiscountValue,
+  resolvePromoMarginCeiling
 };

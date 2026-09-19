@@ -1499,7 +1499,16 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         try {
           setLoading(true);
           const amount = booking?.finalAmount || booking?.price || 0;
-          const extras = booking?.workDoneDetails?.items || [];
+          // NEVER derive "extra items to bill" from booking.workDoneDetails.items — that field is
+          // a DISPLAY snapshot of the WHOLE bill (original service + any real add-ons), written at
+          // self-job completion purely for showing "what's in this bill" elsewhere in the app, not
+          // a queue of new items still to submit. Sending it here re-submits the original service
+          // itself as if it were a brand-new add-on, which the backend's fold-in logic
+          // (confirmCashCollection) has no way to distinguish from a genuine one — silently
+          // duplicating that line on the bill. Genuine add-ons are already reflected in the
+          // VendorBill by the time cash is collected (added via the dedicated Add Services flow),
+          // so there is never anything real to pass here.
+          const extras = [];
           await handleCashCollectionConfirm(amount, extras, '1234');
           toast.success('Payment verified successfully!');
           window.location.reload();
@@ -1519,7 +1528,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       try {
         setLoading(true);
         const finalAmt = booking?.finalAmount || parseFloat(booking?.price) || 0;
-        const items = booking?.workDoneDetails?.items || [];
+        // See the identical comment above — never source this from workDoneDetails.items.
+        const items = [];
         const res = await cashService.initiateCashCollection(id, finalAmt, items);
         if (res && (res.success || res.booking)) {
           toast.success('OTP sent to customer!');
@@ -1567,7 +1577,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         try {
           setLoading(true);
           const amount = booking?.finalAmount || booking?.price || 0;
-          const extras = booking?.workDoneDetails?.items || [];
+          // See the identical comment further above — never source this from workDoneDetails.items.
+          const extras = [];
           await handleCashCollectionConfirm(amount, extras, '1234');
           toast.success('Payment verified successfully!');
           window.location.reload();
@@ -1824,8 +1835,21 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // gap where a fast double-tap on "Collect Cash?" could fire completeSelfJob twice.
     if (actionLoading) return;
 
-    const isPaid = booking?.paymentStatus === 'success' || booking?.paymentStatus === 'paid' || booking?.paymentStatus === 'completed' || booking?.cashCollected;
-    const pendingAddonAmount = booking && booking.finalAmount > booking.totalAmount ? (booking.finalAmount - booking.totalAmount) : 0;
+    // Decide from the LATEST server state, not the copy this page loaded earlier: when the
+    // customer pays an add-on online, the payment handler raises totalAmount to finalAmount on the
+    // server, but this page's `booking` state can still hold the pre-payment numbers (finalAmount
+    // > totalAmount), which made it ask the vendor to "collect cash" for an add-on that was
+    // already paid online. Falls back to the local copy if the refetch fails.
+    let latestBooking = booking;
+    try {
+      const fresh = await getBookingById(id);
+      latestBooking = fresh?.data || fresh || booking;
+    } catch (_err) {
+      latestBooking = booking;
+    }
+
+    const isPaid = latestBooking?.paymentStatus === 'success' || latestBooking?.paymentStatus === 'paid' || latestBooking?.paymentStatus === 'completed' || latestBooking?.cashCollected;
+    const pendingAddonAmount = latestBooking && latestBooking.finalAmount > latestBooking.totalAmount ? (latestBooking.finalAmount - latestBooking.totalAmount) : 0;
     const hasUnpaidAddon = isPaid && pendingAddonAmount > 0;
 
     if (hasUnpaidAddon) {
@@ -2780,12 +2804,38 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                             </div>
                                           )}
 
-                                          <div className="flex justify-between items-center pt-2 mt-1 border-t border-gray-100 text-xs">
-                                            <span className="font-bold text-gray-900">Grand Total</span>
-                                            <span className="font-black text-sm" style={{ color: themeColors.button }}>
-                                              ₹{parseFloat(booking.finalAmount || booking.totalAmount || booking.basePrice || 0).toFixed(2)}
-                                            </span>
-                                          </div>
+                                          {(() => {
+                                            // booking.finalAmount is only what is LEFT for the customer to pay —
+                                            // any part they paid from their own wallet was already taken off it at
+                                            // checkout. That wallet part is still real money for this job, so the
+                                            // vendor's Grand Total is the two added back together, with the split
+                                            // shown below it.
+                                            const walletUsed = parseFloat(booking.walletAmountApplied) || 0;
+                                            const remaining = parseFloat(booking.finalAmount || booking.totalAmount || booking.basePrice || 0);
+                                            const isCashJob = ['pay_at_home', 'cash', 'cash collected'].includes(String(booking.paymentMethod || '').toLowerCase());
+                                            return (
+                                              <>
+                                                <div className="flex justify-between items-center pt-2 mt-1 border-t border-gray-100 text-xs">
+                                                  <span className="font-bold text-gray-900">Grand Total</span>
+                                                  <span className="font-black text-sm" style={{ color: themeColors.button }}>
+                                                    ₹{(remaining + walletUsed).toFixed(2)}
+                                                  </span>
+                                                </div>
+                                                {walletUsed > 0 && (
+                                                  <div className="space-y-1 pt-1.5 text-[11px]">
+                                                    <div className="flex justify-between text-emerald-700">
+                                                      <span>Paid from customer&apos;s wallet</span>
+                                                      <span className="font-semibold">₹{walletUsed.toFixed(2)}</span>
+                                                    </div>
+                                                    <div className="flex justify-between text-gray-700">
+                                                      <span>{isCashJob ? 'Cash to collect from customer' : 'Customer pays online'}</span>
+                                                      <span className="font-semibold">₹{remaining.toFixed(2)}</span>
+                                                    </div>
+                                                  </div>
+                                                )}
+                                              </>
+                                            );
+                                          })()}
                                         </div>
                                       </div>
                                     );
@@ -3126,7 +3176,20 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                       
                                       const computedInstantFee = parseFloat(booking.instantMarkupCharged || booking.instantBookingFee || booking.instantFee || booking.instantCharges || booking.urgentBookingFee || (booking.bookingType === 'instant' || booking.isInstantBooking ? (booking.instantBookingPrice || 99) : 0) || 0);
                                       
-                                      const displayGrandTotal = parseFloat(booking.bill?.grandTotal || booking.finalAmount || (mainServiceTotal + minCartCharge + computedInstantFee + realExtraWork)).toFixed(2);
+                                      // booking.bill.grandTotal is always GROSS — never has promo/voucher/loyalty
+                                      // subtracted (see cashCollectionController.js's grossToCustomerPayable doc
+                                      // comment) — so it must never be preferred over booking.finalAmount/
+                                      // userPayableAmount, which already IS the net, actually-charged figure. This
+                                      // used to show the pre-discount total here even while the Promo/Loyalty rows
+                                      // right above it showed the discount being applied, so the numbers never added up.
+                                      // Customer's wallet money already came off finalAmount at checkout but is still
+                                      // part of this job's value — added back so the vendor sees the full total, with
+                                      // the wallet/remaining split shown under it.
+                                      const walletUsedByCustomer = parseFloat(booking.walletAmountApplied) || 0;
+                                      const remainingToPay = parseFloat(
+                                        (booking.userPayableAmount ?? booking.finalAmount) ?? booking.bill?.grandTotal ?? (mainServiceTotal + minCartCharge + computedInstantFee + realExtraWork)
+                                      );
+                                      const displayGrandTotal = (remainingToPay + walletUsedByCustomer).toFixed(2);
                                       const vendorProfit = parseFloat(booking.bill?.vendorTotalEarning || booking.vendorShare || 0);
 
                                       return (
@@ -3201,6 +3264,18 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                               ₹{displayGrandTotal}
                                             </span>
                                           </div>
+                                          {walletUsedByCustomer > 0 && (
+                                            <div className="space-y-1 pt-1.5 text-[10px]">
+                                              <div className="flex justify-between text-emerald-700">
+                                                <span>Paid from customer&apos;s wallet</span>
+                                                <span className="font-semibold">₹{walletUsedByCustomer.toFixed(2)}</span>
+                                              </div>
+                                              <div className="flex justify-between text-gray-700">
+                                                <span>Paid / to be paid by customer</span>
+                                                <span className="font-semibold">₹{remainingToPay.toFixed(2)}</span>
+                                              </div>
+                                            </div>
+                                          )}
 
                                           {/* Admin-only: what the platform actually earned from this booking (commission +
                                              GST — same figures Admin Revenue's "View Details" totals up), read straight off
@@ -3650,7 +3725,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
               // not this visit's own slice (confirmCashCollection already computes the correct
               // per-visit amount when no explicit amount is sent; for a single-visit booking it
               // falls back to this same booking.finalAmount server-side, so nothing changes there).
-              const extras = booking.workDoneDetails?.items || [];
+              // See the identical comment further above — never source this from workDoneDetails.items.
+              const extras = [];
               await handleCashCollectionConfirm(undefined, extras, otp);
             }
           } catch (err) {

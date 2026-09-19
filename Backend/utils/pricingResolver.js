@@ -43,6 +43,18 @@ const lineVariants = (item) => {
   return item?.variantId ? [{ variantId: item.variantId, quantity: 1 }] : [];
 };
 
+/**
+ * Every booked variant paired with the service its line belongs to — [{ serviceId, variantId }].
+ * Needed where a rule is about ONE service's variants (a variant-limited promo) and the cart may
+ * hold several services, so a flat list of variant ids can't say which service each belongs to.
+ */
+const bookedLineVariants = (booking) =>
+  (booking?.bookedItems || []).flatMap((item) => {
+    const raw = item?.serviceId;
+    const serviceId = raw && typeof raw === 'object' ? String(raw._id || raw.id || '') : String(raw || '');
+    return lineVariants(item).map((v) => ({ serviceId, variantId: String(v.variantId) }));
+  });
+
 /** Every variant id booked on this booking, across all line shapes. */
 const bookedVariantIds = (booking) =>
   (booking?.bookedItems || []).flatMap(lineVariants).map(v => String(v.variantId));
@@ -190,4 +202,4 @@ const resolveTotalVendorPayoutBase = (pricings, booking) => {
   return { totalPayoutBase: parseFloat((perUnitPayoutBase * qty).toFixed(2)), pricing: row };
 };
 
-module.exports = { resolvePricingRow, bookedVariantIds, bookedQuantityForRow, resolveTotalVendorPayoutBase };
+module.exports = { resolvePricingRow, bookedVariantIds, bookedLineVariants, bookedQuantityForRow, resolveTotalVendorPayoutBase };

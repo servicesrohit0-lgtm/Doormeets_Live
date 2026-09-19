@@ -56,9 +56,17 @@ const CashCollectionModal = ({
 
       if (hasOTP) {
         setStep('otp');
-        if (booking.workDoneDetails?.items && booking.workDoneDetails.items.length > 0) {
-          setExtraItems(booking.workDoneDetails.items);
-        }
+        // NEVER prefill extraItems from booking.workDoneDetails.items here — that field is a
+        // DISPLAY snapshot of the WHOLE bill (original service + any real add-ons), written by
+        // the self-job completion step purely for showing "what's in this bill" elsewhere in the
+        // app. It is not a queue of "extra items still to submit". This modal's own extra-item
+        // entry UI was already removed (see "Extra Items Section Removed" below) — nothing here
+        // can add a genuine extra item anymore — so populating extraItems from it only ever
+        // re-submitted the ORIGINAL service itself as if it were a brand-new add-on the next time
+        // the OTP was verified, since the backend's fold-in logic (confirmCashCollection) has no
+        // way to tell a genuine new add-on apart from the original service being resent this way.
+        // That created a real, duplicate billed line (customer overcharged, vendor overpaid) any
+        // time this modal was closed and reopened while an OTP was already pending.
         // The 4 code boxes rendered but nothing signalled they were the active input — a light
         // gray box on a light gray background with no cursor in it read as "not there" rather
         // than "tap here". Auto-focusing the first one puts a visible cursor in it immediately.

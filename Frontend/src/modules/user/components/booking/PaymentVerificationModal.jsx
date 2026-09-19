@@ -78,8 +78,22 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
   // Instant Booking Markup
   const instantMarkup = parseFloat(booking.instantMarkupCharged) || 0;
 
-  // Final Total
-  const finalTotal = bill?.grandTotal || (booking.finalAmount || 0);
+  // Promo/voucher/loyalty are platform-funded discounts already subtracted from
+  // booking.finalAmount at booking creation (see userBookingController.js) — never from the
+  // vendor's payout, and never from bill.grandTotal either.
+  const promoDiscountAmount = parseFloat(booking.promoDiscountAmount) || 0;
+  const voucherDiscountAmount = parseFloat(booking.voucherDiscountAmount) || 0;
+  const loyaltyDiscountAmount = parseFloat(booking.loyaltyDiscountAmount) || 0;
+  const totalDiscounts = promoDiscountAmount + voucherDiscountAmount + loyaltyDiscountAmount;
+
+  // bill.grandTotal (when a bill exists) is a GROSS figure — built from base price + GST +
+  // instant markup, with NONE of the discounts above applied (see vendorBillController.js's own
+  // "grandTotal is GROSS" comment). booking.finalAmount/userPayableAmount IS the actually-owed,
+  // already-net figure, so it has to win over the raw bill total — this used to prefer
+  // bill.grandTotal first, which showed the customer the pre-discount amount with no explanation
+  // anywhere on screen for the gap (e.g. ₹249 shown instead of the real ₹234 after a ₹15 promo).
+  const grossTotal = bill?.grandTotal || ((parseFloat(booking.finalAmount) || 0) + totalDiscounts);
+  const finalTotal = (booking.userPayableAmount ?? booking.finalAmount) ?? grossTotal;
 
   const isCashPayment = booking.paymentMethod === 'pay_at_home' || booking.paymentMethod === 'cash';
 
@@ -211,26 +225,40 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                       <span>{s.name} x {s.quantity}</span>
                       {/* s.price is already the LINE base, GST excluded (see extraServiceBase
                           above) — same convention the original service line above uses
-                          (originalBase, also base-only). This used to show s.total (GST-inclusive)
-                          here instead, so this one line's number already had this line's GST
-                          folded in, then the "GST (18%)" row right below added that same GST in
-                          AGAIN — the addon's tax effectively appeared twice when a customer added
-                          up what was on screen, even though "Total Service" itself (computed
-                          independently from the real base+GST figures, not by summing these
-                          display lines) was always correct underneath the confusing display. */}
+                          (originalBase, also base-only). GST itself is never itemised to the
+                          customer (see below); "Total Service" folds it back in silently. */}
                       <span className="font-medium font-mono">₹{(parseFloat(s.price) || 0).toFixed(2)}</span>
                     </div>
                   ))}
-                  {(originalGST + extraServiceGST) > 0 && (
-                    <div className="flex justify-between text-[11px] md:text-xs text-secondary-text border-t border-dashed border-border-color pt-1 mt-1">
-                      <span>GST (18%)</span>
-                      <span className="font-mono">₹{(originalGST + extraServiceGST).toFixed(2)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-[11px] md:text-xs font-bold text-dark-text pt-1">
+                  {/* GST is not broken out for the user — same "don't show taxes to the
+                      customer" rule the Booking Details payment summary follows. Total Service
+                      below already includes it, just not itemised as a separate line. */}
+                  <div className="flex justify-between text-[11px] md:text-xs font-bold text-dark-text pt-1 border-t border-dashed border-border-color mt-1">
                     <span>Total Service</span>
                     <span>₹{(totalServiceBase + originalGST + extraServiceGST).toFixed(2)}</span>
                   </div>
+
+                  {/* Discount — comes off the service amount, so it sits right under "Total
+                      Service", before parts / visiting / instant fees are added on. It is also
+                      the gap between the gross bill total and the Net Amount Payable at the top. */}
+                  {promoDiscountAmount > 0 && (
+                    <div className="flex justify-between text-[11px] md:text-xs font-bold text-emerald-600">
+                      <span className="uppercase tracking-wide">Promo Discount{booking.promoCode ? ` (${booking.promoCode})` : ''}</span>
+                      <span className="font-mono">-₹{promoDiscountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {voucherDiscountAmount > 0 && (
+                    <div className="flex justify-between text-[11px] md:text-xs font-bold text-emerald-600">
+                      <span className="uppercase tracking-wide">Gift Voucher{booking.voucherCode ? ` (${booking.voucherCode})` : ''}</span>
+                      <span className="font-mono">-₹{voucherDiscountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {loyaltyDiscountAmount > 0 && (
+                    <div className="flex justify-between text-[11px] md:text-xs font-bold text-emerald-600">
+                      <span className="uppercase tracking-wide">Loyalty Points Redeemed</span>
+                      <span className="font-mono">-₹{loyaltyDiscountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -301,6 +329,7 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
                   </div>
                 </div>
               )}
+
             </div>
 
             {/* Actions */}

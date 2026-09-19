@@ -168,6 +168,14 @@ const vendorBillSchema = new mongoose.Schema({
   totalServiceCharge: { type: Number, default: 0 },  // original booked service base only
   totalAddonCharge: { type: Number, default: 0 },    // vendor-added services + parts + custom items base
 
+  // Guards services/commissionService.js#processBookingCompletion's promo deduction
+  // (vendorServiceEarning/vendorTotalEarning/companyRevenue -= the booking's promo split) from
+  // ever being applied twice. That deduction mutates this document IN PLACE, so if
+  // processBookingCompletion is retried after a partial failure (it saves the bill before it
+  // later throws/exits) or re-triggered manually, re-running it without this guard silently
+  // subtracts the same promo amount again on every retry — with no error, just a wrong number.
+  promoDeductionApplied: { type: Boolean, default: false },
+
   // ==========================================
   // 5. STATUS & META
   // ==========================================

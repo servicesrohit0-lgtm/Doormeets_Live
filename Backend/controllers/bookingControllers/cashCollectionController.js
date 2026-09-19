@@ -6,6 +6,26 @@ const { recordBookingEarning } = require('../../services/earningTrackerService')
 const { createQRCode, getQRCodePayments } = require('../../services/razorpayService');
 
 /**
+ * bill.grandTotal is always a GROSS figure — built from basePrice/GST/instant markup/add-ons,
+ * with NONE of the promo/voucher/loyalty/wallet reductions already applied to the booking at
+ * creation time (see userBookingController.js) ever subtracted from it. What the customer
+ * actually owes is that gross figure minus those reductions — the exact same
+ * "customerPayable = grandTotal - priorReductions" fix already applied in
+ * vendorBillController.js#createOrUpdateBill and vendorBookingController.js's self-job
+ * completion. This file independently reimplemented `booking.finalAmount = bill.grandTotal` in
+ * three places without it, so a promo/voucher/loyalty discount silently reappeared in full the
+ * moment a booking with an on-site add-on got paid through any of the paths below (cash
+ * collection, QR auto-verify, manual QR confirm).
+ */
+const grossToCustomerPayable = (booking, grossAmount) => {
+  const priorReductions = (Number(booking.promoDiscountAmount) || 0)
+    + (Number(booking.voucherDiscountAmount) || 0)
+    + (Number(booking.loyaltyDiscountAmount) || 0)
+    + (Number(booking.walletAmountApplied) || 0);
+  return Math.max(0, parseFloat((Number(grossAmount || 0) - priorReductions).toFixed(2)));
+};
+
+/**
  * Multi-visit bookings: an intermediate (non-final) visit is only ever paid for its OWN slice
  * of the booking, never the whole package price — so these two helpers never touch
  * booking.finalAmount/userPayableAmount (those describe the WHOLE booking and later visits, plus
@@ -716,8 +736,8 @@ exports.confirmCashCollection = async (req, res) => {
       booking.basePrice = bill.originalServiceBase;
       booking.tax = bill.originalGST + bill.vendorServiceGST;
       booking.visitingCharges = bill.visitingCharges;
-      booking.finalAmount = bill.grandTotal;
-      booking.userPayableAmount = bill.grandTotal;
+      booking.finalAmount = grossToCustomerPayable(booking, bill.grandTotal);
+      booking.userPayableAmount = booking.finalAmount;
     }
 
     // The bill's vendorTotalEarning was already computed correctly in completeSelfJob (full
@@ -760,8 +780,13 @@ exports.confirmCashCollection = async (req, res) => {
     // partial slice, so the booking's own record — and the "Payment received" push notification
     // below, which reads finalAmount straight off the booking — showed only the last visit's
     // amount instead of the real total the customer paid across every visit.
-    booking.finalAmount = grandTotal;
-    booking.userPayableAmount = grandTotal;
+    // grandTotal is the GROSS figure (bill.grandTotal when a bill exists, else the trusted
+    // collectionAmount, which already fell back to booking.finalAmount for the no-bill/no-addon
+    // case where it was correctly net already) — only the bill-backed case needs the discount
+    // subtraction, so this reuses the same net figure already computed just above when a bill
+    // exists, and otherwise trusts grandTotal (collectionAmount) as-is.
+    booking.finalAmount = bill ? grossToCustomerPayable(booking, grandTotal) : grandTotal;
+    booking.userPayableAmount = booking.finalAmount;
     booking.vendorShare = vendorEarning;
     booking.adminCommission = platformFeeAmount;
     booking.cashCollected = true;
@@ -956,8 +981,8 @@ exports.verifyOnlinePayment = async (req, res) => {
           booking.basePrice = bill.originalServiceBase;
           booking.tax = bill.originalGST + bill.vendorServiceGST;
           booking.visitingCharges = bill.visitingCharges;
-          booking.finalAmount = bill.grandTotal;
-          booking.userPayableAmount = bill.grandTotal;
+          booking.finalAmount = grossToCustomerPayable(booking, bill.grandTotal);
+          booking.userPayableAmount = booking.finalAmount;
         }
 
         try {
@@ -1113,8 +1138,8 @@ exports.confirmManualOnlinePayment = async (req, res) => {
       booking.basePrice = bill.originalServiceBase;
       booking.tax = bill.originalGST + bill.vendorServiceGST;
       booking.visitingCharges = bill.visitingCharges;
-      booking.finalAmount = bill.grandTotal;
-      booking.userPayableAmount = bill.grandTotal;
+      booking.finalAmount = grossToCustomerPayable(booking, bill.grandTotal);
+      booking.userPayableAmount = booking.finalAmount;
     }
 
     try {

@@ -13,7 +13,17 @@ const describeDiscount = (promo) => {
 
 const describeScope = (promo) => {
   if (promo.appliesTo === 'category' && promo.categoryId?.title) return `Valid on ${promo.categoryId.title}`;
-  if (promo.appliesTo === 'service' && promo.serviceId?.title) return `Valid on ${promo.serviceId.title}`;
+  if (promo.appliesTo === 'service' && promo.serviceId?.title) {
+    // A promo limited to specific variants (e.g. just "Regular switch") says so
+    const names = Array.isArray(promo.variantIds) && promo.variantIds.length > 0
+      ? (promo.serviceId.variants || [])
+          .filter((v) => promo.variantIds.map(String).includes(String(v._id)))
+          .map((v) => v.title)
+      : [];
+    return names.length > 0
+      ? `Valid on ${promo.serviceId.title} — ${names.join(', ')}`
+      : `Valid on ${promo.serviceId.title}`;
+  }
   return 'Valid on all categories';
 };
 
@@ -24,7 +34,7 @@ const describeScope = (promo) => {
  * for multi-category carts, validateAndCalculatePromo otherwise) — applying just hands the same
  * code to the existing handleApplyPromo flow.
  */
-const CouponsListModal = ({ isOpen, onClose, onApply, applying = false, appliedCode = null }) => {
+const CouponsListModal = ({ isOpen, onClose, onApply, applying = false, appliedCode = null, coords = null }) => {
   const [isClosing, setIsClosing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [promos, setPromos] = useState([]);
@@ -41,7 +51,7 @@ const CouponsListModal = ({ isOpen, onClose, onApply, applying = false, appliedC
       document.body.style.width = '100%';
       setLoading(true);
       setError('');
-      promoService.getActivePromos()
+      promoService.getActivePromos(coords)
         .then((res) => {
           if (res.success) setPromos(res.data || []);
           else setError(res.message || 'Failed to load offers');
@@ -59,7 +69,7 @@ const CouponsListModal = ({ isOpen, onClose, onApply, applying = false, appliedC
       document.body.style.position = '';
       document.body.style.width = '';
     };
-  }, [isOpen]);
+  }, [isOpen, coords?.lat, coords?.lng]);
 
   const handleClose = () => {
     setIsClosing(true);

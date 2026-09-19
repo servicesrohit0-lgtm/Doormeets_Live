@@ -408,14 +408,23 @@ const sendBookingCompletionEmails = async (booking) => {
       let subTotal = 0;
       let gstAmount = 0;
       let visitingCharges = booking.visitingCharges || 0;
-      let discount = booking.discount || 0;
+      // Promo/voucher/loyalty — platform-funded discounts already applied to the booking at
+      // creation, on top of whatever the old flat `discount` field holds (plan-benefit/markdown).
+      let discount = (Number(booking.discount) || 0)
+        + (Number(booking.promoDiscountAmount) || 0)
+        + (Number(booking.voucherDiscountAmount) || 0)
+        + (Number(booking.loyaltyDiscountAmount) || 0);
       let finalAmount = booking.finalAmount || 0;
 
       if (bill) {
         subTotal = (bill.totalServiceBase || 0) + (bill.totalPartsBase || 0);
         gstAmount = bill.totalGST || 0;
         visitingCharges = bill.visitingCharges || 0;
-        finalAmount = bill.grandTotal || 0;
+        // bill.grandTotal is GROSS — see cashCollectionController.js's grossToCustomerPayable doc
+        // comment for why this can never be assigned to what the customer paid directly.
+        // booking.finalAmount is already the correct, discount-applied figure by the time this
+        // completion email sends.
+        finalAmount = booking.finalAmount || bill.grandTotal || 0;
 
         // Add services
         if (bill.services && bill.services.length > 0) {

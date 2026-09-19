@@ -334,6 +334,22 @@ const bookingSchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  // Unlike voucher/loyalty (100% platform-funded), a promo code's discount is split 50/50
+  // between admin's margin and the vendor's payout — see utils/promoValidator.js
+  // (validateAndCalculatePromo) for how these are computed and capped, and
+  // services/commissionService.js#processBookingCompletion for where promoVendorShare is
+  // actually deducted from the vendor's settled earning. Snapshotted here at booking-creation
+  // time so settlement never has to re-derive the split later.
+  promoAdminShare: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  promoVendorShare: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   promoApplied: {
     type: Boolean,
     default: false
@@ -786,6 +802,22 @@ const bookingSchema = new mongoose.Schema({
     default: 'single_visit'
   },
   multiVisitReleasedAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  // Add-on cash collected on the spot (vendorBookingController.js#collectAddonCash) is settled
+  // immediately — the vendor's share is credited to their wallet and the admin's cut added to
+  // their dues right then. These two fields record how much, so processBookingCompletion can
+  // subtract it from the final settlement instead of paying/dueing the add-on a second time.
+  // They were being written but were NOT declared here, so Mongoose's strict mode silently
+  // dropped them on save; the final settlement always read 0 and credited the add-on again.
+  addonVendorShareCredited: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  addonCashCollected: {
     type: Number,
     default: 0,
     min: 0

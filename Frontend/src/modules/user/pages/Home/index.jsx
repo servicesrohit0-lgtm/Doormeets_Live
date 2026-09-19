@@ -626,7 +626,10 @@ const Home = () => {
 
   const fetchPromos = async () => {
     try {
-      const response = await promoService.getActivePromos();
+      const response = await promoService.getActivePromos({
+        lat: localStorage.getItem('user_lat'),
+        lng: localStorage.getItem('user_lng'),
+      });
       if (response.success && Array.isArray(response.data)) {
         setActivePromos(response.data);
       }

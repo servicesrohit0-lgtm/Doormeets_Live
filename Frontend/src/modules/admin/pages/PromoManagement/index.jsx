@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { FiPlus, FiEdit2, FiTrash2, FiPercent, FiX, FiTag, FiBarChart2, FiClock, FiExternalLink, FiSearch } from 'react-icons/fi';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { FiPlus, FiEdit2, FiTrash2, FiPercent, FiX, FiTag, FiBarChart2, FiClock, FiExternalLink, FiSearch, FiSliders, FiUsers, FiEye, FiLayers, FiCheckCircle, FiChevronDown } from 'react-icons/fi';import { useNavigate } from 'react-router-dom';
 import api from '../../../../services/api';
+import { zoneService } from '../../../../services/catalogService';
 import { adminUserService } from '../../../../services/adminUserService';
 import { toast } from 'react-hot-toast';
 
@@ -31,13 +31,51 @@ const PromoManagement = () => {
   // services, which is unusable as a bare dropdown. Kept out of formData so it is never submitted.
   const [serviceSearch, setServiceSearch] = useState('');
 
-  // Admin's real per-service earning (GET /admin/promos/service-earning/:id) — vendor payout is
-  // a fixed amount per PricingConfig row, so a flat promo bigger than (customerPrice -
-  // vendorPayoutBase) never touches the vendor at all, it just makes ADMIN's own margin
-  // negative on this service. Shown here, and used as the flat-discount cap below, so admin can
-  // see and self-limit to their own earning instead of only being capped at the full price.
-  const [serviceEarning, setServiceEarning] = useState(null);
-  const [serviceEarningLoading, setServiceEarningLoading] = useState(false);
+  // The Restricted Category field used to be a plain native <select> — with ~20 categories, the
+  // browser's own dropdown popup renders taller than the viewport and gets clipped/pushed off
+  // screen (browsers position/size a native select popup themselves; nothing here can control
+  // that). Replaced with a custom in-flow dropdown (search box + a height-capped, scrollable list
+  // that's an ordinary DOM element, not an OS-level popup) so it always stays inside the modal.
+  // Zones the promo can be limited to. Margins differ zone to zone, so a promo may be limited to
+  // one or more zones: the earning table below then shows only services sold in those zones and
+  // judges safety against those zones' pricing, and at checkout the promo only works there.
+  const [zones, setZones] = useState([]);
+  const [zoneDropdownOpen, setZoneDropdownOpen] = useState(false);
+  const zoneDropdownRef = useRef(null);
+  useEffect(() => {
+    zoneService.getAll()
+      .then(res => setZones(res?.zones || []))
+      .catch(() => setZones([]));
+  }, []);
+  useEffect(() => {
+    if (!zoneDropdownOpen) return undefined;
+    const onDown = (e) => { if (zoneDropdownRef.current && !zoneDropdownRef.current.contains(e.target)) setZoneDropdownOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [zoneDropdownOpen]);
+
+  const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState('');
+  const categoryDropdownRef = useRef(null);
+
+  useEffect(() => {
+    if (!categoryDropdownOpen) return;
+    const handleClickOutside = (e) => {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(e.target)) {
+        setCategoryDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [categoryDropdownOpen]);
+
+  // Full "who keeps what after this promo" table (GET /admin/promos/margin-preview) — a promo's
+  // discount is split 50/50 between admin's margin and the vendor's payout, so this shows every
+  // service in scope (one service, or every service in the chosen category) with its
+  // before/after admin & vendor figures, and flags any service where the split would push either
+  // side negative so admin can set a lower per-service override right here.
+  const [marginPreview, setMarginPreview] = useState(null);
+  const [marginPreviewLoading, setMarginPreviewLoading] = useState(false);
 
   // Specific-user picker for "Audience: Specific Users". The customer list can be large, so this
   // searches server-side (adminUserService.getAllUsers, same endpoint/search behaviour Admin ->
@@ -57,6 +95,13 @@ const PromoManagement = () => {
     appliesTo: 'all',
     serviceId: '',
     categoryId: '',
+    // Per-service % / ₹ exceptions — {serviceId, discountValue}[] — for services the margin
+    // preview below flags as unsafe at the default discountValue. Same discountType as the promo.
+    serviceOverrides: [],
+    // Zones this promo is limited to; empty = every zone.
+    zoneIds: [],
+    // Variants of the narrowed service this promo is limited to; empty = every variant.
+    variantIds: [],
     expiryDate: '',
     usageLimit: '',
     perUserLimit: '',
@@ -111,45 +156,131 @@ const PromoManagement = () => {
     }
   };
 
-  // Fetch the selected service's real admin earning whenever it changes. formData.appliesTo
-  // stays 'category' throughout the merged Category -> Service picker (only translated to
-  // 'service' at submit time), so this has to key off serviceId being set at all, not off
-  // appliesTo === 'service' (which nothing ever sets anymore while the form is open).
+  // Enforce the one hard cap that never depends on margin data: a percentage can't exceed 100.
+  // The margin-aware cap (50/50 split against admin's/vendor's real numbers) is informational —
+  // shown live by the margin-preview table below — rather than force-clamped, since a promo
+  // spanning a whole category legitimately has a different safe ceiling per service; admin sets
+  // a per-service override instead of the whole field silently snapping to one service's limit.
   useEffect(() => {
-    if (!formData.serviceId) {
-      setServiceEarning(null);
-      return;
+    if (formData.discountType === 'percentage' && Number(formData.discountValue) > 100) {
+      setFormData(prev => ({ ...prev, discountValue: 100 }));
     }
-    let cancelled = false;
-    setServiceEarningLoading(true);
-    api.get(`/admin/promos/service-earning/${formData.serviceId}`)
-      .then(res => { if (!cancelled) setServiceEarning(res.data.data); })
-      .catch(() => { if (!cancelled) setServiceEarning(null); })
-      .finally(() => { if (!cancelled) setServiceEarningLoading(false); });
-    return () => { cancelled = true; };
-  }, [formData.appliesTo, formData.serviceId]);
+  }, [formData.discountType, formData.discountValue]);
 
-  // Dynamically enforce discount caps in real-time
+  // Live "who keeps what after this promo" preview (GET /admin/promos/margin-preview) — refetches
+  // whenever the scope (service/category) or the discount itself changes. Debounced so typing a
+  // discount value doesn't fire a request per keystroke.
   useEffect(() => {
-    const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
-    if (formData.discountType === 'percentage') {
-      if (Number(formData.discountValue) > 100) {
-        setFormData(prev => ({ ...prev, discountValue: 100 }));
+    if (!isModalOpen) return;
+    if (formData.appliesTo !== 'category' && formData.appliesTo !== 'all') return;
+    if (!formData.discountValue) { setMarginPreview(null); return; }
+
+    let cancelled = false;
+    const timeout = setTimeout(() => {
+      setMarginPreviewLoading(true);
+      const params = {
+        discountType: formData.discountType,
+        discountValue: formData.discountValue
+      };
+      if (formData.serviceId) params.serviceId = formData.serviceId;
+      else if (formData.categoryId) params.categoryId = formData.categoryId;
+      if (currentPromo?._id) params.promoId = currentPromo._id;
+      if (formData.zoneIds.length > 0) params.zoneIds = formData.zoneIds.join(',');
+      if (formData.serviceId && formData.variantIds.length > 0) params.variantIds = formData.variantIds.join(',');
+
+      api.get('/admin/promos/margin-preview', { params })
+        .then(res => { if (!cancelled) setMarginPreview(res.data.data); })
+        .catch(() => { if (!cancelled) setMarginPreview(null); })
+        .finally(() => { if (!cancelled) setMarginPreviewLoading(false); });
+    }, 400);
+
+    return () => { cancelled = true; clearTimeout(timeout); };
+  }, [isModalOpen, formData.appliesTo, formData.serviceId, formData.categoryId, formData.discountType, formData.discountValue, formData.zoneIds, formData.variantIds, currentPromo]);
+
+  const setServiceOverride = (serviceId, discountValue) => {
+    setFormData(prev => {
+      const others = prev.serviceOverrides.filter(o => o.serviceId !== serviceId);
+      if (discountValue === '' || discountValue === null || Number.isNaN(Number(discountValue))) {
+        return { ...prev, serviceOverrides: others };
       }
-    } else if (formData.discountType === 'flat' && formData.appliesTo === 'category' && selectedService) {
-      // A specific service was narrowed to within the category picker (see below) — cap at
-      // admin's own real earning on THAT service once known, never at the full customer price,
-      // or the discount could still make admin's margin negative while "looking" capped. Falls
-      // back to basePrice only while the earning figure hasn't loaded yet / isn't available
-      // (e.g. no pricing configured), so the field is never stuck disabled.
-      const cap = (serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined)
-        ? serviceEarning.minAdminEarning
-        : selectedService.basePrice;
-      if (Number(formData.discountValue) > cap) {
-        setFormData(prev => ({ ...prev, discountValue: cap }));
-      }
+      return { ...prev, serviceOverrides: [...others, { serviceId, discountValue: Number(discountValue) }] };
+    });
+  };
+
+  // What the box shows while typing (a raw string, so "27." doesn't collapse to 27 mid-keystroke).
+  const [overrideDrafts, setOverrideDrafts] = useState({});
+  // Which services have their per-variant list expanded in the earning table.
+  const [expandedVariants, setExpandedVariants] = useState({});
+
+  // Live safety check for one service at whatever % it would actually get: the promo's own value,
+  // or the admin's per-service adjustment if there is one. Works off the service's tightest
+  // zone/variant row (what the preview returns), so "safe" here means safe everywhere. Computed
+  // locally so it updates on every keystroke — the server preview only knows saved overrides.
+  const evaluateService = (s) => {
+    if (!s.hasPricing) return { hasPricing: false, safe: true };
+    const r2n = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const isFlat = formData.discountType === 'flat';
+    const baseValue = Number(formData.discountValue) || 0;
+    const override = formData.serviceOverrides.find(o => o.serviceId === String(s.serviceId));
+    const effective = override ? Number(override.discountValue) || 0 : baseValue;
+
+    const price = Number(s.customerPrice) || 0;
+    const adminBefore = Number(s.adminMarginBefore) || 0;
+    const vendorBefore = Number(s.vendorPayoutBefore) || 0;
+    const headroom = Math.min(adminBefore, vendorBefore);
+
+    const shareFor = (value) => r2n(Math.min(isFlat ? value : (price * value) / 100, price) / 2);
+    const fits = (value) => shareFor(value) <= headroom + 1e-9;
+
+    // Rounded DOWN to 2 places, never up — rounding up could tip the share a paisa over the
+    // margin and the redemption-time safety check would then reject the promo for this service.
+    const rawMax = isFlat ? headroom * 2 : (price > 0 ? Math.min(100, (headroom * 2 / price) * 100) : 0);
+    const safeMax = Math.floor(rawMax * 100 + 1e-9) / 100;
+
+    const share = shareFor(effective);
+    return {
+      hasPricing: true,
+      hasOverride: !!override,
+      needsAdjust: !fits(baseValue),
+      safe: fits(effective),
+      effective,
+      safeMax,
+      adminAfter: r2n(Math.max(0, adminBefore - share)),
+      vendorAfter: r2n(Math.max(0, vendorBefore - share))
+    };
+  };
+
+  const unsafeServices = (marginPreview?.services || []).filter(s => s.hasPricing && !evaluateService(s).safe);
+
+  const handleOverrideChange = (s, raw) => {
+    const key = String(s.serviceId);
+    setOverrideDrafts(prev => ({ ...prev, [key]: raw }));
+    const n = Number(raw);
+    if (raw === '' || Number.isNaN(n) || n < 0) {
+      setServiceOverride(key, null);
+    } else {
+      setServiceOverride(key, formData.discountType === 'percentage' ? Math.min(n, 100) : n);
     }
-  }, [formData.discountType, formData.appliesTo, formData.serviceId, services, formData.discountValue, serviceEarning]);
+  };
+
+  const adjustToMaxSafe = (services) => {
+    const drafts = {};
+    const next = {};
+    services.forEach((s) => {
+      const key = String(s.serviceId);
+      const { safeMax } = evaluateService(s);
+      drafts[key] = String(safeMax);
+      next[key] = safeMax;
+    });
+    setOverrideDrafts(prev => ({ ...prev, ...drafts }));
+    setFormData(prev => ({
+      ...prev,
+      serviceOverrides: [
+        ...prev.serviceOverrides.filter(o => !(o.serviceId in next)),
+        ...Object.entries(next).map(([serviceId, discountValue]) => ({ serviceId, discountValue }))
+      ]
+    }));
+  };
 
   // Debounced server-side user search for the "Specific Users" audience picker. 300ms so it
   // doesn't fire a request on every keystroke; cleared on unmount/query-change via the timeout
@@ -228,6 +359,11 @@ const PromoManagement = () => {
               || services.find(s => (s._id || s.id) === (promo.serviceId?._id || promo.serviceId))?.categoryId
               || '')
           : (promo.categoryId?._id || promo.categoryId || ''),
+        zoneIds: Array.isArray(promo.zoneIds) ? promo.zoneIds.map(z => String(z._id || z)) : [],
+        variantIds: Array.isArray(promo.variantIds) ? promo.variantIds.map(String) : [],
+        serviceOverrides: Array.isArray(promo.serviceOverrides)
+          ? promo.serviceOverrides.map(o => ({ serviceId: o.serviceId?._id || o.serviceId, discountValue: o.discountValue }))
+          : [],
         expiryDate: promo.expiryDate ? new Date(promo.expiryDate).toISOString().split('T')[0] : '',
         usageLimit: promo.usageLimit || '',
         perUserLimit: promo.perUserLimit || '',
@@ -252,6 +388,9 @@ const PromoManagement = () => {
         appliesTo: 'all',
         serviceId: '',
         categoryId: '',
+        serviceOverrides: [],
+        zoneIds: [],
+        variantIds: [],
         expiryDate: '',
         usageLimit: '',
     perUserLimit: '',
@@ -265,8 +404,12 @@ const PromoManagement = () => {
     // Start each open with an unfiltered list — a stale filter from the previous promo would
     // hide the service/user this one actually needs.
     setServiceSearch('');
+    setCategoryDropdownOpen(false);
+    setCategorySearch('');
     setUserSearchQuery('');
     setUserSearchResults([]);
+    setMarginPreview(null);
+    setOverrideDrafts({});
     setIsModalOpen(true);
   };
 
@@ -282,15 +425,19 @@ const PromoManagement = () => {
       return toast.error('Percentage discount value cannot exceed 100%');
     }
 
-    const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
-    if (formData.discountType === 'flat' && formData.appliesTo === 'category' && formData.serviceId && selectedService) {
-      const hasEarningCap = serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined;
-      const cap = hasEarningCap ? serviceEarning.minAdminEarning : selectedService.basePrice;
-      if (Number(formData.discountValue) > cap) {
-        return toast.error(hasEarningCap
-          ? `Flat discount cannot exceed your own earning on this service (₹${cap}) — vendor payout is fixed and is never reduced by a promo.`
-          : `Flat discount amount cannot exceed the service original base price of ₹${cap}`);
-      }
+    // The margin-preview table already flags any unsafe service live while the form is open —
+    // block save only if one is still unsafe with no override set, rather than clamping a single
+    // field (a category-wide promo has a different safe ceiling per service, so there's no one
+    // number to clamp to).
+    // A promo can't be created while ANY service in scope would push admin's or the vendor's
+    // share negative — each such service must first be adjusted down to a % it can safely take
+    // (an adjustment above its own limit doesn't count).
+    if (unsafeServices.length > 0) {
+      const first = unsafeServices[0];
+      return toast.error(`${unsafeServices.length} service${unsafeServices.length === 1 ? '' : 's'} can't safely take this discount — adjust "${first.title}"${unsafeServices.length > 1 ? ' and the others' : ''} to a safe ${formData.discountType === 'flat' ? '₹ amount' : '%'} first.`);
+    }
+    if (marginPreviewLoading) {
+      return toast.error('Still calculating each service\'s earning — try again in a moment.');
     }
 
     if (formData.appliesTo === 'category' && !formData.categoryId) {
@@ -312,6 +459,12 @@ const PromoManagement = () => {
         firstBookingOnly: Boolean(formData.firstBookingOnly),
         maxDiscountAmount: formData.maxDiscountAmount ? Number(formData.maxDiscountAmount) : null,
         maxDiscountQty: formData.maxDiscountQty ? Number(formData.maxDiscountQty) : null,
+        // Only adjustments for services actually in scope right now — changing the zones can hide
+        // services that had one, and a stale adjustment for a hidden service shouldn't be saved.
+        serviceOverrides: marginPreview?.services?.length
+          ? formData.serviceOverrides.filter(o => marginPreview.services.some(s => String(s.serviceId) === o.serviceId))
+          : formData.serviceOverrides,
+        zoneIds: formData.zoneIds,
         // The server wants plain ids, not the {id, name, phone} chip objects this form keeps for
         // display — mapped down here rather than carrying two parallel representations in state.
         allowedUserIds: formData.userScope === 'specific' ? formData.allowedUsers.map(u => u.id) : [],
@@ -446,6 +599,12 @@ const PromoManagement = () => {
                       {promo.appliesTo === 'service' && (
                         <span className="px-2 py-0.5 bg-purple-50 text-purple-700 rounded-full border border-purple-100">
                           Svc: {promo.serviceId?.title || 'Unknown'} {promo.maxDiscountQty ? `(Max Qty: ${promo.maxDiscountQty})` : ''}
+                          {Array.isArray(promo.variantIds) && promo.variantIds.length > 0 && (() => {
+                            const names = (promo.serviceId?.variants || [])
+                              .filter(v => promo.variantIds.map(String).includes(String(v._id)))
+                              .map(v => v.title);
+                            return ` · ${names.length ? names.join(', ') : `${promo.variantIds.length} variant${promo.variantIds.length === 1 ? '' : 's'}`}`;
+                          })()}
                         </span>
                       )}
                       {promo.appliesTo === 'category' && (
@@ -465,6 +624,18 @@ const PromoManagement = () => {
                         >
                           👤 {(promo.allowedUserIds || []).length} user{(promo.allowedUserIds || []).length === 1 ? '' : 's'}
                         </span>
+                      )}
+                      {Array.isArray(promo.zoneIds) && promo.zoneIds.length > 0 ? (
+                        <span
+                          className="ml-1 px-2 py-0.5 bg-sky-50 text-sky-700 rounded-full border border-sky-100 whitespace-nowrap"
+                          title={promo.zoneIds.map(z => zones.find(x => String(x._id) === String(z._id || z))?.name || 'Zone').join(', ')}
+                        >
+                          📍 {promo.zoneIds.length === 1
+                            ? (zones.find(x => String(x._id) === String(promo.zoneIds[0]._id || promo.zoneIds[0]))?.name || '1 zone')
+                            : `${promo.zoneIds.length} zones`}
+                        </span>
+                      ) : (
+                        <span className="ml-1 px-2 py-0.5 bg-gray-50 text-gray-500 rounded-full border border-gray-200 whitespace-nowrap">All zones</span>
                       )}
                       {promo.isHidden && (
                         <span className="ml-1 px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full border border-gray-200 whitespace-nowrap">
@@ -647,171 +818,207 @@ const PromoManagement = () => {
 
       {/* Create / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-white">
-              <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
-                <FiTag className="text-blue-600" /> {currentPromo ? 'Edit Promo Code' : 'Create Promo Code'}
-              </h3>
-              <button onClick={() => setIsModalOpen(false)} className="p-2 text-gray-400 hover:bg-gray-100 rounded-lg">
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden max-h-[92vh] flex flex-col">
+            <div className="px-6 py-5 border-b border-gray-100 flex justify-between items-center bg-gradient-to-r from-blue-600 to-blue-700">
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-white">
+                  <FiTag className="w-4.5 h-4.5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-white leading-tight">
+                    {currentPromo ? 'Edit Promo Code' : 'Create Promo Code'}
+                  </h3>
+                  <p className="text-[11px] text-blue-100 mt-0.5">
+                    {currentPromo ? `Editing ${currentPromo.code}` : 'Discount is split 50/50 between your margin and the vendor\'s payout'}
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setIsModalOpen(false)} className="p-2 text-blue-100 hover:bg-white/15 hover:text-white rounded-lg transition-colors cursor-pointer">
                 <FiX />
               </button>
             </div>
-            
-            <div className="p-6 overflow-y-auto bg-gray-50/50">
+
+            <div className="p-6 overflow-y-auto bg-gray-50 space-y-4">
               <form id="promo-form" onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Promo Code Name *</label>
-                    <input
-                      type="text"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white uppercase font-mono font-bold tracking-wider"
-                      value={formData.code}
-                      onChange={(e) => setFormData({...formData, code: e.target.value.toUpperCase()})}
-                      placeholder="e.g. WELCOME50, SUPERAC"
-                      required
-                    />
-                  </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Discount Type *</label>
-                    <select
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.discountType}
-                      onChange={(e) => setFormData({...formData, discountType: e.target.value})}
-                    >
-                      <option value="percentage">Percentage (%)</option>
-                      <option value="flat">Flat Amount (₹)</option>
-                    </select>
+                {/* ── Section: Discount ── */}
+                <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <FiPercent className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Discount Details</h4>
                   </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Promo Code Name *</label>
+                      <input
+                        type="text"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white uppercase font-mono font-bold tracking-wider transition-shadow"
+                        value={formData.code}
+                        onChange={(e) => setFormData({...formData, code: e.target.value.toUpperCase()})}
+                        placeholder="e.g. WELCOME50, SUPERAC"
+                        required
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Discount Value *</label>
-                    <input
-                      type="number"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.discountValue}
-                      onChange={(e) => {
-                        let val = Number(e.target.value);
-                        val = Math.max(0, val); // Enforce non-negative
-                        const selectedService = services.find(srv => (srv._id || srv.id) === formData.serviceId);
-                        if (formData.discountType === 'percentage' && val > 100) {
-                          val = 100;
-                        } else if (formData.discountType === 'flat' && formData.appliesTo === 'category' && formData.serviceId && selectedService) {
-                          const cap = (serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined)
-                            ? serviceEarning.minAdminEarning
-                            : selectedService.basePrice;
-                          if (val > cap) val = cap;
-                        }
-                        setFormData({...formData, discountValue: e.target.value === '' ? '' : val});
-                      }}
-                      placeholder={formData.discountType === 'flat' ? '₹ discount' : '% discount'}
-                      required
-                      min="0"
-                      max={formData.discountType === 'percentage' ? 100 : (formData.appliesTo === 'category' && formData.serviceId && services.find(srv => (srv._id || srv.id) === formData.serviceId) ? ((serviceEarning?.minAdminEarning !== null && serviceEarning?.minAdminEarning !== undefined) ? serviceEarning.minAdminEarning : services.find(srv => (srv._id || srv.id) === formData.serviceId).basePrice) : undefined)}
-                    />
-                  </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Discount Type *</label>
+                      <select
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white disabled:bg-gray-100 disabled:text-gray-400 appearance-none cursor-default"
+                        value={formData.discountType}
+                        onChange={(e) => setFormData({...formData, discountType: e.target.value})}
+                        disabled={formData.discountType === 'flat'}
+                      >
+                        <option value="percentage">Percentage (%)</option>
+                        {/* Flat-amount promos are retired — this option only exists so an older,
+                            already-saved flat promo still displays correctly when reopened for
+                            editing; the field is disabled so it can't be re-selected on a new one. */}
+                        {formData.discountType === 'flat' && <option value="flat">Flat Amount (₹) — legacy</option>}
+                      </select>
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Min Order Value (₹ optional)</label>
-                    <input
-                      type="number"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.minOrderValue}
-                      onChange={(e) => {
-                        let val = Number(e.target.value);
-                        val = Math.max(0, val); // Enforce non-negative
-                        setFormData({...formData, minOrderValue: e.target.value === '' ? '' : val});
-                      }}
-                      placeholder="e.g. ₹199 minimum"
-                      min="0"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Max Discounted Qty (optional)</label>
-                    <input
-                      type="number"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.maxDiscountQty}
-                      onChange={(e) => {
-                        let val = Number(e.target.value);
-                        val = Math.max(1, val); // Enforce at least 1
-                        setFormData({...formData, maxDiscountQty: e.target.value === '' ? '' : val});
-                      }}
-                      placeholder="e.g. limit to 1 item"
-                      min="1"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Usage Limit (Global optional)</label>
-                    <input
-                      type="number"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.usageLimit}
-                      onChange={(e) => setFormData({...formData, usageLimit: e.target.value})}
-                      placeholder="Total max uses overall"
-                      min="1"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Per-User Limit (optional)</label>
-                    <input
-                      type="number"
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white disabled:bg-gray-100 disabled:text-gray-400"
-                      value={formData.firstBookingOnly ? 1 : formData.perUserLimit}
-                      onChange={(e) => setFormData({...formData, perUserLimit: e.target.value})}
-                      placeholder="Max uses per customer"
-                      min="1"
-                      disabled={formData.firstBookingOnly}
-                    />
-                    <p className="text-[10px] text-gray-400 mt-1">
-                      {formData.firstBookingOnly
-                        ? 'Fixed at 1 for a first-booking offer.'
-                        : 'Leave blank for unlimited uses per customer.'}
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Discount Value *</label>
+                      <input
+                        type="number"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
+                        value={formData.discountValue}
+                        onChange={(e) => {
+                          let val = Number(e.target.value);
+                          val = Math.max(0, val); // Enforce non-negative
+                          if (formData.discountType === 'percentage' && val > 100) {
+                            val = 100;
+                          }
+                          setFormData({...formData, discountValue: e.target.value === '' ? '' : val});
+                        }}
+                        placeholder={formData.discountType === 'flat' ? '₹ discount' : '% discount'}
+                        required
+                        min="0"
+                        max={formData.discountType === 'percentage' ? 100 : undefined}
+                      />
+                    </div>
+                    <p className="col-span-2 text-[11px] text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2 -mt-1">
+                      Split 50/50 between your margin and the vendor's payout on each service — see the earning table below.
                     </p>
                   </div>
+                </section>
 
-                  <div className="md:col-span-2">
-                    <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 w-4 h-4 rounded accent-blue-600"
-                        checked={formData.firstBookingOnly}
-                        onChange={(e) => setFormData({
-                          ...formData,
-                          firstBookingOnly: e.target.checked,
-                          perUserLimit: e.target.checked ? '' : formData.perUserLimit
-                        })}
-                      />
-                      <span>
-                        <span className="block text-xs font-semibold text-gray-700">First booking only (welcome offer)</span>
-                        <span className="block text-[10px] text-gray-500 mt-0.5">
-                          Only customers who have never booked can use this code. Cancelled bookings
-                          don&apos;t count against them, and each customer can redeem it once.
-                        </span>
-                      </span>
-                    </label>
+                {/* ── Section: Usage Rules ── */}
+                <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <FiSliders className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Usage Rules & Validity</h4>
                   </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Min Order Value (₹ optional)</label>
+                      <input
+                        type="number"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
+                        value={formData.minOrderValue}
+                        onChange={(e) => {
+                          let val = Number(e.target.value);
+                          val = Math.max(0, val); // Enforce non-negative
+                          setFormData({...formData, minOrderValue: e.target.value === '' ? '' : val});
+                        }}
+                        placeholder="e.g. ₹199 minimum"
+                        min="0"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Expiry Date *</label>
-                    <input
-                      type="date"
-                      min={new Date().toISOString().split('T')[0]}
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.expiryDate}
-                      onChange={(e) => setFormData({...formData, expiryDate: e.target.value})}
-                      required
-                    />
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Max Discounted Qty (optional)</label>
+                      <input
+                        type="number"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
+                        value={formData.maxDiscountQty}
+                        onChange={(e) => {
+                          let val = Number(e.target.value);
+                          val = Math.max(1, val); // Enforce at least 1
+                          setFormData({...formData, maxDiscountQty: e.target.value === '' ? '' : val});
+                        }}
+                        placeholder="e.g. limit to 1 item"
+                        min="1"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Usage Limit (Global optional)</label>
+                      <input
+                        type="number"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
+                        value={formData.usageLimit}
+                        onChange={(e) => setFormData({...formData, usageLimit: e.target.value})}
+                        placeholder="Total max uses overall"
+                        min="1"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Per-User Limit (optional)</label>
+                      <input
+                        type="number"
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white disabled:bg-gray-100 disabled:text-gray-400 transition-shadow"
+                        value={formData.firstBookingOnly ? 1 : formData.perUserLimit}
+                        onChange={(e) => setFormData({...formData, perUserLimit: e.target.value})}
+                        placeholder="Max uses per customer"
+                        min="1"
+                        disabled={formData.firstBookingOnly}
+                      />
+                      <p className="text-[10px] text-gray-400 mt-1">
+                        {formData.firstBookingOnly
+                          ? 'Fixed at 1 for a first-booking offer.'
+                          : 'Leave blank for unlimited uses per customer.'}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 w-4 h-4 rounded accent-blue-600"
+                          checked={formData.firstBookingOnly}
+                          onChange={(e) => setFormData({
+                            ...formData,
+                            firstBookingOnly: e.target.checked,
+                            perUserLimit: e.target.checked ? '' : formData.perUserLimit
+                          })}
+                        />
+                        <span>
+                          <span className="block text-xs font-semibold text-gray-700">First booking only (welcome offer)</span>
+                          <span className="block text-[10px] text-gray-500 mt-0.5">
+                            Only customers who have never booked can use this code. Cancelled bookings
+                            don&apos;t count against them, and each customer can redeem it once.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Expiry Date *</label>
+                      <input
+                        type="date"
+                        min={new Date().toISOString().split('T')[0]}
+                        className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
+                        value={formData.expiryDate}
+                        onChange={(e) => setFormData({...formData, expiryDate: e.target.value})}
+                        required
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* ── Section: Applies To ── */}
+                <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <FiLayers className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Applies To</h4>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1">Applies To Scope *</label>
                     <select
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                      className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
                       value={formData.appliesTo}
                       onChange={(e) => setFormData({...formData, appliesTo: e.target.value})}
                     >
@@ -819,22 +1026,152 @@ const PromoManagement = () => {
                       <option value="category">Particular Category</option>
                     </select>
                   </div>
-                </div>
+
+                  {/* Zones — margins differ zone to zone, so a promo can be limited to specific
+                      zones (pick several). Only services sold in the picked zones are listed below
+                      and judged for safety, and at checkout the promo works only in those zones.
+                      Nothing picked = every zone. */}
+                  <div className="pt-3" ref={zoneDropdownRef}>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Zones</label>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setZoneDropdownOpen(o => !o)}
+                        className="w-full min-h-[42px] p-2 border border-gray-200 rounded-lg bg-white text-left text-sm flex items-center justify-between gap-2 cursor-pointer focus:ring-2 focus:ring-blue-500 outline-none"
+                      >
+                        <span className="flex flex-wrap gap-1.5 min-w-0">
+                          {formData.zoneIds.length === 0 ? (
+                            <span className="text-gray-500 font-medium">All zones (works everywhere)</span>
+                          ) : formData.zoneIds.map(id => {
+                            const z = zones.find(x => String(x._id) === id);
+                            return (
+                              <span key={id} className="inline-flex items-center gap-1 text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 rounded-full pl-2.5 pr-1.5 py-0.5">
+                                {z?.name || 'Zone'}
+                                <span
+                                  role="button"
+                                  onClick={(e) => { e.stopPropagation(); setFormData(prev => ({ ...prev, zoneIds: prev.zoneIds.filter(x => x !== id) })); }}
+                                  className="p-0.5 rounded-full hover:bg-blue-100 cursor-pointer"
+                                  title="Remove zone"
+                                >
+                                  <FiX className="w-3 h-3" />
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </span>
+                        <FiChevronDown className={`w-3.5 h-3.5 text-gray-400 shrink-0 transition-transform ${zoneDropdownOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {zoneDropdownOpen && (
+                        <div className="relative z-10 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg">
+                          <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+                            <span className="text-[11px] text-gray-500">{formData.zoneIds.length === 0 ? 'No zone picked = all zones' : `${formData.zoneIds.length} zone${formData.zoneIds.length === 1 ? '' : 's'} picked`}</span>
+                            {formData.zoneIds.length > 0 && (
+                              <button type="button" onClick={() => setFormData(prev => ({ ...prev, zoneIds: [] }))} className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">Clear (all zones)</button>
+                            )}
+                          </div>
+                          <div className="max-h-48 overflow-y-auto divide-y divide-gray-50">
+                            {zones.length === 0 ? (
+                              <p className="text-xs text-gray-400 italic p-3">No zones found.</p>
+                            ) : zones.map(z => {
+                              const id = String(z._id);
+                              const checked = formData.zoneIds.includes(id);
+                              return (
+                                <label key={id} className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-blue-50 ${checked ? 'bg-blue-50/60' : ''}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => setFormData(prev => ({
+                                      ...prev,
+                                      zoneIds: checked ? prev.zoneIds.filter(x => x !== id) : [...prev.zoneIds, id]
+                                    }))}
+                                    className="w-3.5 h-3.5 accent-blue-600"
+                                  />
+                                  <span className="font-medium text-gray-700">{z.name}</span>
+                                  {z.isActive === false && <span className="text-[10px] text-gray-400">(inactive)</span>}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      {formData.zoneIds.length === 0
+                        ? 'Every zone. The safety check below uses the tightest margin across all zones.'
+                        : 'Only these zones. The earning table below lists just the services sold here, and the promo works only for customers in these zones.'}
+                    </p>
+                  </div>
 
                 {formData.appliesTo === 'category' && (
-                  <div className="pt-2">
+                  <div className="pt-3">
                     <label className="block text-xs font-semibold text-gray-700 mb-1">Select Restricted Category *</label>
-                    <select
-                      className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
-                      value={formData.categoryId}
-                      onChange={(e) => setFormData({...formData, categoryId: e.target.value, serviceId: ''})}
-                      required
-                    >
-                      <option value="">-- Choose Category --</option>
-                      {categories.map(cat => (
-                        <option key={cat.id || cat._id} value={cat.id || cat._id}>{cat.title}</option>
-                      ))}
-                    </select>
+                    {(() => {
+                      const selectedCategory = categories.find(c => (c.id || c._id) === formData.categoryId);
+                      const query = categorySearch.trim().toLowerCase();
+                      const visibleCategories = query
+                        ? categories.filter(c => (c.title || '').toLowerCase().includes(query))
+                        : categories;
+                      return (
+                        <div className="relative" ref={categoryDropdownRef}>
+                          <button
+                            type="button"
+                            onClick={() => setCategoryDropdownOpen(o => !o)}
+                            className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white text-left text-sm flex items-center justify-between cursor-pointer transition-shadow"
+                          >
+                            <span className={selectedCategory ? 'text-gray-800 font-medium' : 'text-gray-400'}>
+                              {selectedCategory ? selectedCategory.title : '-- Choose Category --'}
+                            </span>
+                            <FiChevronDown
+                              className={`w-3.5 h-3.5 text-gray-400 transition-transform ${categoryDropdownOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+
+                          {/* An ordinary in-flow element, height-capped and internally scrollable
+                              — unlike a native <select> popup, this can never render outside the
+                              modal/viewport regardless of how many categories there are. */}
+                          {categoryDropdownOpen && (
+                            <div className="relative z-10 mt-1 border border-gray-200 rounded-lg bg-white shadow-lg">
+                              <div className="relative p-2 border-b border-gray-100">
+                                <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={categorySearch}
+                                  onChange={(e) => setCategorySearch(e.target.value)}
+                                  placeholder="Search categories..."
+                                  className="w-full pl-8 pr-2 py-1.5 border border-gray-200 rounded-md text-xs focus:ring-2 focus:ring-blue-500 outline-none"
+                                />
+                              </div>
+                              <div className="max-h-48 overflow-y-auto divide-y divide-gray-50">
+                                {visibleCategories.length === 0 ? (
+                                  <p className="text-xs text-gray-400 italic p-3">No matching categories.</p>
+                                ) : (
+                                  visibleCategories.map(cat => {
+                                    const id = cat.id || cat._id;
+                                    const isSelected = id === formData.categoryId;
+                                    return (
+                                      <button
+                                        type="button"
+                                        key={id}
+                                        onClick={() => {
+                                          setFormData({...formData, categoryId: id, serviceId: ''});
+                                          setCategoryDropdownOpen(false);
+                                          setCategorySearch('');
+                                        }}
+                                        className={`w-full text-left px-3 py-2 text-xs hover:bg-blue-50 cursor-pointer ${isSelected ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-700'}`}
+                                      >
+                                        {cat.title}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -892,7 +1229,7 @@ const PromoManagement = () => {
                       <select
                         className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
                         value={formData.serviceId}
-                        onChange={(e) => setFormData({...formData, serviceId: e.target.value})}
+                        onChange={(e) => setFormData({...formData, serviceId: e.target.value, variantIds: []})}
                         size={query ? Math.min(Math.max(optionServices.length + 1, 2), 8) : undefined}
                       >
                         <option value="">-- Whole category (every service) --</option>
@@ -908,50 +1245,223 @@ const PromoManagement = () => {
                           : `${categoryServices.length} services in this category`}
                       </p>
 
-                      {/* Admin's real earning on this service — vendor payout is fixed per
-                          zone/variant and a promo never touches it, so this is exactly the
-                          ceiling a flat discount should never cross. Shown before the admin picks
-                          a number, not just enforced silently after. */}
-                      {selectedService && (
-                        <div className="mt-2 p-2.5 rounded-lg border border-blue-100 bg-blue-50/60">
-                          {serviceEarningLoading ? (
-                            <p className="text-[11px] text-blue-600">Loading this service's earning…</p>
-                          ) : serviceEarning && serviceEarning.rows.length > 0 ? (
-                            <>
-                              <p className="text-xs font-bold text-blue-800">
-                                Your earning on this service: ₹{serviceEarning.minAdminEarning}
-                                {serviceEarning.rows.length > 1 && ' (lowest across zones/variants)'}
-                              </p>
-                              <p className="text-[10px] text-blue-500 mt-0.5">
-                                Vendor payout is fixed and is never reduced by a promo — a flat discount above this amount would only cut into your own margin, so keep it at or below ₹{serviceEarning.minAdminEarning}.
-                              </p>
-                              {serviceEarning.rows.length > 1 && (
-                                <div className="mt-1.5 flex flex-wrap gap-1">
-                                  {serviceEarning.rows.map((r, i) => (
-                                    <span key={i} className="text-[10px] font-semibold text-blue-700 bg-white border border-blue-200 rounded px-1.5 py-0.5">
-                                      {r.zoneName}{r.variantTitle ? ` · ${r.variantTitle}` : ''}: ₹{r.adminEarning}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <p className="text-[11px] text-amber-600">
-                              No pricing configured for this service yet — capped at the full base price (₹{selectedService.basePrice}) instead of your real earning.
-                            </p>
-                          )}
+                      {/* Variant limit — for a service that has variants (e.g. "Regular switch" /
+                          "Power switch"), the promo can be limited to one or more of them. Nothing
+                          ticked = every variant. */}
+                      {selectedService && Array.isArray(selectedService.variants) && selectedService.variants.length > 0 && (
+                        <div className="mt-3 p-3 rounded-lg border border-gray-200 bg-gray-50/60">
+                          <div className="flex items-center justify-between mb-1.5">
+                            <p className="text-xs font-semibold text-gray-700">Limit to variants <span className="font-normal text-gray-400">(optional)</span></p>
+                            {formData.variantIds.length > 0 && (
+                              <button type="button" onClick={() => setFormData(prev => ({ ...prev, variantIds: [] }))} className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
+                                Clear (all variants)
+                              </button>
+                            )}
+                          </div>
+                          <div className="space-y-1">
+                            {selectedService.variants.map((v) => {
+                              const id = String(v._id);
+                              const checked = formData.variantIds.includes(id);
+                              return (
+                                <label key={id} className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md border text-xs cursor-pointer transition-colors ${checked ? 'bg-blue-50 border-blue-200' : 'bg-white border-gray-100 hover:bg-gray-50'}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => setFormData(prev => ({
+                                      ...prev,
+                                      variantIds: checked ? prev.variantIds.filter(x => x !== id) : [...prev.variantIds, id]
+                                    }))}
+                                    className="w-3.5 h-3.5 accent-blue-600"
+                                  />
+                                  <span className="font-medium text-gray-700">{v.title}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[10px] text-gray-500 mt-1.5">
+                            {formData.variantIds.length === 0
+                              ? 'Every variant of this service gets the promo.'
+                              : `Only ${formData.variantIds.length === 1 ? 'this variant' : `these ${formData.variantIds.length} variants`} get the promo — customers booking any other variant of this service can't use it. The earning table below is judged on just ${formData.variantIds.length === 1 ? 'this variant' : 'these variants'}.`}
+                          </p>
                         </div>
                       )}
+
                     </div>
                   );
                 })()}
 
-                {/* Audience — independent of Applies To Scope above: that decides WHICH service/
-                    category the discount is valid on, this decides WHO may redeem it at all. */}
-                <div className="pt-2">
+                {/* Margin preview — every service in scope, before/after this promo's 50/50
+                    split, with a per-service override for anything flagged unsafe. Covers both
+                    "whole category" (formData.serviceId empty) and "narrowed to one service". */}
+                {(formData.appliesTo === 'category' || formData.appliesTo === 'all') && !!formData.discountValue && (
+                  <div className="pt-2">
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">
+                      Earning After Discount ({formData.discountType === 'flat' ? `₹${formData.discountValue}` : `${formData.discountValue}%`} off, split 50/50)
+                    </label>
+                    {marginPreviewLoading ? (
+                      <p className="text-[11px] text-gray-500 p-2">Calculating admin/vendor earning for every service…</p>
+                    ) : !marginPreview || marginPreview.services.length === 0 ? (
+                      <p className="text-[11px] text-gray-400 p-2">
+                        {formData.zoneIds.length > 0
+                          ? 'No service in this scope is priced in the selected zone(s), so there is nothing this promo could apply to there.'
+                          : 'No services to preview yet.'}
+                      </p>
+                    ) : (
+                      <div className="border border-gray-200 rounded-lg overflow-hidden">
+                        {unsafeServices.length > 0 ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-red-50 border-b border-red-100 px-2.5 py-2">
+                            <p className="text-[11px] text-red-700 font-semibold leading-snug">
+                              {unsafeServices.length} service{unsafeServices.length === 1 ? '' : 's'} can&apos;t safely take {formData.discountType === 'flat' ? `₹${formData.discountValue}` : `${formData.discountValue}%`}.
+                              Adjust {unsafeServices.length === 1 ? 'it' : 'each'} below — the promo can&apos;t be saved until every service is safe.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => adjustToMaxSafe(unsafeServices)}
+                              className="text-[11px] font-bold px-2 py-1 rounded bg-red-600 text-white hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                            >
+                              Auto-adjust all
+                            </button>
+                          </div>
+                        ) : formData.serviceOverrides.length > 0 ? (
+                          <p className="text-[11px] text-blue-700 bg-blue-50 border-b border-blue-100 px-2.5 py-1.5">
+                            Every service is safe. Adjusted services get only their own reduced {formData.discountType === 'flat' ? '₹ amount' : '%'} — all others get {formData.discountType === 'flat' ? `₹${formData.discountValue}` : `${formData.discountValue}%`}.
+                          </p>
+                        ) : null}
+                        {marginPreview.zoneFiltered && (
+                          <p className="text-[10px] text-blue-700 bg-blue-50 px-2.5 py-1.5 border-b border-blue-100">
+                            Showing only services sold in {formData.zoneIds.length === 1 ? 'the selected zone' : 'the selected zones'}
+                            {marginPreview.hiddenNotInZones > 0 ? ` — ${marginPreview.hiddenNotInZones} other service${marginPreview.hiddenNotInZones === 1 ? '' : 's'} in this scope aren't sold there.` : '.'}
+                            {' '}Safety is judged on these zones only.
+                          </p>
+                        )}
+                        {marginPreview.truncated && (
+                          <p className="text-[10px] text-amber-600 bg-amber-50 px-2 py-1 border-b border-amber-100">
+                            Showing the first {marginPreview.services.length} services — narrow to a category to see every one.
+                          </p>
+                        )}
+                        <div className="max-h-56 overflow-y-auto divide-y divide-gray-100">
+                          {marginPreview.services.map(s => {
+                            const key = String(s.serviceId);
+                            const ev = evaluateService(s);
+                            const isFlat = formData.discountType === 'flat';
+                            const fmt = (v) => (isFlat ? `₹${v}` : `${v}%`);
+                            const bad = s.hasPricing && !ev.safe;
+                            const showAdjuster = s.hasPricing && (ev.needsAdjust || ev.hasOverride);
+                            const draft = overrideDrafts[key] ?? (ev.hasOverride ? String(ev.effective) : '');
+                            return (
+                              <div key={key} className={`p-2 text-[11px] ${bad ? 'bg-red-50' : ev.hasOverride ? 'bg-blue-50/50' : ''}`}>
+                                <div className="flex justify-between items-center gap-2">
+                                  <span className="font-semibold text-gray-700 truncate">{s.title}</span>
+                                  {!s.hasPricing ? (
+                                    <span className="text-gray-400 italic">no pricing configured</span>
+                                  ) : (
+                                    <span className={`font-bold whitespace-nowrap ${bad ? 'text-red-600' : ev.hasOverride ? 'text-blue-700' : 'text-green-700'}`}>
+                                      {bad ? '⚠ needs adjustment' : ev.hasOverride ? `✓ adjusted to ${fmt(ev.effective)}` : '✓ safe'}
+                                    </span>
+                                  )}
+                                </div>
+                                {s.hasPricing && (
+                                  <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-gray-500">
+                                    <span>Admin keeps: ₹{s.adminMarginBefore} → <b className={bad ? 'text-red-600' : 'text-gray-800'}>₹{ev.adminAfter}</b></span>
+                                    <span>Vendor gets: ₹{s.vendorPayoutBefore} → <b className={bad ? 'text-red-600' : 'text-gray-800'}>₹{ev.vendorAfter}</b></span>
+                                  </div>
+                                )}
+                                {/* Every priced variant of this service (per zone), each judged at the % this
+                                    service would actually get. The line above is the tightest of these. */}
+                                {s.hasPricing && Array.isArray(s.rows) && s.rows.length > 1 && (
+                                  <div className="mt-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setExpandedVariants(prev => ({ ...prev, [key]: !prev[key] }))}
+                                      className="text-[10px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                                    >
+                                      {expandedVariants[key] ? 'Hide' : 'Show'} variants ({s.rows.length})
+                                    </button>
+                                    {expandedVariants[key] && (
+                                      <div className="mt-1 border border-gray-100 rounded bg-white divide-y divide-gray-50">
+                                        {s.rows.map((r, i) => {
+                                          const rv = evaluateService({ ...s, ...r, hasPricing: true });
+                                          return (
+                                            <div key={i} className="px-2 py-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                                              <span className="font-medium text-gray-700">
+                                                {r.variantTitle || 'Standard'}
+                                                {s.rows.some(x => x.zoneName !== r.zoneName) && <span className="text-gray-400 font-normal"> · {r.zoneName}</span>}
+                                                <span className="text-gray-400 font-normal"> · ₹{r.customerPrice}</span>
+                                              </span>
+                                              <span className="text-gray-500">
+                                                Admin ₹{r.adminMarginBefore} → <b className={rv.safe ? 'text-gray-800' : 'text-red-600'}>₹{rv.adminAfter}</b>
+                                                {' · '}Vendor ₹{r.vendorPayoutBefore} → <b className={rv.safe ? 'text-gray-800' : 'text-red-600'}>₹{rv.vendorAfter}</b>
+                                                {' · '}<span className={rv.safe ? 'text-green-700' : 'text-red-600'}>{rv.safe ? '✓' : '⚠'} max {fmt(rv.safeMax)}</span>
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                                {showAdjuster && (
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                    <span className={bad ? 'text-red-600' : 'text-gray-500'}>
+                                      Max safe for this service: <b>{fmt(ev.safeMax)}</b>. Give it:
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      max={isFlat ? undefined : 100}
+                                      value={draft}
+                                      onChange={(e) => handleOverrideChange(s, e.target.value)}
+                                      placeholder={isFlat ? '₹' : '%'}
+                                      className={`w-20 px-1.5 py-0.5 border rounded text-[11px] outline-none focus:ring-1 ${bad ? 'border-red-300 focus:ring-red-400' : 'border-blue-200 focus:ring-blue-400'}`}
+                                    />
+                                    <span className="text-gray-400">{isFlat ? '₹' : '%'}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => adjustToMaxSafe([s])}
+                                      className="px-1.5 py-0.5 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer"
+                                    >
+                                      Set to max safe
+                                    </button>
+                                    {ev.hasOverride && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setServiceOverride(key, null); setOverrideDrafts(prev => ({ ...prev, [key]: '' })); }}
+                                        className="underline text-gray-500 hover:text-gray-700 cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                                {bad && ev.hasOverride && (
+                                  <p className="mt-1 text-red-600 font-medium">That is above what this service can take — use {fmt(ev.safeMax)} or less.</p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      Vendor payout is now shared with the promo cost — see the 50/50 split — so both figures move when this discount is applied.
+                    </p>
+                  </div>
+                )}
+                </section>
+
+                {/* ── Section: Audience — independent of Applies To Scope above: that decides
+                    WHICH service/category the discount is valid on, this decides WHO may redeem
+                    it at all. ── */}
+                <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <FiUsers className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Audience</h4>
+                  </div>
+                <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">Audience *</label>
                   <select
-                    className="w-full p-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white"
+                    className="w-full p-2.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white transition-shadow"
                     value={formData.userScope}
                     onChange={(e) => setFormData({ ...formData, userScope: e.target.value })}
                   >
@@ -961,7 +1471,7 @@ const PromoManagement = () => {
                 </div>
 
                 {formData.userScope === 'specific' && (
-                  <div className="pt-2">
+                  <div className="pt-3">
                     <label className="block text-xs font-semibold text-gray-700 mb-1">Select Users *</label>
 
                     {formData.allowedUsers.length > 0 && (
@@ -1039,44 +1549,58 @@ const PromoManagement = () => {
                     </p>
                   </div>
                 )}
+                </section>
 
-                <div className="pt-2">
-                  <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 w-4 h-4 rounded accent-blue-600"
-                      checked={formData.isHidden}
-                      onChange={(e) => setFormData({ ...formData, isHidden: e.target.checked })}
-                    />
-                    <span>
-                      <span className="block text-xs font-semibold text-gray-700">Hide from public offers list</span>
-                      <span className="block text-[10px] text-gray-500 mt-0.5">
-                        {formData.userScope === 'specific'
-                          ? "Not even the selected users will see this in their offers list — they must type the exact code to redeem it."
-                          : 'Nobody will see this browsing offers — anyone can still redeem it by typing the exact code.'}
+                {/* ── Section: Visibility & Status ── */}
+                <section className="bg-white rounded-xl border border-gray-100 shadow-sm p-4">
+                  <div className="flex items-center gap-2 mb-3.5">
+                    <FiEye className="w-4 h-4 text-blue-600" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Visibility & Status</h4>
+                  </div>
+                  <div className="space-y-3">
+                    <label className="flex items-start gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 w-4 h-4 rounded accent-blue-600"
+                        checked={formData.isHidden}
+                        onChange={(e) => setFormData({ ...formData, isHidden: e.target.checked })}
+                      />
+                      <span>
+                        <span className="block text-xs font-semibold text-gray-700">Hide from public offers list</span>
+                        <span className="block text-[10px] text-gray-500 mt-0.5">
+                          {formData.userScope === 'specific'
+                            ? "Not even the selected users will see this in their offers list — they must type the exact code to redeem it."
+                            : 'Nobody will see this browsing offers — anyone can still redeem it by typing the exact code.'}
+                        </span>
                       </span>
-                    </span>
-                  </label>
-                </div>
+                    </label>
 
-                <div className="pt-4">
-                  <label className="flex items-center gap-2 cursor-pointer text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
-                      checked={formData.isActive}
-                      onChange={(e) => setFormData({...formData, isActive: e.target.checked})}
-                    />
-                    <span className="text-gray-700">Promo Code is Active</span>
-                  </label>
-                </div>
+                    <label className="flex items-center gap-2.5 p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-gray-50 transition-colors">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                        checked={formData.isActive}
+                        onChange={(e) => setFormData({...formData, isActive: e.target.checked})}
+                      />
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                        <FiCheckCircle className="w-3.5 h-3.5 text-green-600" /> Promo Code is Active
+                      </span>
+                    </label>
+                  </div>
+                </section>
               </form>
             </div>
 
-            <div className="p-4 border-t border-gray-100 flex gap-3 justify-end bg-gray-50">
-              <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg text-sm font-medium">Cancel</button>
-              <button type="submit" form="promo-form" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold disabled:opacity-60">
-                {saving ? 'Saving...' : 'Save Promo Code'}
+            <div className="px-6 py-4 border-t border-gray-100 flex gap-3 justify-end bg-white">
+              <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2.5 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-semibold transition-colors cursor-pointer">Cancel</button>
+              <button
+                type="submit"
+                form="promo-form"
+                disabled={saving || unsafeServices.length > 0}
+                title={unsafeServices.length > 0 ? `Adjust the ${unsafeServices.length} flagged service${unsafeServices.length === 1 ? '' : 's'} first` : undefined}
+                className="px-5 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-semibold disabled:opacity-60 disabled:cursor-not-allowed shadow-sm shadow-blue-200 transition-colors cursor-pointer"
+              >
+                {saving ? 'Saving...' : (currentPromo ? 'Save Changes' : 'Create Promo Code')}
               </button>
             </div>
           </div>

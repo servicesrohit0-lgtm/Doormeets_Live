@@ -860,7 +860,11 @@ const getEarningsAnalytics = async (req, res) => {
 
     // Earning Types
     const earningTypes = ['credit', 'commission', 'earnings_credit'];
-    const deductionTypes = ['debit', 'penalty', 'tds_deduction', 'platform_fee', 'convenience_fee'];
+    // Money that leaves the vendor: the lead-acceptance fee taken when they accept a booking
+    // ('booking_acceptance') and the platform's share they owe after collecting cash
+    // ('cash_collection'). Both were missing here, so they showed as GREEN "+" earnings in the
+    // vendor's Recent Activity and the Deductions total stayed ₹0.
+    const deductionTypes = ['debit', 'penalty', 'tds_deduction', 'platform_fee', 'convenience_fee', 'booking_acceptance', 'cash_collection'];
     const bonusTypes = ['bonus']; // If you introduce a 'bonus' type later
 
     // 1. Get Totals (Today, Week, Month, All-Time)
@@ -915,7 +919,15 @@ const getEarningsAnalytics = async (req, res) => {
             $sum: { $cond: [{ $in: ['$type', earningTypes] }, '$amount', 0] }
           },
           totalDeductions: {
-            $sum: { $cond: [{ $in: ['$type', deductionTypes] }, '$amount', 0] }
+            // A refund to the vendor (e.g. the lead fee handed back when a booking is cancelled)
+            // undoes an earlier deduction, so it comes off the total instead of being ignored.
+            $sum: {
+              $cond: [
+                { $in: ['$type', deductionTypes] },
+                '$amount',
+                { $cond: [{ $eq: ['$type', 'refund'] }, { $multiply: ['$amount', -1] }, 0] }
+              ]
+            }
           },
           totalBonuses: {
             // For now, assume any 'credit' with 'bonus' in description is a bonus
@@ -969,7 +981,10 @@ const getEarningsAnalytics = async (req, res) => {
     ]);
 
     // 4. Recent History (Combined Earnings & Deductions)
-    const history = await Transaction.find(breakdownMatch)
+    // 'online_collection' is the platform's own record of what the customer paid online — it is
+    // neither money the vendor earned nor money taken from them, so it doesn't belong in a
+    // vendor's earnings activity (it was showing as a green "+₹189").
+    const history = await Transaction.find({ ...breakdownMatch, type: { $ne: 'online_collection' } })
       .sort({ createdAt: -1 })
       .limit(20)
       .select('type amount description createdAt status');

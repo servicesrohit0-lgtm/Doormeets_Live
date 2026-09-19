@@ -572,10 +572,16 @@ const createBooking = async (req, res) => {
     let promoDiscountAmount = 0;
     let promoApplied = false;
     let appliedPromoDoc = null;
+    // Snapshotted at booking creation and never re-derived later — see Booking.promoAdminShare's
+    // doc comment. A promo (unlike voucher/loyalty) is split 50/50 between admin's margin and the
+    // vendor's payout; commissionService.js#processBookingCompletion deducts promoVendorShare from
+    // the vendor's settled earning using exactly these two numbers.
+    let promoAdminShare = 0;
+    let promoVendorShare = 0;
     if (promoCode && !usePlanBenefits) {
       const { validateAndCalculatePromo, reservePromoUsage, PromoValidationError } = require('../../utils/promoValidator');
       try {
-        const { promo, discountAmount } = await validateAndCalculatePromo({
+        const { promo, discountAmount, adminShare, vendorShare } = await validateAndCalculatePromo({
           code: promoCode,
           basePrice,
           serviceId,
@@ -584,6 +590,9 @@ const createBooking = async (req, res) => {
           // promoValidator's "THE FIX" comment). lineServiceIds is already computed above from
           // the same bookedItems, deduped.
           serviceIds: lineServiceIds,
+          // Which variants of which service were actually booked — a variant-limited promo is
+          // checked against this server-built list, never a client-supplied one.
+          lineVariants: require('../../utils/pricingResolver').bookedLineVariants({ bookedItems }),
           quantity: discountQuantity,
           userId,
           zoneId: resolvedBookingZone?._id || null
@@ -593,6 +602,8 @@ const createBooking = async (req, res) => {
           return res.status(400).json({ success: false, message: 'This promo code just reached its usage limit. Please remove it and try again.' });
         }
         promoDiscountAmount = discountAmount;
+        promoAdminShare = adminShare || 0;
+        promoVendorShare = vendorShare || 0;
         promoApplied = true;
         appliedPromoDoc = promo;
         finalAmount = Math.max(0, parseFloat((finalAmount - promoDiscountAmount).toFixed(2)));
@@ -1012,6 +1023,8 @@ const createBooking = async (req, res) => {
       promoCodeId: appliedPromoDoc?._id || null,
       promoCode: appliedPromoDoc?.code || null,
       promoDiscountAmount,
+      promoAdminShare,
+      promoVendorShare,
       promoApplied,
       // Gift voucher — same contract as the promo fields above.
       voucherId: appliedVoucherDoc?._id || null,

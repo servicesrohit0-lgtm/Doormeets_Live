@@ -14,12 +14,16 @@ export const promoService = {
   // present, the server tries the promo against each category's OWN amount (never the combined
   // cart total) and returns which one it matched — this is what makes the discount preview equal
   // exactly what the real per-category booking will charge.
-  applyPromo: async (code, serviceId, basePrice, quantity, coords, serviceIds, categoryGroups) => {
+  //
+  // `lineVariants` ([{ serviceId, variantId }] — every variant in the cart) lets the server check
+  // a promo that's limited to specific variants of a service.
+  applyPromo: async (code, serviceId, basePrice, quantity, coords, serviceIds, categoryGroups, lineVariants) => {
     try {
       const response = await api.post('/public/promos/apply', {
         code,
         serviceId,
         serviceIds,
+        lineVariants,
         basePrice,
         quantity,
         lat: typeof coords?.lat === 'number' ? coords.lat : undefined,
@@ -31,9 +35,15 @@ export const promoService = {
       throw error.response?.data || { success: false, message: 'Failed to apply promo code' };
     }
   },
-  getActivePromos: async () => {
+  // coords ({lat, lng}) lets the server list only the promos valid in the customer's zone.
+  getActivePromos: async (coords) => {
     try {
-      const response = await api.get('/public/promos');
+      const params = {};
+      if (coords && Number.isFinite(Number(coords.lat)) && Number.isFinite(Number(coords.lng))) {
+        params.lat = coords.lat;
+        params.lng = coords.lng;
+      }
+      const response = await api.get('/public/promos', { params });
       return response.data;
     } catch (error) {
       throw error.response?.data || { success: false, message: 'Failed to fetch active promo codes' };

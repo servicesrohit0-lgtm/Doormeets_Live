@@ -22,7 +22,6 @@ const ReferralSettings = () => {
   const [form, setForm] = useState({
     referralRewardReferrer: 100,
     referralRewardReferee: 100,
-    maxWalletUsagePercentage: 30,
     shopReferralRewardShopOwner: 100,
     shopReferralRewardVendor: 50,
     shopReferralQrCodeUrl: ''
@@ -41,7 +40,6 @@ const ReferralSettings = () => {
         setForm({
           referralRewardReferrer: settingsData.settings.referralRewardReferrer !== undefined ? settingsData.settings.referralRewardReferrer : 100,
           referralRewardReferee: settingsData.settings.referralRewardReferee !== undefined ? settingsData.settings.referralRewardReferee : 100,
-          maxWalletUsagePercentage: settingsData.settings.maxWalletUsagePercentage !== undefined ? settingsData.settings.maxWalletUsagePercentage : 30,
           shopReferralRewardShopOwner: settingsData.settings.shopReferralRewardShopOwner !== undefined ? settingsData.settings.shopReferralRewardShopOwner : 100,
           shopReferralRewardVendor: settingsData.settings.shopReferralRewardVendor !== undefined ? settingsData.settings.shopReferralRewardVendor : 50,
           shopReferralQrCodeUrl: settingsData.settings.shopReferralQrCodeUrl !== undefined ? settingsData.settings.shopReferralQrCodeUrl : ''
@@ -79,10 +77,6 @@ const ReferralSettings = () => {
     e.preventDefault();
     if (form.referralRewardReferrer < 0 || form.referralRewardReferee < 0) {
       toast.error('Reward amounts must be positive numbers');
-      return;
-    }
-    if (form.maxWalletUsagePercentage < 0 || form.maxWalletUsagePercentage > 100) {
-      toast.error('Wallet usage percentage must be between 0 and 100');
       return;
     }
     try {
@@ -236,31 +230,9 @@ const ReferralSettings = () => {
                 </p>
               </div>
 
-              {/* Max Wallet Usage Percentage */}
-              <div className="space-y-2">
-                <label className="block text-sm font-semibold text-gray-700">
-                  Max Wallet Usage limit (%)
-                </label>
-                <div className="relative rounded-xl border border-gray-200 overflow-hidden focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 transition-all">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-500">
-                    <span className="text-sm font-bold">%</span>
-                  </div>
-                  <input
-                    name="maxWalletUsagePercentage"
-                    type="number"
-                    min="0"
-                    max="100"
-                    required
-                    value={form.maxWalletUsagePercentage}
-                    onChange={handleChange}
-                    className="block w-full pl-9 pr-4 py-3 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
-                    placeholder="30"
-                  />
-                </div>
-                <p className="text-xs text-gray-500">
-                  Maximum percentage of booking final amount that can be paid using the user's wallet.
-                </p>
-              </div>
+              {/* "Max wallet usage %" moved to Admin → Settings → Financial Info ("User Wallet
+                  Usage"). It used to live here, but this form saves the WHOLE `form` object, so
+                  keeping it on two pages meant each page's save could overwrite the other's value. */}
             </div>
 
             <div className="border-t border-gray-100 pt-6 space-y-4">

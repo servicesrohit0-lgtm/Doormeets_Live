@@ -13,6 +13,7 @@ import { configService } from '../../../../services/configService';
 // documents for the same booking.
 import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 import { useSocket } from '../../../../context/SocketContext';
+import PaymentTrail from './PaymentTrail';
 
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
@@ -216,13 +217,24 @@ const deriveRevenueSources = (booking) => {
   const cgst = bill.vendorServiceCgst || 0;
   const platformCommission = bill.platformCommissionAmount || 0;
   const levelCommission = bill.levelCommissionAmount || 0;
-  const vendorGrossTotal = round2(vendorNet + sgst + cgst + platformCommission + levelCommission);
+
+  // This table shows the REVENUE SPLIT as it originally broke down between vendor/admin, before
+  // any promo discount — bill.vendorTotalEarning/companyRevenue are already promo-adjusted (see
+  // commissionService.js), so both are added back here. The promo's 50/50 deduction is instead
+  // shown as its own explicit step in the Vendor Side/Admin Side cascade below, so it's shown
+  // once, in the place that walks through every other deduction too, rather than being silently
+  // baked into this summary table where "Total" would stop reconciling with Vendor Got + Admin
+  // Kept by the discount amount.
+  const promoVendorShare = round2(booking.promoVendorShare || 0);
+  const promoAdminShare = round2(booking.promoAdminShare || 0);
+
+  const vendorGrossTotal = round2(vendorNet + sgst + cgst + platformCommission + levelCommission + promoVendorShare);
   const adminGrossShare = bill.companyRevenue !== undefined && bill.companyRevenue !== null
     ? bill.companyRevenue
     : round2((bill.grandTotal || 0) - vendorNet);
   const taxWithheld = round2(sgst + cgst);
   const commissionCollected = round2(platformCommission + levelCommission);
-  const adminMarginTotal = round2(adminGrossShare - taxWithheld - commissionCollected);
+  const adminMarginTotal = round2(adminGrossShare - taxWithheld - commissionCollected + promoAdminShare);
 
   // Instant fee's own split — prefer the exact figures commissionService.js already computed and
   // stored at booking.taxBreakdown.instantMarkup over deriving it as "whatever's left" of the
@@ -278,7 +290,7 @@ const deriveRevenueSources = (booking) => {
  * (nothing recalculated); falls back to deriveBreakdownFromBill above when that's missing but a
  * VendorBill exists.
  */
-const TaxBreakdownPanel = ({ breakdown }) => {
+const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 0, promoCode = null }) => {
   if (!breakdown || !breakdown.vendor || !breakdown.admin) return null;
 
   const { rates = {}, vendor, admin, instantMarkup, isInstant, vendorLevel, totalTax, source } = breakdown;
@@ -395,6 +407,26 @@ const TaxBreakdownPanel = ({ breakdown }) => {
           <span className="font-bold text-gray-800">Net vendor payout</span>
           <span className="font-bold text-green-700 tabular-nums text-xs">{money(vendor.netPayout)}</span>
         </div>
+
+        {/* A promo code's cost is split 50/50 with the vendor's own payout (see
+            Booking.promoAdminShare's doc comment) — deducted AFTER tax, from the net figure just
+            above, never from the pre-tax base. taxBreakdown itself is never promo-adjusted (it's
+            the frozen pre-discount settlement snapshot), so this is shown as its own explicit
+            step here rather than silently baked into "Net vendor payout" above. */}
+        {promoVendorShare > 0 && (
+          <>
+            <div className="flex justify-between items-center pt-1">
+              <span className="text-red-500 font-medium">
+                Promo Discount{promoCode ? ` (${promoCode})` : ''} · 50% share
+              </span>
+              <span className="font-semibold text-red-600 tabular-nums">-{money(promoVendorShare)}</span>
+            </div>
+            <div className="flex justify-between items-center border-t border-gray-200 pt-1.5">
+              <span className="font-bold text-gray-800">Final Vendor Earning</span>
+              <span className="font-bold text-green-700 tabular-nums text-xs">{money(round2(vendor.netPayout - promoVendorShare))}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Admin side */}
@@ -421,6 +453,23 @@ const TaxBreakdownPanel = ({ breakdown }) => {
           <span className="font-bold text-gray-800">Net margin</span>
           <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginNet)}</span>
         </div>
+
+        {/* Same promo split as the vendor side, deducted after admin's own margin-GST — this is
+            the exact deduction that lands as booking.platformProfit, admin's true final take-home. */}
+        {promoAdminShare > 0 && (
+          <>
+            <div className="flex justify-between items-center pt-1">
+              <span className="text-red-500 font-medium">
+                Promo Discount{promoCode ? ` (${promoCode})` : ''} · 50% share
+              </span>
+              <span className="font-semibold text-red-600 tabular-nums">-{money(promoAdminShare)}</span>
+            </div>
+            <div className="flex justify-between items-center border-t border-gray-200 pt-1.5">
+              <span className="font-bold text-gray-800">Final Admin Profit</span>
+              <span className="font-bold text-gray-900 tabular-nums text-xs">{money(round2(admin.marginNet - promoAdminShare))}</span>
+            </div>
+          </>
+        )}
 
         <div className="border-t border-dashed border-gray-200 pt-1.5 space-y-1">
           <div className="flex justify-between items-center">
@@ -1380,6 +1429,10 @@ const BookingDetails = () => {
             </div>
           </div>
 
+          {/* Where the money actually went — online vs cash, what the vendor received, what admin
+              still has to collect. Read from this booking's own ledger. */}
+          <PaymentTrail booking={booking} />
+
           {/* Revenue Split — kept as its own card, separate from "Pricing & Settlement" above.
               That card is the customer-facing price (what was charged, how it adds up to Grand
               Total); this one is the internal admin-vs-vendor split of that money — mixing the
@@ -1428,7 +1481,7 @@ const BookingDetails = () => {
                     </table>
                   </div>
                   <p className="text-[10px] text-gray-400 leading-snug px-3 py-2 bg-white border-t border-gray-100">
-                    Before tax &amp; commission — see the full deduction cascade below for how each side's gross total becomes its final net payout.
+                    How this booking's money originally split between vendor and admin — see the deduction cascade below for tax and the promo split, down to what each side actually keeps.
                   </p>
                 </div>
               );
@@ -1514,7 +1567,12 @@ const BookingDetails = () => {
                 breakdown from the VendorBill (see deriveBreakdownFromBill above) for bookings
                 completed before that snapshot was wired into the self-job path — otherwise this
                 panel silently showed nothing at all for most real completed bookings. */}
-            <TaxBreakdownPanel breakdown={getEffectiveBreakdown(booking)} />
+            <TaxBreakdownPanel
+              breakdown={getEffectiveBreakdown(booking)}
+              promoVendorShare={round2(booking.promoVendorShare || 0)}
+              promoAdminShare={round2(booking.promoAdminShare || 0)}
+              promoCode={booking.promoCode}
+            />
           </div>
         </div>
       </div>

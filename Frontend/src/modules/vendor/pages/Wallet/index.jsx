@@ -288,6 +288,8 @@ const Wallet = () => {
   // Same admin-configurable ₹-per-Credit rate as everywhere else (wallet.creditRate, from
   // Settings.walletCreditValue — see walletCreditHelper.js on the backend).
   const creditRate = wallet.creditRate || 10;
+  // Shown to 2 decimals, per the product decision. (wallet.credits itself is stored to 3, so an
+  // amount like ₹75.18 = 7.518 Credits displays as 7.52.)
   const toCredits = (rupees) => {
     const c = (Number(rupees) || 0) / creditRate;
     return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));

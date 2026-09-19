@@ -155,6 +155,7 @@ const resolvePromoTargetIndex = async ({ promoCode, groups, userId, zoneId }) =>
         // Every service in THIS category's bucket, not just the first item — a service-scoped
         // promo targeting the 2nd+ different service under one category must still match it.
         serviceIds: g.items.map(lineServiceId).filter(Boolean),
+        lineVariants: require('../../utils/pricingResolver').bookedLineVariants({ bookedItems: g.items }),
         basePrice: g.subtotal,
         quantity: g.items.length,
         label: g.categoryTitle

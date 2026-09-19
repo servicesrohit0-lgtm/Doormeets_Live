@@ -176,7 +176,9 @@ const getAllTransactions = async (req, res) => {
       const [users, vendors, workers, bookings] = await Promise.all([
         User.find({ $or: [{ name: searchRegex }, { email: searchRegex }] }).select('_id'),
         Vendor.find({ $or: [{ name: searchRegex }, { email: searchRegex }] }).select('_id'),
-        Worker.find({ $or: [{ name: searchRegex }, { email: searchRegex }] }).select('_id'),
+        // `Worker` is null (worker system removed, see the top of this file) — calling .find on it
+        // threw a TypeError, so EVERY search on this endpoint returned 500. Skip the lookup.
+        Worker ? Worker.find({ $or: [{ name: searchRegex }, { email: searchRegex }] }).select('_id') : Promise.resolve([]),
         Booking.find({ bookingNumber: searchRegex }).select('_id')
       ]);
 

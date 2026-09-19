@@ -318,8 +318,8 @@ const documentBody = ({ customer, supplier, item, split, ratePercent, discount }
 // Uses the admin-uploaded signature image (Settings → Billing → Company Signature) when there is
 // one; otherwise falls back to the company name in a script font.
 const signatureBlock = (name, imageSrc = '') => imageSrc ? `
-  <div style="text-align:right;">
-    <img src="${imageSrc}" alt="Signature" style="max-height:60px;max-width:180px;object-fit:contain;" />
+  <div style="width:100%;text-align:right;">
+    <img src="${imageSrc}" alt="Signature" style="display:block;margin-left:auto;max-height:60px;max-width:180px;object-fit:contain;" />
   </div>` : `
   <div style="text-align:right;">
     <div style="font-family:'Segoe Script','Brush Script MT',cursive;font-size:22px;color:#1a3fa0;line-height:1;">

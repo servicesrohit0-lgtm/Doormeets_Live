@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { FiFileText, FiSave, FiInfo, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { getSettings, updateSettings } from '../../services/settingsService';
+import ClampedText from '../../../user/pages/Checkout/components/ClampedText';
 
 // Relocated out of the Settings page's card-grid (was activeView === 'cancellation-policy')
 // into its own sidebar entry — see adminMenu.json ("Cancellation Policy", SITE CONTENT). Same
@@ -378,9 +379,12 @@ const CancellationPolicySettings = () => {
               {cancellationSettings.showCheckoutPolicy && (
                 <div className="border border-gray-200 rounded-lg p-3 bg-white">
                   <h5 className="text-xs font-bold text-gray-800 mb-1">{cancellationSettings.checkoutPolicyTitle || 'Cancellation policy'}</h5>
-                  <p className="text-[11px] text-gray-500 mb-1.5 leading-relaxed">
-                    {cancellationSettings.checkoutPolicyText || 'Write your cancellation policy text above to preview it here.'}
-                  </p>
+                  <ClampedText
+                    text={cancellationSettings.checkoutPolicyText || 'Write your cancellation policy text above to preview it here.'}
+                    lines={4}
+                    className="text-[11px] text-gray-500 leading-relaxed"
+                    linkColor="#dc2626"
+                  />
                   {cancellationSettings.checkoutPolicyShowLink !== false && (
                     <span className="text-xs font-medium text-red-600 hover:underline cursor-pointer">Read cancellation policy</span>
                   )}

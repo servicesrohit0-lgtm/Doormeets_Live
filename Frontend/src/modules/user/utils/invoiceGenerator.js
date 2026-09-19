@@ -315,7 +315,12 @@ const documentBody = ({ customer, supplier, item, split, ratePercent, discount }
     </tr>
   </table>`;
 
-const signatureBlock = (name) => `
+// Uses the admin-uploaded signature image (Settings → Billing → Company Signature) when there is
+// one; otherwise falls back to the company name in a script font.
+const signatureBlock = (name, imageSrc = '') => imageSrc ? `
+  <div style="text-align:right;">
+    <img src="${imageSrc}" alt="Signature" style="max-height:60px;max-width:180px;object-fit:contain;" />
+  </div>` : `
   <div style="text-align:right;">
     <div style="font-family:'Segoe Script','Brush Script MT',cursive;font-size:22px;color:#1a3fa0;line-height:1;">
       ${escapeHtml(name)}
@@ -592,6 +597,8 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
   const partnerInvoiceNo = `${companyDetails.partnerInvoicePrefix || 'PART'}${booking.bookingNumber || ''}`;
   const logoSrc = await toDataUri(companyDetails.companyLogo || '/doormeets-logo.png');
   await preloadImage(logoSrc);
+  const signatureSrc = companyDetails.companySignature ? await toDataUri(companyDetails.companySignature) : '';
+  if (signatureSrc) await preloadImage(signatureSrc);
 
   const html = `
   <div style="font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;box-sizing:border-box;">
@@ -638,7 +645,7 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       <div style="display:flex;justify-content:space-between;align-items:flex-end;">
         <div style="font-size:8px;color:#111;">**Reverse Charge mechanism not applicable</div>
         <div>
-          ${signatureBlock(companyName)}
+          ${signatureBlock(companyName, signatureSrc)}
           <div style="text-align:right;font-size:8px;color:#333;margin-top:4px;">
             Signature of supplier/authorized representative
           </div>
@@ -712,7 +719,7 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       </div>
 
       <div>
-        ${signatureBlock(companyName)}
+        ${signatureBlock(companyName, signatureSrc)}
         <div style="text-align:right;font-size:8px;color:#333;margin-top:4px;">
           Signature of supplier/authorized representative
         </div>

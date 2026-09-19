@@ -2821,7 +2821,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                                     ₹{(remaining + walletUsed).toFixed(2)}
                                                   </span>
                                                 </div>
-                                                {walletUsed > 0 && (
+                                                {walletUsed > 0 && adminMode && (
                                                   <div className="space-y-1 pt-1.5 text-[11px]">
                                                     <div className="flex justify-between text-emerald-700">
                                                       <span>Paid from customer&apos;s wallet</span>
@@ -3264,7 +3264,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                               ₹{displayGrandTotal}
                                             </span>
                                           </div>
-                                          {walletUsedByCustomer > 0 && (
+                                          {/* How the customer funded the job (wallet vs cash/online) is not the
+                                             vendor's business — only the admin view shows that split. A vendor
+                                             just sees the total, plus the cash they must collect on a cash job. */}
+                                          {walletUsedByCustomer > 0 && adminMode && (
                                             <div className="space-y-1 pt-1.5 text-[10px]">
                                               <div className="flex justify-between text-emerald-700">
                                                 <span>Paid from customer&apos;s wallet</span>

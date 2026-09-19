@@ -8,6 +8,7 @@ import { themeColors } from '../../../../theme';
 import AddressSelectionModal from './components/AddressSelectionModal';
 import TimeSlotModal from './components/TimeSlotModal';
 import CategoryBillBreakdownModal from './components/CategoryBillBreakdownModal';
+import ClampedText from './components/ClampedText';
 import CouponsListModal from './components/CouponsListModal';
 import PaymentMethodModal from './components/PaymentMethodModal';
 import VendorSearchModal from './components/VendorSearchModal';
@@ -3219,9 +3220,13 @@ const Checkout = () => {
             <h3 className="text-sm font-normal mb-1.5" style={{ color: 'var(--text-primary)' }}>
               {cancellationPolicyConfig?.checkoutPolicyTitle || 'Cancellation policy'}
             </h3>
-            <p className="text-xs mb-2 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              {cancellationPolicyConfig?.checkoutPolicyText}
-            </p>
+            <ClampedText
+              text={cancellationPolicyConfig?.checkoutPolicyText}
+              lines={4}
+              className="text-xs leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+              linkColor={themeColors.button}
+            />
             {cancellationPolicyConfig?.checkoutPolicyShowLink !== false && (
               <button
                 type="button"

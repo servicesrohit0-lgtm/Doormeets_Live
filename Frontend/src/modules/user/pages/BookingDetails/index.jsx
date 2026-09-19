@@ -234,6 +234,7 @@ const BookingDetails = () => {
             invoiceTitle: settings.invoiceTitle || 'Convenience and Platform Fee',
             partnerInvoiceTitle: settings.partnerInvoiceTitle || 'Service Charges',
             companyLogo: settings.companyLogo || '',
+            companySignature: settings.companySignature || '',
             // Vendor's flat rupee cut of the instant-booking fee (Settings → Financial
             // Configuration) — invoiceGenerator.js needs this to fold the fee's admin/vendor
             // shares into each page's Gross Amount instead of leaving them buried, unlabeled,

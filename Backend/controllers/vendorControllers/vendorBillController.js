@@ -112,8 +112,17 @@ const createOrUpdateBill = async (req, res) => {
     // category signal to judge it against.
     let sameCategoryAddonTotal = 0;
 
-    if (services && Array.isArray(services)) {
-      for (const item of services) {
+    // MINUTE_BASED: the service timer's extra time is an add-on line built HERE from the booking's
+    // server-side timer (never from the client). Any "Extra time (N min)" line the client echoes back
+    // (the Add Services modal re-sends the bill's existing add-ons) is dropped so it can't be
+    // duplicated or re-priced as an ordinary uncatalogued add-on.
+    const inputServices = (Array.isArray(services) ? services : [])
+      .filter((s) => !s?.isTimerExtra && !/^Extra time \(/.test(s?.name || ''));
+    const timerExtraItem = await require('../../services/minuteTimerService').buildTimerExtraItem(booking, { inclusive: true });
+    if (timerExtraItem) inputServices.push(timerExtraItem);
+
+    if (inputServices.length > 0) {
+      for (const item of inputServices) {
         let catalogItem = null;
         // Vendor picked this add-on from the "Services" tab of the Add Services modal — the SAME
         // customer-facing catalog the ORIGINAL booked service comes from, not the separate
@@ -217,7 +226,10 @@ const createOrUpdateBill = async (req, res) => {
         // real service's own Pricing Matrix vendorPayoutBase if it's a catalogued Service add-on,
         // else the flat service-split fallback used for genuinely uncatalogued add-ons.
         let itemVendorPayoutBase;
-        if (catalogItem && catalogItem.vendorPayoutBase > 0) {
+        if (item.isTimerExtra) {
+          // The frozen "vendor payout extra ₹/10 min" × billed blocks (see minuteTimerService).
+          itemVendorPayoutBase = Number(item.vendorPayoutBaseOverride) || 0;
+        } else if (catalogItem && catalogItem.vendorPayoutBase > 0) {
           itemVendorPayoutBase = catalogItem.vendorPayoutBase * quantity;
         } else if (servicePricingRow && servicePricingRow.vendorPayoutBase > 0) {
           itemVendorPayoutBase = servicePricingRow.vendorPayoutBase * quantity;
@@ -473,6 +485,37 @@ const createOrUpdateBill = async (req, res) => {
       adminMarginNet = parseFloat((adminMarginNet + s.adminMarginNet).toFixed(2));
     });
 
+    // Rounding reconciliation. Each line above (the original service and every add-on, e.g. the
+    // minute-based "Extra time" line) was taxed and rounded to paise ON ITS OWN, so a payout base
+    // split across lines (₹80 + ₹300) can land a couple of paise away from taxing the combined base
+    // once (₹380) — which is how completeSelfJob, and the customer-visible maths, compute it. When
+    // every line runs at the same rates the difference is pure rounding, so the totals are taken
+    // from ONE pass over the combined base; lines with genuinely different rates (a catalog add-on
+    // with its own commission) differ by far more than a few paise and keep their per-line sums.
+    let reconciledService = null;
+    {
+      const lines = [originalSettlement, ...addonServiceSettlements];
+      const sum = (key) => lines.reduce((acc, l) => acc + (Number(l[key]) || 0), 0);
+      const combinedBase = parseFloat(sum('vendorPayoutBase').toFixed(2));
+      const agg = applyVendorDeductions(combinedBase, {
+        sgstPct: vendorSgstPct,
+        cgstPct: vendorCgstPct,
+        platformCommPct: pricing ? Number(pricing.platformCommission ?? globalPlatformCommPct) : globalPlatformCommPct,
+        levelCommPct: pricing ? Number(pickLevelCommission(pricing, vendorCurrentLevel, globalLevelCommPct)) : globalLevelCommPct
+      });
+      const lineNet = sum('vendorEarning');
+      const tolerance = 0.02 * lines.length + 0.02;
+      if (lines.length > 1 && Math.abs(agg.net - lineNet) > 0 && Math.abs(agg.net - lineNet) <= tolerance) {
+        const r2 = (n) => parseFloat(Number(n).toFixed(2));
+        vendorServiceEarning = r2(vendorServiceEarning - lineNet + agg.net);
+        vendorServiceSgst = r2(vendorServiceSgst - sum('sgstAmount') + agg.sgst);
+        vendorServiceCgst = r2(vendorServiceCgst - sum('cgstAmount') + agg.cgst);
+        platformCommissionAmount = r2(platformCommissionAmount - sum('platformCommissionAmount') + agg.platformCommission);
+        levelCommissionAmount = r2(levelCommissionAmount - sum('levelCommissionAmount') + agg.levelCommission);
+        reconciledService = agg;
+      }
+    }
+
     // Category-wise minimum-cart service charge (Booking.minCartServiceCharge), split between
     // admin and vendor per configured shares and taxed.
     let serviceChargeBreakdown = null;
@@ -656,28 +699,28 @@ const createOrUpdateBill = async (req, res) => {
       addonServiceSettlements.reduce((sum, s) => sum + (s.vendorPayoutBase || 0), 0)
     ).toFixed(2));
     const totalServiceSgst = parseFloat((
-      (originalSettlement.sgstAmount || 0) +
-      addonServiceSettlements.reduce((sum, s) => sum + (s.sgstAmount || 0), 0) +
+      (reconciledService ? reconciledService.sgst : (originalSettlement.sgstAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.sgstAmount || 0), 0)) +
       (serviceChargeBreakdown?.vendorSgst || 0)
     ).toFixed(2));
     const totalServiceCgst = parseFloat((
-      (originalSettlement.cgstAmount || 0) +
-      addonServiceSettlements.reduce((sum, s) => sum + (s.cgstAmount || 0), 0) +
+      (reconciledService ? reconciledService.cgst : (originalSettlement.cgstAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.cgstAmount || 0), 0)) +
       (serviceChargeBreakdown?.vendorCgst || 0)
     ).toFixed(2));
     const totalServicePlatformComm = parseFloat((
-      (originalSettlement.platformCommissionAmount || 0) +
-      addonServiceSettlements.reduce((sum, s) => sum + (s.platformCommissionAmount || 0), 0) +
+      (reconciledService ? reconciledService.platformCommission : (originalSettlement.platformCommissionAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.platformCommissionAmount || 0), 0)) +
       (serviceChargeBreakdown?.vendorPlatformCommission || 0)
     ).toFixed(2));
     const totalServiceLevelComm = parseFloat((
-      (originalSettlement.levelCommissionAmount || 0) +
-      addonServiceSettlements.reduce((sum, s) => sum + (s.levelCommissionAmount || 0), 0) +
+      (reconciledService ? reconciledService.levelCommission : (originalSettlement.levelCommissionAmount || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.levelCommissionAmount || 0), 0)) +
       (serviceChargeBreakdown?.vendorLevelCommission || 0)
     ).toFixed(2));
     const totalServiceNet = parseFloat((
-      (originalSettlement.vendorEarning || 0) +
-      addonServiceSettlements.reduce((sum, s) => sum + (s.vendorEarning || 0), 0) +
+      (reconciledService ? reconciledService.net : (originalSettlement.vendorEarning || 0) +
+      addonServiceSettlements.reduce((sum, s) => sum + (s.vendorEarning || 0), 0)) +
       (serviceChargeBreakdown?.vendorNet || 0)
     ).toFixed(2));
     const totalServiceTaxableBase = parseFloat(Math.max(0, totalServiceVendorBase - totalServiceSgst - totalServiceCgst).toFixed(2));

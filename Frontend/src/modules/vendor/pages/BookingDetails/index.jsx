@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { getBookedDuration } from '../../../../utils/bookedDuration';
 import api from '../../../../services/api';
 import { useNavigate, useParams } from 'react-router-dom';
 import html2pdf from 'html2pdf.js';
@@ -17,6 +18,8 @@ import {
   startSelfJob as vendorStartSelfJob,
   vendorReached as vendorVendorReached,
   verifySelfVisit as vendorVerifySelfVisit,
+  startMinuteTimer as vendorStartMinuteTimer,
+  endMinuteTimer as vendorEndMinuteTimer,
   completeSelfJob as vendorCompleteSelfJob,
   requestCancel as vendorRequestCancel,
   cancelAccepted as vendorCancelAccepted,
@@ -32,6 +35,7 @@ import adminBillService from '../../../../services/adminBillService';
 import VisitSchedulePanel from '../../../../components/common/VisitSchedulePanel';
 import { CashCollectionModal, ConfirmDialog, WorkerPaymentModal, OtpVerificationModal, ReachedPhotoModal } from '../../components/common';
 import VisitVerificationModal from '../../components/common/VisitVerificationModal';
+import MinuteTimerCard from '../../components/common/MinuteTimerCard';
 // Import shared WorkCompletionModal from worker directory or move to shared
 import WorkCompletionModal from '../../components/common/WorkCompletionModal';
 // import BillingModal from '../../components/bookings/BillingModal'; // Consumed by page now
@@ -1570,6 +1574,39 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
 
 
+  // MINUTE_BASED live service timer (see MinuteTimerCard.jsx): the server owns the clock and the
+  // extra-time maths; these just call it and reload the booking.
+  const [timerBusy, setTimerBusy] = useState(false);
+  const handleStartTimer = async () => {
+    try {
+      setTimerBusy(true);
+      const res = await vendorStartMinuteTimer(id);
+      if (res.success) {
+        toast.success('Timer started');
+        await loadBooking(false);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to start the timer');
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+  const handleEndTimer = async () => {
+    try {
+      setTimerBusy(true);
+      const res = await vendorEndMinuteTimer(id);
+      if (res.success) {
+        const extra = res.data?.minuteTimer;
+        toast.success(extra?.extraCharge > 0 ? `Timer ended · extra ${extra.extraMinutes} min = ₹${extra.extraCharge}` : 'Timer ended');
+        await loadBooking(false);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to end the timer');
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+
   const handleCollectCashClick = () => {
     // Admin self-booking: bypass OTP initiation & input completely.
     if (adminMode && booking?.adminNoOtp) {
@@ -2643,6 +2680,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                                       ₹{((item.card?.price || item.price || item.amount || 0) * (item.quantity || item.qty || 1)).toLocaleString('en-IN')}
                                                     </span>
                                                   </div>
+                                                  {getBookedDuration({ bookedItems: [item] }) && (
+                                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
+                                                      ⏱ {getBookedDuration({ bookedItems: [item] }).label} booked
+                                                    </span>
+                                                  )}
                                                   {/* For a "... - Customized Items" line, card.title/price alone don't say which
                                                       specific option (e.g. "Double Battery") the customer actually picked —
                                                       that's on selectedVariants, which this card never read before. */}
@@ -2738,6 +2780,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         <div className="pt-2 border-t border-dashed border-gray-200 space-y-1.5 text-[11px]">
                                           <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Billing Breakdown</p>
 
+                                          {getBookedDuration(booking) && (
+                                            <div className="flex justify-between text-gray-600">
+                                              <span>Booked duration</span>
+                                              <span className="font-semibold text-gray-800">{getBookedDuration(booking).label}</span>
+                                            </div>
+                                          )}
                                           <div className="flex justify-between text-gray-600">
                                             <span>Service Amount (incl. tax)</span>
                                             <span className="font-medium text-gray-600">₹{mainServiceTotal.toFixed(2)}</span>
@@ -3026,8 +3074,19 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                   </div>
                                 )}
 
+                                {/* MINUTE_BASED: live service timer — Work Done unlocks once it has been ended */}
+                                {booking.isMinuteBased && isSelfJobBooking(booking) && ['visited', 'in_progress', 'work_done', 'completed', 'payment_collected'].includes(booking.status) && (
+                                  <MinuteTimerCard
+                                    booking={booking}
+                                    readOnly={adminMode || !canRunBookingActions || !['visited', 'in_progress'].includes(booking.status)}
+                                    busy={timerBusy}
+                                    onStart={handleStartTimer}
+                                    onEnd={handleEndTimer}
+                                  />
+                                )}
+
                                 {/* Action Buttons inside Stage 6 */}
-                                {canRunBookingActions && isSelfJobBooking(booking) && (booking.status === 'visited' || booking.status === 'in_progress') && (
+                                {canRunBookingActions && isSelfJobBooking(booking) && (booking.status === 'visited' || booking.status === 'in_progress') && (adminMode || !booking.isMinuteBased || booking.minuteTimer?.endedAt) && (
                                   (!adminMode && booking.isConsultation) ? (
                                     <button
                                       onClick={() => {

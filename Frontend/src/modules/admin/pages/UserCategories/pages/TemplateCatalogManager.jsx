@@ -13,7 +13,6 @@ import ConsultantProductsPage from "./ConsultantProductsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
-  console.log("TemplateCatalogManager mount - code:", code);
   const navigate = useNavigate();
   const [template, setTemplate] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -23,7 +22,6 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   // route missing on an older deployed build) indistinguishable from actual missing data.
   const [fetchError, setFetchError] = useState(null);
   const [activeTab, setActiveTab] = useState("categories"); // categories, subcategories, brands, services, pricing, layout
-  console.log("TemplateCatalogManager state - template:", template, "loading:", loading, "activeTab:", activeTab);
   const [saving, setSaving] = useState(false);
 
   const handleSaveLayout = async () => {
@@ -151,7 +149,14 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   }
 
   if (template.code === "IMAGE_CONSULTANT") {
-    tabItems.push({ id: "products", label: "Products", icon: FiCamera });
+    // Catalog order: Category → Products → Service (pricing lives in the service wizard).
+    const byId = Object.fromEntries(tabItems.map(t => [t.id, t]));
+    tabItems.length = 0;
+    tabItems.push(
+      byId.categories,
+      { id: "products", label: "Products", icon: FiCamera },
+      byId.services
+    );
   }
 
   // Map template keys to SVG icon components
@@ -256,7 +261,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
           />
         )}
         {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantProductsPage filterTemplateId={template._id} />
+          <ConsultantProductsPage filterTemplateId={template._id} zones={zones} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getBookedDuration } from '../../../../utils/bookedDuration';
+import { serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
@@ -1000,6 +1002,22 @@ const BookingDetails = () => {
                 <p className="text-[10px] uppercase font-bold text-gray-400">Specific Service</p>
                 <p className="text-sm font-semibold text-gray-700">{booking.serviceId?.title || 'N/A'}</p>
               </div>
+              {booking.serviceId?.serviceType && (
+                <div>
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Service Type</p>
+                  <span className={`inline-block mt-1 text-xs font-bold px-2.5 py-1 rounded-full border ${serviceTypeBadgeClass(booking.serviceId.serviceType)}`}>
+                    {serviceTypeLabel(booking.serviceId.serviceType)}
+                  </span>
+                </div>
+              )}
+              {getBookedDuration(booking) && (
+                <div>
+                  <p className="text-[10px] uppercase font-bold text-gray-400">Booked Duration</p>
+                  <span className="inline-flex items-center gap-1 mt-1 text-xs font-bold px-2.5 py-1 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
+                    ⏱ {getBookedDuration(booking).label}
+                  </span>
+                </div>
+              )}
               <div>
                 <p className="text-[10px] uppercase font-bold text-gray-400">Status</p>
                 <span className={`inline-block mt-1 text-xs font-bold px-2.5 py-1 rounded-full border ${statusBadgeClass(booking.status)}`}>
@@ -1028,6 +1046,40 @@ const BookingDetails = () => {
               </div>
             )}
           </div>
+
+          {/* MINUTE_BASED: the vendor's live service timer, as recorded (extra time is billed with the work) */}
+          {booking.serviceId?.serviceType === 'minute_base' && (() => {
+            const t = booking.minuteTimer || {};
+            const fmt = (sec) => `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m ${sec % 60}s`;
+            const at = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+            return (
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-blue-100 space-y-4">
+                <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3 flex items-center gap-2">
+                  <FiClock className="text-blue-500" /> Minute-based Service Timer
+                </h3>
+                {!t.startedAt ? (
+                  <p className="text-xs text-gray-500">The vendor has not started the timer yet.</p>
+                ) : (
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <div><p className="text-[10px] uppercase font-bold text-gray-400">Booked</p><p className="text-sm font-semibold text-gray-700">{t.bookedMinutes} min</p></div>
+                    <div><p className="text-[10px] uppercase font-bold text-gray-400">Started</p><p className="text-sm font-semibold text-gray-700">{at(t.startedAt)}</p></div>
+                    <div><p className="text-[10px] uppercase font-bold text-gray-400">Ended</p><p className="text-sm font-semibold text-gray-700">{t.endedAt ? at(t.endedAt) : 'Running…'}</p></div>
+                    {t.endedAt && (
+                      <>
+                        <div><p className="text-[10px] uppercase font-bold text-gray-400">Service time</p><p className="text-sm font-semibold text-gray-700">{fmt(t.elapsedSeconds || 0)}</p></div>
+                        <div><p className="text-[10px] uppercase font-bold text-gray-400">Extra time</p><p className={`text-sm font-semibold ${t.extraMinutes > 0 ? 'text-red-600' : 'text-gray-700'}`}>{t.extraMinutes > 0 ? `${t.extraMinutes} min` : 'None'}</p></div>
+                        <div><p className="text-[10px] uppercase font-bold text-gray-400">Extra charge (customer)</p><p className={`text-sm font-semibold ${t.extraCharge > 0 ? 'text-red-600' : 'text-gray-700'}`}>{formatCurrency(t.extraCharge || 0)}</p></div>
+                        {t.extraCharge > 0 && (
+                          <div><p className="text-[10px] uppercase font-bold text-gray-400">Vendor payout (extra, before tax)</p><p className="text-sm font-semibold text-gray-700">{formatCurrency(t.extraVendorPayout || 0)}</p></div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+                <p className="text-[10px] text-gray-400">Extra time is billed per started 10 minutes at the service's "Extra ₹/10 min" rate and shows in the bill as "Extra time (N min)".</p>
+              </div>
+            );
+          })()}
 
           {/* Booked Items (If any) */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
@@ -1070,6 +1122,11 @@ const BookingDetails = () => {
                           <div>
                             <p className="font-bold text-gray-700">{title}</p>
                             <p className="text-gray-400">Quantity: {qty}</p>
+                            {getBookedDuration({ bookedItems: [item] }) && (
+                              <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
+                                ⏱ {getBookedDuration({ bookedItems: [item] }).label} booked
+                              </span>
+                            )}
                           </div>
                           <span className="font-bold text-gray-800">{formatCurrency(price * qty)}</span>
                         </div>

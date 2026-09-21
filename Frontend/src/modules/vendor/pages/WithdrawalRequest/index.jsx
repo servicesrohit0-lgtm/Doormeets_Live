@@ -12,7 +12,7 @@ import LogoLoader from '../../../../components/common/LogoLoader';
 
 const WithdrawalRequest = () => {
   const navigate = useNavigate();
-  const [wallet, setWallet] = useState({ available: 0 });
+  const [wallet, setWallet] = useState({ available: 0, credits: 0, creditRate: 10 });
   const [amount, setAmount] = useState('');
   const [showBankForm, setShowBankForm] = useState(false);
   const [history, setHistory] = useState([]);
@@ -66,7 +66,7 @@ const WithdrawalRequest = () => {
       // wallet.credits (a separate, smaller lead-unlock currency at earnings÷10). Reading credits
       // here used to show the vendor a much smaller "available" figure than they could actually
       // withdraw, and block them in this UI from ever requesting their real earned amount.
-      setWallet({ available: walletRes.earnings || 0 });
+      setWallet({ available: walletRes.earnings || 0, credits: walletRes.credits || 0, creditRate: walletRes.creditRate || 10 });
       setHistory(historyRes || []);
       
       if (statsRes.success) {
@@ -231,6 +231,18 @@ const WithdrawalRequest = () => {
                 <FiCheckCircle className="w-3.5 h-3.5" /> Verified balance
               </div>
               <p className="text-[10px] text-gray-400 mt-2">Only withdrawable earnings are shown</p>
+              {/* Total credits are worth more than the earnings: the difference is credits the vendor
+                  bought themselves (prepaid for accepting jobs), which are not earnings and can't be
+                  withdrawn — say so instead of leaving two different numbers unexplained. */}
+              {(() => {
+                const creditsValue = wallet.credits * wallet.creditRate;
+                const notWithdrawable = Math.round((creditsValue - wallet.available) * 100) / 100;
+                return notWithdrawable > 0.5 ? (
+                  <p className="text-[10px] text-amber-300 mt-1.5 leading-snug">
+                    Wallet total: {wallet.credits.toLocaleString()} credits (₹{creditsValue.toLocaleString()}). ₹{notWithdrawable.toLocaleString()} of it is credits you bought for accepting jobs — these can’t be withdrawn.
+                  </p>
+                ) : null;
+              })()}
             </div>
             <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>

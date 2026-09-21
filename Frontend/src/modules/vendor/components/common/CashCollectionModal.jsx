@@ -28,12 +28,12 @@ const CashCollectionModal = ({
       return 0;
     }
 
-    const rawFinal = booking?.finalAmount || parseFloat(booking?.price) || 0;
-    const existingExtras = booking?.workDoneDetails?.items || [];
-    const existingExtrasTotal = existingExtras.reduce((sum, item) => sum + (parseFloat(item.price || 0) * (item.qty || 1)), 0);
-    return (booking?.customerConfirmationOTP || booking?.paymentOtp)
-      ? Math.max(0, rawFinal - existingExtrasTotal)
-      : rawFinal;
+    // booking.finalAmount is what the customer owes now (original service + instant fee + any add-ons,
+    // less discounts/wallet) — the figure the backend collects and the customer's OTP message quotes.
+    // It used to have workDoneDetails.items subtracted once an OTP was pending, but that list is a
+    // display snapshot of the WHOLE bill (the original service included), so the original service's
+    // price was being taken off the amount: ₹399 showed as ₹99.
+    return booking?.finalAmount || parseFloat(booking?.price) || 0;
   })();
 
   const totalExtra = safeExtraItems.reduce((sum, item) => sum + (parseFloat(item.price || 0) * (item.qty || 1)), 0);

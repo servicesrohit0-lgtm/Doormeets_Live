@@ -341,6 +341,7 @@ app.use('/api/admin/vendor-subscriptions', require('./routes/admin-routes/vendor
 app.use('/api/admin', require('./routes/admin-routes/settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/painting.routes'));
 app.use('/api/admin', require('./routes/admin-routes/consultantProduct.routes'));
+app.use('/api/admin', require('./routes/admin-routes/consultantPage.routes'));
 app.use('/api/admin/painting', require('./routes/admin-routes/property-template.routes'));
 app.use('/api/admin/painting', require('./routes/admin-routes/painting-settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/sosAdmin.routes'));

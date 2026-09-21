@@ -15,6 +15,7 @@ const getAllBookings = async (req, res) => {
       userId,
       vendorId,
       workerId,
+      serviceType,
       startDate,
       endDate,
       search,
@@ -52,6 +53,15 @@ const getAllBookings = async (req, res) => {
     if (userId) query.userId = userId;
     if (vendorId) query.vendorId = vendorId;
     if (workerId) query.workerId = workerId;
+
+    // Filter by the kind of service booked (Service.serviceType: minute_base, package_base, ...).
+    // Booking only stores the serviceId, so resolve the matching services first. Normal-service and
+    // package bookings share 'package_base' (a Normal template service is stored as package_base).
+    if (serviceType) {
+      const Service = require('../../models/Service');
+      const ids = await Service.find({ serviceType: String(serviceType) }).distinct('_id');
+      query.serviceId = { $in: ids };
+    }
 
     if (startDate || endDate) {
       query.scheduledDate = {};
@@ -92,7 +102,7 @@ const getAllBookings = async (req, res) => {
         .select(heavyFieldsExclusion)
         .populate('userId', 'name phone email')
         .populate('vendorId', 'name businessName phone')
-        .populate('serviceId', 'title iconUrl')
+        .populate('serviceId', 'title iconUrl serviceType')
         .populate('categoryId', 'title slug')
         .populate('zoneId', 'name city')
         .populate('workerId', 'name phone')
@@ -134,7 +144,7 @@ const getBookingById = async (req, res) => {
       .populate('vendorId', 'name businessName phone email address')
       .populate({
         path: 'serviceId',
-        select: 'title description iconUrl images categoryId subCategoryId category subCategory visitingCharges basePrice tax',
+        select: 'title description iconUrl images categoryId subCategoryId category subCategory visitingCharges basePrice tax serviceType',
         populate: [
           { path: 'subCategoryId', select: 'title name' },
           { path: 'categoryId', select: 'title name' }

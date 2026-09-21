@@ -8,6 +8,19 @@ const Settings = require('../../models/Settings');
 const { validationResult } = require('express-validator');
 const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../../utils/gstCalculator');
 
+// A category with sub-categories requires each price row to name one — except IMAGE_CONSULTANT
+// categories, whose template has no sub-category concept (the catalog manager hides that tab), so
+// asking for one there could never be satisfied.
+const requiresSubCategory = async (category) => {
+  if (!category.hasSubCategory) return false;
+  if (category.templateId) {
+    const CategoryTemplate = require('../../models/CategoryTemplate');
+    const template = await CategoryTemplate.findById(category.templateId).select('code').lean();
+    if (template?.code === 'IMAGE_CONSULTANT') return false;
+  }
+  return true;
+};
+
 // Helper to calculate pricing fields live using the new Price Matrix model
 const calculatePricingDetails = (
   customerPrice,
@@ -158,7 +171,7 @@ exports.createPricing = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Category not found' });
     }
 
-    if (category.hasSubCategory && !req.body.subCategoryId) {
+    if ((await requiresSubCategory(category)) && !req.body.subCategoryId) {
       return res.status(400).json({ success: false, message: 'Subcategory is required for this category' });
     }
 
@@ -399,7 +412,7 @@ exports.updatePricing = async (req, res) => {
     }
 
     const subCategoryId = req.body.hasOwnProperty('subCategoryId') ? req.body.subCategoryId : pricingDoc.subCategoryId;
-    if (category.hasSubCategory && !subCategoryId) {
+    if ((await requiresSubCategory(category)) && !subCategoryId) {
       return res.status(400).json({ success: false, message: 'Subcategory is required for this category' });
     }
 

@@ -178,7 +178,9 @@ const PremiumServiceDetailPage = () => {
   // Carried into cartData in handleAdd, then through Checkout to Booking.selectedConsultantProducts
   // / customerUploadedImages.
   const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
-  const [consultantUploadedImages, setConsultantUploadedImages] = useState([]);
+  // What booking the consultation costs in the customer's zone (server-resolved; ConsultantProductPicker
+  // reports it). The server re-checks the cart price against this at booking time.
+  const [consultation, setConsultation] = useState({ available: true, fee: 0 });
 
   const handleIncreaseSubItem = async (subItem) => {
     // Only add the individual item to cart directly
@@ -391,20 +393,50 @@ const PremiumServiceDetailPage = () => {
       // Intentionally not auto-selecting a package so the user doesn't see a price before they choose
     }
     if (service?.serviceType === 'minute_base') {
-      setSelectedDuration(Number(service.minimumMinutes) || 30);
+      // Come back to the duration that was last picked for this service (kept per service for the
+      // session) — resetting to the minimum on every visit threw the customer's choice away.
+      let duration = Number(service.minimumMinutes) || 30;
+      try {
+        const saved = Number(sessionStorage.getItem(`minute_duration_${service._id || service.id}`));
+        if (saved > 0) duration = saved;
+      } catch { /* storage unavailable — fall back to the minimum */ }
+      setSelectedDuration(duration);
     }
   }, [service?._id, service?.id]);
 
   const durationOptions = useMemo(() => {
     const minMins = Number(service?.minimumMinutes) || 30;
+    const step = Number(service?.durationIntervalMinutes) || 0;
+    const maxMins = Number(service?.maxDurationMinutes) || 0;
     const options = [minMins];
-    [45, 60, 90, 120, 150, 180, 240].forEach(mins => {
-      if (mins > minMins && !options.includes(mins)) {
-        options.push(mins);
+    if (step > 0) {
+      // Admin-set interval (Pricing Matrix → Duration interval / Max duration): minimum, then every
+      // `step` minutes after it, up to the max.
+      const cap = Math.max(maxMins || 240, minMins);
+      for (let m = (Math.floor(minMins / step) + 1) * step; m <= cap && options.length < 60; m += step) {
+        options.push(m);
       }
-    });
+    } else {
+      [45, 60, 90, 120, 150, 180, 240].forEach(mins => {
+        if (mins > minMins && (!maxMins || mins <= maxMins) && !options.includes(mins)) {
+          options.push(mins);
+        }
+      });
+    }
     return options.sort((a, b) => a - b);
-  }, [service?._id, service?.id, service?.minimumMinutes]);
+  }, [service?._id, service?.id, service?.minimumMinutes, service?.durationIntervalMinutes, service?.maxDurationMinutes]);
+
+  const chooseDuration = (mins) => {
+    setSelectedDuration(mins);
+    try { sessionStorage.setItem(`minute_duration_${service?._id || service?.id}`, String(mins)); } catch { /* ignore */ }
+  };
+
+  // A remembered duration that the admin has since removed from the options falls back to the minimum.
+  useEffect(() => {
+    if (service?.serviceType === 'minute_base' && durationOptions.length > 0 && !durationOptions.includes(selectedDuration)) {
+      setSelectedDuration(durationOptions[0]);
+    }
+  }, [durationOptions, selectedDuration, service?.serviceType]);
 
   const formatDurationText = (mins) => {
     if (mins < 60) return `${mins} Mins`;
@@ -599,7 +631,9 @@ const PremiumServiceDetailPage = () => {
       }
     } else if (service.serviceType === 'subscription_base' && service.packages && service.packages.length > 0) {
       basePrice = selectedPackage?.price || 0;
-    } else if (service.serviceType === 'dynamic_base' || service.serviceType === 'image_base') {
+    } else if (service.serviceType === 'image_base') {
+      basePrice = Number(consultation.fee) || 0;
+    } else if (service.serviceType === 'dynamic_base') {
       basePrice = 0;
     } else if (service.serviceType === 'minute_base') {
       const minPrice = Number(service.basePrice || service.price || 0);
@@ -668,7 +702,7 @@ const PremiumServiceDetailPage = () => {
     });
 
     setCalculatedPrice(Math.max(0, price));
-  }, [dynamicAnswers, pricingRules, service, selectedPackage, customSelectedItems, selectedDuration, isCustomizing]);
+  }, [dynamicAnswers, pricingRules, service, selectedPackage, customSelectedItems, selectedDuration, isCustomizing, consultation.fee]);
 
   const handleFileUpload = async (fieldName, file) => {
     try {
@@ -838,6 +872,10 @@ const PremiumServiceDetailPage = () => {
       toast.error("This service isn't priced for your zone yet. Please contact support.");
       return;
     }
+    if (service.serviceType === 'image_base' && !consultation.available) {
+      toast.error('Consultation booking is not available in your area yet.');
+      return;
+    }
 
     // Variant selection happens inline on the page, so the popup is intentionally off.
     // Kept behind an explicit flag rather than a bare `false &&` so it is not mistaken
@@ -992,7 +1030,13 @@ const PremiumServiceDetailPage = () => {
     }
     cartData.price = finalPrice;
     cartData.unitPrice = finalPrice;
-    const baseOriginalPrice = Number(service.originalPrice || (calculatedPrice > 0 ? (service.basePrice || service.price || 0) : 0));
+    // MINUTE_BASED: service.basePrice is the price of the MINIMUM duration only — using it as the
+    // "original price" made Checkout bill the booking at the minimum (₹100) even for a 45-minute
+    // (₹960) selection, since Checkout sends the original price as the booking's basePrice. There is no
+    // strike-through MRP for a duration price, so the original is simply the selected duration's price.
+    const baseOriginalPrice = service?.serviceType === 'minute_base'
+      ? Number(calculatedPrice) || 0
+      : Number(service.originalPrice || (calculatedPrice > 0 ? (service.basePrice || service.price || 0) : 0));
     cartData.originalPrice = baseOriginalPrice > 0 ? (baseOriginalPrice + variantExtraTotal) : finalPrice;
     if (cartData.card) {
       cartData.card.price = finalPrice;
@@ -1002,7 +1046,6 @@ const PremiumServiceDetailPage = () => {
 
     if (service?.serviceType === 'image_base') {
       cartData.selectedConsultantProducts = consultantSelectedProducts;
-      cartData.customerUploadedImages = consultantUploadedImages;
       if (consultantSelectedProducts.length > 0) {
         dynamicFieldsPayload.push({
           name: 'Selected Products',
@@ -1661,14 +1704,13 @@ const PremiumServiceDetailPage = () => {
           )}
         </div>
 
-        {/* IMAGE_CONSULTANT — product picker + own-photo upload (mobile) */}
+        {/* IMAGE_CONSULTANT — set/product picker (mobile) */}
         {service?.serviceType === 'image_base' && (
           <ConsultantProductPicker
             categoryId={category?._id || service?.categoryId}
             selectedProducts={consultantSelectedProducts}
             onChangeSelectedProducts={setConsultantSelectedProducts}
-            uploadedImages={consultantUploadedImages}
-            onChangeUploadedImages={setConsultantUploadedImages}
+            onConsultation={setConsultation}
           />
         )}
 
@@ -1750,7 +1792,7 @@ const PremiumServiceDetailPage = () => {
                   <button
                     key={mins}
                     type="button"
-                    onClick={() => setSelectedDuration(mins)}
+                    onClick={() => chooseDuration(mins)}
                     className={`p-3 rounded-md border text-center transition-all flex flex-col items-center justify-center cursor-pointer ${selectedDuration === mins ? 'border-brand font-semibold shadow-xs' : ''
                       }`}
                     style={
@@ -2415,7 +2457,7 @@ const PremiumServiceDetailPage = () => {
                 service.serviceType === 'minute_base'
                   ? `${selectedDuration} Mins`
                   : service.serviceType === 'image_base'
-                    ? (consultantSelectedProducts.length > 0 ? `${consultantSelectedProducts.length} selected` : 'Free consultation booking')
+                    ? (!consultation.available ? 'Not available in your area' : consultantSelectedProducts.length > 0 ? `Consultation fee · ${consultantSelectedProducts.length} selected` : (finalPrice > 0 ? 'Consultation fee' : 'Free consultation booking'))
                     : (selectedVariants.length > 0 ? `+ ${selectedVariants.length} add-on${selectedVariants.length > 1 ? 's' : ''}` : 'Inclusive of taxes and charges')
               }
             />
@@ -2544,8 +2586,87 @@ const PremiumServiceDetailPage = () => {
 
 
 
+            {/* MINUTE_BASED — Add to cart for the chosen duration (wide screens ≥1024px only; below that the bottom bar is the single Add button) */}
+            {service?.serviceType === 'minute_base' && (
+              <div className="hidden lg:block border rounded-md p-4 md:p-6 shadow-sm space-y-3 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Selected duration</p>
+                    <p className="text-base font-black" style={{ color: 'var(--text-primary)' }}>{formatDurationText(selectedDuration)}</p>
+                  </div>
+                  <p className="text-2xl font-black" style={{ color: 'var(--text-primary)' }}>₹{Math.round(finalPrice)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAdd}
+                  className="w-full py-3.5 rounded-2xl font-extrabold text-sm text-white shadow-lg transition-all cursor-pointer active:scale-[0.98]"
+                  style={{ background: 'linear-gradient(to right, var(--primary), var(--primary-dark, #e08a30))' }}
+                >
+                  Add to cart
+                </button>
+                {(() => {
+                  // What this service already has in the cart — shown here so the page has ONE cart
+                  // action (the separate Cart box is hidden for minute-based services).
+                  const inCart = cartItems.find((i) => String(i.serviceId?._id || i.serviceId) === String(service._id || service.id));
+                  if (!inCart) return null;
+                  const cartDuration = String(inCart.card?.duration || '').match(/(\d+)/);
+                  const cartMins = cartDuration ? Number(cartDuration[1]) : null;
+                  return (
+                    <div className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2 text-xs" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card-bg)' }}>
+                      <span style={{ color: 'var(--text-secondary)' }}>
+                        In your cart: <strong style={{ color: 'var(--text-primary)' }}>{cartMins ? formatDurationText(cartMins) : 'this service'}</strong> · ₹{Number(inCart.price || 0)}
+                      </span>
+                      <button type="button" onClick={() => navigate('/user/cart')} className="font-bold underline cursor-pointer" style={{ color: 'var(--primary)' }}>View cart</button>
+                    </div>
+                  );
+                })()}
+                {(() => {
+                  // Already in the cart with a different duration → adding replaces it (see addToCart).
+                  const inCart = cartItems.find((i) => String(i.serviceId?._id || i.serviceId) === String(service._id || service.id));
+                  const cartDuration = String(inCart?.card?.duration || '').match(/(\d+)/);
+                  if (!inCart || !cartDuration || Number(cartDuration[1]) === Number(selectedDuration)) return null;
+                  return (
+                    <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                      Adding {formatDurationText(selectedDuration)} replaces the {formatDurationText(Number(cartDuration[1]))} in your cart.
+                    </p>
+                  );
+                })()}
+              </div>
+            )}
+
+            {/* IMAGE_CONSULTANT — Book Consultation (wide screens ≥1024px only; below that the bottom bar is the single Add button) */}
+            {service?.serviceType === 'image_base' && (
+              <div className="hidden lg:block border rounded-md p-4 md:p-6 shadow-sm space-y-3 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Consultation fee</p>
+                    <p className="text-2xl font-black" style={{ color: 'var(--text-primary)' }}>
+                      {finalPrice > 0 ? `₹${finalPrice}` : 'Free'}
+                    </p>
+                  </div>
+                  {consultantSelectedProducts.length > 0 && (
+                    <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                      {consultantSelectedProducts.length} selected
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAdd}
+                  disabled={!consultation.available}
+                  className="w-full py-3.5 rounded-2xl font-extrabold text-sm text-white shadow-lg transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ background: 'linear-gradient(to right, var(--primary), var(--primary-dark, #e08a30))' }}
+                >
+                  {consultation.available ? 'Book Consultation' : 'Not available in your area'}
+                </button>
+                <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  An expert visits your home. The items you select are only a reference for the consultation.
+                </p>
+              </div>
+            )}
+
             {/* CART Sidebar widget */}
-            <div className="border rounded-md p-4 md:p-6 shadow-sm space-y-4 md:space-y-6 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
+            <div className={`border rounded-md p-4 md:p-6 shadow-sm space-y-4 md:space-y-6 mt-4 bg-white dark:bg-zinc-900 ${service?.serviceType === 'minute_base' ? 'hidden' : ''}`} style={{ borderColor: 'var(--border)' }}>
               <h4 className="text-xs font-black uppercase tracking-wider border-b pb-3" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>Cart</h4>
               
               {cartItems.length > 0 ? (
@@ -2605,15 +2726,14 @@ const PremiumServiceDetailPage = () => {
           </div>
         </div>
 
-        {/* IMAGE_CONSULTANT — product picker + own-photo upload (desktop) */}
+        {/* IMAGE_CONSULTANT — set/product picker (desktop) */}
         {service?.serviceType === 'image_base' && (
           <div className="py-6 border-y mb-8" style={{ borderColor: 'var(--border)' }}>
             <ConsultantProductPicker
               categoryId={category?._id || service?.categoryId}
               selectedProducts={consultantSelectedProducts}
               onChangeSelectedProducts={setConsultantSelectedProducts}
-              uploadedImages={consultantUploadedImages}
-              onChangeUploadedImages={setConsultantUploadedImages}
+              onConsultation={setConsultation}
             />
           </div>
         )}
@@ -2822,7 +2942,7 @@ const PremiumServiceDetailPage = () => {
                       <button
                         key={mins}
                         type="button"
-                        onClick={() => setSelectedDuration(mins)}
+                        onClick={() => chooseDuration(mins)}
                         className={`p-3 rounded-md border text-center transition-all flex flex-col items-center justify-center cursor-pointer ${selectedDuration === mins ? 'font-semibold shadow-xs' : ''
                           }`}
                         style={

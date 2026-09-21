@@ -1884,7 +1884,11 @@ const Checkout = () => {
   const itemTotal = dynamicFieldsConfig.length > 0 ? evaluateLocalPricing() : itemTotalBase;
   // Calculate savings including Plan Savings
   const totalOriginalPrice = cartItems.reduce((sum, item) => {
-    const original = (item.originalPrice || item.unitPrice || (item.price / (item.serviceCount || 1))) * (item.serviceCount || 1);
+    // An item's "original" (pre-discount) price can never be below what it actually costs — a cart line
+    // saved with a stale/low originalPrice (e.g. a minute-based item that recorded the minimum price
+    // instead of the chosen duration's) would otherwise be billed at that low figure.
+    const unitNow = item.unitPrice || (item.price / (item.serviceCount || 1)) || 0;
+    const original = Math.max(item.originalPrice || 0, unitNow) * (item.serviceCount || 1);
     // If priced 0, original is huge saving
     return sum + original;
   }, 0);

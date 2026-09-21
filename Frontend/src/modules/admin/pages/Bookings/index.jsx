@@ -9,6 +9,7 @@ import { toast } from 'react-hot-toast';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import { getDashboardStats } from '../../../../services/adminDashboardService';
 import useAdminRole from '../../hooks/useAdminRole';
+import { SERVICE_TYPE_OPTIONS, serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 
 const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconBg }) => (
   <div className={`p-3 rounded-xl border border-gray-100 shadow-sm flex items-center justify-between ${bgClass}`}>
@@ -70,6 +71,7 @@ const Bookings = () => {
   // Filters
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
+  const [typeFilter, setTypeFilter] = useState(''); // '' = every service type
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -107,6 +109,7 @@ const Bookings = () => {
         startDate,
         endDate
       };
+      if (typeFilter) params.serviceType = typeFilter;
       if (statusFilter !== 'All Status') {
         // Booking status is lowercase snake_case everywhere (BOOKING_STATUS in the API's
         // utils/constants.js). Send it in that one format.
@@ -145,7 +148,7 @@ const Bookings = () => {
 
   useEffect(() => {
     fetchData();
-  }, [page, debouncedSearch, statusFilter, startDate, endDate]);
+  }, [page, debouncedSearch, statusFilter, typeFilter, startDate, endDate]);
 
   const handleExport = () => {
     if (!bookings || bookings.length === 0) {
@@ -213,6 +216,16 @@ const Bookings = () => {
             <option value="in_progress">In Progress</option>
             <option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option>
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
+            title="Filter by service type"
+          >
+            <option value="">All Service Types</option>
+            {SERVICE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
 
           <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">
@@ -299,6 +312,11 @@ const Bookings = () => {
                       <div className="text-blue-600 text-[11px] font-bold">
                         {booking.items?.length || 1} items
                       </div>
+                      {booking.serviceId?.serviceType && (
+                        <span className={`inline-block mt-1 px-1.5 py-0.5 rounded border text-[9px] font-bold ${serviceTypeBadgeClass(booking.serviceId.serviceType)}`}>
+                          {serviceTypeLabel(booking.serviceId.serviceType)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-bold text-gray-900 text-xs">₹{booking.finalAmount?.toLocaleString()}</span>

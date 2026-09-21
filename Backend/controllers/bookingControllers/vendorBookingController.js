@@ -325,10 +325,16 @@ const getBookingById = async (req, res) => {
     const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
     await attachVisitContextToBooking(bookingData);
 
+    // MINUTE_BASED jobs show the live service timer; serverNow lets the client render the clock
+    // against the server's time, not its own (possibly wrong) device clock.
+    const isMinuteBased = await require('../../services/minuteTimerService').isMinuteBooking(booking);
+
     res.status(200).json({
       success: true,
       data: {
         ...bookingData,
+        isMinuteBased,
+        serverNow: Date.now(),
         hasSubmittedBid: !!existingBid,
         myBid: existingBid,
         isSelfJob: !!(booking.assignedAt && !booking.workerId),
@@ -2298,6 +2304,14 @@ const completeSelfJob = async (req, res) => {
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
 
+    // MINUTE_BASED job done by the vendor personally: the live service timer must have been run and
+    // ended first — its extra time is what gets billed below. (Worker-done jobs have no timer UI.)
+    const minuteTimerService = require('../../services/minuteTimerService');
+    if (!isWorkerRole && !booking.workerId) {
+      const timerBlock = await minuteTimerService.timerBlocksBilling(booking);
+      if (timerBlock) return res.status(400).json({ success: false, message: timerBlock });
+    }
+
     const visitLifecycle = require('../../services/visitLifecycleService');
     if (visitLifecycle.isMultiVisitBooking(booking)) {
       const currentVisit = await visitLifecycle.getCurrentVisit(booking);
@@ -2800,6 +2814,20 @@ const completeSelfJob = async (req, res) => {
       bill.status = 'generated';
       bill.generatedAt = new Date();
       await bill.save();
+    }
+
+    // MINUTE_BASED: bill the timer's extra time (no-op for every other booking, and when the job
+    // finished within the booked minutes). Done here — after the bill exists, however it was
+    // created — so grandTotal below already includes it and the customer is asked to pay it in the
+    // ordinary payment step (cash, or online for a prepaid booking).
+    const timerFold = await minuteTimerService.foldTimerExtraIntoBill(bill, booking);
+    if (timerFold.folded) {
+      grandTotal = bill.grandTotal;
+      allServices = bill.services || [];
+    }
+    if (booking.minuteTimer?.endedAt && booking.minuteTimer.extraCharge > 0 && !booking.minuteTimer.billed) {
+      booking.minuteTimer.billed = true;
+      booking.markModified('minuteTimer');
     }
 
     // Extract totals for response (from either new or existing bill)

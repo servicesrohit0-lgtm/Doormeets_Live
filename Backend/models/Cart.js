@@ -152,7 +152,8 @@ const cartItemSchema = new mongoose.Schema({
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
     name: { type: String, default: '' },
     price: { type: Number, default: 0 },
-    image: { type: String, default: '' }
+    image: { type: String, default: '' },
+    isSet: { type: Boolean, default: false }
   }],
   customerUploadedImages: [{
     type: String

@@ -1,3 +1,4 @@
+import ConsultantDisplayPriceTable, { buildDisplayRows } from './ConsultantDisplayPriceTable';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { FiPlus, FiEdit2, FiTrash2, FiSliders, FiSave, FiX, FiChevronRight, FiChevronLeft, FiArrowUp, FiArrowDown, FiEye, FiEyeOff, FiUpload, FiCamera, FiFolder, FiLayers, FiSearch, FiGrid } from 'react-icons/fi';
@@ -927,6 +928,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
 
   // Pricing Config States
   const [pricingConfigs, setPricingConfigs] = useState([]);
+  // IMAGE_CONSULTANT only: display-only category ("complete set") + product prices — see loadDisplayData.
+  const [displayData, setDisplayData] = useState({ page: null, products: [] });
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
   const [editingPricingConfigIdx, setEditingPricingConfigIdx] = useState(null);
   const [globalSettings, setGlobalSettings] = useState(null);
@@ -1419,6 +1422,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
         originalPrice: config.originalPrice || '',
         pricePerMinute: config.pricePerMinute || '',
         minimumMinutes: config.minimumMinutes || 30,
+        durationIntervalMinutes: config.durationIntervalMinutes || '',
+        maxDurationMinutes: config.maxDurationMinutes || '',
         validityDays: config.validityDays || 30,
         visitsCredits: config.visitsCredits || 4,
         gstPercentage: config.gstPercentage ?? 18,
@@ -1447,6 +1452,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
         originalPrice: '',
         pricePerMinute: '',
         minimumMinutes: 30,
+        durationIntervalMinutes: '',
+        maxDurationMinutes: '',
         validityDays: 30,
         visitsCredits: 4,
         gstPercentage: 18,
@@ -1518,6 +1525,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
 
   const handleSavePricingConfig = async (e) => {
     e.preventDefault();
+    if (serviceType === 'image_base' && pricingForm.variantId) return saveDisplayPrice();
     const isMinuteBased = serviceType === 'minute_base';
     const isSubscription = serviceType === 'subscription_base';
     
@@ -1576,6 +1584,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       originalPrice: Number(pricingForm.originalPrice || 0) || null,
       pricePerMinute: isMinuteBased ? Number(pricingForm.pricePerMinute || 0) : null,
       minimumMinutes: isMinuteBased ? Number(pricingForm.minimumMinutes || 30) : null,
+      durationIntervalMinutes: isMinuteBased ? (Number(pricingForm.durationIntervalMinutes) || null) : null,
+      maxDurationMinutes: isMinuteBased ? (Number(pricingForm.maxDurationMinutes) || null) : null,
       validityDays: isSubscription ? Number(pricingForm.validityDays || 30) : null,
       visitsCredits: isSubscription ? Number(pricingForm.visitsCredits || 4) : null,
       packageTitle: isSubscription ? pricingForm.packageTitle || null : null,
@@ -1598,23 +1608,17 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       vendorAcceptanceFee: Number(pricingForm.vendorAcceptanceFee || 0)
     };
 
-    console.log('📌 [PricingSave] Preparing payload:', payload);
-    console.log('📌 [PricingSave] currentService:', currentService?._id, 'pricingForm._id:', pricingForm._id);
 
     if (currentService) {
       try {
         let saveResponse;
         if (pricingForm._id) {
-          console.log(`📌 [PricingSave] Sending PUT request to /api/admin/pricing/${pricingForm._id}`);
           saveResponse = await api.put(`/admin/pricing/${pricingForm._id}`, { ...payload, serviceId: currentService._id });
         } else {
-          console.log(`📌 [PricingSave] Sending POST request to /api/admin/pricing`);
           saveResponse = await api.post('/admin/pricing', { ...payload, serviceId: currentService._id });
         }
-        console.log('✅ [PricingSave] Save successful response:', saveResponse.data);
 
         const prcRes = await api.get(`/admin/pricing?serviceId=${currentService._id}`);
-        console.log('✅ [PricingSave] Refetched pricing configs:', prcRes.data.data || prcRes.data.pricings);
         setPricingConfigs(prcRes.data.data || prcRes.data.pricings || []);
         publicCatalogService.invalidateCache();
         setIsPricingModalOpen(false);
@@ -1666,16 +1670,95 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
   const selectedCat = categories.find(cat => (cat.id || cat._id) === formData.categoryId);
   const selectedTemplate = selectedCat ? templates.find(t => (t._id === selectedCat.templateId || t.id === selectedCat.templateId || t.code === selectedCat.template)) : null;
   const isNormalService = selectedTemplate ? selectedTemplate.code === 'NORMAL_SERVICE' : true; // default to true if template not loaded
-  const isPricingMatrixEnabled = selectedTemplate ? (selectedTemplate.code !== 'IMAGE_CONSULTANT' && selectedTemplate.code !== 'SERVICE_PAGE') : true;
+  const isPricingMatrixEnabled = selectedTemplate ? selectedTemplate.code !== 'SERVICE_PAGE' : true;
   // Any service that defines variants prices them per-variant in the Pricing Matrix — not just
   // NORMAL_SERVICE. MULTI_VISIT is built entirely on variants, and previously got the
   // Subcategory selector instead, leaving no way to price its variants at all.
   const hasVariants = Array.isArray(variants) && variants.some(v => v && v.title && v.title.trim());
 
+  // IMAGE_CONSULTANT pricing rows come in two kinds, chosen in the pricing modal's "Applies to" select:
+  //   ''            → the consultation fee: a normal PricingConfig row (what the customer pays)
+  //   '__set__'/id  → the category's complete set / one product: DISPLAY-ONLY prices, saved through
+  //                   the consultant-pricing API (never a PricingConfig row, so they can't touch settlement).
+  const isDisplayTarget = serviceType === 'image_base' && !!pricingForm.variantId;
+
+  const loadDisplayData = async () => {
+    if (!formData.categoryId) return;
+    try {
+      const [pageRes, prodRes] = await Promise.all([
+        api.get(`/admin/consultant-pages/${formData.categoryId}`),
+        api.get('/admin/consultant-products', { params: { categoryId: formData.categoryId, limit: 100 } })
+      ]);
+      setDisplayData({ page: pageRes.data.data || null, products: prodRes.data.data || [] });
+    } catch (err) {
+      console.error('Error loading category/product prices:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (serviceType === 'image_base' && formData.categoryId) loadDisplayData();
+    else setDisplayData({ page: null, products: [] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceType, formData.categoryId]);
+
+  // Open the shared pricing modal on a display target (a row to edit, or blank to add).
+  const openDisplayForm = (row = null) => {
+    handleOpenPricingForm();
+    setPricingForm(prev => ({
+      ...prev,
+      _id: null,
+      variantId: row ? (row.target === 'set' ? '__set__' : row.target) : '__set__',
+      zoneIds: row?.zoneId ? [String(row.zoneId)] : [],
+      zoneId: '',
+      customerPrice: row ? String(row.price) : '',
+      originalPrice: row && row.mrp > 0 ? String(row.mrp) : '',
+      isActive: row ? row.isActive : true
+    }));
+  };
+
+  const deleteDisplayRow = async (row) => {
+    if (!window.confirm(`Remove the price for "${row.name}"?`)) return;
+    try {
+      await api.delete(`/admin/consultant-pricing/${formData.categoryId}/item`, { params: { target: row.target, zoneId: row.zoneId || 'global' } });
+      await loadDisplayData();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to remove the price');
+    }
+  };
+
+  const saveDisplayPrice = async () => {
+    if (pricingForm.customerPrice === '' || Number(pricingForm.customerPrice) < 0) {
+      alert('Price is required');
+      return;
+    }
+    if (pricingForm.originalPrice && Number(pricingForm.originalPrice) < Number(pricingForm.customerPrice)) {
+      alert('M.R.P. cannot be lower than the price');
+      return;
+    }
+    const zoneIds = Array.isArray(pricingForm.zoneIds) && pricingForm.zoneIds.length > 0 ? pricingForm.zoneIds : (pricingForm.zoneId ? [pricingForm.zoneId] : []);
+    try {
+      await api.put(`/admin/consultant-pricing/${formData.categoryId}/item`, {
+        target: pricingForm.variantId === '__set__' ? 'set' : pricingForm.variantId,
+        zoneIds,
+        price: Number(pricingForm.customerPrice),
+        mrp: Number(pricingForm.originalPrice) || 0,
+        isActive: pricingForm.isActive !== false
+      });
+      await loadDisplayData();
+      setIsPricingModalOpen(false);
+      setEditingPricingConfigIdx(null);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to save the price');
+    }
+  };
+
   const getSteps = () => {
+    // Image-consultant services have nothing to configure in the "Configuration" step (their type
+    // comes from the category template, and products/prices live in the Products tab and the
+    // Pricing Matrix step), so it is skipped for them.
     const baseSteps = [
       { title: 'Basic Info', key: 'basic' },
-      { title: 'Configuration', key: 'type' },
+      ...(serviceType === 'image_base' ? [] : [{ title: 'Configuration', key: 'type' }]),
       { title: 'Page Builder', key: 'page' }
     ];
 
@@ -2026,7 +2109,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                       ) : srv.basePrice !== undefined && srv.basePrice !== null ? (
                         <span className="text-emerald-600 font-bold">₹{srv.basePrice}</span>
                       ) : srv.serviceType === 'image_base' ? (
-                        <span className="text-purple-600 font-semibold italic text-[11px]">Quote / Addon based</span>
+                        <span className="text-purple-600 font-semibold italic text-[11px]">Consultation</span>
                       ) : (
                         <span className="text-gray-400">—</span>
                       )}
@@ -2416,507 +2499,14 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
 
                     {/* ── SERVICE VARIANTS ── */}
                     {serviceType === 'image_base' ? (
-                      <div className="pt-4 border-t space-y-4">
-                        <div className="flex justify-between items-center bg-gray-50 border border-gray-200 rounded-xl p-3.5">
-                          <div>
-                            <h5 className="text-sm font-bold text-gray-800">📸 Addon Categories & Services</h5>
-                            <p className="text-xs text-gray-500 mt-0.5">Group your addons/services into categories (e.g., Hair Care, Facial) and set prices/commissions for booking.</p>
-                          </div>
-                          <div className="flex gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="New category name..."
-                              className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs outline-none focus:ring-2 focus:ring-violet-400 bg-white text-gray-800 font-medium"
-                              value={newCatName}
-                              onChange={e => setNewCatName(e.target.value)}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                let cat = newCatName.trim();
-                                if (!cat) {
-                                  let i = 1;
-                                  while (variants.some(v => v.category === `Category ${i}`)) {
-                                    i++;
-                                  }
-                                  cat = `Category ${i}`;
-                                }
-                                setVariants([...variants, { title: '', category: cat, extraPrice: 0, vendorPayout: 0, description: '', isActive: true }]);
-                                setNewCatName('');
-                              }}
-                              className="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1 shrink-0"
-                            >
-                              <FiPlus /> Add Category
-                            </button>
-                          </div>
-                        </div>
-
-                        {(() => {
-                          const categoriesMap = {};
-                          variants.forEach((v, idx) => {
-                            const cat = v.category || 'Uncategorized';
-                            if (!categoriesMap[cat]) categoriesMap[cat] = [];
-                            categoriesMap[cat].push({ variant: v, originalIndex: idx });
-                          });
-
-                          const categoryNames = Object.keys(categoriesMap);
-
-                          if (variants.length === 0) {
-                            return (
-                              <div className="text-center py-5 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 text-xs">
-                                No addon categories yet. Enter a name above to create one.
-                              </div>
-                            );
-                          }
-
-                          return categoryNames.map(catName => (
-                            <div key={catName} className="border border-gray-200 rounded-xl p-4 bg-white shadow-sm space-y-3">
-                              <div className="flex justify-between items-center border-b pb-2 bg-gray-50 -mx-4 -mt-4 p-3 rounded-t-xl">
-                                <div className="flex items-center gap-2">
-                                  {editingCategory === catName ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <input
-                                        type="text"
-                                        className="px-2 py-1 border border-gray-300 rounded-md text-xs bg-white focus:ring-1 focus:ring-violet-400 outline-none font-semibold text-gray-800"
-                                        value={editingCategoryValue}
-                                        onChange={e => setEditingCategoryValue(e.target.value)}
-                                        placeholder="Category name..."
-                                        autoFocus
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          if (editingCategoryValue.trim() && editingCategoryValue.trim() !== catName) {
-                                            const updated = variants.map(v => v.category === catName ? { ...v, category: editingCategoryValue.trim() } : v);
-                                            setVariants(updated);
-                                          }
-                                          setEditingCategory(null);
-                                        }}
-                                        className="text-green-600 hover:text-green-800 text-xs font-bold px-1.5 py-0.5 rounded border border-green-200 bg-green-50"
-                                      >
-                                        Save
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingCategory(null)}
-                                        className="text-gray-500 hover:text-gray-700 text-xs font-bold px-1.5 py-0.5 rounded border border-gray-200 bg-white"
-                                      >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-sm font-bold text-gray-800">📁 {catName}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingCategory(catName);
-                                          setEditingCategoryValue(catName);
-                                        }}
-                                        className="text-gray-400 hover:text-violet-600 text-xs flex items-center gap-0.5"
-                                      >
-                                        ✏️ Rename
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-3">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setVariants([...variants, { title: '', category: catName, extraPrice: 0, vendorPayout: 0, description: '', isActive: true }]);
-                                    }}
-                                    className="text-xs font-bold text-violet-600 hover:underline flex items-center gap-0.5"
-                                  >
-                                    <FiPlus /> Add Addon
-                                  </button>
-                                  <span className="text-gray-300">|</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (window.confirm(`Delete category "${catName}" and all its addons?`)) {
-                                        setVariants(variants.filter(v => v.category !== catName));
-                                      }
-                                    }}
-                                    className="text-xs font-bold text-red-500 hover:text-red-700"
-                                  >
-                                    ✕ Delete Category
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="space-y-3 pt-2">
-                                {categoriesMap[catName].map(({ variant, originalIndex }) => (
-                                  <div key={originalIndex} className="p-3 border border-violet-100 rounded-xl bg-violet-50/50 space-y-2">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-[11px] font-bold text-violet-700">Addon #{categoriesMap[catName].findIndex(x => x.originalIndex === originalIndex) + 1}</span>
-                                      <div className="flex items-center gap-2">
-                                        <label className="flex items-center gap-1 text-[10px] font-semibold text-gray-600 cursor-pointer">
-                                          <input
-                                            type="checkbox"
-                                            checked={variant.isActive !== false}
-                                            onChange={e => updateVariant(originalIndex, 'isActive', e.target.checked)}
-                                            className="accent-violet-600"
-                                          />
-                                          Active
-                                        </label>
-                                        <button
-                                          type="button"
-                                          onClick={() => removeVariant(originalIndex)}
-                                          className="text-red-500 text-xs font-bold hover:text-red-700"
-                                        >
-                                          ✕ Remove
-                                        </button>
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-600 mb-1">Addon Name *</label>
-                                        <input
-                                          type="text"
-                                          placeholder="e.g. Hair Wash"
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400"
-                                          value={variant.title}
-                                          onChange={e => updateVariant(originalIndex, 'title', e.target.value)}
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-600 mb-1">Customer Price (₹) *</label>
-                                        <input
-                                          type="number"
-                                          min={0}
-                                          placeholder="0"
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400 font-bold text-gray-800"
-                                          value={variant.extraPrice === 0 ? '' : variant.extraPrice}
-                                          onChange={e => {
-                                            const val = e.target.value.replace(/^0+/, '');
-                                            updateVariant(originalIndex, 'extraPrice', val === '' ? 0 : parseFloat(val) || 0);
-                                          }}
-                                        />
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-2">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">GST %</label>
-                                        <input
-                                          type="number"
-                                          min={0}
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.gstPercentage ?? 18}
-                                          onChange={e => updateVariant(originalIndex, 'gstPercentage', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-2">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">GST Type</label>
-                                        <select
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.gstIncluded !== false ? 'true' : 'false'}
-                                          onChange={e => updateVariant(originalIndex, 'gstIncluded', e.target.value === 'true')}
-                                        >
-                                          <option value="true">Included</option>
-                                          <option value="false">Excluded</option>
-                                        </select>
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">Platform Comm %</label>
-                                        <input
-                                          type="number"
-                                          min={0} max={100}
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.platformCommission ?? 20}
-                                          onChange={e => updateVariant(originalIndex, 'platformCommission', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-emerald-600 mb-1">Vendor Payout (₹)</label>
-                                        <input
-                                          type="number"
-                                          min={0}
-                                          className="w-full p-2 border border-emerald-300 rounded-lg text-[10px] bg-white outline-none font-bold text-emerald-700 focus:ring-1 focus:ring-emerald-400"
-                                          value={variant.vendorPayout ?? 0}
-                                          onChange={e => updateVariant(originalIndex, 'vendorPayout', parseFloat(e.target.value) || 0)}
-                                          placeholder="0"
-                                        />
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-2">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">L1 Comm %</label>
-                                        <input
-                                          type="number"
-                                          min={0} max={100}
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.l1Commission ?? 10}
-                                          onChange={e => updateVariant(originalIndex, 'l1Commission', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">L2 Comm %</label>
-                                        <input
-                                          type="number"
-                                          min={0} max={100}
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.l2Commission ?? 15}
-                                          onChange={e => updateVariant(originalIndex, 'l2Commission', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-500 mb-1">L3 Comm %</label>
-                                        <input
-                                          type="number"
-                                          min={0} max={100}
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-[10px] bg-white outline-none"
-                                          value={variant.l3Commission ?? 20}
-                                          onChange={e => updateVariant(originalIndex, 'l3Commission', parseFloat(e.target.value) || 0)}
-                                        />
-                                      </div>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-600 mb-1">Description (optional)</label>
-                                        <input
-                                          type="text"
-                                          placeholder="Short description shown to the user"
-                                          className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-violet-400"
-                                          value={variant.description || ''}
-                                          onChange={e => updateVariant(originalIndex, 'description', e.target.value)}
-                                        />
-                                      </div>
-                                      <div>
-                                        <label className="block text-[10px] font-bold text-gray-600 mb-1">Addon Icon / Image</label>
-                                        <div className="flex items-center gap-2 p-1.5 border border-gray-200 rounded-lg bg-white">
-                                          {variant.iconUrl ? (
-                                            <div className="relative w-8 h-8 rounded border border-gray-200 overflow-hidden bg-gray-50 shrink-0">
-                                              <img src={toAssetUrl(variant.iconUrl)} alt="Addon icon" className="w-full h-full object-cover" />
-                                              <button
-                                                type="button"
-                                                onClick={() => updateVariant(originalIndex, 'iconUrl', '')}
-                                                className="absolute top-0.5 right-0.5 p-0.5 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
-                                              >
-                                                <FiX className="w-2 h-2" />
-                                              </button>
-                                            </div>
-                                          ) : (
-                                            <div className="w-8 h-8 rounded border border-dashed border-gray-300 flex items-center justify-center bg-gray-50 text-gray-400 shrink-0">
-                                              <FiCamera className="w-4 h-4" />
-                                            </div>
-                                          )}
-                                          <input
-                                            type="file"
-                                            accept="image/*"
-                                            onChange={e => handleVariantImageUpload(originalIndex, e)}
-                                            id={`addon-img-${originalIndex}`}
-                                            className="hidden"
-                                          />
-                                          <label
-                                            htmlFor={`addon-img-${originalIndex}`}
-                                            className="px-2.5 py-1.5 bg-gray-150 hover:bg-gray-200 rounded-md text-[9px] font-bold text-gray-700 cursor-pointer shadow-sm flex items-center gap-1 transition-all"
-                                          >
-                                            <FiUpload className="w-2.5 h-2.5" />
-                                            Choose
-                                          </label>
-                                        </div>
-                                        <p className="text-[9px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1)</p>
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ));
-                        })()}
-                      </div>
-                    ) : serviceType === 'subscription_base' ? (
-                      <div className="pt-4 border-t space-y-4">
-                        <div className="flex justify-between items-center bg-gray-50 border border-gray-200 rounded-xl p-3.5">
-                          <div>
-                            <h5 className="text-sm font-bold text-gray-800">💳 Subscription Plans</h5>
-                            <p className="text-xs text-gray-500 mt-0.5">Manage subscription packages (Monthly, Quarterly, Yearly) with predefined benefits.</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPackages([
-                                ...packages,
-                                {
-                                  title: 'Monthly Plan',
-                                  description: '',
-                                  price: 999,
-                                  originalPrice: 1499,
-                                  duration: '30 Days',
-                                  visitsCredits: 4,
-                                  bookingDiscount: 10,
-                                  freeInspection: true,
-                                  prioritySupport: true,
-                                  memberPricing: true,
-                                  isPopular: false,
-                                  isActive: true
-                                }
-                              ]);
-                            }}
-                            className="px-3 py-1.5 bg-violet-600 text-white rounded-lg text-xs font-bold hover:bg-violet-700 flex items-center gap-1"
-                          >
-                            <FiPlus /> Add Subscription Plan
-                          </button>
-                        </div>
-
-                        {packages.length === 0 && (
-                          <div className="text-center py-5 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 text-xs">
-                            No subscription plans yet. Click "Add Subscription Plan" to create one.
-                          </div>
-                        )}
-
-                        <div className="space-y-4">
-                          {packages.map((plan, idx) => (
-                            <div key={idx} className="p-4 border border-violet-150 rounded-xl bg-violet-50/30 space-y-3">
-                              <div className="flex justify-between items-center pb-2 border-b border-violet-100">
-                                <span className="text-xs font-bold text-violet-700">Plan #{idx + 1}</span>
-                                <div className="flex items-center gap-3">
-                                  <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={plan.isActive !== false}
-                                      onChange={e => updatePackage(idx, 'isActive', e.target.checked)}
-                                      className="accent-violet-600"
-                                    />
-                                    Active
-                                  </label>
-                                  <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-600 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={!!plan.isPopular}
-                                      onChange={e => updatePackage(idx, 'isPopular', e.target.checked)}
-                                      className="accent-violet-600"
-                                    />
-                                    Popular
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => removePackage(idx)}
-                                    className="text-red-500 text-xs font-bold hover:text-red-700 ml-2"
-                                  >
-                                    ✕ Remove
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                <div>
-                                  <div className="flex items-center justify-between mb-1">
-                                    <label className="block text-[10px] font-bold text-gray-600">Plan Title *</label>
-                                    <span className={`text-[10px] ${plan.title?.length >= 50 ? 'text-red-500 font-bold' : 'text-gray-400'}`}>
-                                      {plan.title?.length || 0}/50
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="text"
-                                    maxLength={50}
-                                    placeholder="e.g. Monthly Plan"
-                                    className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
-                                    value={plan.title || ''}
-                                    onChange={e => updatePackage(idx, 'title', e.target.value.slice(0, 50))}
-                                    required
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-600 mb-1">Validity / Duration *</label>
-                                  <input
-                                    type="text"
-                                    maxLength={50}
-                                    placeholder="e.g. 30 Days, 90 Days, 365 Days, 15 Days"
-                                    className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
-                                    value={plan.duration || ''}
-                                    onChange={e => updatePackage(idx, 'duration', e.target.value.slice(0, 50))}
-                                    required
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-600 mb-1">Number of Visits / Credits *</label>
-                                  <input
-                                    type="number"
-                                    placeholder="e.g. 4"
-                                    className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none font-semibold"
-                                    value={plan.visitsCredits ?? 4}
-                                    onChange={e => updatePackage(idx, 'visitsCredits', Math.max(1, parseInt(e.target.value) || 0))}
-                                    required
-                                    min="1"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-600 mb-1">Visit Interval / Frequency</label>
-                                  <input
-                                    type="text"
-                                    maxLength={50}
-                                    placeholder="e.g. Every 15 days, Every 2 months"
-                                    className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
-                                    value={plan.visitFrequency || ''}
-                                    onChange={e => updatePackage(idx, 'visitFrequency', e.target.value.slice(0, 50))}
-                                  />
-                                </div>
-                                <div>
-                                  <label className="block text-[10px] font-bold text-gray-600 mb-1">Extra Booking Discount (%)</label>
-                                  <input
-                                    type="number"
-                                    placeholder="e.g. 10"
-                                    className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
-                                    value={plan.bookingDiscount ?? 0}
-                                    onChange={e => updatePackage(idx, 'bookingDiscount', Math.min(100, Math.max(0, parseInt(e.target.value) || 0)))}
-                                    min="0"
-                                    max="100"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="p-3 bg-white rounded-lg border border-violet-100/50 space-y-2">
-                                <span className="block text-[10px] font-bold text-violet-700 uppercase tracking-wider">Included Benefits</span>
-                                <div className="flex flex-wrap gap-4 text-xs font-semibold text-gray-600 pt-1">
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={!!plan.freeInspection}
-                                      onChange={e => updatePackage(idx, 'freeInspection', e.target.checked)}
-                                      className="accent-violet-600"
-                                    />
-                                    Free Inspection/Checkup
-                                  </label>
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={!!plan.prioritySupport}
-                                      onChange={e => updatePackage(idx, 'prioritySupport', e.target.checked)}
-                                      className="accent-violet-600"
-                                    />
-                                    Priority Support
-                                  </label>
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={!!plan.memberPricing}
-                                      onChange={e => updatePackage(idx, 'memberPricing', e.target.checked)}
-                                      className="accent-violet-600"
-                                    />
-                                    Special Member Pricing
-                                  </label>
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className="block text-[10px] font-bold text-gray-600 mb-1">Short Description (optional)</label>
-                                <input
-                                  type="text"
-                                  placeholder="e.g. Complete home coverage with priority response"
-                                  className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
-                                  value={plan.description || ''}
-                                  onChange={e => updatePackage(idx, 'description', e.target.value)}
-                                />
-                              </div>
-                            </div>
-                          ))}
+                      // Image-consultant services have no add-on variants: what the customer browses are
+                      // the category's Products (with the complete-set price), priced zone-wise in the
+                      // Pricing tab. Any variants already saved on an older service are left untouched.
+                      <div className="pt-4 border-t">
+                        <div className="rounded-xl border border-purple-100 bg-purple-50 p-4 text-xs text-purple-900 leading-relaxed">
+                          <p className="font-bold text-sm mb-1">📸 Products & prices are managed per category</p>
+                          Add the category’s products in the <strong>Products</strong> tab. In this wizard’s <strong>Pricing Matrix</strong> step set the
+                          <strong> consultation fee</strong> (what the customer pays to book) and the zone-wise category &amp; product prices (display only).
                         </div>
                       </div>
                     ) : (
@@ -3138,7 +2728,16 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                 {/* ── STEP 5: PRICING MATRIX ── */}
                 {currentStepKey === 'pricing_matrix' && (
                   <div className="space-y-4">
-                    <h4 className="text-base font-bold text-gray-800 mb-2 border-b pb-2">Step 5: Pricing Matrix</h4>
+                    <h4 className="text-base font-bold text-gray-800 mb-2 border-b pb-2">{serviceType === 'image_base' ? 'Pricing Matrix' : 'Step 5: Pricing Matrix'}</h4>
+
+                    {serviceType === 'image_base' && (
+                      <div className="p-3 rounded-xl border border-purple-200 bg-purple-50 text-xs text-purple-900 leading-relaxed">
+                        <p className="font-bold text-sm mb-0.5">📸 Consultation fee</p>
+                        Add a price row per zone below — this is the <strong>consultation fee</strong>, the only amount the customer pays to book the consultant
+                        (with the vendor payout, acceptance deduction and COD settings, exactly like a normal service). Only the zones selected for this category are offered.
+                        Category and product prices are added with <strong>Add Price</strong> in the second table (pick “Applies to” → the category or a product) and are shown to customers for viewing only.
+                      </div>
+                    )}
 
                     {/* Missing Zone Pricing Alert */}
                     {(() => {
@@ -3185,7 +2784,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                     {/* Table showing configured prices */}
                     <div className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
                       <div className="p-3 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-                        <span className="text-xs font-extrabold text-gray-600 uppercase tracking-wider">Configured Price Mappings</span>
+                        <span className="text-xs font-extrabold text-gray-600 uppercase tracking-wider">{serviceType === 'image_base' ? 'Consultation Fee (customer pays)' : 'Configured Price Mappings'}</span>
                         {!isPricingModalOpen && (
                           <button
                             type="button"
@@ -3362,6 +2961,18 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                       })()}
                     </div>
 
+                    {serviceType === 'image_base' && formData.categoryId && (
+                      <div className="space-y-3">
+                        <ConsultantDisplayPriceTable
+                          rows={buildDisplayRows(displayData.page, displayData.products)}
+                          zones={zones}
+                          onAdd={() => openDisplayForm()}
+                          onEdit={openDisplayForm}
+                          onDelete={deleteDisplayRow}
+                        />
+                      </div>
+                    )}
+
                     {isPricingModalOpen && (
                       <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[99999] p-4">
                         <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
@@ -3470,7 +3081,45 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             })()}
                           </div>
 
-                          {(isNormalService || hasVariants) ? (
+                          {serviceType === 'image_base' ? (
+                            <div>
+                              <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
+                                Applies to
+                              </label>
+                              <select
+                                className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none font-semibold text-violet-700"
+                                value={pricingForm.variantId || ''}
+                                onChange={e => {
+                                  const v = e.target.value;
+                                  if (!v) {
+                                    handlePricingZoneOrVariantChange(pricingForm.zoneId, '');
+                                    return;
+                                  }
+                                  // Display targets start from the item's current default price.
+                                  const prod = displayData.products.find(p => String(p._id) === v);
+                                  const defPrice = v === '__set__' ? displayData.page?.setPrice : prod?.price;
+                                  const defMrp = v === '__set__' ? displayData.page?.setMrp : prod?.mrp;
+                                  setPricingForm({
+                                    ...pricingForm,
+                                    _id: null,
+                                    variantId: v,
+                                    customerPrice: defPrice > 0 ? String(defPrice) : '',
+                                    originalPrice: defMrp > 0 ? String(defMrp) : '',
+                                    isActive: true
+                                  });
+                                }}
+                              >
+                                <option value="">-- Consultation fee (customer pays) --</option>
+                                <option value="__set__">Category{displayData.page?.setTitle ? `: ${displayData.page.setTitle}` : ''} — complete set (display only)</option>
+                                {displayData.products.map(p => (
+                                  <option key={p._id} value={p._id}>{p.name} — product (display only)</option>
+                                ))}
+                              </select>
+                              <p className="text-[10px] text-gray-400 mt-1">
+                                The consultation fee is what the customer pays. Category and product prices are shown for viewing only.
+                              </p>
+                            </div>
+                          ) : (isNormalService || hasVariants) ? (
                             <div>
                               <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">
                                 Variant (Addon)
@@ -3491,7 +3140,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                 Each variant needs its own pricing row per zone.
                               </p>
                             </div>
-                          ) : (
+                          ) : serviceType === 'image_base' ? null : (
                             <div>
                               <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Subcategory</label>
                               <select
@@ -3536,6 +3185,48 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                           })()}
                         </div>
 
+                        {isDisplayTarget && (
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Price (shown to customer) *</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
+                                  value={pricingForm.customerPrice}
+                                  onChange={e => setPricingForm({ ...pricingForm, customerPrice: e.target.value })}
+                                  placeholder="e.g. 20000"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">M.R.P. (optional)</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
+                                  value={pricingForm.originalPrice}
+                                  onChange={e => setPricingForm({ ...pricingForm, originalPrice: e.target.value })}
+                                  placeholder="Struck-through price"
+                                />
+                              </div>
+                            </div>
+                            <label className="flex items-center gap-2 text-xs font-bold text-gray-600 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={pricingForm.isActive !== false}
+                                onChange={e => setPricingForm({ ...pricingForm, isActive: e.target.checked })}
+                                className="accent-emerald-600"
+                              />
+                              Visible to customers in the selected zone(s)
+                            </label>
+                            <p className="text-[11px] text-gray-500 bg-gray-50 border border-gray-100 rounded-lg p-3">
+                              Display only — customers can view this price but are charged just the consultation fee. Choose no zone (Global) to set the default price for every zone.
+                            </p>
+                          </div>
+                        )}
+
+                        {!isDisplayTarget && (<>
                         {serviceType === 'minute_base' ? (
                           <div className="grid grid-cols-3 gap-3 p-3 bg-blue-50/50 border border-blue-100 rounded-lg">
                             <div>
@@ -3573,6 +3264,30 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                                 min="0"
                                 placeholder="e.g. 100"
                               />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-blue-700 uppercase mb-1">Duration interval (min)</label>
+                              <input
+                                type="number"
+                                className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
+                                value={pricingForm.durationIntervalMinutes ?? ''}
+                                onChange={e => setPricingForm({ ...pricingForm, durationIntervalMinutes: e.target.value })}
+                                min="5"
+                                placeholder="e.g. 30"
+                              />
+                              <p className="text-[9px] text-gray-400 mt-0.5">Customer sees options every N min (empty = default list)</p>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-blue-700 uppercase mb-1">Max duration (min)</label>
+                              <input
+                                type="number"
+                                className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none"
+                                value={pricingForm.maxDurationMinutes ?? ''}
+                                onChange={e => setPricingForm({ ...pricingForm, maxDurationMinutes: e.target.value })}
+                                min="1"
+                                placeholder="e.g. 240"
+                              />
+                              <p className="text-[9px] text-gray-400 mt-0.5">Longest option offered (empty = 240)</p>
                             </div>
                           </div>
                         ) : serviceType === 'subscription_base' ? (
@@ -3885,6 +3600,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             </div>
                           );
                         })()}
+                        </>)}
 
                         </div>
 
@@ -3901,7 +3617,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             onClick={handleSavePricingConfig}
                             className="px-5 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 shadow-md text-xs"
                           >
-                            Save Configuration
+                            {isDisplayTarget ? 'Save Price' : 'Save Configuration'}
                           </button>
                         </div>
                       </div>

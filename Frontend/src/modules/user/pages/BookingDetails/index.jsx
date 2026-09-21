@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { getBookedDuration } from '../../../../utils/bookedDuration';
+import MinuteTimerCard from '../../../vendor/components/common/MinuteTimerCard';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import html2pdf from 'html2pdf.js';
@@ -1532,7 +1534,11 @@ const BookingDetails = () => {
                                 ) : (
                                   item.card?.subtitle && <p className="text-xs text-secondary-text mt-0.5 ml-8 line-clamp-1">{item.card.subtitle}</p>
                                 )}
-                                {item.card?.duration && <p className="text-xs text-secondary-text mt-0.5 ml-8">⏱ {item.card.duration}</p>}
+                                {getBookedDuration({ bookedItems: [item] }) && (
+                                  <span className="inline-flex items-center gap-1 mt-1 ml-8 text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">
+                                    ⏱ {getBookedDuration({ bookedItems: [item] }).label} booked
+                                  </span>
+                                )}
                               </div>
                               <span className="text-sm font-bold text-dark-text ml-3 shrink-0">₹{((item.card?.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}</span>
                             </div>
@@ -1580,6 +1586,13 @@ const BookingDetails = () => {
                     {/* 4. Detailed Pricing & Billing Info (Always show in dropdown) */}
                     <div className="pt-4 border-t border-dashed border-border-color space-y-2 text-xs">
                       <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest mb-2">Billing Breakdown</p>
+
+                      {getBookedDuration(booking) && (
+                        <div className="flex justify-between text-secondary-text">
+                          <span>Booked duration</span>
+                          <span className="font-semibold text-dark-text">{getBookedDuration(booking).label}</span>
+                        </div>
+                      )}
 
                       <div className="flex justify-between text-secondary-text">
                         <span>Base Amount</span>
@@ -1650,6 +1663,11 @@ const BookingDetails = () => {
                   </div>
                 )}
               </section>
+            )}
+
+            {/* MINUTE_BASED: live service timer + extra time so far (read-only for the customer) */}
+            {booking.minuteTimer?.startedAt && (
+              <MinuteTimerCard booking={booking} readOnly audience="customer" />
             )}
 
             {/* Payment Summary - Only show if payment is completed/collected, if a payment request is active (Work Done), or if a bill exists (e.g. addons added) */}
@@ -1891,6 +1909,14 @@ const BookingDetails = () => {
                                     <span>+₹{(booking.extraChargesTotal || 0).toLocaleString('en-IN')}</span>
                                   </div>
                                 </div>
+                              </div>
+                            )}
+
+                            {/* MINUTE_BASED: extra time still running is only known when the service ends */}
+                            {booking.minuteTimer?.startedAt && !booking.minuteTimer?.endedAt && (
+                              <div className="flex justify-between items-center text-red-500 pt-2 mt-2 border-t border-dashed border-border-color text-xs font-semibold">
+                                <span>⏱ Extra time, if any</span>
+                                <span>added when the service ends</span>
                               </div>
                             )}
 

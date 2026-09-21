@@ -7,11 +7,22 @@ const mongoose = require('mongoose');
 // Modeled on PaintProduct.js's name/price/images[] shape, stripped of the paint-domain fields
 // (brandId/application/productType/finish/coverage) since this catalog is generic across any
 // IMAGE_CONSULTANT category, not scoped to one vertical.
+// Per-zone override of a product's / set's price (the Pricing tab's matrix). No row for a zone =
+// the default price applies there; a row with isActive:false hides the item in that zone.
+const zonePriceSchema = new mongoose.Schema({
+  zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
+  price: { type: Number, default: 0, min: 0 },
+  mrp: { type: Number, default: 0, min: 0 },
+  isActive: { type: Boolean, default: true }
+}, { _id: false });
+
 const consultantProductSchema = new mongoose.Schema({
   categoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
   name: { type: String, required: true, trim: true },
   description: { type: String, default: '' },
-  price: { type: Number, default: 0, min: 0 }, // indicative price shown to the customer; not charged directly
+  price: { type: Number, default: 0, min: 0 }, // default (all-zones) indicative price; not charged directly
+  mrp: { type: Number, default: 0, min: 0 }, // struck-through original price; 0 = don't show
+  zonePrices: { type: [zonePriceSchema], default: [] },
 
   images: [{
     url: { type: String, required: true },
@@ -30,3 +41,4 @@ const consultantProductSchema = new mongoose.Schema({
 consultantProductSchema.index({ categoryId: 1, isDeleted: 1, isActive: 1, displayOrder: 1 });
 
 module.exports = mongoose.model('ConsultantProduct', consultantProductSchema);
+module.exports.zonePriceSchema = zonePriceSchema;

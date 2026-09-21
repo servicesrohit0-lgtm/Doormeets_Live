@@ -81,6 +81,9 @@ const createBooking = async (req, res) => {
         return sum + (itemPrice * (item.quantity || 1));
       }, 0);
     }
+    // What the client's cart lines add up to, before any server-side fallback below — the
+    // IMAGE_CONSULTANT fee check compares against this.
+    const clientItemsTotal = totalServiceValue;
     // Note: Fallback to service.basePrice is done later if totalServiceValue is 0 AND service is loaded.
     // But we need 'service' to define fallback.
     // 'service' is loaded at line 46.
@@ -260,6 +263,48 @@ const createBooking = async (req, res) => {
         }
       } catch (pricingZoneErr) {
         console.error('[CreateBooking] Price matrix zone validation error:', pricingZoneErr);
+      }
+    }
+
+    // ─── MINUTE_BASED: the booking's price must cover the duration the customer picked. The cart line
+    // carries that duration's price; a stale/wrong basePrice (an older cart that recorded only the
+    // minimum-duration price) would otherwise bill a 45-minute booking as the 2-minute minimum.
+    if (service.serviceType === 'minute_base' && reqBasePrice !== undefined && clientItemsTotal > 0
+      && Number(reqBasePrice) + 0.5 < clientItemsTotal) {
+      return res.status(400).json({
+        success: false,
+        code: 'MINUTE_PRICE_MISMATCH',
+        message: 'The price for the selected duration is out of date. Please remove this service from your cart, add it again and retry.'
+      });
+    }
+
+    // ─── IMAGE_CONSULTANT (image_base): the consultation is a paid booking at the fee the admin
+    // set in the service's Price Matrix for this zone, and its request goes to the ONE vendor the
+    // admin assigned as consultant. Both are resolved here on the server — never from the client:
+    //  • the fee the customer's cart carries must equal it (a stale/tampered price is rejected);
+    //  • the assigned vendor is used exactly like a direct booking (only they get the request).
+    // With no consultant assigned, normal zone/category vendor matching applies as before.
+    if (service.serviceType === 'image_base' && categoryId) {
+      const ConsultantPage = require('../../models/ConsultantPage');
+      const { resolveConsultationFee } = require('../../utils/consultantFee');
+      const consultantPage = await ConsultantPage.findOne({ categoryId }).select('consultantVendorId').lean();
+      const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id);
+      if (!available) {
+        return res.status(400).json({
+          success: false,
+          message: 'Consultation booking is not available in your zone.'
+        });
+      }
+      if (Math.abs(Number(clientItemsTotal || 0) - fee) > 0.5) {
+        return res.status(400).json({
+          success: false,
+          code: 'CONSULTATION_FEE_CHANGED',
+          message: `The consultation fee is ₹${fee}. Please re-add the consultation to your cart and try again.`
+        });
+      }
+      if (consultantPage?.consultantVendorId && !vendorId) {
+        vendorId = String(consultantPage.consultantVendorId);
+        console.log(`[CreateBooking] IMAGE_CONSULTANT: routing to assigned consultant ${vendorId}`);
       }
     }
 
@@ -957,13 +1002,14 @@ const createBooking = async (req, res) => {
 
     // Sanitize the IMAGE_CONSULTANT extras — only ever attach them to a real consultation
     // booking, and never trust the client for anything beyond a plain array of strings/ids.
-    const isImageConsultantBooking = (isConsultation || service.isConsultation || false) && service.serviceType === 'image_base';
+    const isImageConsultantBooking = service.serviceType === 'image_base';
     const sanitizedSelectedConsultantProducts = isImageConsultantBooking && Array.isArray(reqSelectedConsultantProducts)
       ? reqSelectedConsultantProducts
-          .filter(p => p && p.productId)
+          .filter(p => p && (p.productId || p.isSet === true))
           .slice(0, 50)
           .map(p => ({
-            productId: p.productId,
+            isSet: p.isSet === true,
+            productId: p.isSet === true ? undefined : p.productId,
             name: typeof p.name === 'string' ? p.name.slice(0, 200) : '',
             price: Number(p.price) || 0,
             image: typeof p.image === 'string' ? p.image.slice(0, 1000) : ''
@@ -1568,7 +1614,8 @@ const getBookingById = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: bookingData
+      // serverNow: lets the customer's live service-timer card run on the server's clock
+      data: { ...bookingData, serverNow: Date.now() }
     });
   } catch (error) {
     console.error('Get booking error:', error);
@@ -2629,7 +2676,7 @@ const getSlotAvailability = async (req, res) => {
     const { buildBookingSlots } = require('../../utils/slotUtils');
     const slots = await buildBookingSlots(date);
 
-    const service = await Service.findById(serviceId).select('categoryId subCategoryId category').lean();
+    const service = await Service.findById(serviceId).select('categoryId subCategoryId category serviceType').lean();
     if (!service) {
       return res.status(404).json({ success: false, message: 'Service not found.' });
     }
@@ -2656,7 +2703,15 @@ const getSlotAvailability = async (req, res) => {
     const category = service.categoryId ? await Category.findById(service.categoryId).lean() : null;
 
     const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
-    const eligibleVendorIds = await findQualifiedVendorIds({
+    // An IMAGE_CONSULTANT category with an assigned consultant is served by that one vendor only,
+    // so slots are offered against their schedule — same rule createBooking routes with.
+    let assignedConsultantId = null;
+    if (service.serviceType === 'image_base' && service.categoryId) {
+      const ConsultantPage = require('../../models/ConsultantPage');
+      const cp = await ConsultantPage.findOne({ categoryId: service.categoryId }).select('consultantVendorId').lean();
+      assignedConsultantId = cp?.consultantVendorId ? String(cp.consultantVendorId) : null;
+    }
+    const eligibleVendorIds = assignedConsultantId ? [assignedConsultantId] : await findQualifiedVendorIds({
       service,
       category,
       categoryTitle: category ? category.title : service.category,

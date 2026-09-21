@@ -6,6 +6,7 @@ const HomeContent = require('../../models/HomeContent');
 const ServiceBrandPricing = require('../../models/ServiceBrandPricing');
 const VendorServiceMapping = require('../../models/VendorServiceMapping');
 const ConsultantProduct = require('../../models/ConsultantProduct');
+const ConsultantPage = require('../../models/ConsultantPage');
 const { calculateDistance } = require('../../services/locationService');
 
 /**
@@ -2255,6 +2256,8 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         resolvedService.basePrice = pricing.customerPrice;
         resolvedService.pricePerMinute = pricing.pricePerMinute;
         resolvedService.minimumMinutes = pricing.minimumMinutes;
+        resolvedService.durationIntervalMinutes = pricing.durationIntervalMinutes || null;
+        resolvedService.maxDurationMinutes = pricing.maxDurationMinutes || null;
         resolvedService.gstPercentage = pricing.gstPercentage || 18;
       } else {
         // A service actively managed via the Pricing Matrix (i.e. it has SOME PricingConfig
@@ -2472,7 +2475,65 @@ const getPublicConsultantProducts = async (req, res) => {
   }
 };
 
+// One call for the whole IMAGE_CONSULTANT storefront page: the admin-built page (set price +
+// blocks) plus the category's active products the `products` block renders. A category with no
+// saved page still returns its products, so the customer picker keeps working before the admin
+// ever opens the Page Builder.
+const getPublicConsultantPage = async (req, res) => {
+  try {
+    const { categoryId } = req.query;
+    if (!categoryId || !mongoose.Types.ObjectId.isValid(categoryId)) {
+      return res.status(400).json({ success: false, message: 'Valid categoryId is required' });
+    }
+
+    // Customer's zone: explicit zoneId, else resolved from their coordinates (same as promos).
+    let zoneId = mongoose.Types.ObjectId.isValid(req.query.zoneId) ? String(req.query.zoneId) : null;
+    if (!zoneId && Number.isFinite(Number(req.query.lat)) && Number.isFinite(Number(req.query.lng)) && req.query.lat && req.query.lng) {
+      try {
+        const zone = await require('../../services/zoneService').findZoneByLocation(Number(req.query.lat), Number(req.query.lng));
+        zoneId = zone?._id ? String(zone._id) : null;
+      } catch (zoneErr) {
+        console.error('Consultant page: zone resolution failed, using default prices:', zoneErr);
+      }
+    }
+    const zoneRow = (rows) => (zoneId ? (rows || []).find((r) => String(r.zoneId) === zoneId) : null);
+
+    const [page, rawProducts] = await Promise.all([
+      ConsultantPage.findOne({ categoryId }).select('-updatedBy -__v').lean(),
+      ConsultantProduct.find({ categoryId, isActive: true, isDeleted: false }).sort({ displayOrder: 1, name: 1 }).lean()
+    ]);
+
+    // Apply this zone's override: its own price/MRP, or hidden when the admin switched it off there.
+    const products = rawProducts
+      .filter((p) => zoneRow(p.zonePrices)?.isActive !== false)
+      .map(({ zonePrices, ...p }) => {
+        const row = zoneRow(zonePrices);
+        return row ? { ...p, price: row.price, mrp: row.mrp } : p;
+      });
+
+    // What booking a consultation costs in this zone (same resolver createBooking charges with).
+    const { resolveConsultationFee } = require('../../utils/consultantFee');
+    const consultantService = await Service.findOne({ categoryId, serviceType: 'image_base', status: 'active' }).select('_id').lean();
+    const consultation = { ...(await resolveConsultationFee(consultantService?._id, zoneId)), hasConsultant: !!page?.consultantVendorId };
+
+    let outPage = null;
+    if (page) {
+      // Internal fields (assigned vendor, per-zone set prices) never go to customers.
+      const { setZonePrices, consultantVendorId, ...rest } = page;
+      const row = zoneRow(setZonePrices);
+      outPage = row
+        ? { ...rest, setPrice: row.isActive === false ? 0 : row.price, setMrp: row.isActive === false ? 0 : row.mrp }
+        : rest;
+    }
+    res.status(200).json({ success: true, data: { page: outPage, products, consultation } });
+  } catch (error) {
+    console.error('Error fetching public consultant page:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch page', error: error.message });
+  }
+};
+
 module.exports = {
+  getPublicConsultantPage,
   getPublicConsultantProducts,
   getPublicCategories,
   getPublicSubCategories,

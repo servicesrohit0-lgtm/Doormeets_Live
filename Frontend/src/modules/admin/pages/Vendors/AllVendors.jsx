@@ -672,6 +672,7 @@ const AllVendors = () => {
       gstCertificate: vendor.documents?.gstCertificate || ''
     });
 
+    setEditFormError('');
     setIsEditModalOpen(true);
   };
 
@@ -754,7 +755,12 @@ const AllVendors = () => {
     });
   };
 
+  // Shown right above the Save button — a toast alone was easy to miss behind the modal, which made a
+  // failed validation look like the button did nothing.
+  const [editFormError, setEditFormError] = useState('');
+
   const handleUpdateVendor = async () => {
+    setEditFormError('');
     // Determine all required assigned zones
     const isAll = !editFormData.zoneIds || editFormData.zoneIds.length === 0;
     const requiredZones = isAll
@@ -770,6 +776,7 @@ const AllVendors = () => {
 
     if (missingZones.length > 0) {
       const missingNames = missingZones.map(z => z.name).join(', ');
+      setEditFormError(`Set the vendor location pin for every assigned zone before saving. Missing: ${missingNames}`);
       toast.error(`Please set the vendor location pin for all assigned zones before saving. Missing: ${missingNames}`, {
         duration: 6000,
         style: {
@@ -849,11 +856,14 @@ const AllVendors = () => {
         // Silent background re-sync to keep local state in line with DB
         loadVendors(true);
       } else {
+        setEditFormError(response.message || 'Failed to update vendor');
         toast.error(response.message || 'Failed to update vendor');
       }
     } catch (error) {
       console.error('Error updating vendor:', error);
-      toast.error(error?.response?.data?.message || 'Failed to update vendor');
+      const msg = error?.response?.data?.message || 'Failed to update vendor';
+      setEditFormError(msg);
+      toast.error(msg);
     } finally {
       setSubmittingEdit(false);
     }
@@ -2163,6 +2173,12 @@ const AllVendors = () => {
               })}
             </div>
           </div>
+
+          {editFormError && (
+            <div role="alert" className="text-sm font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3" style={{ overflowWrap: 'anywhere' }}>
+              📍 {editFormError}
+            </div>
+          )}
 
           <div className="flex gap-3 pt-4 border-t border-gray-200">
             <button

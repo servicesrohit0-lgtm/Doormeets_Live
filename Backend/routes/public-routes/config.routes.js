@@ -4,6 +4,14 @@ const { getPublicSettings } = require('../../controllers/adminControllers/settin
 
 router.get('/config', getPublicSettings);
 
+// The server's current time in ms — lets a live timer (MINUTE_BASED service timer) render against the
+// SAME clock on every device. Reading `serverNow` off an already-fetched (possibly cached) booking
+// was stale by however old that response was, so two screens showed different times.
+router.get('/time', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(200).json({ success: true, now: Date.now() });
+});
+
 router.get('/check-zone', async (req, res) => {
   try {
     const { lat, lng } = req.query;

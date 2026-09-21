@@ -142,7 +142,14 @@ const addToCart = async (req, res) => {
       if (existingItemIndex !== -1) {
         // Update quantity and price details if item exists
         const existingItem = cart.items[existingItemIndex];
-        const newCount = (existingItem.serviceCount || 1) + (serviceCount || 1);
+        // MINUTE_BASED: one line per service, and a different duration REPLACES it (a booking is for
+        // one duration) instead of merging — merging added the quantities and re-priced the old
+        // duration at the new one's price. Adding the SAME duration again still just adds quantity.
+        const isMinuteBased = (serviceType || existingItem.serviceType) === 'minute_base';
+        const sameDuration = !isMinuteBased || String(existingItem.card?.duration || '') === String(card?.duration || '');
+        const newCount = sameDuration
+          ? (existingItem.serviceCount || 1) + (serviceCount || 1)
+          : (serviceCount || 1);
         const newUnitPrice = unitPrice || price || existingItem.unitPrice;
         const newPrice = newUnitPrice * newCount;
 

@@ -4,6 +4,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isVendor } = require('../../middleware/roleMiddleware');
+const { startMinuteTimer, endMinuteTimer } = require('../../controllers/bookingControllers/minuteTimerController');
 const {
   getVendorBookings,
   getBookingById,
@@ -72,6 +73,8 @@ router.post('/:id/self/start', authenticate, isVendor, startSelfJob);
 router.post('/:id/self/reached', authenticate, isVendor, vendorReachedLocation);
 router.post('/:id/self/visit/verify', authenticate, isVendor, verifySelfVisit);
 router.post('/:id/self/complete', authenticate, isVendor, completeSelfJob);
+router.post('/:id/self/minute-timer/start', authenticate, isVendor, startMinuteTimer);
+router.post('/:id/self/minute-timer/end', authenticate, isVendor, endMinuteTimer);
 router.post('/:id/self/payment/collect', authenticate, isVendor, collectSelfCash);
 router.post('/:id/self/addon-payment/collect-cash', authenticate, isVendor, collectAddonCash);
 

@@ -60,7 +60,10 @@ const CreditHistory = () => {
   }, [history]);
 
   const getTransactionDetails = (item) => {
-    const isAdded = item.amount > 0 || (item.type || '').includes('recharge') || (item.type || '').includes('refund');
+    // lead_deduct / penalty rows are stored with a POSITIVE amount (the size of the deduction), so the
+    // sign of `amount` can't tell a deduction from a purchase — the transaction type decides.
+    const isDeduction = ['lead_deduct', 'penalty'].includes(item.type);
+    const isAdded = !isDeduction && (item.amount > 0 || (item.type || '').includes('recharge') || (item.type || '').includes('refund'));
     const isRefund = (item.type || '').includes('refund') || (item.description || '').toLowerCase().includes('refund');
     
     if (isRefund) {

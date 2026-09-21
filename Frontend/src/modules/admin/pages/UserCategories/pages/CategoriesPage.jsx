@@ -449,7 +449,6 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         sacCode: sacCode || null,
       };
 
-      console.log('📌 CategoriesPage upsert sending categoryData:', categoryData);
 
       const mapSavedCategory = (cat) => {
         // Merge with existing local category to preserve fields missing from API response

@@ -12,7 +12,7 @@ const emptyForm = { name: '', description: '', price: '', images: [] };
 // grid, stripped of the paint-domain fields — this catalog is generic name+price+images[].
 // Own category picker (scoped to this template) since a template can hold several categories,
 // same pattern CategoriesPage.jsx uses to scope by filterTemplateId.
-const ConsultantProductsPage = ({ filterTemplateId }) => {
+const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
   const [categories, setCategories] = useState([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [products, setProducts] = useState([]);
@@ -24,12 +24,14 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
   const [formValues, setFormValues] = useState(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
     const fetchCategories = async () => {
       try {
         const res = await api.get('/admin/categories');
-        const all = res.data.categories || res.data.data || [];
+        // /admin/categories returns `id` (not `_id`); normalise so the category id is never undefined.
+        const all = (res.data.categories || res.data.data || []).map((c) => ({ ...c, _id: c._id || c.id }));
         const scoped = filterTemplateId
           ? all.filter(c => String(c.templateId || c.template || '') === String(filterTemplateId))
           : all;
@@ -63,11 +65,13 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
   const openCreateModal = () => {
     setEditingProduct(null);
     setFormValues(emptyForm);
+    setSaveError('');
     setIsModalOpen(true);
   };
 
   const openEditModal = (product) => {
     setEditingProduct(product);
+    setSaveError('');
     setFormValues({
       name: product.name || '',
       description: product.description || '',
@@ -101,13 +105,18 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
   };
 
   const handleSave = async () => {
+    // The dropdown shows its first option even while the state is still empty (e.g. before the
+    // category list finished loading), so never send an empty categoryId — the API answers 400.
+    const categoryId = selectedCategoryId || categories[0]?._id;
+    if (!categoryId) return toast.error('Select a category first');
     if (!formValues.name.trim()) return toast.error('Product name is required');
     if (formValues.price !== '' && parseFloat(formValues.price) < 0) return toast.error('Price cannot be negative');
 
     try {
       setSaving(true);
+      setSaveError('');
       const payload = {
-        categoryId: selectedCategoryId,
+        categoryId,
         name: formValues.name.trim(),
         description: formValues.description.trim(),
         price: formValues.price === '' ? 0 : parseFloat(formValues.price),
@@ -125,8 +134,10 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
         toast.error(res.data.message || 'Save failed');
       }
     } catch (error) {
-      console.error('Save consultant product error:', error);
-      toast.error(error.response?.data?.message || 'Save failed');
+      console.error('Save consultant product error:', error.response?.status, error.response?.data || error);
+      const msg = error.response?.data?.message || error.message || 'Save failed';
+      setSaveError(msg); // shown inside the modal too — the toast alone was easy to miss
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -207,7 +218,20 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
               </div>
               <div className="p-3">
                 <p className="text-sm font-bold text-gray-800 truncate">{product.name}</p>
-                <p className="text-xs text-gray-500 mt-0.5">₹{product.price?.toLocaleString() || 0}</p>
+                {/* Zone-wise prices are managed in the Pricing tab; show them here so the card reflects reality. */}
+                {product.zonePrices?.length > 0 ? (
+                  <div className="mt-0.5 space-y-0.5">
+                    {product.zonePrices.map((zp) => (
+                      <p key={zp.zoneId} className={`text-xs ${zp.isActive === false ? 'text-gray-300 line-through' : 'text-gray-600'}`}>
+                        📍 {zones.find((z) => String(z._id || z.id) === String(zp.zoneId))?.name || 'Zone'}: <span className="font-semibold">₹{(zp.price || 0).toLocaleString('en-IN')}</span>
+                        {zp.mrp > zp.price && <span className="text-gray-400 line-through ml-1">₹{zp.mrp.toLocaleString('en-IN')}</span>}
+                      </p>
+                    ))}
+                    {product.price > 0 && <p className="text-[10px] text-gray-400">Other zones: ₹{product.price.toLocaleString('en-IN')}</p>}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 mt-0.5">₹{product.price?.toLocaleString('en-IN') || 0}</p>
+                )}
                 <div className="flex items-center gap-2 mt-2">
                   <button
                     onClick={() => openEditModal(product)}
@@ -234,7 +258,7 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4"
             onClick={() => setIsModalOpen(false)}
           >
             <motion.div
@@ -242,7 +266,7 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+              className="bg-white rounded-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between p-4 border-b border-gray-100 sticky top-0 bg-white">
                 <h3 className="text-base font-bold text-gray-900">
@@ -315,6 +339,9 @@ const ConsultantProductsPage = ({ filterTemplateId }) => {
                 </div>
               </div>
 
+              {saveError && (
+                <p className="mx-4 mb-3 text-xs font-semibold text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2" style={{ overflowWrap: 'anywhere' }}>{saveError}</p>
+              )}
               <div className="p-4 border-t border-gray-100 flex items-center justify-end gap-2 sticky bottom-0 bg-white">
                 <button
                   onClick={() => setIsModalOpen(false)}

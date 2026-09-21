@@ -1189,6 +1189,22 @@ const PremiumCategoryPage = () => {
                   </button>
                 );
               })}
+              {/* A category with no sub-categories (e.g. an image-consultant category) has nothing to
+                  list above — show its services themselves so the box is never empty. */}
+              {subCategories.length === 0 && (groupedServices['other'] || []).map((service) => (
+                <button
+                  key={service.id}
+                  onClick={() => handleScrollToSub('other')}
+                  className="flex flex-col items-center group cursor-pointer focus:outline-none"
+                >
+                  <div className="w-[72px] h-[72px] rounded-md overflow-hidden flex items-center justify-center group-hover:shadow-sm active:scale-95 transition-all">
+                    <img src={service.image} alt={service.title} className="w-full h-full object-cover" />
+                  </div>
+                  <span className="text-[11.5px] mt-2.5 text-center leading-tight max-w-[85px] break-words font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    {service.title}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </aside>

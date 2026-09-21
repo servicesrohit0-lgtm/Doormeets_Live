@@ -146,7 +146,9 @@ const bookingSchema = new mongoose.Schema({
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
     name: { type: String, default: '' },
     price: { type: Number, default: 0 },
-    image: { type: String, default: '' }
+    image: { type: String, default: '' },
+    // true = the customer picked the category's complete set (ConsultantPage.setPrice); no productId
+    isSet: { type: Boolean, default: false }
   }],
   customerUploadedImages: [{
     type: String
@@ -821,6 +823,31 @@ const bookingSchema = new mongoose.Schema({
     type: Number,
     default: 0,
     min: 0
+  },
+  // MINUTE_BASED services only: the vendor's live service timer (see services/minuteTimerService.js).
+  // Started by the vendor after arriving, ended when the work stops. Anything beyond the booked
+  // minutes is billed in 10-minute blocks at the service's "Extra ₹/10 min" rate and paid out to
+  // the vendor at its "vendor payout extra ₹/10 min" — both frozen here at start so a later
+  // price-matrix edit can't change a running job. Server times only; the client just renders them.
+  minuteTimer: {
+    bookedMinutes: { type: Number, default: 0 },
+    startedAt: { type: Date, default: null },
+    endedAt: { type: Date, default: null },
+    elapsedSeconds: { type: Number, default: 0 },
+    // ₹ per 10 extra minutes charged to the customer / paid to the vendor (base, before vendor tax cascade)
+    ratePer10: { type: Number, default: 0 },
+    vendorRatePer10: { type: Number, default: 0 },
+    gstIncluded: { type: Boolean, default: true },
+    // Filled when the timer ends
+    extraBlocks: { type: Number, default: 0 },
+    extraMinutes: { type: Number, default: 0 },
+    extraCharge: { type: Number, default: 0 },
+    // What the customer is actually billed for the extra time, GST included (== extraCharge unless the
+    // rate was quoted before GST) — the figure the apps show and the bill line carries.
+    extraChargeTotal: { type: Number, default: 0 },
+    extraVendorPayout: { type: Number, default: 0 },
+    // true once the extra time has been folded into the VendorBill / booking total (at Work Done)
+    billed: { type: Boolean, default: false }
   },
   // Total GROSS amount (vendor share + platform commission) already settled across completed
   // intermediate visits, regardless of whether each one was paid cash or online. The final

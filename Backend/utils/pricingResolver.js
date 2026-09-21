@@ -199,7 +199,19 @@ const resolveTotalVendorPayoutBase = (pricings, booking) => {
   if (!row) return { totalPayoutBase: 0, pricing: null };
   const perUnitPayoutBase = row.vendorPayoutBase !== undefined && row.vendorPayoutBase !== null ? row.vendorPayoutBase : 0;
   const qty = bookedQuantityForRow(booking, row);
-  return { totalPayoutBase: parseFloat((perUnitPayoutBase * qty).toFixed(2)), pricing: row };
+  // MINUTE_BASED: a booking for more than the row's minimum minutes is priced (customer side) at
+  // the minimum price + "Extra ₹/10 min" per extra 10 minutes, so the vendor is owed the matching
+  // "vendor payout extra ₹/10 min" on top of the base payout. Only for rows that define an extra
+  // rate; every other service is untouched.
+  let extraForBookedDuration = 0;
+  if (Number(row.pricePerMinute) > 0 && Number(row.vendorPayoutExtra) > 0) {
+    const bookedMinutes = require('../services/minuteTimerService').parseBookedMinutes(booking);
+    const minimum = Number(row.minimumMinutes) || 0;
+    if (bookedMinutes && bookedMinutes > minimum) {
+      extraForBookedDuration = Math.ceil((bookedMinutes - minimum) / 10) * Number(row.vendorPayoutExtra);
+    }
+  }
+  return { totalPayoutBase: parseFloat((perUnitPayoutBase * qty + extraForBookedDuration).toFixed(2)), pricing: row };
 };
 
 module.exports = { resolvePricingRow, bookedVariantIds, bookedLineVariants, bookedQuantityForRow, resolveTotalVendorPayoutBase };

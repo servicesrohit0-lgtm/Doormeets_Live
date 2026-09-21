@@ -182,6 +182,19 @@ export const completeSelfJob = async (bookingId, data) => {
 };
 
 /**
+ * MINUTE_BASED service timer (Vendor): start after the visit is verified, end when the work stops.
+ */
+export const startMinuteTimer = async (bookingId) => {
+  const response = await api.post(`/vendors/bookings/${bookingId}/self/minute-timer/start`);
+  return response.data;
+};
+
+export const endMinuteTimer = async (bookingId) => {
+  const response = await api.post(`/vendors/bookings/${bookingId}/self/minute-timer/end`);
+  return response.data;
+};
+
+/**
  * Collect Self Cash (Vendor)
  */
 export const collectSelfCash = async (bookingId, otp, amount) => {

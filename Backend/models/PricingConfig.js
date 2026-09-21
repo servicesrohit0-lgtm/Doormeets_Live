@@ -84,6 +84,19 @@ const pricingConfigSchema = new mongoose.Schema({
     default: null,
     min: 1
   },
+  // MINUTE_BASED: which durations the customer can pick. durationIntervalMinutes = the step between
+  // options (e.g. 15 → 15, 30, 45 ...; null = the original fixed list 45/60/90/120/150/180/240);
+  // maxDurationMinutes = the longest option offered (null = 240).
+  durationIntervalMinutes: {
+    type: Number,
+    default: null,
+    min: 5
+  },
+  maxDurationMinutes: {
+    type: Number,
+    default: null,
+    min: 1
+  },
   // For SUBSCRIPTION_BASED template pricing
   validityDays: {
     type: Number,

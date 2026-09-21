@@ -16,7 +16,8 @@ const {
   registerInterest,
   getPublicServiceDynamicDetails,
   resolveZoneByCoordinates,
-  getPublicConsultantProducts
+  getPublicConsultantProducts,
+  getPublicConsultantPage
 } = require('../../controllers/publicControllers/catalogController');
 
 // Public routes - no authentication required
@@ -33,6 +34,7 @@ router.get('/booking-hierarchy', getPublicBookingHierarchy);
 router.get('/professions', getPublicProfessions);
 router.get('/zones/resolve', resolveZoneByCoordinates);
 router.get('/consultant-products', getPublicConsultantProducts);
+router.get('/consultant-page', getPublicConsultantPage);
 
 // Authenticated user category interest registration
 router.post('/categories/:categoryId/interested', authenticate, isUser, registerInterest);

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin } = require('../../middleware/roleMiddleware');
+const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
   getAllServices,
   getServiceById,
@@ -20,12 +20,12 @@ const serviceValidation = [
 
 router.get('/services', authenticate, isAdmin, getAllServices);
 router.get('/services/:id', authenticate, isAdmin, getServiceById);
-router.post('/services', authenticate, isAdmin, serviceValidation, createService);
-router.put('/services/:id', authenticate, isAdmin, updateService);
-router.delete('/services/:id', authenticate, isAdmin, deleteService);
+router.post('/services', authenticate, isAdmin, canZoneEdit, serviceValidation, createService);
+router.put('/services/:id', authenticate, isAdmin, canZoneEdit, updateService);
+router.delete('/services/:id', authenticate, isAdmin, canZoneDelete, deleteService);
 
 // Page Builder blocks routes
 router.get('/services/:id/page-blocks', authenticate, isAdmin, getPageBlocks);
-router.put('/services/:id/page-blocks', authenticate, isAdmin, savePageBlocks);
+router.put('/services/:id/page-blocks', authenticate, isAdmin, canZoneEdit, savePageBlocks);
 
 module.exports = router;

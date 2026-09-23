@@ -1,18 +1,22 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiSend, FiUpload, FiCheck, FiCreditCard, FiSmartphone, FiX } from 'react-icons/fi';
+import { FiArrowLeft, FiSend, FiUpload, FiCheck, FiCreditCard, FiSmartphone, FiX, FiAlertCircle, FiCamera } from 'react-icons/fi';
 import { vendorTheme as themeColors } from '../../../../theme';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
 import vendorWalletService from '../../../../services/vendorWalletService';
+import { uploadToCloudinary } from '../../../../utils/cloudinaryUpload';
 import { toast } from 'react-hot-toast';
 import flutterBridge from '../../../../utils/flutterBridge';
-import { FiCamera } from 'react-icons/fi';
 
 const SettlementRequest = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [refError, setRefError] = useState('');
+  const [refTouched, setRefTouched] = useState(false);
   const [wallet, setWallet] = useState({ amountDue: 0, creditRate: 10 });
   const [formData, setFormData] = useState({
     amount: '',
@@ -71,6 +75,55 @@ const SettlementRequest = () => {
     }
   };
 
+  const validatePaymentReference = (ref, method = formData.paymentMethod) => {
+    if (!ref || !ref.trim()) {
+      return 'Payment reference / UTR is required';
+    }
+    const clean = ref.trim();
+    if (clean.length < 8) {
+      return 'Reference must be at least 8 characters long';
+    }
+    if (clean.length > 30) {
+      return 'Reference cannot exceed 30 characters';
+    }
+    // Reject repeated characters like 111111111111 or 000000000000
+    if (/^(.)\1+$/.test(clean)) {
+      return 'Please enter a genuine reference number (repeated characters not allowed)';
+    }
+    // Only letters, digits, hyphens, and slashes
+    if (!/^[a-zA-Z0-9\-_/]+$/.test(clean)) {
+      return 'Reference can only contain letters, numbers, hyphens, and slashes';
+    }
+    // Method-specific validations
+    if (method === 'upi') {
+      if (/^\d+$/.test(clean) && clean.length !== 12) {
+        return 'Numeric UPI UTR must be exactly 12 digits (e.g. 426812345678)';
+      }
+    }
+    return '';
+  };
+
+  const handleReferenceChange = (e) => {
+    const val = e.target.value.replace(/\s+/g, '').toUpperCase();
+    setFormData(prev => ({ ...prev, paymentReference: val }));
+    if (refTouched) {
+      setRefError(validatePaymentReference(val, formData.paymentMethod));
+    }
+  };
+
+  const handleReferenceBlur = () => {
+    setRefTouched(true);
+    setRefError(validatePaymentReference(formData.paymentReference, formData.paymentMethod));
+  };
+
+  const handleMethodChange = (newMethod) => {
+    setFormData(prev => ({ ...prev, paymentMethod: newMethod }));
+    if (formData.paymentReference) {
+      const err = validatePaymentReference(formData.paymentReference, newMethod);
+      setRefError(err);
+    }
+  };
+
   const compressImage = (file) => {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(file);
@@ -81,7 +134,7 @@ const SettlementRequest = () => {
         const canvas = document.createElement('canvas');
         let width = img.width;
         let height = img.height;
-        const MAX_WIDTH = 1200; // Increased slightly for better text legibility in receipts
+        const MAX_WIDTH = 1200;
         const MAX_HEIGHT = 1200;
 
         if (width > height) {
@@ -104,49 +157,21 @@ const SettlementRequest = () => {
         ctx.drawImage(img, 0, 0, width, height);
 
         canvas.toBlob((blob) => {
-          resolve(new File([blob], file.name.replace(/\.[^/.]+$/, ".jpg"), {
-            type: 'image/jpeg',
-            lastModified: Date.now()
-          }));
-        }, 'image/jpeg', 0.85); // Slightly higher quality for reference numbers
+          if (blob) {
+            resolve(new File([blob], file.name.replace(/\.[^/.]+$/, ".jpg"), {
+              type: 'image/jpeg',
+              lastModified: Date.now()
+            }));
+          } else {
+            resolve(file);
+          }
+        }, 'image/jpeg', 0.85);
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
-        resolve(file); // Fallback to original if canvas fails
+        resolve(file);
       };
     });
-  };
-
-  const uploadToCloudinary = async (file) => {
-    // 1. Get Signature from Backend
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-    const sigRes = await fetch(`${apiUrl}/api/upload/sign-signature`);
-    const sigData = await sigRes.json();
-
-    if (!sigData.success) {
-      throw new Error(sigData.message || 'Failed to get upload signature');
-    }
-
-    const { signature, timestamp, cloudName, apiKey, folder } = sigData;
-
-    // 2. Upload to Cloudinary
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('api_key', apiKey);
-    formData.append('timestamp', timestamp);
-    formData.append('signature', signature);
-    if (folder) formData.append('folder', folder);
-
-    const res = await fetch(
-      `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`,
-      { method: 'POST', body: formData }
-    );
-
-    const data = await res.json();
-    if (data.error) {
-      throw new Error(data.error.message);
-    }
-    return data.secure_url;
   };
 
   const handleNativeCamera = async () => {
@@ -154,8 +179,12 @@ const SettlementRequest = () => {
       const file = await flutterBridge.openCamera();
       if (file) {
         setProofPreview(URL.createObjectURL(file));
-        const loadingToast = toast.loading('Uploading Proof...');
-        const secureUrl = await uploadToCloudinary(file);
+        setUploadingProof(true);
+        setUploadProgress(0);
+        const loadingToast = toast.loading('Uploading captured photo...');
+        const secureUrl = await uploadToCloudinary(file, 'settlements', (pct) => {
+          setUploadProgress(pct);
+        });
         setFormData(prev => ({ ...prev, paymentProof: secureUrl }));
         toast.dismiss(loadingToast);
         toast.success('Proof captured & uploaded!');
@@ -163,14 +192,21 @@ const SettlementRequest = () => {
       }
     } catch (error) {
       console.error('Native capture failed:', error);
-      toast.error('Failed to capture proof');
-      toast.dismiss();
+      toast.error(error.message || 'Failed to capture proof');
+      setProofPreview(null);
+      setFormData(prev => ({ ...prev, paymentProof: '' }));
+    } finally {
+      setUploadingProof(false);
+      setUploadProgress(0);
     }
   };
 
   const handleProofUpload = async (e) => {
     const originalFile = e.target.files?.[0];
     if (!originalFile) return;
+
+    // Reset file input value so selecting the same file triggers onChange
+    e.target.value = '';
 
     if (originalFile.size > 20 * 1024 * 1024) {
       toast.error('File too large (max 20MB)');
@@ -179,25 +215,31 @@ const SettlementRequest = () => {
 
     const previewUrl = URL.createObjectURL(originalFile);
     setProofPreview(previewUrl);
+    setUploadingProof(true);
+    setUploadProgress(0);
 
-    let loadingToast;
+    const loadingToast = toast.loading('Optimizing & Uploading proof...');
     try {
-      loadingToast = toast.loading('Optimizing & Uploading...');
-
       // Compress client-side
       const file = await compressImage(originalFile);
 
-      // Upload
-      const secureUrl = await uploadToCloudinary(file);
+      // Upload directly via Cloudinary utility
+      const secureUrl = await uploadToCloudinary(file, 'settlements', (pct) => {
+        setUploadProgress(pct);
+      });
 
       setFormData(prev => ({ ...prev, paymentProof: secureUrl }));
       toast.dismiss(loadingToast);
-      toast.success('Proof uploaded successfully');
+      toast.success('Screenshot uploaded successfully!');
     } catch (error) {
       console.error('Upload failed:', error);
-      toast.error('Failed to upload proof');
-      if (loadingToast) toast.dismiss(loadingToast);
+      toast.dismiss(loadingToast);
+      toast.error(error.response?.data?.message || error.message || 'Failed to upload screenshot. Please try again.');
       setProofPreview(null);
+      setFormData(prev => ({ ...prev, paymentProof: '' }));
+    } finally {
+      setUploadingProof(false);
+      setUploadProgress(0);
     }
   };
 
@@ -215,8 +257,16 @@ const SettlementRequest = () => {
       return;
     }
 
-    if (!formData.paymentReference) {
-      toast.error('Please enter UPI/Transaction reference');
+    setRefTouched(true);
+    const refValidation = validatePaymentReference(formData.paymentReference, formData.paymentMethod);
+    if (refValidation) {
+      setRefError(refValidation);
+      toast.error(refValidation);
+      return;
+    }
+
+    if (uploadingProof) {
+      toast.error('Please wait for payment screenshot to finish uploading');
       return;
     }
 
@@ -227,12 +277,20 @@ const SettlementRequest = () => {
 
     try {
       setSubmitting(true);
-      const amountInRupees = enteredCredits * creditRate;
+      // If entered credits equals or exceeds maxCredits (due to rounding e.g. 55.17 vs 55.168),
+      // send exact dues in rupees so backend comparison doesn't fail
+      let amountInRupees = enteredCredits * creditRate;
+      if (enteredCredits >= maxCredits || Math.abs(amountInRupees - wallet.amountDue) < 1) {
+        amountInRupees = Number(wallet.amountDue);
+      } else {
+        amountInRupees = Math.min(amountInRupees, Number(wallet.amountDue));
+      }
+
       const res = await vendorWalletService.requestSettlement({
         amount: amountInRupees,
         credits: enteredCredits,
         paymentMethod: formData.paymentMethod,
-        paymentReference: formData.paymentReference,
+        paymentReference: formData.paymentReference.trim(),
         paymentProof: formData.paymentProof,
         notes: formData.notes
       });
@@ -244,7 +302,9 @@ const SettlementRequest = () => {
         toast.error(res.message || 'Failed to submit request');
       }
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to submit request');
+      console.error('Settlement submit error:', error.response?.data || error);
+      const errMsg = error.response?.data?.message || error.message || 'Failed to submit request';
+      toast.error(errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -337,7 +397,8 @@ const SettlementRequest = () => {
               ].map(method => (
                 <button
                   key={method.id}
-                  onClick={() => setFormData(prev => ({ ...prev, paymentMethod: method.id }))}
+                  type="button"
+                  onClick={() => handleMethodChange(method.id)}
                   className={`p-4 rounded-xl border-2 flex flex-col items-center gap-2 transition-all ${formData.paymentMethod === method.id
                     ? 'border-blue-500 bg-blue-50'
                     : 'border-gray-200 bg-gray-50'
@@ -354,23 +415,68 @@ const SettlementRequest = () => {
 
           {/* Payment Reference */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              UPI / Transaction Reference *
-            </label>
-            <input
-              type="text"
-              value={formData.paymentReference}
-              onChange={(e) => setFormData(prev => ({ ...prev, paymentReference: e.target.value }))}
-              className="w-full px-4 py-3 bg-gray-50 rounded-xl border-2 border-gray-100 focus:border-blue-400 focus:outline-none"
-              placeholder="Enter UPI Transaction ID or Bank Ref No."
-            />
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-semibold text-gray-700">
+                {formData.paymentMethod === 'upi' ? 'UPI Reference / UTR Number *' : 'Bank Transaction / UTR Ref *'}
+              </label>
+              <span className={`text-[11px] font-mono font-semibold ${formData.paymentReference.length > 30 ? 'text-red-500' : 'text-gray-400'}`}>
+                {formData.paymentReference.length}/30
+              </span>
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                maxLength={30}
+                value={formData.paymentReference}
+                onChange={handleReferenceChange}
+                onBlur={handleReferenceBlur}
+                className={`w-full px-4 py-3 bg-gray-50 rounded-xl border-2 transition-all font-mono tracking-wide uppercase text-sm ${
+                  refError && refTouched
+                    ? 'border-red-400 focus:border-red-500 bg-red-50/20'
+                    : !refError && refTouched && formData.paymentReference
+                    ? 'border-green-400 focus:border-green-500'
+                    : 'border-gray-100 focus:border-blue-400'
+                } focus:outline-none`}
+                placeholder={
+                  formData.paymentMethod === 'upi'
+                    ? 'e.g. 12-digit UPI UTR (426812345678) or App Ref'
+                    : 'e.g. IMPS / NEFT / UTR reference'
+                }
+              />
+              {!refError && refTouched && formData.paymentReference && (
+                <span className="absolute right-3.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-green-100 text-green-600 flex items-center justify-center">
+                  <FiCheck className="w-3.5 h-3.5" />
+                </span>
+              )}
+            </div>
+
+            {refError && refTouched ? (
+              <p className="text-xs text-red-600 font-semibold mt-1.5 flex items-center gap-1.5">
+                <FiAlertCircle className="w-3.5 h-3.5 shrink-0" />
+                {refError}
+              </p>
+            ) : (
+              <p className="text-[11px] text-gray-400 mt-1.5">
+                {formData.paymentMethod === 'upi'
+                  ? 'Enter the 12-digit UTR from your PhonePe, Google Pay, or Paytm receipt'
+                  : 'Enter the bank transaction reference / UTR number from your transfer receipt'}
+              </p>
+            )}
           </div>
 
           {/* Payment Proof */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
-              Payment Screenshot *
-            </label>
+            <div className="flex items-center justify-between mb-2">
+              <label className="block text-sm font-semibold text-gray-700">
+                Payment Screenshot *
+              </label>
+              {formData.paymentProof && !uploadingProof && (
+                <span className="text-[11px] font-bold text-green-600 bg-green-50 px-2 py-0.5 rounded-full flex items-center gap-1 border border-green-200">
+                  <FiCheck className="w-3 h-3" /> Proof Attached
+                </span>
+              )}
+            </div>
+
             {proofPreview ? (
               <div className="relative">
                 <img
@@ -378,15 +484,34 @@ const SettlementRequest = () => {
                   alt="Payment Proof"
                   className="w-full h-56 object-contain bg-gray-50 rounded-xl border-2 border-gray-200"
                 />
-                <button
-                  onClick={() => {
-                    setProofPreview(null);
-                    setFormData(prev => ({ ...prev, paymentProof: '' }));
-                  }}
-                  className="absolute top-2 right-2 w-8 h-8 bg-black/50 text-white rounded-full flex items-center justify-center backdrop-blur-sm"
-                >
-                  <FiX className="w-5 h-5" />
-                </button>
+
+                {uploadingProof && (
+                  <div className="absolute inset-0 bg-black/60 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center text-white p-4">
+                    <div className="w-8 h-8 border-3 border-white border-t-transparent rounded-full animate-spin mb-2"></div>
+                    <p className="text-xs font-semibold">
+                      Uploading Proof {uploadProgress > 0 ? `${uploadProgress}%` : '...'}
+                    </p>
+                    <div className="w-36 bg-white/30 rounded-full h-1.5 mt-2 overflow-hidden">
+                      <div
+                        className="bg-white h-full transition-all duration-300"
+                        style={{ width: `${uploadProgress || 15}%` }}
+                      ></div>
+                    </div>
+                  </div>
+                )}
+
+                {!uploadingProof && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProofPreview(null);
+                      setFormData(prev => ({ ...prev, paymentProof: '' }));
+                    }}
+                    className="absolute top-2 right-2 w-8 h-8 bg-black/50 text-white rounded-full flex items-center justify-center backdrop-blur-sm hover:bg-black/70 transition-colors"
+                  >
+                    <FiX className="w-5 h-5" />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -394,7 +519,8 @@ const SettlementRequest = () => {
                   <button
                     type="button"
                     onClick={handleNativeCamera}
-                    className="w-full py-4 bg-gray-900 text-white rounded-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-all font-bold shadow-lg shadow-gray-200"
+                    disabled={uploadingProof}
+                    className="w-full py-4 bg-gray-900 text-white rounded-xl flex items-center justify-center gap-2 active:scale-[0.98] transition-all font-bold shadow-lg shadow-gray-200 disabled:opacity-50"
                   >
                     <FiCamera className="w-5 h-5" />
                     Take a Photo
@@ -411,6 +537,7 @@ const SettlementRequest = () => {
                     type="file"
                     accept="image/*"
                     className="hidden"
+                    disabled={uploadingProof}
                     onChange={handleProofUpload}
                   />
                 </label>
@@ -436,7 +563,7 @@ const SettlementRequest = () => {
         {/* Submit Button */}
         <button
           onClick={handleSubmit}
-          disabled={submitting || !formData.amount || !formData.paymentReference || !formData.paymentProof}
+          disabled={submitting || uploadingProof || !formData.amount || !formData.paymentReference || !formData.paymentProof || (refTouched && !!refError)}
           className="w-full mt-6 py-4 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50"
           style={{
             background: themeColors.button,
@@ -447,6 +574,11 @@ const SettlementRequest = () => {
             <>
               <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
               Submitting...
+            </>
+          ) : uploadingProof ? (
+            <>
+              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              Uploading Screenshot...
             </>
           ) : (
             <>

@@ -1,3 +1,4 @@
+const { validationResult } = require('express-validator');
 const Vendor = require('../../models/Vendor');
 const Transaction = require('../../models/Transaction');
 const Settlement = require('../../models/Settlement');
@@ -327,6 +328,15 @@ const recordCashCollection = async (req, res) => {
  */
 const requestSettlement = async (req, res) => {
   try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg,
+        errors: errors.array()
+      });
+    }
+
     const vendorId = req.user.id;
     const { amount, paymentMethod, paymentReference, paymentProof, notes } = req.body;
 
@@ -334,6 +344,35 @@ const requestSettlement = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Valid amount is required'
+      });
+    }
+
+    if (!paymentReference || !paymentReference.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment reference is required'
+      });
+    }
+
+    const cleanRef = paymentReference.trim();
+    if (cleanRef.length < 8 || cleanRef.length > 30) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment reference must be between 8 and 30 characters'
+      });
+    }
+
+    if (/^(.)\1+$/.test(cleanRef)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid, non-repeating reference number'
+      });
+    }
+
+    if (!paymentProof) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment screenshot is required'
       });
     }
 
@@ -345,14 +384,18 @@ const requestSettlement = async (req, res) => {
       });
     }
 
-    const currentDues = vendor.wallet?.dues || 0;
+    const currentDues = Number(vendor.wallet?.dues || 0);
 
-    if (amount > currentDues) {
+    // Allow a small tolerance (₹1) for fractional credit rounding from UI (e.g. ₹551.68 vs ₹551.70)
+    if (amount > currentDues + 1) {
       return res.status(400).json({
         success: false,
         message: `Settlement amount (₹${amount}) cannot exceed current dues (₹${currentDues})`
       });
     }
+
+    // Cap the actual settlement amount to current dues so dues never become negative
+    const settlementAmount = Math.min(Number(amount), currentDues);
 
     // Check for existing pending settlement
     const existingPending = await Settlement.findOne({
@@ -368,18 +411,18 @@ const requestSettlement = async (req, res) => {
     }
 
     const creditRate = vendor.wallet?.creditRate || 10;
-    const credits = req.body.credits !== undefined ? Number(req.body.credits) : (amount / creditRate);
+    const credits = req.body.credits !== undefined ? Number(req.body.credits) : (settlementAmount / creditRate);
 
     // Create settlement request
     const settlement = await Settlement.create({
       vendorId,
       zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
-      amount,
+      amount: settlementAmount,
       credits,
       balanceBefore: currentDues,
-      balanceAfter: currentDues - amount, // Dues will decrease
+      balanceAfter: Math.max(0, currentDues - settlementAmount), // Dues will decrease
       paymentMethod: paymentMethod || 'upi',
-      paymentReference,
+      paymentReference: cleanRef,
       paymentProof,
       vendorNotes: notes,
       status: 'pending'

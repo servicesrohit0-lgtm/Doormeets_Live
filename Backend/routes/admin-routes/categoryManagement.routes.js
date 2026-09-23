@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin } = require('../../middleware/roleMiddleware');
+const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
   getAllCategories,
   getCategoryById,
@@ -69,16 +69,16 @@ router.get('/categories', authenticate, isAdmin, getAllCategories);
 router.get('/categories/:id', authenticate, isAdmin, getCategoryById);
 
 // POST /api/admin/categories - Create new category
-router.post('/categories', authenticate, isAdmin, createCategoryValidation, createCategory);
+router.post('/categories', authenticate, isAdmin, canZoneEdit, createCategoryValidation, createCategory);
 
 // PUT /api/admin/categories/:id - Update category
-router.put('/categories/:id', authenticate, isAdmin, updateCategoryValidation, updateCategory);
+router.put('/categories/:id', authenticate, isAdmin, canZoneEdit, updateCategoryValidation, updateCategory);
 
 // DELETE /api/admin/categories/:id - Delete category (soft delete)
-router.delete('/categories/:id', authenticate, isAdmin, deleteCategory);
+router.delete('/categories/:id', authenticate, isAdmin, canZoneDelete, deleteCategory);
 
 // PATCH /api/admin/categories/:id/order - Update category order
-router.patch('/categories/:id/order', authenticate, isAdmin, updateCategoryOrder);
+router.patch('/categories/:id/order', authenticate, isAdmin, canZoneEdit, updateCategoryOrder);
 
 // GET /api/admin/categories/:id/interested - Get interested users
 router.get('/categories/:id/interested', authenticate, isAdmin, getInterestedUsersForCategory);

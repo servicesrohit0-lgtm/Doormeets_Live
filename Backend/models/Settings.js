@@ -63,12 +63,8 @@ const settingsSchema = new mongoose.Schema({
     min: 0,
     max: 100
   },
-  platformFeePercentage: {
-    type: Number,
-    default: 0, // 0% — platform fee disabled
-    min: 0,
-    max: 100
-  },
+  // Platform's cut of a vendor's withdrawal is the vendor-level commissionRates below (the same
+  // rates set at Admin → Commission) — there is no separate "platform fee" on top of it.
   commissionRates: {
     level1: { type: Number, default: 10 },
     level2: { type: Number, default: 15 },

@@ -13,18 +13,31 @@ import ManualAssignment from './ManualAssignment';
 import PoliceVerification from './PoliceVerification';
 import Leaderboard from './Leaderboard';
 import { FiShield, FiAward } from 'react-icons/fi';
+import useAdminRole from '../../hooks/useAdminRole';
+
+// Every tab here needs its OWN permission key checked — a Zone Admin who only has "Vendors"
+// (view_vendors, the base module) checked should get just "All Vendors"; Manual Assignment,
+// Vendor Bookings, etc. each require their own child permission to be explicitly granted (see
+// AdminManagement's per-module checkboxes). Previously this component rendered every tab/route
+// unconditionally, so a direct URL hit (e.g. /admin/vendors/manual) bypassed the sidebar's
+// permission filtering entirely.
+const ALL_TABS = [
+  { name: 'All Vendors', path: '/admin/vendors/all', icon: FiUsers, perm: 'view_vendors_all' },
+  { name: 'Manual Assignment', path: '/admin/vendors/manual', icon: FiAlertTriangle, perm: 'view_vendors_manual' },
+  { name: 'Vendor Bookings', path: '/admin/vendors/bookings', icon: FiBriefcase, perm: 'view_vendors_bookings' },
+  { name: 'Vendor Analytics', path: '/admin/vendors/analytics', icon: FiActivity, perm: 'view_vendors_analytics' },
+  { name: 'Incentives', path: '/admin/vendors/incentives', icon: FiAward, perm: 'view_vendors_incentives' },
+  { name: 'Police Verification', path: '/admin/vendors/police-verification', icon: FiShield, perm: 'view_vendors_police' },
+  { name: 'Leaderboard', path: '/admin/vendors/leaderboard', icon: FiAward, perm: 'view_vendor_leaderboard' },
+];
 
 const Vendors = () => {
   const location = useLocation();
+  const { hasPermission } = useAdminRole();
 
-  const navTabs = [
-    { name: 'All Vendors', path: '/admin/vendors/all', icon: FiUsers },
-    { name: 'Manual Assignment', path: '/admin/vendors/manual', icon: FiAlertTriangle },
-    { name: 'Vendor Bookings', path: '/admin/vendors/bookings', icon: FiBriefcase },
-    { name: 'Vendor Analytics', path: '/admin/vendors/analytics', icon: FiActivity },
-    { name: 'Police Verification', path: '/admin/vendors/police-verification', icon: FiShield },
-    { name: 'Leaderboard', path: '/admin/vendors/leaderboard', icon: FiAward },
-  ];
+  const navTabs = ALL_TABS.filter(tab => hasPermission(tab.perm));
+  const allowed = (perm) => hasPermission(perm);
+  const firstAllowedPath = navTabs[0]?.path || '/admin/vendors/all';
 
   const getPageTitle = () => {
     const currentTab = navTabs.find(tab => location.pathname === tab.path);
@@ -63,14 +76,14 @@ const Vendors = () => {
         transition={{ duration: 0.3 }}
       >
         <Routes>
-          <Route path="/" element={<Navigate to="all" replace />} />
-          <Route path="all" element={<AllVendors />} />
-          <Route path="manual" element={<ManualAssignment />} />
-          <Route path="bookings" element={<VendorBookings />} />
-          <Route path="analytics" element={<VendorAnalytics />} />
-          <Route path="incentives" element={<IncentivesPage />} />
-          <Route path="police-verification" element={<PoliceVerification />} />
-          <Route path="leaderboard" element={<Leaderboard />} />
+          <Route path="/" element={<Navigate to={firstAllowedPath.replace('/admin/vendors/', '')} replace />} />
+          <Route path="all" element={allowed('view_vendors_all') ? <AllVendors /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="manual" element={allowed('view_vendors_manual') ? <ManualAssignment /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="bookings" element={allowed('view_vendors_bookings') ? <VendorBookings /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="analytics" element={allowed('view_vendors_analytics') ? <VendorAnalytics /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="incentives" element={allowed('view_vendors_incentives') ? <IncentivesPage /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="police-verification" element={allowed('view_vendors_police') ? <PoliceVerification /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="leaderboard" element={allowed('view_vendor_leaderboard') ? <Leaderboard /> : <Navigate to={firstAllowedPath} replace />} />
         </Routes>
       </motion.div>
     </div>

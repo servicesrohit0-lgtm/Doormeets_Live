@@ -167,10 +167,29 @@ const getAggregateMatchFilter = async (admin, type = 'booking') => {
 };
 
 /**
- * Filter for collections that only have a city (no vendorId), like Users.
+ * Filter for collections that only have a city, no vendorId/zoneId (User's `addresses[].city`).
+ * Was CITY_ADMIN-only and returned {} — no restriction at all — for a ZONE_ADMIN, so a zone
+ * admin (assigned e.g. Indore or Kudwa, not a whole city) saw every user on the platform in User
+ * Management. A zone admin is now scoped the same way Vendor/Worker/Booking already are: matching
+ * the assigned zone's NAME against the user's saved address city (User has no zoneId field to
+ * match directly). Approximate (depends on the address string actually naming the zone), but the
+ * same approach already used everywhere else a zone-scoped admin has to reach a city-only field.
  */
-const getCityOnlyFilter = async (admin, cityField = 'address.city') => {
+const getCityOnlyFilter = async (admin, cityField = 'addresses.city') => {
   const config = await getAdminFilterConfig(admin);
+  if (!config.isScopedAdmin) return {}; // Super Admin — no restriction
+
+  if (config.isZoneAdmin) {
+    // Scoped as a zone admin but assigned no zone at all — sees nothing, same convention
+    // getZoneMatchFilter already uses, rather than falling through to the "not a city admin"
+    // branch below, which used to return {} (no restriction) for exactly this case.
+    if (config.zoneIds.length === 0) return { _id: null };
+    const assignedZonesDocs = await Zone.find({ _id: { $in: config.zoneIds } }).select('name');
+    const zoneNames = assignedZonesDocs.map(z => new RegExp(z.name, 'i'));
+    if (zoneNames.length === 0) return { _id: null };
+    return { [cityField]: { $in: zoneNames } };
+  }
+
   if (!config.isCityAdmin) return {};
 
   if (!config.hasAccess) {

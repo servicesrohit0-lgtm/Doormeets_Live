@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin, canApproveWorkers } = require('../../middleware/roleMiddleware');
+const { isAdmin, canApproveWorkers, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
   getAllWorkers,
   getWorkerDetails,
@@ -34,7 +34,7 @@ const payWorkerValidation = [
 
 // Routes
 router.get('/workers', authenticate, isAdmin, getAllWorkers);
-router.post('/workers', authenticate, isAdmin, createWorker); // New
+router.post('/workers', authenticate, isAdmin, canZoneEdit, createWorker); // New
 router.put('/workers/:id', authenticate, isAdmin, canApproveWorkers, updateWorker); // Edit/Update Worker
 router.get('/workers/jobs', authenticate, isAdmin, getAllWorkerJobs);
 router.get('/workers/payments', authenticate, isAdmin, getWorkerPaymentsSummary);
@@ -45,7 +45,7 @@ router.post('/workers/:id/reject', authenticate, isAdmin, canApproveWorkers, rej
 router.post('/workers/:id/suspend', authenticate, isAdmin, canApproveWorkers, suspendWorker);
 router.post('/workers/:id/pay', authenticate, isAdmin, payWorkerValidation, payWorker);
 router.patch('/workers/:id/status', authenticate, isAdmin, toggleWorkerStatus); // isActive toggle — allowed for any admin
-router.delete('/workers/:id', authenticate, isAdmin, deleteWorker); // New
+router.delete('/workers/:id', authenticate, isAdmin, canZoneDelete, deleteWorker); // New
 router.get('/workers/:id/jobs', authenticate, isAdmin, getWorkerJobs);
 router.get('/workers/:id/earnings', authenticate, isAdmin, getWorkerEarnings);
 

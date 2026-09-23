@@ -426,7 +426,10 @@ const AdminManagement = () => {
       role: admin.role,
       assignedCities: (admin.assignedCities || []).map(c => typeof c === 'object' ? c._id : c),
       assignedZones: (admin.assignedZones || []).map(z => typeof z === 'object' ? z._id : z),
-      permissions: expandPermissions((admin.permissions || []).filter(p => p.enabled).map(p => p.key)),
+      // Load exactly what's saved — do NOT auto-expand to children. A parent key being present
+      // no longer implies every child is granted (children are individually toggleable below),
+      // so expanding here would make the modal show children as checked that were never granted.
+      permissions: (admin.permissions || []).filter(p => p.enabled).map(p => p.key),
       assignedVendors: (admin.assignedVendors || []).map(v => typeof v === 'object' ? v._id : v),
       canApproveVendors: admin.canApproveVendors || false,
       canApproveWorkers: admin.canApproveWorkers || false,
@@ -461,9 +464,10 @@ const AdminManagement = () => {
         // the backend's single-zone lookups (e.g. Booking Control) have something to match on.
         zoneId: formData.assignedZones?.[0] || null,
         assignedVendors: formData.assignedVendors,
-        // Re-expand right before saving too — belt-and-braces in case formData.permissions
-        // ever gets set from somewhere other than togglePermission/openEdit.
-        permissions: expandPermissions(formData.permissions),
+        // Save exactly what's checked — no auto-expansion to children. Checking a parent module
+        // (e.g. "Vendors") only grants that module's own base permission; each sub-item (Manual
+        // Assignment, Vendor Bookings, etc.) must be checked individually to be granted.
+        permissions: formData.permissions,
         canApproveVendors: formData.canApproveVendors,
         canApproveWorkers: formData.canApproveWorkers,
         zoneAccessMode: formData.zoneAccessMode,
@@ -616,28 +620,25 @@ const AdminManagement = () => {
       if (configItem && configItem.children) {
         const childKeys = configItem.children.map(c => c.key);
         if (hasKey) {
-          // Uncheck parent and all children
+          // Unchecking the parent module removes access to it and every one of its sub-items —
+          // a sub-item checkbox with no parent access would be meaningless.
           newPerms = newPerms.filter(k => k !== key && !childKeys.includes(k));
         } else {
-          // Check parent and all children
-          newPerms = [...newPerms, key, ...childKeys];
+          // Checking the parent only grants that module's own base permission (e.g. the main
+          // "Vendors" list). It does NOT auto-grant its sub-items (Manual Assignment, Vendor
+          // Bookings, etc.) — those are separately, individually checked below.
+          newPerms = [...newPerms, key];
         }
       } else {
         // Child key or standard key
         if (hasKey) {
           newPerms = newPerms.filter(k => k !== key);
-          // Optional: if parent exists, check if all other children are also unchecked to deselect parent
-          const parentItem = PERMISSION_KEYS.find(p => p.children && p.children.some(c => c.key === key));
-          if (parentItem) {
-            const siblings = parentItem.children.map(c => c.key);
-            const activeSiblings = newPerms.filter(k => siblings.includes(k));
-            if (activeSiblings.length === 0) {
-              newPerms = newPerms.filter(k => k !== parentItem.key);
-            }
-          }
+          // Parent is left checked even if this was its last remaining checked child — the
+          // parent stands for its own base permission and shouldn't be silently revoked.
         } else {
           newPerms = [...newPerms, key];
-          // If checking a child, ensure its parent is also checked
+          // If checking a child, ensure its parent is also checked (a sub-item is meaningless
+          // without base access to the module it belongs to).
           const parentItem = PERMISSION_KEYS.find(p => p.children && p.children.some(c => c.key === key));
           if (parentItem && !newPerms.includes(parentItem.key)) {
             newPerms.push(parentItem.key);
@@ -1412,20 +1413,45 @@ const AdminManagement = () => {
                                 {sec.modules.map((perm) => {
                                   const isChecked = formData.permissions.includes(perm.key);
                                   return (
-                                    <label
-                                      key={perm.key}
-                                      className="flex items-center gap-2.5 cursor-pointer select-none group"
-                                    >
-                                      <input
-                                        type="checkbox"
-                                        checked={isChecked}
-                                        onChange={() => togglePermission(perm.key)}
-                                        className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 transition-colors"
-                                      />
-                                      <span className="text-sm font-medium text-gray-800 group-hover:text-gray-900 transition-colors">
-                                        {perm.label}
-                                      </span>
-                                    </label>
+                                    <div key={perm.key} className="space-y-1.5">
+                                      <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+                                        <input
+                                          type="checkbox"
+                                          checked={isChecked}
+                                          onChange={() => togglePermission(perm.key)}
+                                          className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500 transition-colors"
+                                        />
+                                        <span className="text-sm font-medium text-gray-800 group-hover:text-gray-900 transition-colors">
+                                          {perm.label}
+                                        </span>
+                                      </label>
+                                      {/* Sub-items — only meaningful once the parent above is checked;
+                                          each is independently granted, checking the parent alone does
+                                          NOT grant these anymore. */}
+                                      {isChecked && perm.children && perm.children.length > 0 && (
+                                        <div className="ml-6 space-y-1.5 border-l-2 border-gray-100 pl-3">
+                                          {perm.children.map((child) => {
+                                            const childChecked = formData.permissions.includes(child.key);
+                                            return (
+                                              <label
+                                                key={child.key}
+                                                className="flex items-center gap-2 cursor-pointer select-none group"
+                                              >
+                                                <input
+                                                  type="checkbox"
+                                                  checked={childChecked}
+                                                  onChange={() => togglePermission(child.key)}
+                                                  className="w-3.5 h-3.5 text-blue-500 rounded border-gray-300 focus:ring-blue-400 transition-colors"
+                                                />
+                                                <span className="text-xs text-gray-600 group-hover:text-gray-800 transition-colors">
+                                                  {child.label}
+                                                </span>
+                                              </label>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
                                   );
                                 })}
                               </div>

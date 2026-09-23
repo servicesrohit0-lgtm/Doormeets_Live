@@ -9,6 +9,7 @@ import { requestWithdrawal, getWalletBalance, getWithdrawalHistory } from '../..
 import { vendorDashboardService } from '../../services/dashboardService';
 import { toast } from 'react-hot-toast';
 import LogoLoader from '../../../../components/common/LogoLoader';
+import { configService } from '../../../../services/configService';
 
 const WithdrawalRequest = () => {
   const navigate = useNavigate();
@@ -32,6 +33,11 @@ const WithdrawalRequest = () => {
     level: 3,
     platformFeeRate: 2
   });
+  // The ONLY deduction on a withdrawal (see settlementController.approveWithdrawal) — Admin →
+  // Commission's TDS Deduction (%), read fresh so it's never out of sync with what actually
+  // gets deducted at approval. Platform Commission is already taken out at booking settlement,
+  // not deducted again here.
+  const [tdsRate, setTdsRate] = useState(1);
 
   useLayoutEffect(() => {
     const html = document.documentElement;
@@ -56,11 +62,15 @@ const WithdrawalRequest = () => {
 
   const loadData = async () => {
     try {
-      const [walletRes, historyRes, statsRes] = await Promise.all([
+      const [walletRes, historyRes, statsRes, configRes] = await Promise.all([
         getWalletBalance(),
         getWithdrawalHistory(),
-        vendorDashboardService.getDashboardStats()
+        vendorDashboardService.getDashboardStats(),
+        configService.getSettings()
       ]);
+      if (configRes?.success && configRes.settings?.tdsPercentage !== undefined) {
+        setTdsRate(Number(configRes.settings.tdsPercentage) || 0);
+      }
       // Withdrawable balance is the vendor's real ₹ earnings (what requestWithdrawal itself
       // validates against server-side — see vendorWalletController.js#requestWithdrawal), not
       // wallet.credits (a separate, smaller lead-unlock currency at earnings÷10). Reading credits
@@ -204,7 +214,6 @@ const WithdrawalRequest = () => {
     }
   };
 
-  const tdsRate = 1; // Updated to 1% as per user request
   const commissionRate = vendorStats.commissionRate;
   const platformFeeRate = vendorStats.platformFeeRate;
 
@@ -453,12 +462,12 @@ const WithdrawalRequest = () => {
               <span>₹{(requestedAmount || 0).toLocaleString()}</span>
             </div>
             <div className="flex justify-between">
-              <span>Processing fee</span>
-              <span>₹0</span>
+              <span>TDS ({tdsRate}%)</span>
+              <span>-₹{tdsAmount.toLocaleString()}</span>
             </div>
             <div className="pt-2 border-t border-gray-100 flex justify-between font-bold text-gray-900 text-sm">
               <span>You'll receive</span>
-              <span>₹{(requestedAmount || 0).toLocaleString()}</span>
+              <span>₹{Math.max(0, netAmount).toLocaleString()}</span>
             </div>
             
             <div className="bg-gray-50 rounded-lg p-2.5 flex items-center gap-2 text-[10px] text-gray-500 mt-3">

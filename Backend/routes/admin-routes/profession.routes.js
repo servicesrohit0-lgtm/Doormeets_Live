@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin } = require('../../middleware/roleMiddleware');
+const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
   getAllProfessions,
   getProfessionById,
@@ -12,8 +12,8 @@ const {
 
 router.get('/', authenticate, isAdmin, getAllProfessions);
 router.get('/:id', authenticate, isAdmin, getProfessionById);
-router.post('/', authenticate, isAdmin, createProfession);
-router.put('/:id', authenticate, isAdmin, updateProfession);
-router.delete('/:id', authenticate, isAdmin, deleteProfession);
+router.post('/', authenticate, isAdmin, canZoneEdit, createProfession);
+router.put('/:id', authenticate, isAdmin, canZoneEdit, updateProfession);
+router.delete('/:id', authenticate, isAdmin, canZoneDelete, deleteProfession);
 
 module.exports = router;

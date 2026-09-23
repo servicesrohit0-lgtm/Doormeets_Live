@@ -295,9 +295,42 @@ const Wallet = () => {
     return Number.isInteger(c) ? c : parseFloat(c.toFixed(2));
   };
 
+  // Shared with the two other places that classify a row as money-in/money-out (the row's icon
+  // color and its "+/-" amount) — kept as one list so a running balance and what's actually shown
+  // on the row can never disagree about which direction a transaction moved.
+  const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
+  const isTxnDebit = (txn) => DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
+  // Signed effect on wallet.credits, in Credits — same magnitude the row's amount column shows
+  // (credit_* types are already in Credits; everything else is ₹, converted via toCredits).
+  const txnCreditDelta = (txn) => {
+    const magnitude = txn.type.startsWith('credit_') ? Math.abs(txn.amount) : toCredits(Math.abs(txn.amount));
+    return isTxnDebit(txn) ? -magnitude : magnitude;
+  };
+
+  // Running Credits balance around each transaction. `transactions` is already sorted newest→oldest
+  // and its newest entry is (at most) as new as the vendor's CURRENT wallet.credits, so walking it
+  // backward from that real balance reconstructs an accurate balance-before/after for every loaded
+  // row — even though the list itself may not go back to the very first transaction ever made.
+  const txnBalances = React.useMemo(() => {
+    const map = {};
+    let running = Number(wallet.credits) || 0;
+    for (const txn of transactions) {
+      const after = running;
+      const before = after - txnCreditDelta(txn);
+      map[txn._id] = { before, after };
+      running = before;
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, wallet.credits, creditRate]);
+
+  const formatCredits = (n) => {
+    const v = Number(n) || 0;
+    return (Number.isInteger(v) ? v : parseFloat(v.toFixed(2))).toLocaleString();
+  };
+
   const getTransactionIcon = (txn) => {
-    const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
-    const isDebit = DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
+    const isDebit = isTxnDebit(txn);
     const isIncentive = txn.type === 'credit';
     if (isIncentive) {
       return <FiAward className="w-5 h-5 text-green-600" />;
@@ -655,8 +688,7 @@ const Wallet = () => {
           ) : (
             <div className="space-y-2.5">
               {transactions.map((txn) => {
-                const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
-                const isDebit = DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
+                const isDebit = isTxnDebit(txn);
                 const isIncentive = txn.type === 'credit';
                 return (
                   <div
@@ -728,6 +760,23 @@ const Wallet = () => {
                     {/* Expanded Content */}
                     {expandedTxn === txn._id && (
                       <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+                        {/* Wallet balance around this entry — reconstructed client-side by walking the
+                            loaded, newest-first transaction list backward from the vendor's real current
+                            balance (see txnBalances above). Answers "how much did I have before/after
+                            this" for every row, not just ones with a booking attached. */}
+                        {txnBalances[txn._id] && (
+                          <div className="bg-gray-50 rounded-md p-2.5 flex items-center justify-between text-xs">
+                            <div>
+                              <span className="text-gray-500">Balance Before</span>
+                              <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].before)} Credits</p>
+                            </div>
+                            <FiArrowRight className="w-3.5 h-3.5 text-gray-300 shrink-0" />
+                            <div className="text-right">
+                              <span className="text-gray-500">Balance After</span>
+                              <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].after)} Credits</p>
+                            </div>
+                          </div>
+                        )}
                         {/* Cash Collection Split — this is exactly the number vendors keep asking
                             "how much did I actually get from this cash?" about. The backend already
                             stores this breakdown in metadata (see commissionService.js#

@@ -630,10 +630,17 @@ module.exports = {
   // Withdrawal functions
   getWithdrawalRequests: async (req, res) => {
     try {
-      const { page = 1, limit = 20 } = req.query;
+      const { page = 1, limit = 20, status } = req.query;
       const skip = (parseInt(page) - 1) * parseInt(limit);
 
-      const matchQuery = { status: 'pending' };
+      // status: 'pending' (default — unchanged for every existing caller), 'approved', 'rejected',
+      // or 'all' to see every request regardless of status — lets the admin UI offer a status
+      // filter instead of only ever seeing the pending queue.
+      const matchQuery = {};
+      if (!status || status === 'pending') matchQuery.status = 'pending';
+      else if (['approved', 'rejected'].includes(status)) matchQuery.status = status;
+      // status === 'all': no status filter at all.
+
       const bookingFilter = await getBookingQueryFilter(req.user);
       Object.assign(matchQuery, bookingFilter);
 
@@ -646,7 +653,8 @@ module.exports = {
       const withdrawals = await Withdrawal.find(matchQuery)
         .populate('vendorId', 'name businessName phone wallet')
         .populate('workerId', 'name phone wallet.balance')
-        .sort({ createdAt: 1 })
+        .populate('processedBy', 'name')
+        .sort(matchQuery.status === 'pending' ? { createdAt: 1 } : { processedDate: -1, createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit));
 
@@ -677,7 +685,6 @@ module.exports = {
       const Settings = require('../../models/Settings');
       const settings = await Settings.findOne({ type: 'global' });
       const tdsRate = settings?.tdsPercentage || 1;
-      let platformFeeRate = settings?.platformFeePercentage || 1;
 
       const withdrawal = await Withdrawal.findById(withdrawalId);
       if (!withdrawal) return res.status(404).json({ success: false, message: 'Withdrawal not found' });
@@ -758,21 +765,16 @@ module.exports = {
         });
       }
 
-      // Calculate Deductions based on Vendor Level from SETTINGS
-      const vendorLevel = vendor.level || 3;
-      const levelKey = `level${vendorLevel}`;
-      
-      const commissionRate = settings.commissionRates?.[levelKey] || 15;
-      // Platform Payout Fee removed per admin request — withdrawal now only carries Platform
-      // Commission + TDS, not this separate third cut on top of them. Kept at 0 (not deleted)
-      // so the Withdrawal schema fields / older records stay meaningful.
-      platformFeeRate = 0;
-
+      // Platform Commission (Admin → Commission, settings.commissionRates by vendor level) is
+      // NOT deducted again here — vendor.wallet.earnings only ever gets credited the vendor's
+      // OWN share to begin with (applyVendorWalletSettlement in commissionService.js splits off
+      // admin's commission at booking-settlement time, before anything reaches wallet.earnings).
+      // Re-applying commissionRate at withdrawal time double-charged the vendor a second
+      // commission on money that was already net of it. A withdrawal now deducts only TDS —
+      // the one thing genuinely still owed on money as it leaves the platform.
       const grossAmount = withdrawal.amount;
-      const commissionAmount = Math.round((grossAmount * commissionRate) / 100);
       const tdsAmount = Math.round((grossAmount * tdsRate) / 100);
-      const platformFeeAmount = 0;
-      const netAmount = grossAmount - commissionAmount - tdsAmount - platformFeeAmount;
+      const netAmount = grossAmount - tdsAmount;
 
       // Deduct from vendor incentives and earnings proportionately
       const currentIncentives = Number(vendor.wallet?.incentives) || 0;
@@ -789,6 +791,15 @@ module.exports = {
 
       vendor.wallet.earnings = (Number(vendor.wallet?.earnings) || 0) - decEarnings;
       vendor.wallet.incentives = (Number(vendor.wallet?.incentives) || 0) - decIncentives;
+      // wallet.credits is the vendor-facing "Available Balance" (Wallet page) — it was credited
+      // this exact ₹ amount, converted to Credits, the moment it landed in earnings/incentives
+      // (applyVendorWalletSettlement / admin's manual incentive credit both mirror into credits
+      // via rupeesToCredits). Approving a withdrawal took the money back out of earnings/
+      // incentives above but never out of credits, so "Available Balance" stayed exactly where
+      // it was before the withdrawal — as if nothing had been paid out at all.
+      const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+      const creditsToDeduct = await rupeesToCredits(grossAmount);
+      vendor.wallet.credits = Math.max(0, (Number(vendor.wallet?.credits) || 0) - creditsToDeduct);
       vendor.wallet.totalWithdrawn = (vendor.wallet.totalWithdrawn || 0) + grossAmount;
       await vendor.save();
 
@@ -800,8 +811,6 @@ module.exports = {
       withdrawal.adminNotes = notes;
       withdrawal.tdsRate = tdsRate;
       withdrawal.tdsAmount = tdsAmount;
-      withdrawal.platformFeeRate = platformFeeRate;
-      withdrawal.platformFeeAmount = platformFeeAmount;
       withdrawal.netAmount = netAmount;
       await withdrawal.save();
 
@@ -826,8 +835,6 @@ module.exports = {
           withdrawalId: withdrawal._id,
           tdsRate,
           tdsAmount,
-          platformFeeRate,
-          platformFeeAmount,
           netAmount
         }
       });
@@ -849,9 +856,6 @@ module.exports = {
         }
       });
 
-      // Platform Fee Deduction removed — platformFeeAmount is always 0 now, so no transaction
-      // is logged for it (a zero-amount entry would just be clutter in the admin's transaction list).
-
       res.status(200).json({
         success: true,
         message: 'Withdrawal approved with deductions',
@@ -859,8 +863,6 @@ module.exports = {
           grossAmount,
           tdsRate,
           tdsAmount,
-          platformFeeRate,
-          platformFeeAmount,
           netAmount,
           transactionReference
         }
@@ -883,7 +885,10 @@ module.exports = {
 
       withdrawal.status = 'rejected';
       withdrawal.processedBy = adminId;
-      withdrawal.processedAt = new Date();
+      // Was `processedAt`, a field the Withdrawal schema never declared (only `processedDate`
+      // exists) — mongoose's strict mode silently dropped it on save, so a rejected withdrawal
+      // never actually recorded when it was rejected.
+      withdrawal.processedDate = new Date();
       withdrawal.rejectionReason = reason;
       await withdrawal.save();
 

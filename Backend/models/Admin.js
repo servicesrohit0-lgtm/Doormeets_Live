@@ -212,7 +212,7 @@ adminSchema.methods.comparePassword = async function (candidatePassword) {
  */
 adminSchema.methods.isSuperAdmin = function () {
   const r = (this.role || '').toUpperCase().replace(/\s+/g, '_');
-  return r === 'SUPER_ADMIN' || r === 'SYSTEM_ADMIN' || this.role === 'SUPER_ADMIN' || this.role === 'super_admin' || this.role === 'System admin';
+  return r === 'SUPER_ADMIN';
 };
 
 /**

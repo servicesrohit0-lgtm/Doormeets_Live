@@ -37,7 +37,6 @@ exports.updateSettings = async (req, res, next) => {
       servicePayoutPercentage,
       partsPayoutPercentage,
       tdsPercentage,
-      platformFeePercentage,
       vendorCashLimit, // Add this
       walletCreditValue,
       cancellationPenalty,
@@ -113,7 +112,6 @@ exports.updateSettings = async (req, res, next) => {
         servicePayoutPercentage: servicePayoutPercentage !== undefined ? Number(servicePayoutPercentage) : 80,
         partsPayoutPercentage: partsPayoutPercentage !== undefined ? Number(partsPayoutPercentage) : 80,
         tdsPercentage: tdsPercentage !== undefined ? Number(tdsPercentage) : 1,
-        platformFeePercentage: platformFeePercentage !== undefined ? Number(platformFeePercentage) : 10,
         vendorCashLimit: vendorCashLimit !== undefined ? Number(vendorCashLimit) : 5000,
         walletCreditValue: walletCreditValue !== undefined ? Number(walletCreditValue) : 10,
         cancellationPenalty: cancellationPenalty !== undefined ? Number(cancellationPenalty) : 50,
@@ -186,7 +184,6 @@ exports.updateSettings = async (req, res, next) => {
       if (servicePayoutPercentage !== undefined) settings.servicePayoutPercentage = servicePayoutPercentage;
       if (partsPayoutPercentage !== undefined) settings.partsPayoutPercentage = partsPayoutPercentage;
       if (tdsPercentage !== undefined) settings.tdsPercentage = tdsPercentage;
-      if (platformFeePercentage !== undefined) settings.platformFeePercentage = platformFeePercentage;
       if (vendorCashLimit !== undefined) settings.vendorCashLimit = vendorCashLimit;
       if (walletCreditValue !== undefined) settings.walletCreditValue = Number(walletCreditValue);
       if (cancellationPenalty !== undefined) settings.cancellationPenalty = cancellationPenalty;
@@ -362,7 +359,7 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty tdsPercentage companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {

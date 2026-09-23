@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin, hasPermission } = require('../../middleware/roleMiddleware');
+const { isAdmin, hasPermission, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
   createPromo,
   getAllPromos,
@@ -22,9 +22,9 @@ router.get('/usage-history', getPromoUsageHistory);
 router.get('/service-earning/:serviceId', getServiceEarning);
 router.get('/margin-preview', getPromoMarginPreview);
 
-router.post('/', createPromo);
+router.post('/', canZoneEdit, createPromo);
 router.get('/', getAllPromos);
-router.put('/:id', updatePromo);
-router.delete('/:id', deletePromo);
+router.put('/:id', canZoneEdit, updatePromo);
+router.delete('/:id', canZoneDelete, deletePromo);
 
 module.exports = router;

@@ -29,6 +29,8 @@ const FinancialInfo = () => {
     // wallet's ₹-per-Credit rate.
     maxWalletUsagePercentage: 30,
     vendorTaxRatesByType: { unregistered: 5, registered: 5, composite: 5 }
+    // TDS Deduction (%) for vendor withdrawals lives at Admin → Commission, not here — one field,
+    // one place, so it can't drift out of sync with itself.
   });
   const [loading, setLoading] = useState(false);
 
@@ -293,6 +295,7 @@ const FinancialInfo = () => {
                 </div>
               </div>
             </div>
+
 
           </div>
           <div className="flex justify-end pt-2">

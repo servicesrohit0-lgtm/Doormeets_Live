@@ -29,8 +29,25 @@ const cashCollectionValidation = [
 ];
 
 const settlementValidation = [
-  body('amount').isFloat({ min: 1 }).withMessage('Valid amount is required'),
-  body('paymentMethod').optional().isIn(['upi', 'bank_transfer', 'cash', 'other'])
+  body('amount').isFloat({ min: 0.01 }).withMessage('Valid amount is required'),
+  body('paymentMethod').optional().isIn(['upi', 'bank_transfer', 'cash', 'other']).withMessage('Invalid payment method'),
+  body('paymentReference')
+    .trim()
+    .notEmpty().withMessage('Payment reference is required')
+    .isLength({ min: 8, max: 30 }).withMessage('Payment reference must be between 8 and 30 characters')
+    .matches(/^[a-zA-Z0-9\-_/]+$/).withMessage('Payment reference can only contain letters, numbers, hyphens, and slashes')
+    .custom((value, { req }) => {
+      if (/^(.)\1+$/.test(value)) {
+        throw new Error('Please enter a valid, non-repeating reference number');
+      }
+      if (req.body.paymentMethod === 'upi' && /^\d+$/.test(value) && value.length !== 12) {
+        throw new Error('Numeric UPI UTR must be exactly 12 digits');
+      }
+      return true;
+    }),
+  body('paymentProof')
+    .trim()
+    .notEmpty().withMessage('Payment screenshot is required')
 ];
 
 // Routes

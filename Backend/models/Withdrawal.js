@@ -62,25 +62,21 @@ const withdrawalSchema = new mongoose.Schema({
     bankName: String,
     upiId: String
   },
-  // TDS Details (calculated at approval)
+  // The ONLY deduction applied at approval (see settlementController.approveWithdrawal): TDS.
+  // vendor.wallet.earnings is already net of Platform Commission (Admin → Commission is deducted
+  // once, at booking settlement — see applyVendorWalletSettlement in commissionService.js), and
+  // there used to also be a separate "platform fee" cut on top. Both were removed — deducting
+  // either again here double- or triple-charged the vendor on money already net of them.
   tdsRate: {
     type: Number,
-    default: 2 // Default 2% TDS
+    default: 1 // Default 1% TDS, u/s 194-O
   },
   tdsAmount: {
     type: Number,
     default: 0
   },
-  platformFeeRate: {
-    type: Number,
-    default: 0
-  },
-  platformFeeAmount: {
-    type: Number,
-    default: 0
-  },
   netAmount: {
-    type: Number, // Amount actually transferred to vendor (amount - tdsAmount - platformFeeAmount)
+    type: Number, // Amount actually transferred to vendor (amount - tdsAmount)
     default: 0
   }
 }, {

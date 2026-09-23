@@ -10,6 +10,19 @@ import { exportToCSV } from '../../../../utils/csvExport';
 import { FaRupeeSign } from 'react-icons/fa';
 import { useAdminRole } from '../../hooks/useAdminRole';
 
+// Real money leaving the platform (Approve Withdrawal), so the bank reference is required rather
+// than silently falling back to an auto-generated placeholder — an admin must have actually made
+// the transfer and copied its real reference in. Also blocks obvious junk (all one repeated
+// character, e.g. the same key held down) rather than a real UPI/NEFT/IMPS reference.
+const validateTransactionReference = (value) => {
+  const ref = (value || '').trim();
+  if (!ref) return 'Transaction reference is required.';
+  if (ref.length < 4) return 'Transaction reference is too short.';
+  if (ref.length > 40) return 'Transaction reference must be 40 characters or fewer.';
+  if (/^(.)\1*$/.test(ref)) return 'Enter the real bank/UPI transaction reference, not a repeated character.';
+  return '';
+};
+
 const SettlementManagement = () => {
   const { canEdit } = useAdminRole();
   const location = useLocation();
@@ -20,6 +33,9 @@ const SettlementManagement = () => {
   const [vendors, setVendors] = useState([]);
   const [history, setHistory] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
+  // Which withdrawal requests the Withdrawals tab shows — 'pending' is the default queue admins
+  // act on; 'approved' lets them look up what's already been paid out.
+  const [withdrawalStatusFilter, setWithdrawalStatusFilter] = useState('pending');
   const [actionLoading, setActionLoading] = useState(false);
   const [settings, setSettings] = useState(null);
 
@@ -50,7 +66,7 @@ const SettlementManagement = () => {
 
   useEffect(() => {
     loadData();
-  }, [activeTab]);
+  }, [activeTab, withdrawalStatusFilter]);
 
   const loadData = async () => {
     try {
@@ -72,7 +88,7 @@ const SettlementManagement = () => {
         const res = await adminSettlementService.getSettlementHistory();
         if (res.success) setHistory(res.data || []);
       } else if (activeTab === 'withdrawals') {
-        const res = await adminSettlementService.getWithdrawalRequests();
+        const res = await adminSettlementService.getWithdrawalRequests({ status: withdrawalStatusFilter });
         if (res.success) setWithdrawals(res.data || []);
 
         // Load settings for fee calculation
@@ -251,7 +267,9 @@ const SettlementManagement = () => {
   };
 
   const handleApproveWithdrawalSubmit = async () => {
-    const ref = modalInput.trim() || `MANUAL-${Date.now()}`;
+    const refError = validateTransactionReference(modalInput);
+    if (refError) return toast.error(refError);
+    const ref = modalInput.trim();
     try {
       setActionLoading(true);
       const res = await adminSettlementService.approveWithdrawal(selectedItem._id, { transactionReference: ref });
@@ -764,11 +782,17 @@ const SettlementManagement = () => {
     withdrawals.length === 0 ? (
       <div className="text-center py-10">
         <FiCheck className="w-12 h-12 mx-auto mb-3 text-gray-200" />
-        <p className="text-gray-500 text-sm font-medium">No pending withdrawal requests. All settled!</p>
+        <p className="text-gray-500 text-sm font-medium">
+          {withdrawalStatusFilter === 'pending' ? 'No pending withdrawal requests. All settled!' : `No ${withdrawalStatusFilter === 'all' ? '' : withdrawalStatusFilter + ' '}withdrawal requests found.`}
+        </p>
       </div>
     ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {withdrawals.map(request => {
+          const isPending = request.status === 'pending';
+          const isApproved = request.status === 'approved';
+          const isRejected = request.status === 'rejected';
+
           // Shows the same figure approveWithdrawal itself validates against —
           // vendor.wallet.earnings, real job income only, never the shared wallet.credits pool
           // (which also includes anything the vendor separately bought via a lead-acceptance
@@ -779,10 +803,17 @@ const SettlementManagement = () => {
           // at all, so this check only applies to vendor requests.
           const isVendorRequest = !!request.vendorId;
           const availableEarnings = isVendorRequest ? (request.vendorId?.wallet?.earnings || 0) : null;
-          const isInsufficient = isVendorRequest && availableEarnings < request.amount;
+          const isInsufficient = isPending && isVendorRequest && availableEarnings < request.amount;
+
+          // For a pending request, TDS is only a live PREVIEW off the current setting (nothing is
+          // locked in yet). For an approved/rejected one, use what was actually recorded at the time
+          // (withdrawal.tdsRate/tdsAmount/netAmount) — the setting may have changed since.
+          const tdsPct = isPending ? (settings?.tdsPercentage || 1) : (request.tdsRate ?? settings?.tdsPercentage ?? 1);
+          const tdsAmount = isPending ? Math.round((request.amount * tdsPct) / 100) : (request.tdsAmount ?? 0);
+          const netPayout = isPending ? Math.max(0, request.amount - tdsAmount) : (request.netAmount ?? request.amount);
 
           return (
-            <div key={request._id} className="bg-white rounded-xl p-5 shadow-sm border border-gray-200 hover:border-green-200 transition-all group">
+            <div key={request._id} className={`bg-white rounded-xl p-5 shadow-sm border transition-all group ${isPending ? 'border-gray-200 hover:border-green-200' : isApproved ? 'border-green-100' : 'border-red-100'}`}>
               <div className="flex justify-between items-start mb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-full bg-green-50 text-green-600 flex items-center justify-center font-bold text-lg">
@@ -794,22 +825,58 @@ const SettlementManagement = () => {
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-3xl font-bold text-green-600">₹{request.amount?.toLocaleString()}</p>
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mt-1">Requested Amount</p>
+                  {!isPending && (
+                    <span className={`inline-block mb-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${isApproved ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                      {isApproved ? 'Paid' : 'Rejected'}
+                    </span>
+                  )}
+                  <p className="text-3xl font-bold text-green-600">₹{netPayout.toLocaleString()}</p>
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mt-1">
+                    {isPending ? `Net Payout (after ${tdsPct}% TDS)` : isApproved ? `Net Paid (after ${tdsPct}% TDS)` : 'Requested (not paid)'}
+                  </p>
+                  <p className="text-xs text-gray-400 mt-0.5">Requested: ₹{request.amount?.toLocaleString()}</p>
                 </div>
               </div>
 
               <div className="bg-gray-50 rounded-lg p-3 mb-4 space-y-2">
-                {isVendorRequest && (
-                  <div className="flex justify-between text-xs items-center">
-                    <span className="text-gray-500">Available Earnings</span>
-                    <span className={`font-bold ${isInsufficient ? 'text-red-600' : 'text-gray-700'}`}>₹{availableEarnings.toLocaleString()}</span>
-                  </div>
+                {isPending && isVendorRequest && (
+                  <>
+                    <div className="flex justify-between text-xs items-center">
+                      <span className="text-gray-500">Current Balance</span>
+                      <span className={`font-bold ${isInsufficient ? 'text-red-600' : 'text-gray-700'}`}>₹{availableEarnings.toLocaleString()}</span>
+                    </div>
+                    {/* The whole REQUESTED amount leaves the vendor's wallet.earnings on approval — see
+                        settlementController.approveWithdrawal (decEarnings = grossAmount). TDS only
+                        reduces what reaches their bank, it doesn't stay in the wallet. */}
+                    <div className="flex justify-between text-xs items-center">
+                      <span className="text-gray-500">Balance After Withdrawal</span>
+                      <span className="font-bold text-gray-700">₹{Math.max(0, availableEarnings - request.amount).toLocaleString()}</span>
+                    </div>
+                  </>
                 )}
+                <div className="flex justify-between text-xs">
+                  <span className="text-gray-500">TDS ({tdsPct}%)</span>
+                  <span className="font-bold text-red-600">-₹{tdsAmount.toLocaleString()}</span>
+                </div>
                 <div className="flex justify-between text-xs">
                   <span className="text-gray-500">Requested Date</span>
                   <span className="font-medium text-gray-700">{formatDate(request.requestDate)}</span>
                 </div>
+                {!isPending && request.processedDate && (
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-500">{isApproved ? 'Paid Date' : 'Rejected Date'}</span>
+                    <span className="font-medium text-gray-700">{formatDate(request.processedDate)}</span>
+                  </div>
+                )}
+                {isApproved && request.transactionReference && (
+                  <div className="flex justify-between text-xs">
+                    <span className="text-gray-500">Transaction Ref</span>
+                    <span className="font-medium text-gray-700">{request.transactionReference}</span>
+                  </div>
+                )}
+                {isRejected && request.rejectionReason && (
+                  <p className="text-[11px] text-red-600 pt-1 border-t border-red-100 mt-1">Reason: {request.rejectionReason}</p>
+                )}
                 {request.bankDetails && (
                   <div className="pt-2 border-t border-gray-200 mt-2">
                     <p className="text-xs font-bold text-gray-400 uppercase mb-1">Bank Details</p>
@@ -829,7 +896,7 @@ const SettlementManagement = () => {
                 )}
               </div>
 
-              {canEdit ? (
+              {!isPending ? null : canEdit ? (
                 <div className="flex gap-2">
                   <button
                     onClick={() => openApproveWithdrawal(request)}
@@ -867,6 +934,18 @@ const SettlementManagement = () => {
       {renderDashboardCards()}
 
       <div className="flex justify-end gap-3">
+        {activeTab === 'withdrawals' && (
+          <select
+            value={withdrawalStatusFilter}
+            onChange={(e) => setWithdrawalStatusFilter(e.target.value)}
+            className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 shadow-sm outline-none focus:ring-2 focus:ring-green-500/30"
+          >
+            <option value="pending">Pending</option>
+            <option value="approved">Approved (Paid)</option>
+            <option value="rejected">Rejected</option>
+            <option value="all">All</option>
+          </select>
+        )}
         <button
           onClick={handleExport}
           className="px-4 py-2.5 bg-white border border-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 flex items-center gap-2 shadow-sm transition-all"
@@ -1073,10 +1152,26 @@ const SettlementManagement = () => {
           <div className="bg-gray-50 rounded-xl p-4 border border-gray-200 space-y-3">
             <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Payout Breakdown</h4>
 
+            {selectedItem?.vendorId && (
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-gray-600">Current Balance</span>
+                <span className="font-bold text-gray-900">₹{(selectedItem.vendorId?.wallet?.earnings || 0).toLocaleString()}</span>
+              </div>
+            )}
+
             <div className="flex justify-between items-center text-sm">
               <span className="text-gray-600">Gross Amount</span>
               <span className="font-bold text-gray-900">₹{selectedItem?.amount?.toLocaleString()}</span>
             </div>
+
+            {selectedItem?.vendorId && (
+              // The whole gross amount leaves wallet.earnings on approval — see
+              // settlementController.approveWithdrawal (decEarnings = grossAmount).
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-gray-600">Balance After Withdrawal</span>
+                <span className="font-bold text-gray-900">₹{Math.max(0, (selectedItem.vendorId?.wallet?.earnings || 0) - (selectedItem?.amount || 0)).toLocaleString()}</span>
+              </div>
+            )}
 
             <div className="flex justify-between items-center text-sm">
               <div className="flex items-center gap-1">
@@ -1086,18 +1181,14 @@ const SettlementManagement = () => {
               <span className="font-bold text-red-600">-₹{Math.round((selectedItem?.amount * (settings?.tdsPercentage || 1)) / 100).toLocaleString()}</span>
             </div>
 
-            <div className="flex justify-between items-center text-sm">
-              <div className="flex items-center gap-1">
-                <span className="text-gray-600">Platform Charge</span>
-                <span className="text-[10px] bg-orange-100 text-orange-600 px-1.5 py-0.5 rounded font-bold">{settings?.platformFeePercentage || 1}%</span>
-              </div>
-              <span className="font-bold text-red-600">-₹{Math.round((selectedItem?.amount * (settings?.platformFeePercentage || 1)) / 100).toLocaleString()}</span>
-            </div>
+            {/* Platform Commission is set at Admin → Commission and already deducted when the
+                booking itself was settled — a withdrawal never charges it a second time. */}
+            <p className="text-[10px] text-gray-400">Platform Commission was already deducted when each booking settled — see Admin → Commission. Not charged again here.</p>
 
             <div className="pt-3 border-t border-gray-200 flex justify-between items-center">
               <span className="font-bold text-gray-800">Final Net Payout</span>
               <span className="text-xl font-black text-green-600">
-                ₹{Math.round(selectedItem?.amount - (selectedItem?.amount * (settings?.tdsPercentage || 1) / 100) - (selectedItem?.amount * (settings?.platformFeePercentage || 1) / 100)).toLocaleString()}
+                ₹{Math.round(selectedItem?.amount - (selectedItem?.amount * (settings?.tdsPercentage || 1) / 100)).toLocaleString()}
               </span>
             </div>
           </div>
@@ -1109,9 +1200,14 @@ const SettlementManagement = () => {
               value={modalInput}
               onChange={(e) => setModalInput(e.target.value)}
               placeholder="Enter Transaction ID / Ref No."
-              className="w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 outline-none"
+              maxLength={40}
+              className={`w-full p-3 border rounded-xl focus:ring-2 outline-none ${modalInput.trim() && validateTransactionReference(modalInput) ? 'border-red-400 focus:ring-red-400' : 'border-gray-300 focus:ring-green-500'}`}
             />
-            <p className="text-xs text-gray-400 mt-1">Reference ID for the manual bank transfer.</p>
+            {modalInput.trim() && validateTransactionReference(modalInput) ? (
+              <p className="text-xs text-red-600 mt-1">{validateTransactionReference(modalInput)}</p>
+            ) : (
+              <p className="text-xs text-gray-400 mt-1">Reference ID for the manual bank transfer.</p>
+            )}
           </div>
 
           <div className="flex justify-end gap-3 mt-4">
@@ -1119,7 +1215,8 @@ const SettlementManagement = () => {
             <Button
               onClick={handleApproveWithdrawalSubmit}
               isLoading={actionLoading}
-              className="bg-green-600 hover:bg-green-700 text-white"
+              disabled={!!validateTransactionReference(modalInput)}
+              className="bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Confirm Payment
             </Button>

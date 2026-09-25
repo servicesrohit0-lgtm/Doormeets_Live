@@ -61,6 +61,7 @@ router.post('/login', loginValidation, login);
 router.post('/refresh-token', require('../../controllers/vendorControllers/vendorAuthController').refreshToken);
 router.post('/logout', authenticate, isVendor, logout);
 router.get('/registration-status/:vendorId', getRegistrationStatus);
+router.post('/accept-privacy-policy', authenticate, isVendor, require('../../controllers/publicControllers/vendorPrivacyPolicyController').acceptVendorPrivacyPolicy);
 
 module.exports = router;
 

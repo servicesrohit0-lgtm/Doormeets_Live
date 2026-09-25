@@ -31,13 +31,13 @@ const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, s
   // step's leftover — not a flat % of whatever remained. E.g. ₹2333.33 left after 5% tax, then
   // 5% level commission via this formula, gives ₹2222.21 net (not ₹2216.66, a flat 5% of
   // 2333.33). Matches services/commissionService.js#applyVendorDeductions.
-  const platformSplit = calculateInclusiveGST(afterTax, Number(platformCommPct) || 0);
-  const platformCommissionAmount = platformSplit.totalGST;
-  const afterPlatformCommission = platformSplit.baseAmount;
+  const platformCommissionAmount = r2(afterTax * ((Number(platformCommPct) || 0) / 100));
+  const afterPlatformCommission = r2(afterTax - platformCommissionAmount);
 
-  const levelSplit = calculateInclusiveGST(afterPlatformCommission, Number(levelCommPct) || 0);
-  const levelCommissionAmount = levelSplit.totalGST;
-  const vendorEarning = Math.max(0, levelSplit.baseAmount);
+  // Level commission is a plain percentage of what's left (₹497.14 × 10% = ₹49.71), not the
+  // inclusive extraction — same rule as services/commissionService.js#applyVendorDeductions.
+  const levelCommissionAmount = r2(afterPlatformCommission * ((Number(levelCommPct) || 0) / 100));
+  const vendorEarning = Math.max(0, r2(afterPlatformCommission - levelCommissionAmount));
 
   const adminMarginGross = r2(Math.max(0, (Number(itemTotal) || 0) - base));
   const marginTax = calculateInclusiveGST(adminMarginGross, gstPct);
@@ -58,17 +58,14 @@ const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, s
 
 /**
  * Platform commission + level commission taken out of the vendor's payout are admin revenue, so
- * they join admin's margin and get the same inclusive GST extraction as the rest of it
- * (calculateInclusiveGST → amount × gst ÷ (100 + gst)). Takes and returns { gross, gst, net }.
+ * they join admin's margin gross and net. NO GST is charged on them — GST stays only on the
+ * service/instant margin. Takes and returns { gross, gst, net }; gstPct/gstIncluded are accepted
+ * for call-site symmetry but intentionally unused.
  */
-const foldCommissionIntoMargin = ({ gross, gst, net }, commission, gstPct, gstIncluded = true) => {
+const foldCommissionIntoMargin = ({ gross, gst, net }, commission) => {
   const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
   const c = Math.max(0, Number(commission) || 0);
-  if (c <= 0) return { gross: r2(gross), gst: r2(gst), net: r2(net) };
-  const tax = calculateInclusiveGST(c, gstPct);
-  const cGst = gstIncluded !== false ? tax.totalGST : r2(c * (Number(gstPct) || 0) / 100);
-  const cNet = gstIncluded !== false ? tax.baseAmount : c;
-  return { gross: r2(gross + c), gst: r2(gst + cGst), net: r2(net + cNet) };
+  return { gross: r2(gross + c), gst: r2(gst), net: r2(net + c) };
 };
 
 /** Pick l1/l2/l3 commission % from a config-like object based on the vendor's assigned tier. */

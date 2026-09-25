@@ -191,17 +191,21 @@ const deriveBreakdownFromBill = (booking) => {
     : round2((bill.grandTotal || 0) - vendorNet);
   const taxWithheld = round2(sgst + cgst);
   const commissionCollected = round2(platformCommission + levelCommission);
-  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  // Newer bills already carry the vendor's platform + level commission inside adminMarginGross
+  // (GST-free) — strip it back out for the residual, which is defined against the service margin.
+  const includesCommission = bill.adminMarginIncludesCommission === true;
+  const serviceOnlyMarginGross = round2((bill.adminMarginGross || 0) - (includesCommission ? commissionCollected : 0));
+  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - serviceOnlyMarginGross));
   const marginGross = round2((bill.adminMarginGross || 0) + instantAdminShare);
   const marginGst = bill.adminMarginGst || 0;
 
   return {
     rates: { gstIncluded: true },
     vendor: {
-      totals: { base: vendorGrossBase, cgst, sgst },
+      totals: { base: vendorGrossBase, cgst, sgst, platformCommission, levelCommission },
       partsPayout: bill.vendorPartsEarning || 0
     },
-    admin: { marginGross, gstOnMargin: marginGst }
+    admin: { marginGross, gstOnMargin: marginGst, includesCommission }
   };
 };
 
@@ -434,7 +438,9 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
             ...tb.vendor?.totals,
             base: billVendorBase,
             cgst: derivedTb.vendor.totals.cgst,
-            sgst: derivedTb.vendor.totals.sgst
+            sgst: derivedTb.vendor.totals.sgst,
+            platformCommission: derivedTb.vendor.totals.platformCommission,
+            levelCommission: derivedTb.vendor.totals.levelCommission
           },
           partsPayout: derivedTb.vendor.partsPayout ?? tb.vendor?.partsPayout
         }
@@ -519,7 +525,13 @@ export const downloadInvoice = async (booking, companyDetails = {}) => {
       const taxTotal = round2((cgst || 0) + (sgst || 0));
       // Parts are a pass-through payout with no separate tax head of their own, so they ride along
       // in the taxable value rather than being dropped off the customer's copy entirely.
-      const grossBase = round2(round2(base) + partsPayout);
+      // The vendor's platform + level commission is billed on the platform invoice (page 1) when the
+      // admin margin includes it — take it off the partner's invoice so page 1 + page 2 add up to
+      // exactly what the customer paid instead of counting the commission twice.
+      const commissionOnPlatformInvoice = tb.admin?.includesCommission
+        ? round2((tb.vendor.totals.platformCommission || 0) + (tb.vendor.totals.levelCommission || 0))
+        : 0;
+      const grossBase = round2(round2(base) + partsPayout - commissionOnPlatformInvoice);
       baseTaxable = gstAddedOnTop ? grossBase : round2(grossBase - taxTotal);
       baseTax = taxTotal;
       baseCgst = round2(cgst);

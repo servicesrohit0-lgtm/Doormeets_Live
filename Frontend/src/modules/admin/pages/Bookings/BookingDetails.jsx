@@ -455,12 +455,20 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
             <span className="font-bold text-gray-900 tabular-nums">{money(instantMarkup.adminGross)}</span>
           </div>
         )}
+        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+          <span className="text-gray-700 font-semibold">Platform margin (gross)</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(serviceMarginGross)}</span>
+        </div>
+        <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5">
+          <DeductionRow label="GST on own margin" rate={rates.gstPercentage} amount={admin.gstOnMargin} />
+        </div>
+        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+          <span className="font-bold text-gray-800">Net margin</span>
+          <span className="font-bold text-gray-900 tabular-nums">{money(round2((admin.marginNet || 0) - commissionInMargin))}</span>
+        </div>
+        {/* Vendor commission is added LAST, after GST — no GST is charged on it. */}
         {commissionInMargin > 0 && (
           <>
-            <div className="flex justify-between items-center">
-              <span className="text-gray-600 font-medium">Margin on services</span>
-              <span className="font-bold text-gray-900 tabular-nums">{money(serviceMarginGross)}</span>
-            </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-600 font-medium">
                 + Platform commission
@@ -475,19 +483,12 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
               </span>
               <span className="font-bold text-gray-900 tabular-nums">{money(tot.levelCommission)}</span>
             </div>
+            <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
+              <span className="font-bold text-gray-800">Total admin profit</span>
+              <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginNet)}</span>
+            </div>
           </>
         )}
-        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
-          <span className="text-gray-700 font-semibold">Platform margin (gross){commissionInMargin > 0 ? ' incl. commission' : ''}</span>
-          <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginGross)}</span>
-        </div>
-        <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5">
-          <DeductionRow label="GST on own margin" rate={rates.gstPercentage} amount={admin.gstOnMargin} />
-        </div>
-        <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
-          <span className="font-bold text-gray-800">Net margin</span>
-          <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginNet)}</span>
-        </div>
 
         {/* Same promo split as the vendor side, deducted after admin's own margin-GST — this is
             the exact deduction that lands as booking.platformProfit, admin's true final take-home. */}

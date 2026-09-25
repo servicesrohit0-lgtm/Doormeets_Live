@@ -76,13 +76,12 @@ export const applyVendorDeductions = (base, { cgstPct = 0, sgstPct = 0, platform
   const cgst = vendorTax.cgst;
   const afterTax = vendorTax.taxableAmount;
 
-  const platformSplit = calculateInclusiveGST(afterTax, platformCommPct);
-  const platformCommission = platformSplit.totalGST;
-  const afterPlatformCommission = platformSplit.baseAmount;
+  const platformCommission = r2(afterTax * ((Number(platformCommPct) || 0) / 100));
+  const afterPlatformCommission = r2(afterTax - platformCommission);
 
-  const levelSplit = calculateInclusiveGST(afterPlatformCommission, levelCommPct);
-  const levelCommission = levelSplit.totalGST;
-  const net = Math.max(0, levelSplit.baseAmount);
+  // Plain percentage of what's left (₹497.14 × 10% = ₹49.71) — not the inclusive extraction.
+  const levelCommission = r2(afterPlatformCommission * ((Number(levelCommPct) || 0) / 100));
+  const net = Math.max(0, r2(afterPlatformCommission - levelCommission));
 
   return { base: r2(safeBase), taxableBase: afterTax, sgst, cgst, platformCommission, levelCommission, net };
 };
@@ -133,13 +132,12 @@ export const calculateLiveSplitPreview = ({
   const cgstAmount = vendorTax.cgst;
   const afterVendorTaxes = vendorTax.taxableAmount;
 
-  const platformSplit = calculateInclusiveGST(afterVendorTaxes, platformCommPct);
-  const platformCommissionAmount = platformSplit.totalGST;
-  const levelBasis = platformSplit.baseAmount; // = "Net Vendor Share" — after tax AND platform commission
+  const platformCommissionAmount = r2(afterVendorTaxes * ((Number(platformCommPct) || 0) / 100));
+  const levelBasis = r2(afterVendorTaxes - platformCommissionAmount); // = "Net Vendor Share" — after tax AND platform commission
 
   const forLevel = (levelPct) => {
-    const levelSplit = calculateInclusiveGST(levelBasis, levelPct);
-    return { commAmount: levelSplit.totalGST, payout: Math.max(0, levelSplit.baseAmount) };
+    const commAmount = r2(levelBasis * ((Number(levelPct) || 0) / 100));
+    return { commAmount, payout: Math.max(0, r2(levelBasis - commAmount)) };
   };
   const l1 = forLevel(l1Pct);
   const l2 = forLevel(l2Pct);

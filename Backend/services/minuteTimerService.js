@@ -158,9 +158,13 @@ const foldTimerExtraIntoBill = async (bill, booking) => {
   bill.vendorServiceCgst = r2((bill.vendorServiceCgst || 0) + settlement.cgstAmount);
   bill.platformCommissionAmount = r2((bill.platformCommissionAmount || 0) + settlement.platformCommissionAmount);
   bill.levelCommissionAmount = r2((bill.levelCommissionAmount || 0) + settlement.levelCommissionAmount);
-  bill.adminMarginGross = r2((bill.adminMarginGross || 0) + settlement.adminMarginGross);
+  // Bills that fold commission into admin's margin (GST-free) keep doing so for this line.
+  const lineCommission = bill.adminMarginIncludesCommission
+    ? r2((settlement.platformCommissionAmount || 0) + (settlement.levelCommissionAmount || 0))
+    : 0;
+  bill.adminMarginGross = r2((bill.adminMarginGross || 0) + settlement.adminMarginGross + lineCommission);
   bill.adminMarginGst = r2((bill.adminMarginGst || 0) + settlement.adminMarginGst);
-  bill.adminMarginNet = r2((bill.adminMarginNet || 0) + settlement.adminMarginNet);
+  bill.adminMarginNet = r2((bill.adminMarginNet || 0) + settlement.adminMarginNet + lineCommission);
   bill.totalAddonCharge = r2((bill.totalAddonCharge || 0) + totalInclusive);
   bill.grandTotal = r2((bill.grandTotal || 0) + totalInclusive);
   bill.vendorTotalEarning = r2((bill.vendorTotalEarning || 0) + settlement.vendorEarning);

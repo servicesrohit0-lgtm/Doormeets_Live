@@ -70,13 +70,14 @@ const applyVendorDeductions = (base, rates) => {
   const cgst = vendorTax.cgst;
   const afterTax = vendorTax.taxableAmount;
 
-  const platformSplit = calculateInclusiveGST(afterTax, rates.platformCommPct || 0);
-  const platformCommission = platformSplit.totalGST;
-  const afterPlatformCommission = platformSplit.baseAmount;
+  // Platform commission is a plain percentage of the post-tax amount, like level commission below.
+  const platformCommission = r2(afterTax * ((Number(rates.platformCommPct) || 0) / 100));
+  const afterPlatformCommission = r2(afterTax - platformCommission);
 
-  const levelSplit = calculateInclusiveGST(afterPlatformCommission, rates.levelCommPct || 0);
-  const levelCommission = levelSplit.totalGST;
-  const net = Math.max(0, levelSplit.baseAmount);
+  // Level commission is a plain percentage of what's left (e.g. ₹497.14 × 10% = ₹49.71), NOT the
+  // inclusive extraction used for tax/platform commission above.
+  const levelCommission = r2(afterPlatformCommission * ((Number(rates.levelCommPct) || 0) / 100));
+  const net = Math.max(0, r2(afterPlatformCommission - levelCommission));
 
   return {
     base: r2(safeBase),

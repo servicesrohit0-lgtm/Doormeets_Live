@@ -20,6 +20,19 @@ const vendorSchema = new mongoose.Schema({
     unique: true,
     trim: true
   },
+  // Optional second contact number given at registration. Not OTP-verified, and must never equal
+  // the primary `phone` (enforced at registration).
+  alternatePhone: {
+    type: String,
+    trim: true,
+    default: null
+  },
+  // Vendor-side privacy policy consent (see VendorPrivacyPolicy). `version` is the policy version
+  // the vendor agreed to.
+  privacyPolicyAcceptance: {
+    version: { type: Number, default: null },
+    acceptedAt: { type: Date, default: null }
+  },
   role: {
     type: String,
     enum: ['vendor'],

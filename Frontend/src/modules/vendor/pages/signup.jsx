@@ -19,12 +19,12 @@ const VendorSignup = () => {
   };
 
   const [formData, setFormData] = useState(() => {
-    let initial = { name: '', phone: '', professionIds: [], referralCode: '' };
+    let initial = { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     try {
       const saved = sessionStorage.getItem('vendorSignupDraft');
-      return saved ? JSON.parse(saved) : { name: '', phone: '', professionIds: [], referralCode: '' };
+      return saved ? JSON.parse(saved) : { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     } catch {
-      return { name: '', phone: '', professionIds: [], referralCode: '' };
+      return { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     }
     return initial;
   });
@@ -66,10 +66,15 @@ const VendorSignup = () => {
     setFetchingLegal(true);
     try {
       const res = await api.get('/public/config');
+      let vendorPolicy = null;
+      try {
+        const pr = await api.get('/public/vendor-privacy-policy');
+        if (pr.data?.success && pr.data.show) vendorPolicy = pr.data.policy;
+      } catch (e) { /* fall back to the general privacy policy below */ }
       if (res.data?.success && res.data?.settings) {
         setLegalContent({
           terms: res.data.settings.termsAndConditions || 'Terms and Conditions not configured.',
-          privacy: res.data.settings.privacyPolicy || 'Privacy Policy not configured.'
+          privacy: vendorPolicy?.content || res.data.settings.privacyPolicy || 'Privacy Policy not configured.'
         });
       }
     } catch (err) {
@@ -214,6 +219,16 @@ const VendorSignup = () => {
       showError('Please verify your phone number with OTP first');
       return;
     }
+    if (formData.alternatePhone) {
+      if (!/^[6-9]\d{9}$/.test(formData.alternatePhone)) {
+        showError('Please enter a valid 10-digit alternate number starting with 6, 7, 8, or 9');
+        return;
+      }
+      if (formData.alternatePhone === formData.phone) {
+        showError('Alternate number cannot be the same as your phone number');
+        return;
+      }
+    }
     if (!formData.professionIds || formData.professionIds.length === 0) {
       showError('Please select at least one profession');
       return;
@@ -223,18 +238,32 @@ const VendorSignup = () => {
       return;
     }
 
+    const payload = {
+      name: formData.name,
+      businessName: formData.businessName,
+      phone: formData.phone,
+      alternatePhone: formData.alternatePhone || undefined,
+      verificationToken,
+      professionIds: formData.professionIds,
+      professionId: formData.professionIds[0], // Fallback for backward compatibility
+      referralCode: formData.referralCode
+    };
+
     isSubmittingRef.current = true;
     setIsLoading(true);
     try {
-      const payload = {
-        name: formData.name,
-        businessName: formData.businessName,
-        phone: formData.phone,
-        verificationToken,
-        professionIds: formData.professionIds,
-        professionId: formData.professionIds[0], // Fallback for backward compatibility
-        referralCode: formData.referralCode
-      };
+      // If admin has the vendor privacy policy switched on, show it (with an "I agree" checkbox)
+      // BEFORE registering — the consent page submits the registration once the vendor agrees.
+      try {
+        const policyRes = await api.get('/public/vendor-privacy-policy');
+        if (policyRes.data?.success && policyRes.data.show) {
+          navigate('/vendor/policy-consent', { state: { payload } });
+          return;
+        }
+      } catch (policyErr) {
+        console.error('Could not check vendor privacy policy, registering directly:', policyErr);
+      }
+
       const response = await register(payload);
       if (response.success) {
         toast.success('Registration successful!');
@@ -423,6 +452,38 @@ const VendorSignup = () => {
                         {verifyingOtp ? '...' : 'Submit'}
                       </button>
                     </div>
+                  )}
+                </div>
+
+                {/* Alternate Number (optional, not OTP-verified — must differ from the phone above) */}
+                <div>
+                  <label htmlFor="alternatePhone" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5 flex justify-between items-center">
+                    <span>Alternate Number</span>
+                    <span className="text-[10px] text-gray-400 font-normal normal-case">Optional</span>
+                  </label>
+                  <div className="relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                      <span className="text-gray-500 font-medium text-sm border-r border-gray-200 pr-3">+91</span>
+                    </div>
+                    <input
+                      id="alternatePhone"
+                      name="alternatePhone"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={10}
+                      value={formData.alternatePhone || ''}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        if (digits.length === 0 || /^[6-9]/.test(digits)) {
+                          setFormData(p => ({ ...p, alternatePhone: digits }));
+                        }
+                      }}
+                      className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
+                      placeholder="Another number to reach you"
+                    />
+                  </div>
+                  {formData.alternatePhone && formData.alternatePhone === formData.phone && (
+                    <p className="mt-1 text-[11px] text-red-500 font-medium">Alternate number must be different from your phone number.</p>
                   )}
                 </div>
 

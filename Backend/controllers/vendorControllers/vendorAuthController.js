@@ -486,6 +486,18 @@ const register = async (req, res) => {
       }
     }
 
+    // Optional alternate number — must be a valid 10-digit mobile and different from the real one.
+    let alternatePhone = null;
+    if (req.body.alternatePhone) {
+      alternatePhone = String(req.body.alternatePhone).replace(/\D/g, '').slice(-10);
+      if (!/^[6-9]\d{9}$/.test(alternatePhone)) {
+        return res.status(400).json({ success: false, message: 'Alternate number must be a valid 10-digit mobile number.' });
+      }
+      if (alternatePhone === phone) {
+        return res.status(400).json({ success: false, message: 'Alternate number cannot be the same as your phone number.' });
+      }
+    }
+
     // Check existing (using sanitized, verified phone)
     const existing = await Vendor.findOne({ phone });
     if (existing) {
@@ -594,6 +606,7 @@ const register = async (req, res) => {
       name,
       businessName: businessName ? String(businessName).trim() : null,
       phone,
+      alternatePhone,
       professions: professionIdsToProcess,
       categories: finalCategories,
       service: finalCategories,

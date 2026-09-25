@@ -230,6 +230,8 @@ const AllVendors = () => {
           name: vendor.name,
           email: vendor.email,
           phone: vendor.phone,
+          alternatePhone: vendor.alternatePhone || '',
+          privacyPolicyAcceptance: vendor.privacyPolicyAcceptance || null,
           businessName: vendor.businessName,
           service: vendor.service,
           categories: vendor.categories || [],
@@ -1115,6 +1117,7 @@ const AllVendors = () => {
                               <span className="text-[9px] text-gray-400 font-semibold lowercase">({vendor.isOnline ? 'online' : 'offline'})</span>
                             </div>
                             <p className="text-[10px] text-gray-500">{vendor.phone}</p>
+                            {vendor.alternatePhone && <p className="text-[10px] text-gray-400">Alt: {vendor.alternatePhone}</p>}
                             <p className="text-[10px] text-gray-400">{vendor.email}</p>
                           </div>
                         </div>
@@ -1448,6 +1451,21 @@ const AllVendors = () => {
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Phone</label>
                 <div className="text-gray-900">{selectedVendor.phone || 'N/A'}</div>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">Alternate Number</label>
+                <div className="text-gray-900">{selectedVendor.alternatePhone || 'N/A'}</div>
+                {selectedVendor.alternatePhone && selectedVendor.alternatePhone === selectedVendor.phone && (
+                  <div className="text-[11px] text-red-600 font-semibold mt-0.5">Same as the primary number</div>
+                )}
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">Privacy Policy</label>
+                <div className="text-gray-900 text-sm">
+                  {selectedVendor.privacyPolicyAcceptance?.acceptedAt
+                    ? `Agreed v${selectedVendor.privacyPolicyAcceptance.version || 1} on ${new Date(selectedVendor.privacyPolicyAcceptance.acceptedAt).toLocaleString('en-IN')}`
+                    : 'Not agreed'}
+                </div>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Service Category</label>

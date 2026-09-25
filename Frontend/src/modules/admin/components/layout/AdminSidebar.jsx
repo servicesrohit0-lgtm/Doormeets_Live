@@ -128,6 +128,7 @@ const getChildRoute = (parentRoute, childName) => {
       "Banners & Categories": "/admin/user-categories/home",
       "Combined Categories": "/admin/user-categories/combined-categories",
       "Image Boxes": "/admin/user-categories/image-boxes",
+      "Vendor Privacy Policy": "/admin/user-categories/vendor-privacy-policy",
       "Top Brands & Featured": "/admin/user-categories/featured-sections",
       "Popular Services": "/admin/user-categories/popular-services",
       "Manage Professions": "/admin/user-categories/professions",

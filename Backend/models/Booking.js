@@ -1010,9 +1010,14 @@ bookingSchema.pre('save', async function (next) {
     if (this.walletAmountApplied > 0 && !this.walletAmountRefunded) {
       try {
         const User = mongoose.model('User');
-        await User.findByIdAndUpdate(this.userId, { $inc: { 'wallet.balance': this.walletAmountApplied } });
+        const userDoc = await User.findByIdAndUpdate(
+          this.userId,
+          { $inc: { 'wallet.balance': this.walletAmountApplied } },
+          { new: true }
+        );
         console.log(`[Wallet] Refunded ₹${this.walletAmountApplied} to user ${this.userId} due to status change to ${this.status}`);
 
+        const newBal = userDoc?.wallet?.balance || 0;
         const Transaction = mongoose.model('Transaction');
         await Transaction.create({
           userId: this.userId,
@@ -1021,7 +1026,9 @@ bookingSchema.pre('save', async function (next) {
           status: 'completed',
           paymentMethod: 'system',
           description: `Refunded ₹${this.walletAmountApplied} wallet balance for booking #${this.bookingNumber} (${this.status})`,
-          bookingId: this._id
+          bookingId: this._id,
+          balanceBefore: parseFloat((newBal - this.walletAmountApplied).toFixed(2)),
+          balanceAfter: newBal
         });
 
         this.walletAmountRefunded = true;
@@ -1097,12 +1104,17 @@ bookingSchema.post('save', async function (doc) {
         });
 
         const User = mongoose.model('User');
-        await User.findByIdAndUpdate(doc.userId, { $inc: { loyaltyPoints: pointsEarned } });
+        const userDoc = await User.findByIdAndUpdate(
+          doc.userId,
+          { $inc: { loyaltyPoints: pointsEarned } },
+          { new: true }
+        );
         console.log(`[LoyaltyPoints] Awarded ${pointsEarned} points to user ${doc.userId} for booking ${doc.bookingNumber}`);
 
         // Ledger entry — redemption/refund/penalty all already create one of these; earning
         // didn't, which meant loyalty analytics built on Transaction were blind to points issued.
         try {
+          const userWalletBal = userDoc?.wallet?.balance || 0;
           const Transaction = mongoose.model('Transaction');
           await Transaction.create({
             userId: doc.userId,
@@ -1112,6 +1124,8 @@ bookingSchema.post('save', async function (doc) {
             paymentMethod: 'system',
             description: `Earned ${pointsEarned} Loyalty Points for booking #${doc.bookingNumber}`,
             bookingId: doc._id,
+            balanceBefore: userWalletBal,
+            balanceAfter: userWalletBal,
             metadata: { type: 'loyalty_points', pointsEarned }
           });
         } catch (txErr) {
@@ -1153,10 +1167,11 @@ bookingSchema.post('save', async function (doc) {
 
         if (referrerReward > 0) {
           // Credit referrer's wallet balance
-          await User.findByIdAndUpdate(refereeUser.referredBy, {
+          const updatedReferrer = await User.findByIdAndUpdate(refereeUser.referredBy, {
             $inc: { 'wallet.balance': referrerReward }
-          });
+          }, { new: true });
 
+          const newReferrerBal = updatedReferrer?.wallet?.balance || 0;
           // Log Transaction for referrer
           const Transaction = mongoose.model('Transaction');
           await Transaction.create({
@@ -1166,7 +1181,9 @@ bookingSchema.post('save', async function (doc) {
             status: 'completed',
             paymentMethod: 'system',
             description: `Referral Reward: Your referred friend completed their first booking #${doc.bookingNumber}`,
-            bookingId: doc._id
+            bookingId: doc._id,
+            balanceBefore: parseFloat((newReferrerBal - referrerReward).toFixed(2)),
+            balanceAfter: newReferrerBal
           });
 
           // Send notification to referrer

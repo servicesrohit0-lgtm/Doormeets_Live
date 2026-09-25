@@ -183,13 +183,16 @@ exports.redeemVoucher = async (req, res) => {
         return res.status(404).json({ success: false, message: 'User not found' });
       }
 
+      const newWalletBal = updatedUser.wallet?.balance || 0;
       await Transaction.create({
         userId: updatedUser._id,
         amount: voucher.value,
         type: 'credit',
         paymentMethod: 'system',
         status: 'completed',
-        description: `Redeemed Gift Card ${voucher.code}`
+        description: `Redeemed Gift Card ${voucher.code}`,
+        balanceBefore: parseFloat((newWalletBal - voucher.value).toFixed(2)),
+        balanceAfter: newWalletBal
       });
 
       return res.status(200).json({

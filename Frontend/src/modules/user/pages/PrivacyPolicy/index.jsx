@@ -48,10 +48,12 @@ const PrivacyPolicy = () => {
         <div className="rounded-3xl p-6 shadow-sm border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-semibold mb-4 uppercase tracking-wider" style={{ color: 'var(--text-primary)' }}>Policy Details</h3>
           <div 
-            className="text-sm leading-relaxed whitespace-pre-wrap" 
+            className="text-sm leading-relaxed" 
             style={{ color: 'var(--text-secondary)' }}
           >
-            {privacyText}
+            {privacyText.split(/\n{2,}|\r?\n/).filter(p => p.trim()).map((paragraph, i) => (
+              <p key={i} className="mb-2">{paragraph}</p>
+            ))}
           </div>
         </div>
       </main>

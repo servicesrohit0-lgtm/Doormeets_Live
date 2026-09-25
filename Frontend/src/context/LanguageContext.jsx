@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { userAuthService } from '../services/authService';
 import { translatePage, startObserving, stopObserving, resetTranslationState } from '../utils/domTranslator';
 
@@ -37,6 +38,9 @@ export const LanguageProvider = ({ children }) => {
   const [isTranslating, setIsTranslating] = useState(false);
   const currentLanguageRef = useRef(currentLanguage);
   currentLanguageRef.current = currentLanguage;
+
+  // Track route changes to trigger immediate translation on navigation
+  const location = useLocation();
 
   const applyDocumentDirection = useCallback((langCode) => {
     if (typeof document === 'undefined') return;
@@ -82,6 +86,26 @@ export const LanguageProvider = ({ children }) => {
     return () => stopObserving();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ── Route-change translation trigger ──
+  // When the user navigates to a new page, React renders fresh English JSX. The
+  // MutationObserver will catch it, but there's still a small debounce gap. This effect
+  // fires an IMMEDIATE translation pass right after React commits the new route's DOM,
+  // plus a follow-up pass ~200ms later to catch any async-rendered content (data fetches,
+  // lazy components, etc.). Cached strings are applied synchronously inside translatePage,
+  // so previously-seen text appears in the target language with no visible English flash.
+  useEffect(() => {
+    const lang = currentLanguageRef.current;
+    if (!lang || lang === 'en') return;
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) return;
+
+    // Immediate pass — catches the initial synchronous render of the new page
+    translatePage(lang);
+
+    // Follow-up pass — catches content that rendered after async data loads
+    const followUp = setTimeout(() => translatePage(lang), 200);
+    return () => clearTimeout(followUp);
+  }, [location.pathname, location.search]);
 
   // Language switcher function
   const changeLanguage = useCallback(
@@ -157,3 +181,4 @@ export const getAppLanguage = () => {
     return 'en';
   }
 };
+

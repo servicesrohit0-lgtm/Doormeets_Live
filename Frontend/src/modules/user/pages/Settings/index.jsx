@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiBell, FiMail, FiPhone, FiMessageCircle, FiShield, FiChevronRight, FiLogOut, FiTrash2, FiSmartphone, FiSun, FiMoon, FiCheck, FiGlobe } from 'react-icons/fi';
+import { FiArrowLeft, FiBell, FiMail, FiPhone, FiMessageCircle, FiShield, FiChevronRight, FiChevronDown, FiLogOut, FiTrash2, FiSmartphone, FiSun, FiMoon, FiCheck, FiGlobe } from 'react-icons/fi';
 import { FaWhatsapp } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
 import { themeColors } from '../../../../theme';
@@ -17,6 +17,20 @@ const Settings = () => {
   const { resetCart } = useCart();
   const { themeMode, setThemeMode, isDark } = useTheme();
   const { currentLanguage, changeLanguage, isTranslating, supportedLanguages } = useLanguage();
+
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef(null);
+
+  // Close more-languages dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // State for notification toggles
   const [notifications, setNotifications] = useState({
@@ -131,6 +145,11 @@ const Settings = () => {
     }
   ];
 
+  const primaryLanguages = supportedLanguages.slice(0, 4);
+  const otherLanguages = supportedLanguages.slice(4);
+  const selectedOtherLang = otherLanguages.find((l) => l.code === currentLanguage);
+  const isOtherSelected = Boolean(selectedOtherLang);
+
   return (
     <div className="min-h-screen pb-20 transition-colors" style={{ backgroundColor: 'var(--background)' }}>
       {/* Header */}
@@ -158,13 +177,14 @@ const Settings = () => {
               <FiGlobe className="w-4 h-4 text-red-500" />
             </div>
             <div>
-              <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Language / भाषा</h2>
+              <h2 className="text-base font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>Language</h2>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Choose your preferred language for DoorMeets</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {supportedLanguages.map((lang) => {
+          {/* Primary 4 Languages Grid */}
+          <div className="grid grid-cols-2 gap-2.5 notranslate" translate="no">
+            {primaryLanguages.map((lang) => {
               const isSelected = currentLanguage === lang.code;
               return (
                 <button
@@ -183,13 +203,13 @@ const Settings = () => {
                       : 'hover:border-gray-300'
                   }`}
                   style={{
-                    backgroundColor: isSelected ? 'var(--brand)' : 'var(--card-bg)',
-                    borderColor: isSelected ? 'var(--brand)' : 'var(--border)',
+                    backgroundColor: isSelected ? 'var(--brand, #B33A35)' : 'var(--card-bg)',
+                    borderColor: isSelected ? 'var(--brand, #B33A35)' : 'var(--border)',
                     color: isSelected ? '#ffffff' : 'var(--text-primary)'
                   }}
                 >
                   <div className="flex flex-col">
-                    <span className="text-sm font-bold leading-tight flex items-center gap-1.5">
+                    <span className="text-sm font-bold leading-tight flex items-center gap-1.5" style={{ color: isSelected ? '#ffffff' : 'var(--text-primary)' }}>
                       <span>{lang.flag}</span>
                       <span>{lang.nativeName}</span>
                     </span>
@@ -201,13 +221,136 @@ const Settings = () => {
                     </span>
                   </div>
                   {isSelected && (
-                    <div className="w-5 h-5 rounded-full bg-white text-brand flex items-center justify-center text-xs shrink-0 ml-1 shadow-xs">
+                    <div className="w-5 h-5 rounded-full bg-white text-[#B33A35] flex items-center justify-center text-xs shrink-0 ml-1 shadow-xs">
                       <FiCheck className="w-3.5 h-3.5 stroke-[3]" />
                     </div>
                   )}
                 </button>
               );
             })}
+          </div>
+
+          {/* More Languages Dropdown */}
+          <div className="relative mt-2.5 notranslate" translate="no" ref={dropdownRef}>
+            <button
+              type="button"
+              onClick={() => setDropdownOpen(!dropdownOpen)}
+              disabled={isTranslating}
+              className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between active:scale-[0.99] ${
+                isOtherSelected
+                  ? 'border-brand shadow-sm font-bold'
+                  : 'hover:border-gray-300'
+              }`}
+              style={{
+                backgroundColor: isOtherSelected ? 'var(--brand, #B33A35)' : 'var(--card-bg)',
+                borderColor: isOtherSelected ? 'var(--brand, #B33A35)' : 'var(--border)',
+                color: isOtherSelected ? '#ffffff' : 'var(--text-primary)'
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: isOtherSelected ? 'rgba(255,255,255,0.2)' : 'rgba(239, 68, 68, 0.1)',
+                    color: isOtherSelected ? '#ffffff' : '#ef4444'
+                  }}
+                >
+                  <FiGlobe className="w-3.5 h-3.5" />
+                </div>
+                <div className="flex flex-col">
+                  {selectedOtherLang ? (
+                    <>
+                      <span className="text-sm font-bold leading-tight flex items-center gap-1.5">
+                        <span>{selectedOtherLang.flag}</span>
+                        <span>{selectedOtherLang.nativeName}</span>
+                      </span>
+                      <span
+                        className="text-[11px] mt-0.5"
+                        style={{ color: 'rgba(255,255,255,0.85)' }}
+                      >
+                        {selectedOtherLang.name}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs font-semibold">More Languages</span>
+                      <span className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
+                        Bengali, Tamil, Telugu, Punjabi, Kannada, Urdu
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isOtherSelected && (
+                  <div className="w-5 h-5 rounded-full bg-white text-[#B33A35] flex items-center justify-center text-xs shrink-0 shadow-xs">
+                    <FiCheck className="w-3.5 h-3.5 stroke-[3]" />
+                  </div>
+                )}
+                <FiChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`}
+                  style={{ color: isOtherSelected ? '#ffffff' : 'var(--text-secondary)' }}
+                />
+              </div>
+            </button>
+
+            {dropdownOpen && (
+              <div
+                className="absolute top-full left-0 right-0 mt-1.5 z-30 rounded-2xl border shadow-xl p-2 space-y-1 animate-fadeIn max-h-64 overflow-y-auto"
+                style={{
+                  backgroundColor: 'var(--card-bg)',
+                  borderColor: 'var(--border)'
+                }}
+              >
+                {otherLanguages.map((lang) => {
+                  const isSelected = currentLanguage === lang.code;
+                  return (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      onClick={() => {
+                        if (currentLanguage !== lang.code) {
+                          changeLanguage(lang.code);
+                          toast.success(`Language set to ${lang.name}`);
+                        }
+                        setDropdownOpen(false);
+                      }}
+                      disabled={isTranslating}
+                      className={`w-full p-2.5 rounded-xl text-left transition-all cursor-pointer flex items-center justify-between ${
+                        isSelected
+                          ? 'text-white font-bold shadow-xs'
+                          : 'hover:bg-black/5 dark:hover:bg-white/5'
+                      }`}
+                      style={{
+                        backgroundColor: isSelected ? 'var(--brand, #B33A35)' : 'transparent',
+                        color: isSelected ? '#ffffff' : 'var(--text-primary)'
+                      }}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-base">{lang.flag}</span>
+                        <div className="flex flex-col">
+                          <span className="text-xs font-bold leading-tight" style={{ color: isSelected ? '#ffffff' : 'var(--text-primary)' }}>
+                            {lang.nativeName}
+                          </span>
+                          <span
+                            className="text-[10px]"
+                            style={{ color: isSelected ? 'rgba(255,255,255,0.85)' : 'var(--text-secondary)' }}
+                          >
+                            {lang.name}
+                          </span>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <div className="w-4 h-4 rounded-full bg-white text-[#B33A35] flex items-center justify-center text-[10px] shrink-0 shadow-xs">
+                          <FiCheck className="w-3 h-3 stroke-[3]" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -313,8 +456,13 @@ const Settings = () => {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-3 text-xs leading-relaxed whitespace-pre-wrap font-normal" style={{ color: 'var(--text-primary)', backgroundColor: 'var(--card-bg)' }}>
-              {privacyText || 'Loading Privacy Policy...'}
+            <div className="p-5 overflow-y-auto space-y-3 text-xs leading-relaxed font-normal" style={{ color: 'var(--text-primary)', backgroundColor: 'var(--card-bg)' }}>
+              {privacyText
+                ? privacyText.split(/\n{2,}|\r?\n/).filter(p => p.trim()).map((paragraph, i) => (
+                    <p key={i} className="mb-2">{paragraph}</p>
+                  ))
+                : <p>Loading Privacy Policy...</p>
+              }
             </div>
 
             {/* Modal Footer */}

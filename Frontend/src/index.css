@@ -8,6 +8,7 @@
    LIGHT THEME (default)
    ============================================ */
 :root {
+  --brand:          #B33A35;
   --primary:        #B33A35;
   --primary-hover:  #9E2E2A;
   --background:     #FFFFFF;
@@ -30,6 +31,7 @@
    DARK THEME — DoorMeets Palette
    ============================================ */
 [data-theme="dark"] {
+  --brand:          #B33A35;
   --primary:        #B33A35;
   --primary-hover:  #C6544E;
   --background:     #0A0911;

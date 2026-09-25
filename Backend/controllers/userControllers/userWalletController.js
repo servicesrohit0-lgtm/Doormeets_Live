@@ -178,6 +178,132 @@ const verifyWalletTopup = async (req, res) => {
 };
 
 /**
+ * Helper to calculate chronological running balance for all transactions of a user.
+ */
+const calculateUserRunningBalances = async (userId) => {
+  const Transaction = require('../../models/Transaction');
+  const allTxns = await Transaction.find({ userId }).sort({ createdAt: 1 });
+  let currentBal = 0;
+  const balanceMap = new Map();
+  const bulkOps = [];
+
+  for (const t of allTxns) {
+    const isLoyalty = t.metadata?.type === 'loyalty_points' || 
+      (typeof t.description === 'string' && t.description.toLowerCase().includes('loyalty points'));
+    let change = 0;
+
+    if (!isLoyalty) {
+      if (t.type === 'credit' && (t.paymentMethod === 'wallet' || t.paymentMethod === 'system' || t.paymentMethod === 'razorpay')) {
+        change = t.amount;
+      } else if (t.type === 'refund') {
+        change = t.amount;
+      } else if (t.type === 'debit' && t.paymentMethod === 'wallet') {
+        change = -t.amount;
+      } else if (t.type === 'payment' && t.paymentMethod === 'wallet') {
+        change = -t.amount;
+      }
+    }
+
+    currentBal = parseFloat((currentBal + change).toFixed(2));
+    const effectiveBal = (t.balanceAfter !== undefined && t.balanceAfter !== null && t.balanceAfter > 0)
+      ? t.balanceAfter
+      : currentBal;
+
+    balanceMap.set(t._id.toString(), effectiveBal);
+
+    // If balanceAfter in DB was 0 or null, update it in DB
+    if ((!t.balanceAfter || t.balanceAfter === 0) && effectiveBal > 0) {
+      bulkOps.push({
+        updateOne: {
+          filter: { _id: t._id },
+          update: { $set: { balanceAfter: effectiveBal } }
+        }
+      });
+    }
+  }
+
+  if (bulkOps.length > 0) {
+    Transaction.bulkWrite(bulkOps).catch(err => {
+      console.error('[calculateUserRunningBalances] bulkWrite error:', err.message);
+    });
+  }
+
+  return balanceMap;
+};
+
+/**
+ * Transaction types that are relevant to the customer's wallet view.
+ * Everything else (vendor earnings, admin dues, commissions, settlements, etc.)
+ * is internal accounting and must not leak to the customer.
+ */
+const USER_VISIBLE_TX_TYPES = [
+  'credit',       // wallet top-up, voucher, referral bonus, cashback
+  'debit',        // wallet payment for booking
+  'refund',       // cancellation / no-vendor refund
+  'payment',      // online payment recorded against user
+  'penalty',      // loyalty-point cancellation penalty
+];
+
+/**
+ * Strips internal accounting jargon from a transaction description so the
+ * customer only sees clear, consumer-friendly text.
+ *
+ * Handles both existing DB records and any future descriptions that might
+ * accidentally include vendor/admin terms.
+ */
+const sanitizeDescriptionForUser = (description, txnType) => {
+  if (!description) {
+    // Fallback: produce a generic label from the type
+    const fallbacks = {
+      credit: 'Wallet credit',
+      debit: 'Wallet payment',
+      refund: 'Refund to wallet',
+      payment: 'Payment',
+      penalty: 'Penalty applied',
+    };
+    return fallbacks[txnType] || 'Transaction';
+  }
+
+  let cleaned = description;
+
+  // Remove parenthesized internal breakdowns
+  // e.g. "(Cash collected: ₹500, Vendor Profit: ₹400)"  or  "(cancelled)"  etc.
+  cleaned = cleaned.replace(/\s*\((?:Cash collected|Vendor Profit|Admin Due|Admin|Vendor)[^)]*\)/gi, '');
+
+  // Remove standalone internal terms and anything after them on the same segment
+  // e.g. "COD Admin Due of ₹120 recorded for booking #1234 …" → "Payment recorded for booking #1234"
+  cleaned = cleaned.replace(/COD\s*Admin\s*Due\s*of\s*₹[\d,.]+\s*(recorded\s*)?/gi, 'Payment ');
+  cleaned = cleaned.replace(/Online payment collection of ₹[\d,.]+\s*(recorded\s*)?/gi, 'Payment ');
+
+  // Strip any remaining "Vendor Profit", "Admin Due", "Vendor Share", "Admin Commission",
+  // "Company Revenue", "Platform Fee" fragments
+  cleaned = cleaned.replace(/\b(Vendor\s*Profit|Admin\s*Due|Vendor\s*Share|Admin\s*Commission|Company\s*Revenue|Platform\s*Fee|Admin\s*Incentive|Admin\s*Credit|Admin\s*Debit|Admin\s*adjustment)[:\s]*/gi, '');
+
+  // Clean up status suffixes like "(cancelled)" or "(no_vendors)" to friendlier text
+  cleaned = cleaned.replace(/\(cancelled\)/gi, '(Booking cancelled)');
+  cleaned = cleaned.replace(/\(no_vendors\)/gi, '(No service provider found)');
+
+  // Collapse extra whitespace
+  cleaned = cleaned.replace(/\s{2,}/g, ' ').trim();
+
+  return cleaned || 'Transaction';
+};
+
+/**
+ * Maps raw DB transaction types to customer-friendly labels shown in the UI.
+ */
+const friendlyTypeLabel = (type) => {
+  const map = {
+    credit: 'credit',
+    debit: 'debit',
+    refund: 'refund',
+    payment: 'payment',
+    penalty: 'penalty',
+  };
+  return map[type] || type;
+};
+
+/**
  * Get wallet transaction history
  */
 const getWalletTransactions = async (req, res) => {
@@ -190,25 +316,41 @@ const getWalletTransactions = async (req, res) => {
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
+    // Only fetch transaction types relevant to the customer
+    const filter = { userId, type: { $in: USER_VISIBLE_TX_TYPES } };
+
     // Get transactions
-    const transactions = await Transaction.find({ userId })
+    const transactions = await Transaction.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
 
     // Get total count
-    const total = await Transaction.countDocuments({ userId });
+    const total = await Transaction.countDocuments(filter);
 
-    // Format transactions
-    const formattedTransactions = transactions.map(txn => ({
-      id: txn._id,
-      type: txn.type, // 'credit', 'debit', 'refund', 'penalty' etc.
-      amount: txn.amount,
-      description: txn.description,
-      date: txn.createdAt,
-      status: txn.status,
-      balanceAfter: txn.balanceAfter
-    }));
+    // Check if any returned transactions are missing balanceAfter or have balanceAfter === 0
+    let balanceMap = null;
+    const hasZeroOrMissing = transactions.some(t => t.balanceAfter === undefined || t.balanceAfter === null || t.balanceAfter === 0);
+    if (hasZeroOrMissing) {
+      balanceMap = await calculateUserRunningBalances(userId);
+    }
+
+    // Format transactions — sanitise descriptions and type labels
+    const formattedTransactions = transactions.map(txn => {
+      let balanceAfter = txn.balanceAfter;
+      if (balanceMap && balanceMap.has(txn._id.toString())) {
+        balanceAfter = balanceMap.get(txn._id.toString());
+      }
+      return {
+        id: txn._id,
+        type: friendlyTypeLabel(txn.type),
+        amount: txn.amount,
+        description: sanitizeDescriptionForUser(txn.description, txn.type),
+        date: txn.createdAt,
+        status: txn.status,
+        balanceAfter: balanceAfter !== undefined && balanceAfter !== null ? balanceAfter : 0
+      };
+    });
 
     res.status(200).json({
       success: true,

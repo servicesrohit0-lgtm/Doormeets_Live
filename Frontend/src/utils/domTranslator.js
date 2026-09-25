@@ -17,6 +17,11 @@
  * React's own render, a later React re-render of that same element (a parent re-rendering with
  * the same English prop) resets the node back to English — the MutationObserver below is what
  * catches that and re-translates it, the same reconciliation strategy the old widget used.
+ *
+ * KEY OPTIMIZATION (flickering fix): translations are now applied in two phases —
+ *   Phase 1 (synchronous): apply all cached translations immediately, zero delay.
+ *   Phase 2 (async):       fetch uncached strings from the API, apply when they arrive.
+ * This means navigating between pages with previously-seen text is instant.
  */
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/api').replace(/\/$/, '');
@@ -41,15 +46,25 @@ let translatedValues = new Set();
 // starts from this, never from a previously-applied translation.
 const originalTextByNode = new WeakMap();
 
+// ---------- Session-level in-memory cache (avoids JSON.parse on every hit) ----------
+let memoryCache = {};
+let memoryCacheLang = null;
+
 const getCache = (lang) => {
+  // Return the fast in-memory cache if it's for the right language
+  if (memoryCacheLang === lang) return memoryCache;
   try {
-    return JSON.parse(localStorage.getItem(`i18nCache_${lang}`) || '{}');
+    memoryCache = JSON.parse(localStorage.getItem(`i18nCache_${lang}`) || '{}');
   } catch {
-    return {};
+    memoryCache = {};
   }
+  memoryCacheLang = lang;
+  return memoryCache;
 };
 
 const saveCache = (lang, cache) => {
+  // Always keep the in-memory cache in sync
+  if (memoryCacheLang === lang) memoryCache = cache;
   try {
     localStorage.setItem(`i18nCache_${lang}`, JSON.stringify(cache));
   } catch {
@@ -129,6 +144,11 @@ const resolveTextNodeSource = (node) => {
   return live;
 };
 
+/**
+ * Two-phase translation batch:
+ *   Phase 1 — apply all CACHED translations synchronously (instant, no flicker).
+ *   Phase 2 — fetch uncached strings from the API, apply them when ready.
+ */
 const translateBatch = async (nodes, placeholderEls, lang) => {
   const cache = getCache(lang);
   const nodeSource = new Map();
@@ -150,6 +170,20 @@ const translateBatch = async (nodes, placeholderEls, lang) => {
     if (!cache[source]) toTranslate.add(source);
   });
 
+  // ── Phase 1: apply everything we already have cached — IMMEDIATELY ──
+  nodeSource.forEach((source, node) => {
+    const translated = cache[source];
+    if (translated && node.nodeValue !== translated) {
+      node.nodeValue = translated;
+      translatedValues.add(translated);
+    }
+  });
+  placeholderSource.forEach((source, el) => {
+    const translated = cache[source];
+    if (translated) el.setAttribute('placeholder', translated);
+  });
+
+  // ── Phase 2: fetch anything not yet cached, then apply ──
   if (toTranslate.size > 0) {
     const list = Array.from(toTranslate);
     const chunks = [];
@@ -167,19 +201,20 @@ const translateBatch = async (nodes, placeholderEls, lang) => {
       )
     );
     saveCache(lang, cache);
-  }
 
-  nodeSource.forEach((source, node) => {
-    const translated = cache[source];
-    if (translated && node.nodeValue !== translated) {
-      node.nodeValue = translated;
-      translatedValues.add(translated);
-    }
-  });
-  placeholderSource.forEach((source, el) => {
-    const translated = cache[source];
-    if (translated) el.setAttribute('placeholder', translated);
-  });
+    // Apply the freshly fetched translations to any nodes that were waiting
+    nodeSource.forEach((source, node) => {
+      const translated = cache[source];
+      if (translated && node.nodeValue !== translated) {
+        node.nodeValue = translated;
+        translatedValues.add(translated);
+      }
+    });
+    placeholderSource.forEach((source, el) => {
+      const translated = cache[source];
+      if (translated) el.setAttribute('placeholder', translated);
+    });
+  }
 };
 
 /**
@@ -199,6 +234,10 @@ export const translatePage = (lang) => {
  * Keep translating as React renders new content (route changes, async data, modals). Pass a
  * function returning the current language so this always re-reads the live value rather than
  * closing over a stale one.
+ *
+ * Debounce reduced to 60ms (from 350ms) — cached translations apply instantly inside
+ * translateBatch anyway, so the debounce only gates the DOM-walk + cache-lookup, which is cheap.
+ * This makes the English flash imperceptible on route changes.
  */
 export const startObserving = (getLang) => {
   stopObserving();
@@ -210,7 +249,7 @@ export const startObserving = (getLang) => {
       const lang = getLang();
       if (!lang || lang === 'en') return;
       translatePage(lang);
-    }, 350);
+    }, 60);
   });
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 };
@@ -229,4 +268,7 @@ export const stopObserving = () => {
 /** Call when switching to a different non-English language so stale translated-value bookkeeping from the previous language doesn't suppress re-translation. */
 export const resetTranslationState = () => {
   translatedValues = new Set();
+  // Also invalidate in-memory cache so it reloads for the new language
+  memoryCacheLang = null;
+  memoryCache = {};
 };

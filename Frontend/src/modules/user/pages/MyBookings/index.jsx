@@ -636,6 +636,7 @@ const MyBookings = () => {
                     {pastBookings.map((booking) => {
                       const bookingImage = getBookingImage(booking) || getBookingDummyImage(booking.serviceName);
                       const isCompleted = booking.status === 'completed';
+                      const canBookAgain = ['completed', 'cancelled', 'rejected', 'no_vendors'].includes((booking.status || '').toLowerCase());
                       return (
                         <motion.div
                           key={booking._id || booking.id}
@@ -738,7 +739,7 @@ const MyBookings = () => {
                                 </div>
                                 <FiChevronRight className="w-5 h-5 group-hover:text-brand transition-colors" style={{ color: 'var(--text-secondary)' }} />
                               </div>
-                              {isCompleted && (
+                              {canBookAgain && (
                                 <button
                                   type="button"
                                   onClick={(e) => handleBookAgain(e, booking)}

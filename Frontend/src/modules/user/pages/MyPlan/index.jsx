@@ -141,7 +141,7 @@ const MyPlan = () => {
             <h3 className="hidden md:block text-base font-black text-gray-800 mb-6 uppercase tracking-wider" style={{ fontFamily: "'Outfit', sans-serif" }}>Choose Your Plan</h3>
             
             {/* Plan Options Horizontally Scrollable on Mobile, Grid on Desktop */}
-            <div className="px-6 mt-2 flex gap-4 overflow-x-auto pb-4 scrollbar-hide scroll-smooth snap-x snap-mandatory md:px-0 md:pb-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-x-visible">
+            <div className="px-6 mt-1 pt-4 flex gap-4 overflow-x-auto pb-4 scrollbar-hide scroll-smooth snap-x snap-mandatory md:px-0 md:mt-0 md:pt-4 md:pb-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-x-visible">
               {plans.map((plan) => {
                 const isSelected = selectedPlanId === plan._id;
                 const isCurrent = currentPlan?.isActive && currentPlan?.name === plan.name;
@@ -160,12 +160,12 @@ const MyPlan = () => {
                     }`}
                   >
                     {isPremiumTier && (
-                      <span className="absolute -top-2.5 right-4 bg-[#B33A35] text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                      <span className="absolute -top-2.5 right-4 z-10 bg-[#B33A35] text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm whitespace-nowrap" style={{ fontFamily: "'Outfit', sans-serif" }}>
                         Best Value
                       </span>
                     )}
                     {isCurrent && (
-                      <span className="absolute -top-2.5 left-4 bg-emerald-500 text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm" style={{ fontFamily: "'Outfit', sans-serif" }}>
+                      <span className="absolute -top-2.5 left-4 z-10 bg-emerald-500 text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-widest shadow-sm whitespace-nowrap" style={{ fontFamily: "'Outfit', sans-serif" }}>
                         Active
                       </span>
                     )}

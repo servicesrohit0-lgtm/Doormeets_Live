@@ -50,10 +50,12 @@ const TermsAndConditions = () => {
             <FiFileText className="w-4 h-4 text-[#B33A35]" /> Policy & Agreement Terms
           </h3>
           <div 
-            className="text-sm leading-relaxed whitespace-pre-wrap" 
+            className="text-sm leading-relaxed" 
             style={{ color: 'var(--text-secondary)' }}
           >
-            {termsText}
+            {termsText.split(/\n{2,}|\r?\n/).filter(p => p.trim()).map((paragraph, i) => (
+              <p key={i} className="mb-2">{paragraph}</p>
+            ))}
           </div>
         </div>
       </main>

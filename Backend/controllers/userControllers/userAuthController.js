@@ -271,7 +271,9 @@ const register = async (req, res) => {
         amount: refereeRewardAmount,
         status: 'completed',
         paymentMethod: 'system',
-        description: `Welcome Bonus: Sign up reward for using referral code: ${req.body.referralCode.trim().toUpperCase()}`
+        description: `Welcome Bonus: Sign up reward for using referral code: ${req.body.referralCode.trim().toUpperCase()}`,
+        balanceBefore: 0,
+        balanceAfter: refereeRewardAmount
       });
 
       // Send notification to referee

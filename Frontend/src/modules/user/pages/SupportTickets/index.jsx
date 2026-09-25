@@ -3,6 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiChevronRight, FiChevronDown, FiSend } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
+import { userAuthService } from '../../../../services/authService';
+
+const getStoredUserData = () => {
+  try {
+    return JSON.parse(localStorage.getItem('userData') || '{}');
+  } catch {
+    return {};
+  }
+};
 
 // Keep in sync with Backend/models/Ticket.js's category enum — this list is what actually
 // routes a ticket to the right team, so a value here that isn't in that enum would fail to save.
@@ -35,13 +44,44 @@ const SupportTickets = () => {
   const [showContactForm, setShowContactForm] = useState(false);
   const [isSubmitLoading, setIsSubmitLoading] = useState(false);
   const [isCategoryOpen, setIsCategoryOpen] = useState(false);
+  const storedUser = getStoredUserData();
   const [formData, setFormData] = useState({
-    name: '',
-    email: '',
+    name: storedUser.name || '',
+    email: storedUser.email || '',
     category: '',
     subject: '',
     message: ''
   });
+
+  // Fetch latest user profile to ensure name & email are always up-to-date
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const response = await userAuthService.getProfile();
+        const user = response?.user || response?.data?.user;
+        if (user) {
+          setFormData((prev) => ({
+            ...prev,
+            name: prev.name || user.name || '',
+            email: prev.email || user.email || ''
+          }));
+        }
+      } catch (err) {
+        // Fallback already populated from localStorage
+      }
+    };
+    loadProfile();
+  }, []);
+
+  const handleOpenContactForm = () => {
+    const user = getStoredUserData();
+    setFormData((prev) => ({
+      ...prev,
+      name: prev.name || user.name || '',
+      email: prev.email || user.email || ''
+    }));
+    setShowContactForm(true);
+  };
 
   // Close the category dropdown on an outside click — same pattern as the profession
   // dropdown on vendor signup.
@@ -116,8 +156,8 @@ const SupportTickets = () => {
   const handleContactSubmit = async (e) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.email || !formData.category || !formData.subject || !formData.message) {
-      toast.error('Please fill all fields');
+    if (!formData.name?.trim() || !formData.category || !formData.subject?.trim() || !formData.message?.trim()) {
+      toast.error('Please fill all required fields');
       return;
     }
 
@@ -133,7 +173,14 @@ const SupportTickets = () => {
       if (res.data?.success) {
         toast.success('Your support ticket has been raised successfully!');
         setShowContactForm(false);
-        setFormData({ name: '', email: '', category: '', subject: '', message: '' });
+        const user = getStoredUserData();
+        setFormData({
+          name: user.name || '',
+          email: user.email || '',
+          category: '',
+          subject: '',
+          message: ''
+        });
         fetchMyTickets(); // Refresh tickets list
       }
     } catch (err) {
@@ -206,7 +253,7 @@ const SupportTickets = () => {
       <div className="fixed bottom-0 left-0 right-0 bg-transparent px-4 pb-4 pointer-events-none z-30">
         <div className="max-w-[1360px] mx-auto pointer-events-auto">
           <button
-            onClick={() => setShowContactForm(true)}
+            onClick={handleOpenContactForm}
             className="w-full bg-gradient-to-r from-[#B33A35] to-[#9E2E2A] text-white rounded-xl py-3 text-xs font-bold shadow-md hover:shadow-lg transition-all active:scale-98 flex items-center justify-center gap-2 cursor-pointer"
             style={{ fontFamily: "'Outfit', sans-serif" }}
           >
@@ -330,7 +377,6 @@ const SupportTickets = () => {
                 <label className="block text-xs sm:text-sm font-semibold text-dark-text mb-1 sm:mb-2">Email</label>
                 <input
                   type="email"
-                  required
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-border-color bg-card-bg text-dark-text text-xs sm:text-sm focus:border-[#B33A35] focus:ring-2 focus:ring-[#B33A35]/15 outline-none transition-all"

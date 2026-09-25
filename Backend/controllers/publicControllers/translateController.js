@@ -29,15 +29,40 @@ const translateViaGtx = async (texts, targetLang) => {
     const chunkResults = await Promise.all(
       chunk.map(async (text) => {
         try {
-          const res = await axios.get(
-            `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`,
-            { timeout: 5000 }
+          // Use POST with client=dict-chrome-ex for reliable translation without URL-length limits
+          const res = await axios.post(
+            `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=en&tl=${encodeURIComponent(targetLang)}&dt=t`,
+            new URLSearchParams({ q: text }).toString(),
+            {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Content-Type': 'application/x-www-form-urlencoded'
+              },
+              timeout: 6000
+            }
           );
           if (Array.isArray(res.data?.[0])) {
             return res.data[0].map((s) => s[0]).join('');
           }
           return text;
         } catch (err) {
+          // Fallback to GET with dict-chrome-ex
+          try {
+            const getRes = await axios.get(
+              `https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl=en&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`,
+              {
+                headers: {
+                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+                },
+                timeout: 5000
+              }
+            );
+            if (Array.isArray(getRes.data?.[0])) {
+              return getRes.data[0].map((s) => s[0]).join('');
+            }
+          } catch (getErr) {
+            // Ignore fallback error
+          }
           return text;
         }
       })
@@ -68,7 +93,7 @@ const translateTexts = async (req, res) => {
     // Cap batch size and per-string length — this is a public, unauthenticated endpoint (every
     // logged-out visitor on the site can reach it), so it must never become a free-standing
     // proxy for someone to translate arbitrary large text through the platform's own API key.
-    const cleanTexts = texts.slice(0, 150).map((t) => String(t == null ? '' : t).slice(0, 500));
+    const cleanTexts = texts.slice(0, 150).map((t) => String(t == null ? '' : t).slice(0, 5000));
 
     const results = new Array(cleanTexts.length).fill('');
     const hashes = cleanTexts.map(hashText);
@@ -125,20 +150,22 @@ const translateTexts = async (req, res) => {
       toFetch.forEach((entry, i) => {
         const translatedText = translations[i] || entry.text;
         results[entry.index] = translatedText;
-        bulkOps.push({
-          updateOne: {
-            filter: { lang: targetLang, textHash: entry.hash },
-            update: {
-              $setOnInsert: {
-                lang: targetLang,
-                textHash: entry.hash,
-                sourceText: entry.text,
-                translatedText
-              }
-            },
-            upsert: true
-          }
-        });
+        if (translatedText && translatedText.trim() !== entry.text.trim()) {
+          bulkOps.push({
+            updateOne: {
+              filter: { lang: targetLang, textHash: entry.hash },
+              update: {
+                $setOnInsert: {
+                  lang: targetLang,
+                  textHash: entry.hash,
+                  sourceText: entry.text,
+                  translatedText
+                }
+              },
+              upsert: true
+            }
+          });
+        }
       });
 
       if (bulkOps.length > 0) {

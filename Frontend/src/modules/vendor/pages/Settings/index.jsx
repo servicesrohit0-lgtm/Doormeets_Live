@@ -271,7 +271,7 @@ const Settings = () => {
             <h3 className="font-bold text-gray-800 text-xs md:text-sm uppercase tracking-wider">Language</h3>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 notranslate" translate="no">
             {supportedLanguages.map((lang) => {
               const isSelected = (currentLanguage || settings.language) === lang.code;
               return (

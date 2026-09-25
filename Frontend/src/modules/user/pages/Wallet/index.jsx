@@ -13,6 +13,46 @@ import { apiCache } from '../../../../utils/apiCache';
 
 const TX_CACHE_KEY = 'user:wallet:transactions';
 
+/**
+ * Frontend safety-net: strips any leftover internal accounting jargon from
+ * transaction descriptions so the customer never sees vendor/admin terms.
+ */
+const sanitizeDescription = (desc) => {
+  if (!desc) return 'Transaction';
+  let s = desc;
+  // Remove parenthesized internal breakdowns like "(Cash collected: ₹500, Vendor Profit: ₹400)"
+  s = s.replace(/\s*\((?:Cash collected|Vendor Profit|Admin Due|Admin|Vendor)[^)]*\)/gi, '');
+  // Rewrite COD / collection jargon
+  s = s.replace(/COD\s*Admin\s*Due\s*of\s*₹[\d,.]+\s*(recorded\s*)?/gi, 'Payment ');
+  s = s.replace(/Online payment collection of ₹[\d,.]+\s*(recorded\s*)?/gi, 'Payment ');
+  // Strip standalone internal terms
+  s = s.replace(/\b(Vendor\s*Profit|Admin\s*Due|Vendor\s*Share|Admin\s*Commission|Company\s*Revenue|Platform\s*Fee|Admin\s*Incentive|Admin\s*Credit|Admin\s*Debit|Admin\s*adjustment)[:\s]*/gi, '');
+  // Friendlier status suffixes
+  s = s.replace(/\(cancelled\)/gi, '(Booking cancelled)');
+  s = s.replace(/\(no_vendors\)/gi, '(No service provider found)');
+  return s.replace(/\s{2,}/g, ' ').trim() || 'Transaction';
+};
+
+/** Customer-friendly type labels */
+const friendlyTypeLabel = (type) => {
+  const map = {
+    credit: 'Credit',
+    debit: 'Debit',
+    refund: 'Refunded',
+    payment: 'Payment',
+    penalty: 'Penalty',
+    topup: 'Top-up',
+    referral: 'Referral',
+    cashback: 'Cashback',
+    cash_collected: 'Payment',
+    online_collection: 'Payment',
+    earnings_credit: 'Credit',
+    commission: 'Payment',
+    settlement: 'Payment',
+  };
+  return map[type] || type;
+};
+
 const Wallet = () => {
   const navigate = useNavigate();
   const [walletBalance, setWalletBalance] = useState(0);
@@ -357,13 +397,13 @@ const Wallet = () => {
                         </div>
                         <div className="flex-1 min-w-0 pr-2">
                           <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                            {item.description || item.title || 'Transaction'}
+                            {sanitizeDescription(item.description || item.title)}
                           </p>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[10.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>{formattedDate}</p>
                             {item.type && (
                               <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold capitalize ${typeStyle.bg} ${typeStyle.color}`}>
-                                {item.type === 'refund' ? 'refunded' : item.type}
+                                {friendlyTypeLabel(item.type)}
                               </span>
                             )}
                           </div>
@@ -375,11 +415,7 @@ const Wallet = () => {
                         >
                           {typeStyle.sign}₹{item.amount.toLocaleString('en-IN')}
                         </p>
-                        {item.balanceAfter !== undefined && (
-                          <p className="text-[9.5px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                            Bal: ₹{item.balanceAfter.toLocaleString('en-IN')}
-                          </p>
-                        )}
+
                       </div>
                     </div>
                   );
@@ -540,7 +576,7 @@ const Wallet = () => {
                 </span>
                 <div className="mt-1">
                   <span className="inline-block px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider border" style={{ backgroundColor: 'var(--card-bg)', color: 'var(--text-primary)', borderColor: 'var(--border)' }}>
-                    {selectedTx.type}
+                    {friendlyTypeLabel(selectedTx.type)}
                   </span>
                 </div>
               </div>
@@ -549,7 +585,7 @@ const Wallet = () => {
                 <div>
                   <label className="text-[9.5px] font-bold uppercase tracking-wider block mb-0.5" style={{ color: 'var(--text-muted)' }}>Description / Title</label>
                   <p className="font-semibold leading-snug p-2.5 rounded-xl border text-[11.5px] whitespace-pre-wrap" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}>
-                    {selectedTx.description || selectedTx.title || 'No description available'}
+                    {sanitizeDescription(selectedTx.description || selectedTx.title)}
                   </p>
                 </div>
 
@@ -560,12 +596,7 @@ const Wallet = () => {
                       {new Date(selectedTx.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </p>
                   </div>
-                  {selectedTx.balanceAfter !== undefined && (
-                    <div className="p-2.5 rounded-xl border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                      <label className="text-[9.5px] font-bold uppercase tracking-wider block mb-0.5" style={{ color: 'var(--text-muted)' }}>Balance After</label>
-                      <p className="font-bold text-[11px]" style={{ color: 'var(--text-primary)' }}>₹{selectedTx.balanceAfter?.toLocaleString('en-IN')}</p>
-                    </div>
-                  )}
+
                 </div>
 
                 {selectedTx._id && (

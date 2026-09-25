@@ -60,8 +60,10 @@ const TermsAndConditions = () => {
               <LogoLoader fullScreen={false} inline={true} size="w-8 h-8" />
             </div>
           ) : (
-            <div className="text-xs md:text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
-              {termsText}
+            <div className="text-xs md:text-sm text-gray-700 leading-relaxed">
+              {termsText.split(/\n{2,}|\r?\n/).filter(p => p.trim()).map((paragraph, i) => (
+                <p key={i} className="mb-2">{paragraph}</p>
+              ))}
             </div>
           )}
         </div>

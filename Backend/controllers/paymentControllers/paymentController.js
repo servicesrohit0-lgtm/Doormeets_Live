@@ -296,6 +296,12 @@ const verifyPaymentWebhook = async (req, res) => {
       paidAmount = addonAmount;
     }
 
+    let userCurrentWalletBal = 0;
+    try {
+      const userDoc = await User.findById(booking.userId).select('wallet');
+      userCurrentWalletBal = userDoc?.wallet?.balance || 0;
+    } catch (_) {}
+
     await Transaction.create({
       userId: booking.userId,
       bookingId: booking._id,
@@ -304,6 +310,8 @@ const verifyPaymentWebhook = async (req, res) => {
       type: 'payment',
       paymentMethod: 'razorpay',
       status: 'completed',
+      balanceBefore: userCurrentWalletBal,
+      balanceAfter: userCurrentWalletBal,
       description: isAddonPayment
         ? `Online addon payment for booking ${booking.bookingNumber}`
         : (booking.paymentMethod === 'pay_at_home' 

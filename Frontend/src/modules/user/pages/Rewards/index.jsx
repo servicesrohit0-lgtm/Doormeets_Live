@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
-import { FiCopy, FiArrowLeft, FiGift } from 'react-icons/fi';
+import { FiCopy, FiCheck, FiArrowLeft, FiGift } from 'react-icons/fi';
 import { FaWhatsapp, FaFacebookMessenger } from 'react-icons/fa';
 import { themeColors } from '../../../../theme';
 import { userAuthService } from '../../../../services/authService';
@@ -18,6 +18,8 @@ const Rewards = () => {
     totalEarnings: 0
   });
   const [loading, setLoading] = useState(true);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     const fetchReferralDetails = async () => {
@@ -41,10 +43,26 @@ const Rewards = () => {
     fetchReferralDetails();
   }, []);
 
+  const handleCopyCode = () => {
+    const code = referralData.referralCode;
+    if (!code) return;
+    navigator.clipboard.writeText(code).then(() => {
+      setCopiedCode(true);
+      toast.success('Referral code copied!');
+      setTimeout(() => setCopiedCode(false), 2500);
+    }).catch(() => {
+      toast.error('Failed to copy');
+    });
+  };
+
   const handleCopyLink = () => {
-    const referralLink = `https://Doormeets.in/user/signup?referral=${referralData.referralCode}`;
+    const referralLink = `${window.location.origin}/user/signup?referral=${referralData.referralCode}`;
     navigator.clipboard.writeText(referralLink).then(() => {
+      setCopiedLink(true);
       toast.success('Link copied to clipboard!');
+      setTimeout(() => setCopiedLink(false), 2500);
+    }).catch(() => {
+      toast.error('Failed to copy');
     });
   };
 
@@ -128,11 +146,24 @@ const Rewards = () => {
                     <p className="text-base font-bold tracking-wide font-mono" style={{ color: 'var(--text-primary)' }}>{referralData.referralCode || 'DM-XXXXXX'}</p>
                   </div>
                   <button
-                    onClick={handleCopyLink}
-                    className="flex items-center gap-1 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold rounded-lg transition-all duration-200 cursor-pointer uppercase tracking-wider"
+                    onClick={handleCopyCode}
+                    className={`flex items-center gap-1.5 px-3 py-1 text-[10px] font-extrabold rounded-lg transition-all duration-200 cursor-pointer uppercase tracking-wider ${
+                      copiedCode
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400'
+                    }`}
                   >
-                    <FiCopy className="w-3 h-3" />
-                    Copy
+                    {copiedCode ? (
+                      <>
+                        <FiCheck className="w-3 h-3 stroke-[3]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <FiCopy className="w-3 h-3" />
+                        Copy
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -185,10 +216,18 @@ const Rewards = () => {
                       onClick={handleCopyLink}
                       className="flex flex-col items-center gap-1 cursor-pointer group"
                     >
-                      <div className="w-9 h-9 bg-emerald-600 rounded-full flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 active:scale-95">
-                        <FiCopy className="w-4 h-4 text-white" />
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center shadow-xs transition-transform group-hover:scale-105 active:scale-95 ${
+                        copiedLink ? 'bg-emerald-700' : 'bg-emerald-600'
+                      }`}>
+                        {copiedLink ? (
+                          <FiCheck className="w-4 h-4 text-white stroke-[3]" />
+                        ) : (
+                          <FiCopy className="w-4 h-4 text-white" />
+                        )}
                       </div>
-                      <span className="text-[9px] font-bold" style={{ color: 'var(--text-secondary)' }}>Copy Link</span>
+                      <span className="text-[9px] font-bold" style={{ color: copiedLink ? '#10b981' : 'var(--text-secondary)' }}>
+                        {copiedLink ? 'Copied!' : 'Copy Link'}
+                      </span>
                     </button>
                   </div>
                 </div>

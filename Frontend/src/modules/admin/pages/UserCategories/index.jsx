@@ -6,6 +6,7 @@ import HomePage from "./pages/HomePage";
 import ProfessionsPage from "./pages/ProfessionsPage";
 import CategoriesPage from "./pages/CategoriesPage";
 import CombinedCategoriesPage from "./pages/CombinedCategoriesPage";
+import ImageBoxesPage from "./pages/ImageBoxesPage";
 import ServicesPage from "./pages/ServicesPage";
 import BrandsPage from "./pages/BrandsPage";
 import SubCategoriesPage from "./pages/SubCategoriesPage";
@@ -70,6 +71,7 @@ const UserCategories = () => {
           <Route index element={<Navigate to="/admin/user-categories/home" replace />} />
           <Route path="home" element={<HomePage catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} />} />
           <Route path="combined-categories" element={<CombinedCategoriesPage catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />} />
+          <Route path="image-boxes" element={<ImageBoxesPage zones={zones} />} />
           <Route path="professions" element={<ProfessionsPage selectedZone={selectedZone} />} />
           <Route path="categories" element={<CategoriesPage catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />} />
           <Route path="templates" element={<Navigate to="/admin/user-categories/home" replace />} />

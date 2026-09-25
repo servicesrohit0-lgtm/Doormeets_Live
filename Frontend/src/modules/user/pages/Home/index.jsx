@@ -32,6 +32,7 @@ const CTABanner = lazy(() => import('./components/CTABanner'));
 const TrustSection = lazy(() => import('./components/TrustSection'));
 const HowItWorksSection = lazy(() => import('./components/HowItWorksSection'));
 import userBannerService from '../../../../services/userBannerService';
+import { userImageBoxService } from '../../../../services/imageBoxService';
 import LogoLoader from '../../../../components/common/LogoLoader';
 import AddressSelectionModal from '../Checkout/components/AddressSelectionModal';
 import ScrapPromotionCard from './components/ScrapPromotionCard';
@@ -443,6 +444,8 @@ const Home = () => {
     return (cached && cached.homeContent) ? cached.homeContent : null;
   });
   const [offerBanners, setOfferBanners] = useState([]);
+  // Admin-managed image boxes (image + assigned category), already filtered to this user's zone.
+  const [imageBoxes, setImageBoxes] = useState([]);
   const [activePromos, setActivePromos] = useState([]);
   const [loading, setLoading] = useState(() => {
     const cityId = currentCity?._id || currentCity?.id || localStorage.getItem('selectedCityId');
@@ -624,6 +627,16 @@ const Home = () => {
     }
   };
 
+  const fetchImageBoxes = async () => {
+    try {
+      const response = await userImageBoxService.getActive();
+      setImageBoxes(response.success && Array.isArray(response.data) ? response.data : []);
+    } catch (error) {
+      console.error('Error fetching image boxes:', error);
+      setImageBoxes([]);
+    }
+  };
+
   const fetchPromos = async () => {
     try {
       const response = await promoService.getActivePromos({
@@ -641,6 +654,7 @@ const Home = () => {
   useEffect(() => {
     fetchData();
     fetchBanners();
+    fetchImageBoxes();
     fetchPromos();
   }, [currentCity?._id || currentCity?.id]);
   // Fetch user bookings for "Order Again" section (highly optimized). Also pulled out of the
@@ -1468,6 +1482,46 @@ const Home = () => {
                                 </div>
                               </div>
                             </motion.section>
+
+                            {/* Image boxes — admin-uploaded image tiles, each opening its assigned
+                                category; shown only in the zones the admin switched them on for. */}
+                            {!outsideZone && imageBoxes.length > 0 && (
+                              <section
+                                className="px-4 md:px-5 pb-6"
+                                style={{ backgroundColor: 'var(--background)' }}
+                              >
+                                <div className="grid grid-cols-3 gap-x-4 gap-y-5 md:w-[480px] lg:w-[520px]">
+                                  {imageBoxes.map((box) => {
+                                    const matched = categories.find(c => String(c.id) === String(box.category?.id));
+                                    const target = matched || box.category;
+                                    return (
+                                      <div
+                                        key={box.id}
+                                        onClick={() => handleCategoryClick(target)}
+                                        className="flex flex-col items-center gap-2 cursor-pointer active:scale-95 transition-all duration-200 group w-full"
+                                      >
+                                        <div className="w-full aspect-square rounded-md overflow-hidden relative shadow-[0_2px_8px_rgba(0,0,0,0.06)] group-hover:scale-[1.02] transition-transform duration-200 bg-gray-100">
+                                          <img
+                                            src={toAssetUrl(box.imageUrl)}
+                                            alt={box.title || box.category?.title}
+                                            className="w-full h-full object-cover"
+                                            onError={e => { e.target.style.display = 'none'; }}
+                                          />
+                                        </div>
+                                        {box.title && (
+                                          <span
+                                            className="text-[12px] font-medium text-center leading-snug line-clamp-2 w-full px-1"
+                                            style={{ color: 'var(--text-primary)' }}
+                                          >
+                                            {box.title}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </section>
+                            )}
 
                             {/* Products & Materials Section */}
                             {categories.some(c => c.categoryType === 'product') && (

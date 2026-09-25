@@ -132,7 +132,10 @@ const PaymentTrail = ({ booking }) => {
               <FiBriefcase className="w-3 h-3" /> {vendorName}
             </p>
             <div className="divide-y divide-emerald-100/60">
-              <Row label="Earning credited to wallet" sub="Already added to the vendor's wallet" value={formatCurrency(figures.vendorEarned)} tone="text-emerald-700" strong />
+              <Row
+                label={figures.cashCollected > 0 ? 'Vendor earning (from cash)' : 'Earning credited to wallet'}
+                sub={figures.cashCollected > 0 ? "Kept from the cash in hand — not added to the vendor's wallet" : "Already added to the vendor's wallet"}
+                value={formatCurrency(figures.vendorEarned)} tone="text-emerald-700" strong />
               {figures.cashCollected > 0 && (
                 <Row label="Cash held by vendor" sub="Collected from the customer on the spot" value={formatCurrency(figures.cashCollected)} tone="text-amber-700" />
               )}

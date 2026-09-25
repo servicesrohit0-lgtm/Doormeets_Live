@@ -94,7 +94,12 @@ const deriveBreakdownFromBill = (booking) => {
   // Whatever's left of admin's gross share once tax-withheld, commission and the bill's own
   // (service-only) margin figure are subtracted — on every booking checked so far this is exactly
   // the platform's cut of the instant fee, and 0 on a non-instant booking.
-  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - (bill.adminMarginGross || 0)));
+  // Newer bills already fold the vendor's platform + level commission into adminMarginGross/Gst/Net
+  // (admin revenue, GST'd with the rest of the margin) — strip it back out for the residual below,
+  // which is defined against the service-only margin.
+  const includesCommission = bill.adminMarginIncludesCommission === true;
+  const serviceOnlyMarginGross = round2((bill.adminMarginGross || 0) - (includesCommission ? commissionCollected : 0));
+  const instantAdminShare = round2(Math.max(0, adminGrossShare - taxWithheld - commissionCollected - serviceOnlyMarginGross));
   const marginGross = round2((bill.adminMarginGross || 0) + instantAdminShare);
   const marginGst = bill.adminMarginGst || 0;
   // Trusted straight from the bill rather than recomputed as marginGross-marginGst — the stored
@@ -117,7 +122,7 @@ const deriveBreakdownFromBill = (booking) => {
       totals: service, taxPaid: taxWithheld, commissionPaid: commissionCollected,
       netPayout: round2(vendorNet + (bill.vendorPartsEarning || 0))
     },
-    admin: { marginGross, gstOnMargin: marginGst, marginNet, taxPaid: marginGst, commissionCollected, taxCollectedFromVendor: taxWithheld },
+    admin: { marginGross, gstOnMargin: marginGst, marginNet, includesCommission, taxPaid: marginGst, commissionCollected, taxCollectedFromVendor: taxWithheld },
     instantMarkup: { total: 0, adminGross: 0 },
     totalTax: round2(taxWithheld + marginGst)
   };
@@ -299,6 +304,12 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
   const svc = vendor.service || {};
   const inst = vendor.instant || {};
   const tot = vendor.totals || {};
+  // admin.marginGross now also carries the vendor's platform + level commission (admin revenue,
+  // GST'd together with the rest of the margin). The vendor's gross base above already contains
+  // that commission, so "Total" and "Admin got" use the service-only part to keep
+  // vendor gross + admin gross = what the customer paid.
+  const commissionInMargin = admin.includesCommission ? round2(admin.commissionCollected || 0) : 0;
+  const serviceMarginGross = round2((admin.marginGross || 0) - commissionInMargin);
 
   return (
     <div className="border-t border-dashed border-gray-200 pt-3 mt-3 space-y-3">
@@ -333,7 +344,7 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
       <div className="bg-gradient-to-r from-slate-50 to-slate-100 border border-slate-200 rounded-lg p-2.5">
         <div className="flex justify-between items-center text-[11px]">
           <span className="text-slate-500 font-semibold">Total (Service{isInstant ? ' + Instant Fee' : ''})</span>
-          <span className="font-bold text-slate-900 tabular-nums">{money(round2((tot.base || 0) + (admin.marginGross || 0)))}</span>
+          <span className="font-bold text-slate-900 tabular-nums">{money(round2((tot.base || 0) + serviceMarginGross))}</span>
         </div>
         <div className="flex justify-between items-center text-[11px] mt-1 pt-1 border-t border-slate-200">
           <span className="text-slate-500">↳ Vendor got (gross)</span>
@@ -341,7 +352,7 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
         </div>
         <div className="flex justify-between items-center text-[11px]">
           <span className="text-slate-500">↳ Admin got (gross)</span>
-          <span className="font-semibold text-gray-800 tabular-nums">{money(admin.marginGross)}</span>
+          <span className="font-semibold text-gray-800 tabular-nums">{money(serviceMarginGross)}</span>
         </div>
       </div>
 
@@ -444,8 +455,30 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
             <span className="font-bold text-gray-900 tabular-nums">{money(instantMarkup.adminGross)}</span>
           </div>
         )}
+        {commissionInMargin > 0 && (
+          <>
+            <div className="flex justify-between items-center">
+              <span className="text-gray-600 font-medium">Margin on services</span>
+              <span className="font-bold text-gray-900 tabular-nums">{money(serviceMarginGross)}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-gray-600 font-medium">
+                + Platform commission
+                {rates.platformCommissionPercentage != null && <span className="ml-1 text-[9px] font-bold text-gray-400 bg-gray-100 px-1 py-px rounded">{pct(rates.platformCommissionPercentage)}</span>}
+              </span>
+              <span className="font-bold text-gray-900 tabular-nums">{money(tot.platformCommission)}</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-gray-600 font-medium">
+                + Level commission ({vendorLevel || 'L3'})
+                {rates.levelCommissionPercentage != null && <span className="ml-1 text-[9px] font-bold text-gray-400 bg-gray-100 px-1 py-px rounded">{pct(rates.levelCommissionPercentage)}</span>}
+              </span>
+              <span className="font-bold text-gray-900 tabular-nums">{money(tot.levelCommission)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between items-center border-t border-gray-100 pt-1.5">
-          <span className="text-gray-700 font-semibold">Platform margin (gross)</span>
+          <span className="text-gray-700 font-semibold">Platform margin (gross){commissionInMargin > 0 ? ' incl. commission' : ''}</span>
           <span className="font-bold text-gray-900 tabular-nums">{money(admin.marginGross)}</span>
         </div>
         <div className="pl-2 space-y-1 border-l-2 border-gray-100 ml-0.5">

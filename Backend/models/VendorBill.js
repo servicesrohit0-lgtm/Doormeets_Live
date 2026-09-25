@@ -162,6 +162,10 @@ const vendorBillSchema = new mongoose.Schema({
   adminMarginGross: { type: Number, default: 0 },
   adminMarginGst: { type: Number, default: 0 },
   adminMarginNet: { type: Number, default: 0 },
+  // true once adminMarginGross/Gst/Net above also include the platform + level commission taken
+  // from the vendor's payout (commission is admin revenue, taxed with the same inclusive GST as the
+  // rest of the margin). Older bills lack this flag and keep their original service-only margin.
+  adminMarginIncludesCommission: { type: Boolean, default: false },
 
   // Simple totals for the admin dashboard: what the customer paid, split by "originally
   // booked" vs "added on site", independent of the service/parts/custom-item plumbing above.

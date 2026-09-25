@@ -636,7 +636,7 @@ exports.confirmCashCollection = async (req, res) => {
     if (bill && extraItems && Array.isArray(extraItems) && extraItems.length > 0 && !hasAddonAlready) {
       try {
         const Settings = require('../../models/Settings');
-        const { settleServiceLine, pickLevelCommission } = require('../../utils/vendorBillSettlement');
+        const { settleServiceLine, pickLevelCommission, foldCommissionIntoMargin } = require('../../utils/vendorBillSettlement');
         const { getVendorTaxPercents } = require('../../services/commissionService');
         const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
 
@@ -703,9 +703,17 @@ exports.confirmCashCollection = async (req, res) => {
           bill.vendorServiceCgst = r2((bill.vendorServiceCgst || 0) + settlement.cgstAmount);
           bill.platformCommissionAmount = r2((bill.platformCommissionAmount || 0) + settlement.platformCommissionAmount);
           bill.levelCommissionAmount = r2((bill.levelCommissionAmount || 0) + settlement.levelCommissionAmount);
-          bill.adminMarginGross = r2((bill.adminMarginGross || 0) + settlement.adminMarginGross);
-          bill.adminMarginGst = r2((bill.adminMarginGst || 0) + settlement.adminMarginGst);
-          bill.adminMarginNet = r2((bill.adminMarginNet || 0) + settlement.adminMarginNet);
+          // Bills that already fold commission into admin's margin keep doing so for this line.
+          const lineMargin = bill.adminMarginIncludesCommission
+            ? foldCommissionIntoMargin(
+                { gross: settlement.adminMarginGross, gst: settlement.adminMarginGst, net: settlement.adminMarginNet },
+                (settlement.platformCommissionAmount || 0) + (settlement.levelCommissionAmount || 0),
+                serviceGstPct, true
+              )
+            : { gross: settlement.adminMarginGross, gst: settlement.adminMarginGst, net: settlement.adminMarginNet };
+          bill.adminMarginGross = r2((bill.adminMarginGross || 0) + lineMargin.gross);
+          bill.adminMarginGst = r2((bill.adminMarginGst || 0) + lineMargin.gst);
+          bill.adminMarginNet = r2((bill.adminMarginNet || 0) + lineMargin.net);
           bill.totalAddonCharge = r2((bill.totalAddonCharge || 0) + totalInclusive);
 
           addedGrandTotal = r2(addedGrandTotal + totalInclusive);

@@ -88,6 +88,10 @@ const Plans = () => {
   const [categories, setCategories] = useState([]);
   const [brandsList, setBrandsList] = useState([]); // All brands
   const [servicesList, setServicesList] = useState([]); // All services
+  const [selectedCategoryForService, setSelectedCategoryForService] = useState('');
+  const [selectedServiceToAdd, setSelectedServiceToAdd] = useState('');
+  const [selectedCategoryForBonus, setSelectedCategoryForBonus] = useState('');
+  const [selectedBonusToAdd, setSelectedBonusToAdd] = useState('');
 
   useEffect(() => {
     fetchInitialData();
@@ -240,28 +244,11 @@ const Plans = () => {
         serviceId: bs.serviceId?._id || bs.serviceId
       }))
     });
+    setSelectedCategoryForService('');
+    setSelectedServiceToAdd('');
+    setSelectedCategoryForBonus('');
+    setSelectedBonusToAdd('');
     setIsModalOpen(true);
-
-    // Auto-select first category/brand for easier editing
-    if (plan.freeCategories?.length > 0) {
-      const firstCatId = plan.freeCategories[0]?._id || plan.freeCategories[0];
-      setSelectedCategory(String(firstCatId));
-    } else if (plan.freeBrands?.length > 0) {
-      const firstBrandObj = plan.freeBrands[0];
-      const bCatId = firstBrandObj?.categoryId?._id || firstBrandObj?.categoryId;
-      if (bCatId) setSelectedCategory(String(bCatId));
-      setSelectedBrand(String(firstBrandObj?._id || firstBrandObj));
-    } else if (plan.freeServices?.length > 0) {
-      const firstSvcObj = plan.freeServices[0];
-      const sCatId = firstSvcObj?.categoryId?._id || firstSvcObj?.categoryId;
-      const sBrandId = firstSvcObj?.brandId?._id || firstSvcObj?.brandId;
-      if (sCatId) setSelectedCategory(String(sCatId));
-      if (sBrandId) setSelectedBrand(String(sBrandId));
-    } else {
-      setSelectedCategory('');
-      setSelectedBrand('');
-    }
-    setSelectedService('');
   };
 
   const handleDelete = async (id) => {
@@ -303,9 +290,11 @@ const Plans = () => {
       status: 'active',
       duration: 'Monthly'
     });
+    setSelectedCategoryForService('');
+    setSelectedServiceToAdd('');
+    setSelectedCategoryForBonus('');
+    setSelectedBonusToAdd('');
     setIsModalOpen(true);
-    setSelectedCategory('');
-    setSelectedService('');
   };
 
   return (
@@ -692,8 +681,226 @@ const Plans = () => {
                 </div>
               </div>
 
+              {/* 1. Unlimited Free Categories Selector */}
+              <div className="space-y-2 pt-2 border-t border-gray-100">
+                <div className="flex justify-between items-center">
+                  <div>
+                    <label className="text-sm font-bold text-gray-800">Unlimited Service Categories</label>
+                    <p className="text-xs text-gray-500">All services in selected categories will be 100% free</p>
+                  </div>
+                  <span className="text-xs font-bold text-primary-600 bg-primary-50 px-2 py-0.5 rounded-full">
+                    {formData.freeCategories.length} selected
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-2 border border-gray-200 rounded-xl bg-gray-50/50">
+                  {categories.map((cat) => {
+                    const catId = String(cat._id || cat.id);
+                    const isSelected = formData.freeCategories.map(c => String(c?._id || c)).includes(catId);
+                    return (
+                      <button
+                        type="button"
+                        key={catId}
+                        onClick={() => {
+                          setFormData(prev => ({
+                            ...prev,
+                            freeCategories: isSelected
+                              ? prev.freeCategories.filter(c => String(c?._id || c) !== catId)
+                              : [...prev.freeCategories, catId]
+                          }));
+                        }}
+                        className={`p-2.5 rounded-lg border text-left text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-primary-50 border-primary-500 text-primary-700 shadow-xs'
+                            : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                        }`}
+                      >
+                        <span className="truncate pr-1">{cat.title || cat.name}</span>
+                        {isSelected && <FiCheck className="w-4 h-4 text-primary-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  {categories.length === 0 && (
+                    <p className="col-span-full text-xs text-gray-400 text-center py-4">No categories found</p>
+                  )}
+                </div>
+              </div>
 
+              {/* 2. Included Free Services Selector */}
+              <div className="space-y-3 pt-2 border-t border-gray-100">
+                <div>
+                  <label className="text-sm font-bold text-gray-800">Plan Inclusive Services</label>
+                  <p className="text-xs text-gray-500">Pick specific services offered free exclusively in this tier</p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={selectedCategoryForService}
+                    onChange={(e) => {
+                      setSelectedCategoryForService(e.target.value);
+                      setSelectedServiceToAdd('');
+                    }}
+                    className="w-full sm:w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">Filter by Category (All)</option>
+                    {categories.map(c => (
+                      <option key={c._id || c.id} value={c._id || c.id}>{c.title || c.name}</option>
+                    ))}
+                  </select>
 
+                  <select
+                    value={selectedServiceToAdd}
+                    onChange={(e) => setSelectedServiceToAdd(e.target.value)}
+                    className="w-full sm:w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">Select Service to Include</option>
+                    {servicesList
+                      .filter(s => {
+                        if (!selectedCategoryForService) return true;
+                        const scId = String(s.categoryId?._id || s.categoryId || '');
+                        return scId === String(selectedCategoryForService);
+                      })
+                      .filter(s => !formData.freeServices.map(fs => String(fs?._id || fs)).includes(String(s._id || s.id)))
+                      .map(s => (
+                        <option key={s._id || s.id} value={s._id || s.id}>{s.title || s.name}</option>
+                      ))
+                    }
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={!selectedServiceToAdd}
+                    onClick={() => {
+                      if (!selectedServiceToAdd) return;
+                      setFormData(prev => ({
+                        ...prev,
+                        freeServices: [...prev.freeServices, selectedServiceToAdd]
+                      }));
+                      setSelectedServiceToAdd('');
+                    }}
+                    className="px-4 py-2 bg-primary-600 text-white rounded-xl text-xs font-bold hover:bg-primary-700 disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {formData.freeServices.length > 0 && (
+                  <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-2 border border-gray-200 rounded-xl bg-gray-50/50">
+                    {formData.freeServices.map((svcRef, idx) => {
+                      const sId = String(svcRef?._id || svcRef);
+                      const svc = servicesList.find(s => String(s._id || s.id) === sId);
+                      const title = svc?.title || svc?.name || 'Service';
+                      return (
+                        <span
+                          key={idx}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-800 flex items-center gap-1.5 shadow-xs"
+                        >
+                          <span>{title}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData(prev => ({
+                                ...prev,
+                                freeServices: prev.freeServices.filter(s => String(s?._id || s) !== sId)
+                              }));
+                            }}
+                            className="text-gray-400 hover:text-red-500 font-bold ml-1 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Bonus / Complimentary Services Selector */}
+              <div className="space-y-3 pt-2 border-t border-gray-100">
+                <div>
+                  <label className="text-sm font-bold text-gray-800">Bonus / Inherited Perks</label>
+                  <p className="text-xs text-gray-500">Complementary perks from previous tiers or special bonuses</p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={selectedCategoryForBonus}
+                    onChange={(e) => {
+                      setSelectedCategoryForBonus(e.target.value);
+                      setSelectedBonusToAdd('');
+                    }}
+                    className="w-full sm:w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">Filter by Category (All)</option>
+                    {categories.map(c => (
+                      <option key={c._id || c.id} value={c._id || c.id}>{c.title || c.name}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={selectedBonusToAdd}
+                    onChange={(e) => setSelectedBonusToAdd(e.target.value)}
+                    className="w-full sm:w-1/2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold outline-none focus:ring-1 focus:ring-primary-500"
+                  >
+                    <option value="">Select Bonus Service</option>
+                    {servicesList
+                      .filter(s => {
+                        if (!selectedCategoryForBonus) return true;
+                        const scId = String(s.categoryId?._id || s.categoryId || '');
+                        return scId === String(selectedCategoryForBonus);
+                      })
+                      .map(s => (
+                        <option key={s._id || s.id} value={s._id || s.id}>{s.title || s.name}</option>
+                      ))
+                    }
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={!selectedBonusToAdd}
+                    onClick={() => {
+                      if (!selectedBonusToAdd) return;
+                      const svc = servicesList.find(s => String(s._id || s.id) === String(selectedBonusToAdd));
+                      const catId = svc?.categoryId?._id || svc?.categoryId || selectedCategoryForBonus;
+                      setFormData(prev => ({
+                        ...prev,
+                        bonusServices: [...prev.bonusServices, { categoryId: catId, serviceId: selectedBonusToAdd }]
+                      }));
+                      setSelectedBonusToAdd('');
+                    }}
+                    className="px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    + Add
+                  </button>
+                </div>
+
+                {formData.bonusServices.length > 0 && (
+                  <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-2 border border-gray-200 rounded-xl bg-gray-50/50">
+                    {formData.bonusServices.map((bs, idx) => {
+                      const sId = String(bs.serviceId?._id || bs.serviceId);
+                      const svc = servicesList.find(s => String(s._id || s.id) === sId);
+                      const title = svc?.title || svc?.name || 'Bonus Service';
+                      return (
+                        <span
+                          key={idx}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-amber-200 text-amber-900 flex items-center gap-1.5 shadow-xs"
+                        >
+                          <span>{title}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData(prev => ({
+                                ...prev,
+                                bonusServices: prev.bonusServices.filter((_, i) => i !== idx)
+                              }));
+                            }}
+                            className="text-gray-400 hover:text-red-500 font-bold ml-1 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Modal Footer */}

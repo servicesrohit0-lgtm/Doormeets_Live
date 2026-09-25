@@ -2693,16 +2693,24 @@ const completeSelfJob = async (req, res) => {
         ((totalServiceBase + originalGST + vendorServiceGST + instantMarkup) - basePayout - vendorInstantMarkupShare).toFixed(2)
       ));
       const { gst: serviceMarginGst, net: serviceMarginNet } = splitMarginGst(serviceMarginGross, gstPctForMargin, gstIncludedForMargin);
-      const adminMarginGross = parseFloat((serviceMarginGross + (serviceChargeBreakdown?.adminShareConfigured || 0)).toFixed(2));
-      const adminMarginGst = parseFloat((serviceMarginGst + (serviceChargeBreakdown?.adminGst || 0)).toFixed(2));
-      const adminMarginNet = parseFloat((serviceMarginNet + (serviceChargeBreakdown?.adminNet || 0)).toFixed(2));
-
       // Full vendor-side sgst/cgst/platform/level-commission totals, summed across service+instant
       // AND the min-cart charge's vendor share, for the admin-facing breakdown persisted below.
       const vendorServiceSgst = parseFloat((vendorTotals.sgst + (serviceChargeBreakdown?.vendorSgst || 0)).toFixed(2));
       const vendorServiceCgst = parseFloat((vendorTotals.cgst + (serviceChargeBreakdown?.vendorCgst || 0)).toFixed(2));
       const platformCommissionAmount = parseFloat((vendorTotals.platformCommission + (serviceChargeBreakdown?.vendorPlatformCommission || 0)).toFixed(2));
       const levelCommissionAmount = parseFloat((vendorTotals.levelCommission + (serviceChargeBreakdown?.vendorLevelCommission || 0)).toFixed(2));
+
+      // Platform + level commission withheld from the vendor is admin revenue too — folded into
+      // admin's margin with the same inclusive GST (see foldCommissionIntoMargin).
+      const { foldCommissionIntoMargin } = require('../../utils/vendorBillSettlement');
+      const commissionTotal = platformCommissionAmount + levelCommissionAmount;
+      const foldedService = foldCommissionIntoMargin(
+        { gross: serviceMarginGross, gst: serviceMarginGst, net: serviceMarginNet },
+        commissionTotal, gstPctForMargin, gstIncludedForMargin
+      );
+      const adminMarginGross = parseFloat((foldedService.gross + (serviceChargeBreakdown?.adminShareConfigured || 0)).toFixed(2));
+      const adminMarginGst = parseFloat((foldedService.gst + (serviceChargeBreakdown?.adminGst || 0)).toFixed(2));
+      const adminMarginNet = parseFloat((foldedService.net + (serviceChargeBreakdown?.adminNet || 0)).toFixed(2));
 
       // Same rich, admin-facing money trail processBookingCompletion's price-matrix branch
       // writes (buildTaxBreakdown) — this self-job path computed every one of these figures
@@ -2722,9 +2730,9 @@ const completeSelfJob = async (req, res) => {
         service: serviceDeductions,
         instant: instantDeductions,
         partsPayout: vendorPartsEarning,
-        adminMarginGross: serviceMarginGross,
-        adminMarginGst: serviceMarginGst,
-        adminMarginNet: serviceMarginNet,
+        adminMarginGross: foldedService.gross,
+        adminMarginGst: foldedService.gst,
+        adminMarginNet: foldedService.net,
         instantMarkupTotal: instantMarkup
       });
       if (serviceChargeBreakdown) {
@@ -2802,6 +2810,7 @@ const completeSelfJob = async (req, res) => {
         adminMarginGross,
         adminMarginGst,
         adminMarginNet,
+        adminMarginIncludesCommission: true,
 
         status: 'generated',
         generatedAt: new Date()
@@ -3335,10 +3344,8 @@ const collectAddonCash = async (req, res) => {
       if (addonAdminDue > 0) {
         inc['wallet.dues'] = addonAdminDue;
       }
-      if (addonVendorShare > 0) {
-        inc['wallet.credits'] = await rupeesToCredits(addonVendorShare);
-        inc['wallet.earnings'] = addonVendorShare;
-      }
+      // Cash add-on: the vendor already holds their profit in hand — no wallet credit (would be
+      // withdrawable twice). Shown in the earnings history only.
 
       await Vendor.findByIdAndUpdate(actualVendorId, { $inc: inc });
       await Vendor.updateWorkStatus(actualVendorId);

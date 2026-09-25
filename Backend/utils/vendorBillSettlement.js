@@ -56,6 +56,21 @@ const settleServiceLine = ({ itemTotal, vendorPayoutBase, gstPct, gstIncluded, s
   };
 };
 
+/**
+ * Platform commission + level commission taken out of the vendor's payout are admin revenue, so
+ * they join admin's margin and get the same inclusive GST extraction as the rest of it
+ * (calculateInclusiveGST → amount × gst ÷ (100 + gst)). Takes and returns { gross, gst, net }.
+ */
+const foldCommissionIntoMargin = ({ gross, gst, net }, commission, gstPct, gstIncluded = true) => {
+  const r2 = (n) => parseFloat((Number(n) || 0).toFixed(2));
+  const c = Math.max(0, Number(commission) || 0);
+  if (c <= 0) return { gross: r2(gross), gst: r2(gst), net: r2(net) };
+  const tax = calculateInclusiveGST(c, gstPct);
+  const cGst = gstIncluded !== false ? tax.totalGST : r2(c * (Number(gstPct) || 0) / 100);
+  const cNet = gstIncluded !== false ? tax.baseAmount : c;
+  return { gross: r2(gross + c), gst: r2(gst + cGst), net: r2(net + cNet) };
+};
+
 /** Pick l1/l2/l3 commission % from a config-like object based on the vendor's assigned tier. */
 const pickLevelCommission = (configObj, currentLevel, fallback) => {
   const level = String(currentLevel || 'L3').toUpperCase();
@@ -65,4 +80,4 @@ const pickLevelCommission = (configObj, currentLevel, fallback) => {
   return configObj.l3Commission ?? fallback;
 };
 
-module.exports = { settleServiceLine, pickLevelCommission };
+module.exports = { settleServiceLine, pickLevelCommission, foldCommissionIntoMargin };

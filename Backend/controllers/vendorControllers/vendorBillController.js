@@ -8,7 +8,7 @@ const { calculateInclusiveGST } = require('../../utils/gstCalculator');
 // settleServiceLine/pickLevelCommission are shared with cashCollectionController.js's extra-items
 // fold (see confirmCashCollection there) so both add-on paths pay the vendor identically — see
 // utils/vendorBillSettlement.js's doc comment.
-const { settleServiceLine, pickLevelCommission } = require('../../utils/vendorBillSettlement');
+const { settleServiceLine, pickLevelCommission, foldCommissionIntoMargin } = require('../../utils/vendorBillSettlement');
 
 /**
  * Create or Update Vendor Bill
@@ -539,6 +539,17 @@ const createOrUpdateBill = async (req, res) => {
       adminMarginNet = parseFloat((adminMarginNet + (serviceChargeBreakdown.adminNet || 0)).toFixed(2));
     }
 
+    // Platform + level commission withheld from the vendor's payout is admin revenue too — fold it
+    // into admin's margin (same inclusive GST as the rest of it) now that every commission
+    // component (original, add-ons, instant share, min-cart) is final. Does not touch vendor
+    // earnings, companyRevenue, or the cash admin-due.
+    ({ gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet } = foldCommissionIntoMargin(
+      { gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet },
+      platformCommissionAmount + levelCommissionAmount,
+      marginGstPct,
+      marginGstIncluded
+    ));
+
     // Parts earnings (partsSplitPct) — kept as a flat split; parts are physical materials with
     // their own per-item GST%, not run through the sgst/cgst/commission cascade like labour.
     const vendorPartsEarning = parseFloat((totalPartsBase * (partsSplitPct / 100)).toFixed(2));
@@ -620,6 +631,7 @@ const createOrUpdateBill = async (req, res) => {
       adminMarginGross,
       adminMarginGst,
       adminMarginNet,
+      adminMarginIncludesCommission: true,
       totalServiceCharge,
       totalAddonCharge,
       applyPartsGST: false,

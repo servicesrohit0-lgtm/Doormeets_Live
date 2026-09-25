@@ -3,6 +3,7 @@ const Settings = require('../models/Settings');
 const Transaction = require('../models/Transaction');
 const Vendor = require('../models/Vendor');
 const { calculateInclusiveGST, calculateInclusiveTaxSplit } = require('../utils/gstCalculator');
+const { foldCommissionIntoMargin } = require('../utils/vendorBillSettlement');
 
 /**
  * Split a platform margin into its GST component and net-of-GST profit.
@@ -155,6 +156,8 @@ const buildTaxBreakdown = ({
       marginGross: r2(adminMarginGross),
       gstOnMargin: r2(adminMarginGst),
       marginNet: r2(adminMarginNet),
+      // Callers pass margin figures that already include the vendor's platform + level commission.
+      includesCommission: true,
       taxPaid: adminTaxTotal,
       commissionCollected: vendorCommissionTotal,
       taxCollectedFromVendor: vendorTaxTotal
@@ -214,13 +217,10 @@ const applyVendorWalletSettlement = async (vendorId, { isCash, grossAmount, vend
     if (grossAmount > 0) {
       inc['wallet.totalCashCollected'] = grossAmount;
     }
-    // skipVendorCredit: a worker collected this cash and kept it — the earning goes straight to
-    // the worker's own wallet (see the caller), not the vendor's. `dues` still rises above
-    // regardless, since the vendor remains the account the platform settles commission against.
-    if (!skipVendorCredit && vendorShareAmount > 0) {
-      inc['wallet.credits'] = await rupeesToCredits(vendorShareAmount);
-      inc['wallet.earnings'] = vendorShareAmount;
-    }
+    // The vendor already holds the customer's cash, including their own profit — crediting the
+    // same profit to wallet.credits/earnings would let them withdraw it a second time. The
+    // earning is shown in the history ledger only (earnings_credit Transaction), never in the
+    // withdrawable wallet. (Worker cash jobs are credited to the worker's wallet by the caller.)
   } else if (!skipVendorCredit && vendorShareAmount > 0) {
     inc['wallet.credits'] = await rupeesToCredits(vendorShareAmount);
     inc['wallet.earnings'] = vendorShareAmount;
@@ -627,6 +627,13 @@ async function processBookingCompletion(bookingId) {
         const gstIncludedForMargin = pricing ? (pricing.gstIncluded !== false) : true;
         adminMarginGross = Math.max(0, r2(amount - basePayout - instantShare));
         ({ gst: adminMarginGst, net: adminMarginNet } = splitMarginGst(adminMarginGross, gstPctForMargin, gstIncludedForMargin));
+        // Platform + level commission withheld from the vendor is admin revenue too — add it to the
+        // margin and extract GST from the combined figure with the same inclusive formula.
+        ({ gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet } = foldCommissionIntoMargin(
+          { gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet },
+          vendorTotals.platformCommission + vendorTotals.levelCommission,
+          gstPctForMargin, gstIncludedForMargin
+        ));
 
         taxBreakdown = buildTaxBreakdown({
           source: 'price_matrix',
@@ -671,6 +678,13 @@ async function processBookingCompletion(bookingId) {
         // branch: what is withheld from that share is the vendor's liability, not platform margin.
         adminMarginGross = Math.max(0, r2(baseAdminCommission + adminMarkupShare));
         ({ gst: adminMarginGst, net: adminMarginNet } = splitMarginGst(adminMarginGross, instantGstPct, instantGstIncluded));
+        // The service portion's commission (baseAdminCommission) is already in adminMarginGross;
+        // only the commission taken from the vendor's instant share is added here.
+        ({ gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet } = foldCommissionIntoMargin(
+          { gross: adminMarginGross, gst: adminMarginGst, net: adminMarginNet },
+          instantDeductions.platformCommission + instantDeductions.levelCommission,
+          instantGstPct, instantGstIncluded
+        ));
 
         taxBreakdown = buildTaxBreakdown({
           source: 'percentage_fallback',
@@ -941,7 +955,9 @@ async function processBookingCompletion(bookingId) {
         paymentMethod: 'system',
         description: isWorkerCashJob
           ? `Cash earnings ₹${finalWalletCredit} credited to worker's wallet for booking #${booking.bookingNumber}`
-          : `Earnings ₹${finalWalletCredit} credited for booking #${booking.bookingNumber}`,
+          : isCash
+            ? `Cash earnings ₹${finalWalletCredit} for booking #${booking.bookingNumber} (collected in cash, not added to wallet)`
+            : `Earnings ₹${finalWalletCredit} credited for booking #${booking.bookingNumber}`,
         metadata: {
           type: 'earnings_increase',
           vendorShare,

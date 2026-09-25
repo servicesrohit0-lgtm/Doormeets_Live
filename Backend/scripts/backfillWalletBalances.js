@@ -19,7 +19,7 @@ async function backfillAllUsers() {
 
       let currentBal = 0;
       for (const t of txns) {
-        const isLoyalty = t.metadata?.type === 'loyalty_points' || 
+        const isLoyalty = t.metadata?.type === 'loyalty_points' ||
           (typeof t.description === 'string' && t.description.toLowerCase().includes('loyalty points'));
         let change = 0;
 

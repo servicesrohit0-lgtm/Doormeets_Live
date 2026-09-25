@@ -300,9 +300,26 @@ const Wallet = () => {
   // on the row can never disagree about which direction a transaction moved.
   const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
   const isTxnDebit = (txn) => DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
+
+  // Cash earnings collected directly in hand were kept by the vendor and not added to wallet.credits
+  const isCashUncreditedEarning = (txn) => {
+    if (!txn || txn.type !== 'earnings_credit') return false;
+    if (txn.metadata?.addedToWallet === false) return true;
+    if (txn.metadata?.isCash === true && txn.metadata?.creditedTo !== 'worker') return true;
+    const desc = (txn.description || '').toLowerCase();
+    return desc.includes('not added to wallet') || desc.includes('collected in cash');
+  };
+
   // Signed effect on wallet.credits, in Credits — same magnitude the row's amount column shows
   // (credit_* types are already in Credits; everything else is ₹, converted via toCredits).
+  // Note: Direct cash earnings kept in hand, dues transactions (cash_collection, settlement),
+  // and TDS ledger breakdowns do NOT change wallet.credits balance.
   const txnCreditDelta = (txn) => {
+    if (!txn) return 0;
+    if (isCashUncreditedEarning(txn)) return 0;
+    if (['cash_collected', 'cash_collection', 'settlement', 'tds_deduction', 'booking_acceptance'].includes(txn.type)) {
+      return 0;
+    }
     const magnitude = txn.type.startsWith('credit_') ? Math.abs(txn.amount) : toCredits(Math.abs(txn.amount));
     return isTxnDebit(txn) ? -magnitude : magnitude;
   };
@@ -330,6 +347,9 @@ const Wallet = () => {
   };
 
   const getTransactionIcon = (txn) => {
+    if (isCashUncreditedEarning(txn)) {
+      return <FiCheckCircle className="w-5 h-5 text-amber-600" />;
+    }
     const isDebit = isTxnDebit(txn);
     const isIncentive = txn.type === 'credit';
     if (isIncentive) {
@@ -367,6 +387,9 @@ const Wallet = () => {
     const isIncentive = txn.type === 'credit';
     if (isIncentive) {
       return 'Incentive / Bonus';
+    }
+    if (isCashUncreditedEarning(txn)) {
+      return 'Cash Earnings (In Hand)';
     }
     switch (txn.type) {
       case 'cash_collected':
@@ -697,11 +720,12 @@ const Wallet = () => {
                     className="bg-white rounded-md p-3.5 shadow-2xs border-l-4 cursor-pointer hover:bg-gray-50 transition-colors"
                     style={{
                       borderLeftColor:
-                        isDebit ? '#DC2626' :
-                          isIncentive ? '#10B981' :
-                            txn.type === 'settlement' ? '#10B981' :
-                              txn.type === 'withdrawal' ? '#8B5CF6' :
-                                txn.type === 'tds_deduction' ? '#F59E0B' : '#10B981'
+                        isCashUncreditedEarning(txn) ? '#F59E0B' :
+                          isDebit ? '#DC2626' :
+                            isIncentive ? '#10B981' :
+                              txn.type === 'settlement' ? '#10B981' :
+                                txn.type === 'withdrawal' ? '#8B5CF6' :
+                                  txn.type === 'tds_deduction' ? '#F59E0B' : '#10B981'
                     }}
                   >
                     <div className="flex items-center gap-3">
@@ -709,14 +733,16 @@ const Wallet = () => {
                         className="w-10 h-10 md:w-11 md:h-11 rounded-lg flex items-center justify-center shrink-0 border"
                         style={{
                           backgroundColor:
-                            ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
-                              isIncentive || txn.type === 'settlement' || txn.type === 'earnings_credit' || txn.type === 'refund' || txn.type === 'credit_refund' ? '#D1FAE5' :
-                                txn.type === 'withdrawal' ? '#EDE9FE' :
-                                  txn.type === 'tds_deduction' ? '#FEF3C7' :
-                                    txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :
-                                      txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
+                            isCashUncreditedEarning(txn) ? '#FEF3C7' :
+                              ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
+                                isIncentive || txn.type === 'settlement' || txn.type === 'earnings_credit' || txn.type === 'refund' || txn.type === 'credit_refund' ? '#D1FAE5' :
+                                  txn.type === 'withdrawal' ? '#EDE9FE' :
+                                    txn.type === 'tds_deduction' ? '#FEF3C7' :
+                                      txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :
+                                        txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
                           borderColor:
-                            txn.type === 'credit_purchase' ? `${themeColors.button}30` : 'transparent'
+                            isCashUncreditedEarning(txn) ? '#FDE68A' :
+                              txn.type === 'credit_purchase' ? `${themeColors.button}30` : 'transparent'
                         }}
                       >
                         {getTransactionIcon(txn)}
@@ -727,12 +753,21 @@ const Wallet = () => {
                           <p className="font-bold text-gray-900 text-xs md:text-sm">
                             {getTransactionLabel(txn)}
                           </p>
-                          <p className={`text-base font-bold whitespace-nowrap flex-shrink-0 ml-2 text-right ${isDebit ? 'text-red-600' : 'text-green-600'}`}>
-                            {isDebit ? '-' : '+'}
-                            {txn.type.startsWith('credit_')
-                              ? <>{Math.abs(txn.amount).toLocaleString()} <span className="text-[10px]">Credits</span></>
-                              : <>{toCredits(Math.abs(txn.amount)).toLocaleString()} <span className="text-[10px]">Credits</span></>}
-                          </p>
+                          {isCashUncreditedEarning(txn) ? (
+                            <div className="text-right flex-shrink-0 ml-2">
+                              <p className="text-sm md:text-base font-bold text-amber-700 whitespace-nowrap">
+                                {toCredits(Math.abs(txn.amount)).toLocaleString()} <span className="text-[10px]">Credits</span>
+                              </p>
+                              <span className="text-[10px] text-amber-600 font-medium block leading-tight">Cash (In Hand)</span>
+                            </div>
+                          ) : (
+                            <p className={`text-base font-bold whitespace-nowrap flex-shrink-0 ml-2 text-right ${isDebit ? 'text-red-600' : 'text-green-600'}`}>
+                              {isDebit ? '-' : '+'}
+                              {txn.type.startsWith('credit_')
+                                ? <>{Math.abs(txn.amount).toLocaleString()} <span className="text-[10px]">Credits</span></>
+                                : <>{toCredits(Math.abs(txn.amount)).toLocaleString()} <span className="text-[10px]">Credits</span></>}
+                            </p>
+                          )}
                         </div>
 
                         <p className="text-[11px] text-gray-600 truncate mb-1">{txn.description}</p>
@@ -765,16 +800,23 @@ const Wallet = () => {
                             balance (see txnBalances above). Answers "how much did I have before/after
                             this" for every row, not just ones with a booking attached. */}
                         {txnBalances[txn._id] && (
-                          <div className="bg-gray-50 rounded-md p-2.5 flex items-center justify-between text-xs">
-                            <div>
-                              <span className="text-gray-500">Balance Before</span>
-                              <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].before)} Credits</p>
+                          <div className="bg-gray-50 rounded-md p-2.5 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="text-gray-500">Balance Before</span>
+                                <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].before)} Credits</p>
+                              </div>
+                              <FiArrowRight className="w-3.5 h-3.5 text-gray-300 shrink-0" />
+                              <div className="text-right">
+                                <span className="text-gray-500">Balance After</span>
+                                <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].after)} Credits</p>
+                              </div>
                             </div>
-                            <FiArrowRight className="w-3.5 h-3.5 text-gray-300 shrink-0" />
-                            <div className="text-right">
-                              <span className="text-gray-500">Balance After</span>
-                              <p className="font-bold text-gray-900">{formatCredits(txnBalances[txn._id].after)} Credits</p>
-                            </div>
+                            {isCashUncreditedEarning(txn) && (
+                              <p className="text-[10px] text-amber-700 font-medium text-center pt-1 border-t border-gray-200">
+                                Direct cash collection — kept in hand, wallet balance remained unchanged.
+                              </p>
+                            )}
                           </div>
                         )}
                         {/* Cash Collection Split — this is exactly the number vendors keep asking

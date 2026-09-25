@@ -962,7 +962,9 @@ async function processBookingCompletion(bookingId) {
         metadata: {
           type: 'earnings_increase',
           vendorShare,
-          creditedTo: isWorkerCashJob ? 'worker' : 'vendor'
+          creditedTo: isWorkerCashJob ? 'worker' : 'vendor',
+          isCash: isCash,
+          addedToWallet: isWorkerCashJob ? true : !isCash
         }
       });
     }

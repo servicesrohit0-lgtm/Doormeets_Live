@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBookingDraft';
 import adminCatalogService from '../../../../services/adminCatalogService';
+import { adminUserService } from '../../../../services/adminUserService';
 import {
   deriveServiceIdFromCart,
   getCartTotals,
@@ -30,6 +31,12 @@ export default function AdminCreateSelfBooking() {
   const { draft, hydrated, patchDraft } = useAdminCreateBookingDraft();
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [touched, setTouched] = useState({ name: false, phone: false, address: false, pincode: false });
+  const [lookup, setLookup] = useState({ status: 'idle', customer: null });
+  const [selectedAddrId, setSelectedAddrId] = useState(null);
+  const lookupSeqRef = useRef(0);
+  const lastLookedUpRef = useRef('');
+  const hasLookedUpRef = useRef(false);
+  const autofilledRef = useRef(false);
 
   const initialCategoryId = location.state?.openCategoryId || draft.selectedCategory?.id || null;
 
@@ -76,6 +83,141 @@ export default function AdminCreateSelfBooking() {
 
   const { itemCount, total } = useMemo(() => getCartTotals(cartItems), [cartItems]);
 
+  const resolveAndSetZone = async (lat, lng) => {
+    try {
+      const zoneRes = await adminCatalogService.resolveZone(lat, lng);
+      if (zoneRes?.success && zoneRes?.zone) {
+        patchDraft({ zoneId: zoneRes.zone.id || zoneRes.zone._id, zoneName: zoneRes.zone.name || '' });
+      } else if (zoneRes?.nearestZone) {
+        patchDraft({ zoneId: null, zoneName: '' });
+        toast('Outside service zone — nearest: ' + (zoneRes.nearestZone.name || 'N/A'), { icon: '⚠️' });
+      } else {
+        patchDraft({ zoneId: null, zoneName: '' });
+      }
+    } catch (e) {
+      console.error('Zone resolve failed:', e);
+      patchDraft({ zoneId: null, zoneName: '' });
+    }
+  };
+
+  // Fills the address block from one of the existing customer's saved addresses. Resets anything
+  // derived from the previous address (zone, cart) exactly like picking a new address on the map.
+  const applySavedAddress = async (addr) => {
+    setSelectedAddrId(String(addr._id));
+    const lat = coerceCoord(addr.lat);
+    const lng = coerceCoord(addr.lng);
+    const pin = sanitizePincode(addr.pincode);
+    patchDraft({
+      addressLine1: addr.addressLine1 || '',
+      addressLine2: addr.addressLine2 || '',
+      city: addr.city || '',
+      state: addr.state || '',
+      pincode: pin,
+      addressDetails: {
+        lat,
+        lng,
+        addressLine1: addr.addressLine1 || '',
+        addressLine2: addr.addressLine2 || '',
+        pincode: pin,
+        city: addr.city || '',
+        state: addr.state || ''
+      },
+      zoneId: null,
+      zoneName: '',
+      cartItems: [],
+      selectedCategory: null,
+      serviceId: ''
+    });
+    setTouched((prev) => ({ ...prev, address: true, pincode: true }));
+
+    if (lat != null && lng != null) {
+      await resolveAndSetZone(lat, lng);
+    } else {
+      toast('This saved address has no map location — use "Select Address" to pin it', { icon: '⚠️' });
+    }
+  };
+
+  const clearAutofill = () => {
+    autofilledRef.current = false;
+    setSelectedAddrId(null);
+    patchDraft({
+      userName: '',
+      addressLine1: '',
+      addressLine2: '',
+      city: '',
+      state: '',
+      pincode: '',
+      addressDetails: null,
+      zoneId: null,
+      zoneName: '',
+      cartItems: [],
+      selectedCategory: null,
+      serviceId: ''
+    });
+  };
+
+  // Look the customer up as soon as a complete, valid mobile number is entered. A number restored
+  // from the saved draft is looked up too, but never overwrites what the admin already filled in.
+  useEffect(() => {
+    if (!hydrated) return undefined;
+
+    if (!isValidIndianPhone(phone)) {
+      lastLookedUpRef.current = '';
+      lookupSeqRef.current += 1;
+      setLookup({ status: 'idle', customer: null });
+      if (autofilledRef.current) clearAutofill();
+      return undefined;
+    }
+    if (lastLookedUpRef.current === phone) return undefined;
+
+    const passive = !lastLookedUpRef.current && !hasLookedUpRef.current && !!draft.addressLine1?.trim();
+    hasLookedUpRef.current = true;
+    lastLookedUpRef.current = phone;
+    if (!passive && autofilledRef.current) clearAutofill();
+
+    const seq = ++lookupSeqRef.current;
+    setLookup({ status: 'loading', customer: null });
+
+    (async () => {
+      try {
+        const res = await adminUserService.lookupCustomerByPhone(phone);
+        if (seq !== lookupSeqRef.current) return;
+
+        if (!res?.found) {
+          setLookup({ status: 'new', customer: null });
+          return;
+        }
+
+        const customer = res.customer;
+        setLookup({ status: 'found', customer });
+        if (passive) {
+          const current = (customer.addresses || []).find(
+            (a) => a.addressLine1 === draft.addressLine1
+          );
+          if (current) setSelectedAddrId(String(current._id));
+          return;
+        }
+
+        autofilledRef.current = true;
+        patchDraft({ userName: sanitizeUserName(customer.name) });
+        setTouched((prev) => ({ ...prev, name: true, phone: true }));
+
+        const addresses = customer.addresses || [];
+        if (addresses.length > 0) {
+          await applySavedAddress(addresses.find((a) => a.isDefault) || addresses[0]);
+        }
+      } catch (err) {
+        if (seq !== lookupSeqRef.current) return;
+        console.error('Customer lookup failed:', err);
+        setLookup({ status: 'error', customer: null });
+      }
+    })();
+
+    return undefined;
+    // Only a change of phone (or hydration) should trigger a lookup.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, phone]);
+
   const handleAddressSave = async (savedHouseNumber, locationObj) => {
     setShowAddressModal(false);
     if (!locationObj) return;
@@ -119,23 +261,7 @@ export default function AdminCreateSelfBooking() {
     }
 
     if (lat != null && lng != null) {
-      try {
-        const zoneRes = await adminCatalogService.resolveZone(lat, lng);
-        if (zoneRes?.success && zoneRes?.zone) {
-          patchDraft({
-            zoneId: zoneRes.zone.id || zoneRes.zone._id,
-            zoneName: zoneRes.zone.name || ''
-          });
-        } else if (zoneRes?.nearestZone) {
-          patchDraft({ zoneId: null, zoneName: '' });
-          toast('Outside service zone — nearest: ' + (zoneRes.nearestZone.name || 'N/A'), { icon: '⚠️' });
-        } else {
-          patchDraft({ zoneId: null, zoneName: '' });
-        }
-      } catch (e) {
-        console.error('Zone resolve failed:', e);
-        patchDraft({ zoneId: null, zoneName: '' });
-      }
+      await resolveAndSetZone(lat, lng);
     }
   };
 
@@ -226,8 +352,57 @@ export default function AdminCreateSelfBooking() {
                 autoComplete="tel"
               />
               {errors.phone ? <p className="text-xs text-red-600 mt-1">{errors.phone}</p> : null}
+              {lookup.status === 'loading' && (
+                <p className="text-xs text-gray-500 mt-1 animate-pulse">Checking for an existing customer…</p>
+              )}
+              {lookup.status === 'found' && (
+                <p className="text-xs text-emerald-700 mt-1">
+                  ✓ Existing customer: <strong>{lookup.customer.name}</strong> — details filled in. No new account will be created.
+                </p>
+              )}
+              {lookup.status === 'new' && (
+                <p className="text-xs text-indigo-700 mt-1">New customer — an account will be created with this booking.</p>
+              )}
+              {lookup.status === 'error' && (
+                <p className="text-xs text-amber-700 mt-1">Couldn&apos;t check for an existing customer — enter details manually.</p>
+              )}
             </div>
           </div>
+
+          {lookup.status === 'found' && (lookup.customer.addresses || []).length > 1 && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-bold text-gray-800">
+                Saved addresses <span className="text-xs font-medium text-gray-500">({lookup.customer.addresses.length}) — pick the one for this booking</span>
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {lookup.customer.addresses.map((addr) => {
+                  const active = selectedAddrId === String(addr._id);
+                  const line = [addr.addressLine1, addr.addressLine2, addr.city, addr.pincode].filter(Boolean).join(', ');
+                  return (
+                    <button
+                      key={addr._id}
+                      type="button"
+                      onClick={() => applySavedAddress(addr)}
+                      className={`text-left rounded-xl border p-3 transition-colors ${active ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 bg-white hover:border-indigo-300'}`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded">{addr.type}</span>
+                        {addr.isDefault && <span className="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">Default</span>}
+                        {(addr.lat == null || addr.lng == null) && <span className="text-[10px] font-bold uppercase text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">No map pin</span>}
+                      </div>
+                      <p className="text-xs text-gray-700 leading-snug">{line || 'Address details missing'}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {lookup.status === 'found' && (lookup.customer.addresses || []).length === 0 && (
+            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              This customer has no saved address — use <strong>Select Address</strong> to add one for this booking.
+            </div>
+          )}
 
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-gray-800">Address (Location) <span className="text-red-500">*</span></h2>

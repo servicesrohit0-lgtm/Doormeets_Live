@@ -37,7 +37,7 @@ const LocationAccessModal = ({
     }
     return {
       title: "ALLOW GPS LOCATION",
-      subtitle: "Doormeets needs your location to show available services and vendors near you.",
+      subtitle: "Doormeets needs your location to show available services and partners near you.",
       icon: FiNavigation
     };
   };

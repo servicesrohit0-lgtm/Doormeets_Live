@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiChevronRight, FiLoader, FiX, FiGift, FiPlus, FiMinus, FiRotateCcw } from 'react-icons/fi';
+import { FiArrowLeft, FiLoader, FiX, FiGift, FiPlus, FiMinus, FiRotateCcw, FiArrowDownLeft, FiArrowUpRight, FiAlertTriangle, FiInbox } from 'react-icons/fi';
 import { MdAccountBalanceWallet } from 'react-icons/md';
 import { toast } from 'react-hot-toast';
 import { walletService } from '../../../../services/walletService';
@@ -51,6 +51,28 @@ const friendlyTypeLabel = (type) => {
     settlement: 'Payment',
   };
   return map[type] || type;
+};
+
+const CREDIT_TYPES = ['credit', 'refund', 'topup', 'referral', 'cashback', 'cash_collected', 'online_collection'];
+const PENALTY_TYPES = ['penalty', 'fine', 'cancellation_fee'];
+
+const getTxStyle = (type) => {
+  if (PENALTY_TYPES.includes(type)) {
+    return { Icon: FiAlertTriangle, sign: '-', text: 'text-amber-600', bg: 'bg-amber-50', ring: 'border-amber-100' };
+  }
+  if (CREDIT_TYPES.includes(type)) {
+    return { Icon: FiArrowDownLeft, sign: '+', text: 'text-emerald-600', bg: 'bg-emerald-50', ring: 'border-emerald-100' };
+  }
+  return { Icon: FiArrowUpRight, sign: '-', text: 'text-rose-600', bg: 'bg-rose-50', ring: 'border-rose-100' };
+};
+
+const dayLabel = (d) => {
+  const date = new Date(d);
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((startOf(new Date()) - startOf(date)) / 86400000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
 };
 
 const Wallet = () => {
@@ -287,7 +309,7 @@ const Wallet = () => {
                     ₹{walletBalance.toLocaleString('en-IN')}
                   </h2>
                   <p className="text-[9px] text-teal-200 font-semibold mt-0.5">
-                    100% usable on your next booking
+                    Apply at checkout on your next booking
                   </p>
                 </div>
               </div>
@@ -346,8 +368,11 @@ const Wallet = () => {
 
           {/* Recent Transactions List */}
           <div>
-            <h3 className="text-base font-bold mb-3" style={{ color: 'var(--text-primary)' }}>Recent Transactions</h3>
-            <div className="space-y-3">
+            <div className="flex items-baseline justify-between mb-3">
+              <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>Wallet Transactions</h3>
+              <span className="text-[10px] font-semibold" style={{ color: 'var(--text-secondary)' }}>Money in &amp; out of your wallet</span>
+            </div>
+            <div className="space-y-2">
               {loading ? (
                 <div className="text-center py-20">
                   <LogoLoader fullScreen={false} />
@@ -355,69 +380,60 @@ const Wallet = () => {
                 </div>
               ) : transactions.length === 0 ? (
                 <div className="text-center py-12 rounded-xl border" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
-                  <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>No wallet activity yet</p>
+                  <div className="w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center" style={{ backgroundColor: 'var(--background)' }}>
+                    <FiInbox className="w-6 h-6" style={{ color: 'var(--text-secondary)' }} />
+                  </div>
+                  <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>No wallet activity yet</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>Wallet payments and refunds will appear here.</p>
                 </div>
               ) : (
                 transactions.map((item, index) => {
-                  const date = new Date(item.date);
-                  const formattedDate = date.toLocaleDateString('en-IN', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric'
-                  });
-
-                  // Determine styles based on transaction type
-                  let typeStyle = { color: 'text-emerald-400', bg: 'bg-emerald-500/15', sign: '↓', displaySymbol: '+' };
-
-                  if (['credit', 'refund', 'topup', 'referral', 'cashback'].includes(item.type)) {
-                    typeStyle = { color: 'text-emerald-400', bg: 'bg-emerald-500/20', sign: '+', displaySymbol: '+' };
-                  } else if (item.type === 'cash_collected' || item.type === 'online_collection') {
-                    typeStyle = { color: 'text-emerald-400', bg: 'bg-emerald-500/20', sign: '↓', displaySymbol: '₹' };
-                  } else if (['payment', 'debit', 'withdrawal'].includes(item.type)) {
-                    typeStyle = { color: 'text-rose-400', bg: 'bg-rose-500/20', sign: '-', displaySymbol: '-' };
-                  } else if (['penalty', 'fine', 'cancellation_fee'].includes(item.type)) {
-                    typeStyle = { color: 'text-amber-400', bg: 'bg-amber-500/20', sign: '!', displaySymbol: '!' };
-                  }
+                  const style = getTxStyle(item.type);
+                  const Icon = style.Icon;
+                  const prev = transactions[index - 1];
+                  const showDay = !prev || dayLabel(prev.date) !== dayLabel(item.date);
+                  const time = new Date(item.date).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
                   return (
-                    <div
-                      key={item.id || index}
-                      onClick={() => setSelectedTx(item)}
-                      className="flex items-center justify-between p-3.5 border rounded-xl shadow-xs cursor-pointer active:scale-[0.99] transition-all"
-                      style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
-                    >
-                      <div className="flex items-center gap-3 flex-1 min-w-0">
-                        <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${typeStyle.bg}`}
-                          style={{ borderColor: 'var(--border)' }}
-                        >
-                          <span className={`text-base font-extrabold ${typeStyle.color}`}>
-                            {typeStyle.displaySymbol}
-                          </span>
-                        </div>
-                        <div className="flex-1 min-w-0 pr-2">
-                          <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-                            {sanitizeDescription(item.description || item.title)}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <p className="text-[10.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>{formattedDate}</p>
-                            {item.type && (
-                              <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold capitalize ${typeStyle.bg} ${typeStyle.color}`}>
+                    <React.Fragment key={item.id || index}>
+                      {showDay && (
+                        <p className="text-[10px] font-extrabold uppercase tracking-widest pt-2 pb-0.5 px-1" style={{ color: 'var(--text-secondary)' }}>
+                          {dayLabel(item.date)}
+                        </p>
+                      )}
+                      <div
+                        onClick={() => setSelectedTx(item)}
+                        className="flex items-center justify-between p-3.5 border rounded-xl shadow-xs cursor-pointer active:scale-[0.99] hover:shadow-sm transition-all"
+                        style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}
+                      >
+                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                          <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${style.bg} ${style.ring}`}>
+                            <Icon className={`w-[18px] h-[18px] ${style.text}`} />
+                          </div>
+                          <div className="flex-1 min-w-0 pr-2">
+                            <p className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                              {sanitizeDescription(item.description || item.title)}
+                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wide ${style.bg} ${style.text}`}>
                                 {friendlyTypeLabel(item.type)}
                               </span>
-                            )}
+                              <p className="text-[10.5px] font-medium" style={{ color: 'var(--text-secondary)' }}>{time}</p>
+                            </div>
                           </div>
                         </div>
+                        <div className="text-right shrink-0">
+                          <p className={`text-sm font-black tabular-nums ${style.text}`}>
+                            {style.sign}₹{Number(item.amount || 0).toLocaleString('en-IN')}
+                          </p>
+                          {item.balanceAfter > 0 && (
+                            <p className="text-[10px] font-medium mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                              Bal ₹{Number(item.balanceAfter).toLocaleString('en-IN')}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right shrink-0">
-                        <p
-                          className={`text-xs font-black ${typeStyle.color}`}
-                        >
-                          {typeStyle.sign}₹{item.amount.toLocaleString('en-IN')}
-                        </p>
-
-                      </div>
-                    </div>
+                    </React.Fragment>
                   );
                 })
               )}

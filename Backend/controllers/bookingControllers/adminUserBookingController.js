@@ -124,6 +124,62 @@ const prepareAdminSelfBooking = async (req, res) => {
   return true;
 };
 
+/**
+ * GET /admin/bookings/lookup-customer?phone=XXXXXXXXXX
+ *
+ * Read-only: tells the Create Booking form whether a customer already owns this mobile number
+ * and, if so, returns the profile fields and saved addresses it should pre-fill. Uses the same
+ * phone normalisation and match as prepareAdminSelfBooking so the customer found here is exactly
+ * the one the booking will be attached to (no duplicate account is ever created for them).
+ */
+exports.lookupCustomerByPhone = async (req, res) => {
+  try {
+    const userPhone = String(req.query.phone || '').replace(/\D/g, '').slice(-10);
+    if (userPhone.length !== 10) {
+      return res.status(400).json({ success: false, message: 'Valid 10-digit phone is required' });
+    }
+
+    const user = await User.findOne({
+      phone: { $in: [userPhone, `+91${userPhone}`, `91${userPhone}`] },
+      isDeleted: { $ne: true }
+    }).select('name phone email isActive addresses');
+
+    if (!user) {
+      return res.status(200).json({ success: true, found: false });
+    }
+
+    const addresses = (user.addresses || []).map((a) => ({
+      _id: a._id,
+      type: a.type || 'home',
+      addressLine1: a.addressLine1 || '',
+      addressLine2: a.addressLine2 || '',
+      city: a.city || '',
+      state: a.state || '',
+      pincode: a.pincode || '',
+      landmark: a.landmark || '',
+      lat: toCoord(a.lat),
+      lng: toCoord(a.lng),
+      isDefault: !!a.isDefault
+    }));
+
+    return res.status(200).json({
+      success: true,
+      found: true,
+      customer: {
+        _id: user._id,
+        name: user.name,
+        phone: user.phone,
+        email: user.email || '',
+        isActive: user.isActive !== false,
+        addresses
+      }
+    });
+  } catch (err) {
+    console.error('lookupCustomerByPhone error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to look up customer' });
+  }
+};
+
 exports.adminCreateSelfBookingForUser = async (req, res, next) => {
   try {
     if (!(await prepareAdminSelfBooking(req, res))) return;

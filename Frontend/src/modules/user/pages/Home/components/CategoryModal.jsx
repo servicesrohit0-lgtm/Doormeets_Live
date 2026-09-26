@@ -65,7 +65,7 @@ const VendorInfoModal = ({ isOpen, onClose, vendor }) => {
             <div className="flex justify-center mb-4">
               <div className="flex items-center gap-1.5 px-3 py-1 bg-green-50 text-green-600 rounded-full border border-green-100 text-[11px] font-bold uppercase tracking-wider">
                 <FiShield className="w-3.5 h-3.5" />
-                VERIFIED VENDOR
+                VERIFIED PARTNER
               </div>
             </div>
 
@@ -351,7 +351,7 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
       setSelectedVendor(vendor);
       setIsVendorModalOpen(true);
     } else {
-      toast.error('Vendor details not available');
+      toast.error('Partner details not available');
     }
   };
 
@@ -620,9 +620,9 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
                               <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
                                 <FiMapPin className="w-8 h-8 text-gray-300" />
                               </div>
-                              <h3 className="text-lg font-black text-gray-900 mb-1">No Vendors Available</h3>
+                              <h3 className="text-lg font-black text-gray-900 mb-1">No Partners Available</h3>
                               <p className="text-sm text-gray-500 max-w-[200px] mx-auto leading-tight">
-                                There are no active vendors in your area right now.
+                                There are no active partners in your area right now.
                               </p>
                             </div>
                           )
@@ -698,7 +698,7 @@ const CategoryModal = React.memo(({ isOpen, onClose, category, location, cartCou
                               </div>
                               <h3 className="text-lg font-black text-gray-900 mb-1">Service Unavailable</h3>
                               <p className="text-sm text-gray-500 max-w-[200px] mx-auto leading-tight">
-                                This service is currently not available due to no online vendors.
+                                This service is currently not available due to no online partners.
                               </p>
                             </div>
                           )

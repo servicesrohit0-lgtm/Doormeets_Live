@@ -247,7 +247,7 @@ const VendorSearchModal = ({
                 <span className="text-3xl font-normal text-white">₹</span>
               </div>
               <h3 className="text-2xl font-normal italic tracking-tight">New Quote Received!</h3>
-              <p className="text-[10px] font-normal uppercase tracking-widest text-white/77 mt-1">Vendor is ready to work</p>
+              <p className="text-[10px] font-normal uppercase tracking-widest text-white/77 mt-1">Partner is ready to work</p>
             </div>
 
             <div className="px-8 pt-10 pb-8 -mt-6 rounded-t-[2.5rem] relative z-10" style={{ backgroundColor: 'var(--card-bg)' }}>
@@ -358,7 +358,7 @@ const VendorSearchModal = ({
         {currentStep === 'failed' && (
           <div className="flex flex-col items-center pt-14 pb-10 px-8 w-full h-full min-h-[480px]" style={{ backgroundColor: 'var(--card-bg)' }}>
             <div className="w-24 h-24 rounded-[2.5rem] flex items-center justify-center mb-8 shadow-2xl shadow-red-500/20 bg-gradient-to-br from-red-500 to-rose-600"><FiX className="w-12 h-12 text-white" strokeWidth={3} /></div>
-            <h3 className="text-3xl font-normal mb-2 italic uppercase" style={{ color: 'var(--text-primary)' }}>No Vendors!</h3>
+            <h3 className="text-3xl font-normal mb-2 italic uppercase" style={{ color: 'var(--text-primary)' }}>No Partners!</h3>
             <p className="text-xs text-center mb-10 px-4 font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               We couldn't find any available professionals for your request at the moment.
             </p>

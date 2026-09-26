@@ -14,6 +14,7 @@ const {
   blockVendor,
   unblockVendor,
   updateCashLimit,
+  clearVendorDue,
   // Withdrawals
   getWithdrawalRequests,
   approveWithdrawal,
@@ -32,10 +33,11 @@ router.get('/vendors', getVendorBalances);
 // Get specific vendor's ledger
 router.get('/vendors/:vendorId/ledger', getVendorLedger);
 
-// Vendor management (blocking and limits)
+// Vendor management (blocking, limits, and clearing dues)
 router.post('/vendors/:vendorId/block', blockVendor);
 router.post('/vendors/:vendorId/unblock', unblockVendor);
 router.post('/vendors/:vendorId/cash-limit', updateCashLimit);
+router.post('/vendors/:vendorId/clear-due', clearVendorDue);
 
 // Get all pending settlements
 router.get('/pending', getPendingSettlements);

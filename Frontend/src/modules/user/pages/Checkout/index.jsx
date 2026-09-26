@@ -857,7 +857,7 @@ const Checkout = () => {
           };
           return [...prev, newBid];
         });
-        toast.success(`New quote from ${data.vendor.businessName}!`, { icon: '💰' });
+        toast.success(`New quote from ${data.vendor?.businessName || data.vendor?.name || 'Partner'}!`, { icon: '💰' });
       }
     });
 
@@ -865,8 +865,8 @@ const Checkout = () => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         const vendorData = {
           id: data.vendor.id,
-          name: data.vendor.name || 'Vendor',
-          businessName: data.vendor.businessName || 'Service Provider',
+          name: data.vendor.name || 'Partner',
+          businessName: data.vendor.businessName || 'Service Partner',
           rating: 4.8,
           distance: 'Nearby',
           estimatedTime: '15-20 mins',
@@ -892,7 +892,7 @@ const Checkout = () => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         setSearchingVendors(false);
         setCurrentStep('failed');
-        toast.error(data.message || 'No vendors available at the moment.');
+        toast.error(data.message || 'No partners available at the moment.');
       } else if (isBackgroundBooking(data.bookingId)) {
         updateGroupBookingStatus(data.bookingId, 'no_vendors');
       }
@@ -903,7 +903,7 @@ const Checkout = () => {
         if (data.status === 'no_vendors' || data.status === 'rejected' || data.status === 'cancelled') {
           setSearchingVendors(false);
           setCurrentStep('failed');
-          toast.error(data.message || 'All vendors are currently unavailable.');
+          toast.error(data.message || 'All partners are currently unavailable.');
         } else if (data.status === 'pending_admin') {
           setSearchingVendors(false);
           setShowVendorModal(false);
@@ -1077,7 +1077,7 @@ const Checkout = () => {
       }
 
       // Create booking request
-      toast.loading('Searching for nearby vendors...');
+      toast.loading('Searching for nearby partners...');
 
       // Ensure serviceId is a string (handle populated cart data)
       const serviceId = typeof firstItem.serviceId === 'object'
@@ -1183,7 +1183,7 @@ const Checkout = () => {
 
       if (!bookingResponse.success) {
         toast.dismiss();
-        toast.error(bookingResponse.message || 'Failed to search for vendors');
+        toast.error(bookingResponse.message || 'Failed to search for partners');
         setCurrentStep('details');
         setSearchingVendors(false);
         setShowVendorModal(false);
@@ -1242,12 +1242,12 @@ const Checkout = () => {
         toast.success('No immediate professionals found. Request sent to Admin for manual assignment!', { icon: '🛡️' });
         navigate(`/user/booking/${primaryBooking._id}`, { replace: true });
       } else {
-        // Move to waiting state - alerts sent to nearby vendors
+        // Move to waiting state - alerts sent to nearby partners
         setCurrentStep('waiting');
         toast.success(
           createdBookings.length > 1
-            ? `Finding nearby vendors for ${createdBookings.length} bookings... Alerts sent to vendors within 10km!`
-            : 'Finding nearby vendors... Alerts sent to vendors within 10km!'
+            ? `Finding nearby partners for ${createdBookings.length} bookings... Alerts sent to partners within 10km!`
+            : 'Finding nearby partners... Alerts sent to partners within 10km!'
         );
       }
 
@@ -1277,7 +1277,7 @@ const Checkout = () => {
         return;
       }
 
-      toast.error(error.response?.data?.message || 'Failed to search for vendors. Please try again.');
+      toast.error(error.response?.data?.message || 'Failed to search for partners. Please try again.');
       setCurrentStep('details');
       setSearchingVendors(false);
       setShowVendorModal(false);
@@ -1401,7 +1401,7 @@ const Checkout = () => {
   const handleOnlinePayment = async () => {
     try {
       if (!acceptedVendor || !bookingRequest) {
-        toast.error('No vendor selected or booking not created');
+        toast.error('No partner selected or booking not created');
         return;
       }
 
@@ -2210,12 +2210,12 @@ const Checkout = () => {
 
   const handleSelectBid = async (bidId) => {
     try {
-      toast.loading('Confirming vendor selection...');
+      toast.loading('Confirming partner selection...');
       const response = await bookingService.acceptBid(bidId);
       toast.dismiss();
 
       if (response.success) {
-        toast.success('Vendor confirmed!');
+        toast.success('Partner confirmed!');
         const selectedBid = bids.find(b => b.bidId === bidId);
         setAcceptedVendor(selectedBid);
         setCurrentStep('accepted');
@@ -2225,11 +2225,11 @@ const Checkout = () => {
           navigate(`/user/booking-confirmation/${bookingRequest._id}`, { replace: true });
         }, 1500);
       } else {
-        toast.error(response.message || 'Failed to select vendor');
+        toast.error(response.message || 'Failed to select partner');
       }
     } catch (error) {
       toast.dismiss();
-      toast.error('Failed to select vendor');
+      toast.error('Failed to select partner');
     }
   };
 
@@ -2242,7 +2242,7 @@ const Checkout = () => {
       vendorId: bids[0].vendorId
     });
 
-    toast.success('Wait request sent to vendor. Searching for 5 mins.');
+    toast.success('Wait request sent to partner. Searching for 5 mins.');
   };
 
   const handleFileUpload = async (fieldName, file) => {
@@ -3255,7 +3255,7 @@ const Checkout = () => {
             className="w-full text-white py-3 rounded-md text-sm font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
-            {searchingVendors ? 'Searching for vendors...' :
+            {searchingVendors ? 'Searching for partners...' :
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :
@@ -3280,7 +3280,7 @@ const Checkout = () => {
             className="w-full text-white py-2 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 shadow-lg shadow-teal-500/30"
             style={{ backgroundColor: themeColors.button }}
           >
-            {searchingVendors ? 'Searching for vendors...' :
+            {searchingVendors ? 'Searching for partners...' :
               currentStep === 'payment' ? (totalAmount === 0 ? 'Confirm Booking (Free)' : (paymentMethod === 'online' ? 'Proceed to Pay' : 'Confirm Booking')) :
                 plan ? 'Proceed to Payment' :
                   bookingType === 'instant' ? '⚡ Book Instantly Now' :

@@ -74,7 +74,7 @@ const BookingTypeSelector = ({ wizardData, updateWizardData, onNext }) => {
           <span className="text-orange-500">book your inspection?</span>
         </h1>
         <p className="text-gray-500 text-sm mt-2">
-          A vendor will visit your property to assess and provide a detailed quote.
+          A partner will visit your property to assess and provide a detailed quote.
         </p>
       </div>
 
@@ -105,7 +105,7 @@ const BookingTypeSelector = ({ wizardData, updateWizardData, onNext }) => {
                 )}
               </div>
               <p className="text-gray-500 text-sm mt-1">
-                A nearby vendor will be assigned within <strong>2–4 hours</strong>
+                A nearby partner will be assigned within <strong>2–4 hours</strong>
               </p>
               <div className="flex flex-wrap gap-2 mt-3">
                 {['Best for urgent needs', 'Fastest response', 'Available today'].map(tag => (

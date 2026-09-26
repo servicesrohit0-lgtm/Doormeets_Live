@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin, FiEdit2 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { adminUserService } from '../../../../services/adminUserService';
+import EditUserModal from './EditUserModal';
 
 import useAdminRole from '../../hooks/useAdminRole';
 
@@ -15,6 +16,7 @@ const AllUsers = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalUsers, setTotalUsers] = useState(0);
+  const [editingUser, setEditingUser] = useState(null);
 
   // Debounce search
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -225,6 +227,15 @@ const AllUsers = () => {
                       <div className="flex justify-end gap-1.5">
                         {canEdit && (
                           <button
+                            onClick={() => setEditingUser(user)}
+                            className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
+                            title="Edit User"
+                          >
+                            <FiEdit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {canEdit && (
+                          <button
                             onClick={() => handleStatusToggle(user._id, user.isActive)}
                             className={`p-1.5 rounded-lg transition-colors ${user.isActive
                               ? 'text-red-500 hover:bg-red-50'
@@ -279,6 +290,17 @@ const AllUsers = () => {
           </div>
         )}
       </div>
+
+      {editingUser && (
+        <EditUserModal
+          user={editingUser}
+          onClose={() => setEditingUser(null)}
+          onSaved={(updated) => {
+            setUsers((list) => list.map((u) => (u._id === updated._id ? { ...u, ...updated } : u)));
+            setEditingUser(null);
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -380,19 +380,36 @@ const rejectSettlement = async (req, res) => {
  */
 const getSettlementHistory = async (req, res) => {
   try {
-    const { page = 1, limit = 50, status, vendorId } = req.query;
+    const { page = 1, limit = 50, status, vendorId, search } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     const query = {};
-    if (status) query.status = status;
+    if (status && status !== 'all') query.status = status;
     if (vendorId) query.vendorId = vendorId;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
     Object.assign(query, bookingFilter);
 
+    if (search && search.trim()) {
+      const searchRegex = new RegExp(search.trim(), 'i');
+      const matchingVendors = await Vendor.find({
+        $or: [
+          { name: searchRegex },
+          { businessName: searchRegex },
+          { phone: searchRegex }
+        ]
+      }).select('_id');
+      const vendorIds = matchingVendors.map(v => v._id);
+      query.$or = [
+        { vendorId: { $in: vendorIds } },
+        { paymentReference: searchRegex },
+        { adminNotes: searchRegex }
+      ];
+    }
+
     const settlements = await Settlement.find(query)
-      .populate('vendorId', 'name businessName phone')
-      .populate('processedBy', 'name')
+      .populate('vendorId', 'name businessName phone profilePhoto email')
+      .populate('processedBy', 'name email')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parseInt(limit));
@@ -615,6 +632,151 @@ const updateCashLimit = async (req, res) => {
   }
 };
 
+/**
+ * Direct Due Clearance by Admin
+ * Records settlement history, updates vendor wallet dues & cash limit status, logs transaction
+ */
+const clearVendorDue = async (req, res) => {
+  try {
+    const { vendorId } = req.params;
+    const { amount, paymentMethod = 'cash', paymentReference, adminNotes } = req.body;
+    const adminId = req.user.id || req.user._id;
+
+    const parsedAmount = parseFloat(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid clearance amount greater than 0 is required.'
+      });
+    }
+
+    const vendor = await Vendor.findById(vendorId);
+    if (!vendor) {
+      return res.status(404).json({
+        success: false,
+        message: 'Vendor not found'
+      });
+    }
+
+    const currentDues = Number(vendor.wallet?.dues || 0);
+    if (currentDues <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vendor has no outstanding dues to clear.'
+      });
+    }
+
+    if (parsedAmount > currentDues) {
+      return res.status(400).json({
+        success: false,
+        message: `Clearance amount (₹${parsedAmount}) cannot exceed outstanding dues (₹${currentDues}).`
+      });
+    }
+
+    const actualClearAmount = Math.min(parsedAmount, currentDues);
+
+    // Atomically decrement dues and increment totalSettled
+    let updatedVendor = await Vendor.findByIdAndUpdate(
+      vendor._id,
+      {
+        $inc: {
+          'wallet.dues': -actualClearAmount,
+          'wallet.totalSettled': actualClearAmount
+        }
+      },
+      { new: true }
+    );
+
+    // Defensive clamping
+    if (updatedVendor.wallet.dues < 0) {
+      updatedVendor = await Vendor.findByIdAndUpdate(
+        vendor._id,
+        { $set: { 'wallet.dues': 0 } },
+        { new: true }
+      );
+    }
+
+    // Auto-unblock if dues drop below cash limit
+    if (updatedVendor.wallet.isBlocked && updatedVendor.wallet.dues <= (updatedVendor.wallet.cashLimit || 10000)) {
+      updatedVendor = await Vendor.findByIdAndUpdate(
+        vendor._id,
+        { $set: { 'wallet.isBlocked': false, 'wallet.blockedAt': null, 'wallet.blockReason': null } },
+        { new: true }
+      );
+    }
+
+    const cleanRef = paymentReference && paymentReference.trim()
+      ? paymentReference.trim()
+      : `CLEAR-DUE-${Date.now()}`;
+
+    const validMethod = ['upi', 'bank_transfer', 'cash', 'other'].includes(paymentMethod)
+      ? paymentMethod
+      : 'cash';
+
+    // Create Settlement record
+    const settlement = await Settlement.create({
+      vendorId: vendor._id,
+      zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+      amount: actualClearAmount,
+      balanceBefore: currentDues,
+      balanceAfter: updatedVendor.wallet.dues,
+      status: 'approved',
+      paymentMethod: validMethod,
+      paymentReference: cleanRef,
+      adminNotes: adminNotes ? adminNotes.trim() : 'Direct due clearance recorded by Admin',
+      processedBy: adminId,
+      processedAt: new Date()
+    });
+
+    // Create Transaction record
+    const settlementToTransactionMethod = { upi: 'online', bank_transfer: 'bank_transfer', cash: 'cash', other: 'other' };
+    await Transaction.create({
+      vendorId: vendor._id,
+      zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+      type: 'settlement',
+      amount: actualClearAmount,
+      status: 'completed',
+      paymentMethod: settlementToTransactionMethod[validMethod] || 'cash',
+      description: `Due clearance of ₹${actualClearAmount} for ${vendor.businessName || vendor.name}. Remaining dues: ₹${updatedVendor.wallet.dues}`,
+      referenceId: cleanRef,
+      balanceBefore: currentDues,
+      balanceAfter: updatedVendor.wallet.dues,
+      metadata: {
+        settlementId: settlement._id,
+        processedBy: adminId,
+        directClearance: true
+      }
+    });
+
+    // Record in earning tracker
+    recordSettlement(new Date(), actualClearAmount);
+
+    // Send email notification
+    try {
+      const { sendDuesPaymentApprovedEmail } = require('../../services/emailService');
+      sendDuesPaymentApprovedEmail(vendor, actualClearAmount, updatedVendor.wallet.dues).catch(e => console.error(e));
+    } catch (emailErr) {
+      console.error('Email notification error:', emailErr.message);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Successfully cleared ₹${actualClearAmount} dues for ${vendor.businessName || vendor.name}`,
+      data: {
+        settlement,
+        newDues: updatedVendor.wallet.dues,
+        isBlocked: updatedVendor.wallet.isBlocked
+      }
+    });
+  } catch (error) {
+    console.error('Clear vendor due error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.message || 'Failed to clear vendor dues'
+    });
+  }
+};
+
 module.exports = {
   getVendorBalances,
   getVendorLedger,
@@ -626,6 +788,7 @@ module.exports = {
   blockVendor,
   unblockVendor,
   updateCashLimit,
+  clearVendorDue,
 
   // Withdrawal functions
   getWithdrawalRequests: async (req, res) => {

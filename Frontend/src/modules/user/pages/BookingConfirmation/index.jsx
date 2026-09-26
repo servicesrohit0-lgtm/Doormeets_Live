@@ -221,7 +221,7 @@ const BookingConfirmation = () => {
   const handleCancelBooking = async () => {
     try {
       setLoading(true);
-      await bookingService.cancel(booking._id || booking.id, { reason: 'Cancelled during uncertain vendor search' });
+      await bookingService.cancel(booking._id || booking.id, { reason: 'Cancelled during uncertain partner search' });
       toast.success('Booking cancelled successfully');
       navigate('/user/home');
     } catch (error) {
@@ -342,7 +342,7 @@ const BookingConfirmation = () => {
                 : 'bg-green-50 text-green-700 border border-green-200'
                 }`}>
                 <span className="text-sm font-semibold">
-                  {isSearching ? 'Finding Vendor...' : (booking?.status?.toLowerCase() === 'requested' ? 'Request Sent' : 'Confirmed')}
+                  {isSearching ? 'Finding Partner...' : (booking?.status?.toLowerCase() === 'requested' ? 'Request Sent' : 'Confirmed')}
                 </span>
               </div>
             </div>

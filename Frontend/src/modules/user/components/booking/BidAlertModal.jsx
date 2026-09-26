@@ -50,7 +50,7 @@ const BidAlertModal = () => {
       vendorId: bid.vendorId
     });
 
-    toast.success('Wait request sent. Vendor will wait for 5 mins.');
+    toast.success('Wait request sent. Partner will wait for 5 mins.');
     setBid(null); // Dismiss this alert as we are waiting
   };
 
@@ -91,7 +91,7 @@ const BidAlertModal = () => {
               <FaRupeeSign className="w-8 h-8 text-white animate-bounce" />
             </div>
             <h3 className="text-xl font-black mb-1">New Quote Received!</h3>
-            <p className="text-xs font-bold text-indigo-100 uppercase tracking-widest opacity-80">Vendor is ready to work</p>
+            <p className="text-xs font-bold text-indigo-100 uppercase tracking-widest opacity-80">Partner is ready to work</p>
           </div>
 
           {/* Content */}
@@ -102,7 +102,7 @@ const BidAlertModal = () => {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-black text-gray-900 truncate">{bid.businessName || 'Vendor Partner'}</span>
+                  <span className="font-black text-gray-900 truncate">{bid.businessName || 'Service Partner'}</span>
                   <div className="flex items-center gap-0.5 text-[10px] font-black text-yellow-500">
                     <FiStar className="fill-current" />
                     <span>4.8</span>

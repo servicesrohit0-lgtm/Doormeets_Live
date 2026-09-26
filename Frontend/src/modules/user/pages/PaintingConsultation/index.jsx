@@ -8,34 +8,34 @@ import { FiZap, FiCalendar, FiNavigation, FiTool, FiCheck, FiClock } from 'react
 // ─── Status config for tracking cards ────────────────────────────────────────
 const STATUS_CONFIG = {
   PENDING: {
-    label: 'Finding Vendors',
+    label: 'Finding Partners',
     color: 'amber',
     bg: 'bg-amber-50',
     border: 'border-amber-200',
     textColor: 'text-amber-700',
     icon: <FiClock className="text-amber-500" />,
     pulse: true,
-    desc: 'We\'re notifying vendors near you.'
+    desc: 'We\'re notifying partners near you.'
   },
   ACCEPTED_BY_VENDOR: {
-    label: 'Vendor Assigned',
+    label: 'Partner Assigned',
     color: 'blue',
     bg: 'bg-blue-50',
     border: 'border-blue-200',
     textColor: 'text-blue-700',
     icon: <FiCheck className="text-blue-500" />,
     pulse: false,
-    desc: 'A vendor has accepted your request.'
+    desc: 'A partner has accepted your request.'
   },
   VENDOR_EN_ROUTE: {
-    label: 'Vendor On The Way!',
+    label: 'Partner On The Way!',
     color: 'indigo',
     bg: 'bg-indigo-50',
     border: 'border-indigo-200',
     textColor: 'text-indigo-700',
     icon: <FiNavigation className="text-indigo-500" />,
     pulse: true,
-    desc: 'Your vendor is heading to your location.'
+    desc: 'Your partner is heading to your location.'
   },
   INSPECTION_IN_PROGRESS: {
     label: 'Inspection Underway',
@@ -45,7 +45,7 @@ const STATUS_CONFIG = {
     textColor: 'text-orange-700',
     icon: <FiTool className="text-orange-500" />,
     pulse: true,
-    desc: 'The vendor is at your property doing the inspection.'
+    desc: 'The partner is at your property doing the inspection.'
   },
 };
 
@@ -95,12 +95,12 @@ const TrackingCard = ({ consultation }) => {
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-orange-100 rounded-full flex items-center justify-center">
               <span className="text-orange-500 font-bold text-sm">
-                {(vendor.name || 'V')[0].toUpperCase()}
+                {(vendor.name || 'P')[0].toUpperCase()}
               </span>
             </div>
             <div>
               <p className="font-bold text-gray-900 text-sm">{vendor.businessName || vendor.name}</p>
-              <p className="text-xs text-gray-500">{vendor.phone || 'Vendor'}</p>
+              <p className="text-xs text-gray-500">{vendor.phone || 'Partner'}</p>
             </div>
           </div>
           {vendor.phone && (

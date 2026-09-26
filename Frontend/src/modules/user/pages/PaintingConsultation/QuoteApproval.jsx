@@ -163,7 +163,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
           </div>
           {quotation.vendorNotes && (
             <div className="bg-orange-50/50 rounded-xl p-3.5 border border-orange-100/50">
-              <p className="text-[10px] text-orange-800 font-black uppercase tracking-wider mb-0.5">Vendor notes:</p>
+              <p className="text-[10px] text-orange-800 font-black uppercase tracking-wider mb-0.5">Partner notes:</p>
               <p className="text-xs text-slate-700 italic">"{quotation.vendorNotes}"</p>
             </div>
           )}

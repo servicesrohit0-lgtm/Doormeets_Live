@@ -54,6 +54,17 @@ const SettlementManagement = () => {
   const [modalInput, setModalInput] = useState('');
   const [modalInput2, setModalInput2] = useState('');
 
+  // History search and status filter
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
+
+  // Clear Partner Due State
+  const [clearDueVendor, setClearDueVendor] = useState(null);
+  const [clearDueAmount, setClearDueAmount] = useState('');
+  const [clearDueMethod, setClearDueMethod] = useState('cash');
+  const [clearDueReference, setClearDueReference] = useState('');
+  const [clearDueNotes, setClearDueNotes] = useState('');
+
   // Determine active tab from URL
   useEffect(() => {
     const path = location.pathname.split('/').pop();
@@ -66,7 +77,7 @@ const SettlementManagement = () => {
 
   useEffect(() => {
     loadData();
-  }, [activeTab, withdrawalStatusFilter]);
+  }, [activeTab, withdrawalStatusFilter, historyStatusFilter]);
 
   const loadData = async () => {
     try {
@@ -85,7 +96,10 @@ const SettlementManagement = () => {
         const res = await adminSettlementService.getVendorBalances({ filterDue: 'true' });
         if (res.success) setVendors(res.data || []);
       } else if (activeTab === 'history') {
-        const res = await adminSettlementService.getSettlementHistory();
+        const params = {};
+        if (historyStatusFilter !== 'all') params.status = historyStatusFilter;
+        if (historySearch && historySearch.trim()) params.search = historySearch.trim();
+        const res = await adminSettlementService.getSettlementHistory(params);
         if (res.success) setHistory(res.data || []);
       } else if (activeTab === 'withdrawals') {
         const res = await adminSettlementService.getWithdrawalRequests({ status: withdrawalStatusFilter });
@@ -163,6 +177,15 @@ const SettlementManagement = () => {
     setActiveModal('reject_withdrawal');
   };
 
+  const openClearDueModal = (vendor) => {
+    setClearDueVendor(vendor);
+    setClearDueAmount(vendor.amountDue ? vendor.amountDue.toString() : '');
+    setClearDueMethod('cash');
+    setClearDueReference('');
+    setClearDueNotes('');
+    setActiveModal('clear_due');
+  };
+
   const closeModals = () => {
     setActiveModal(null);
     setSelectedItem(null);
@@ -170,9 +193,52 @@ const SettlementManagement = () => {
     setModalInput2('');
     setLedgerVendor(null);
     setLedgerData(null);
+    setClearDueVendor(null);
+    setClearDueAmount('');
+    setClearDueMethod('cash');
+    setClearDueReference('');
+    setClearDueNotes('');
   };
 
   // --- Action Handlers ---
+  const handleClearDueSubmit = async (e) => {
+    if (e) e.preventDefault();
+    if (!clearDueVendor) return;
+
+    const numAmount = parseFloat(clearDueAmount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      toast.error('Please enter a valid clearance amount greater than 0');
+      return;
+    }
+
+    if (numAmount > (clearDueVendor.amountDue || 0)) {
+      toast.error(`Clearance amount cannot exceed current dues (₹${(clearDueVendor.amountDue || 0).toLocaleString()})`);
+      return;
+    }
+
+    try {
+      setActionLoading(true);
+      const res = await adminSettlementService.clearVendorDue(clearDueVendor._id, {
+        amount: numAmount,
+        paymentMethod: clearDueMethod,
+        paymentReference: clearDueReference.trim() || undefined,
+        adminNotes: clearDueNotes.trim() || undefined
+      });
+
+      if (res.success) {
+        toast.success(res.message || 'Vendor dues cleared and recorded in history!');
+        closeModals();
+        loadData();
+      } else {
+        toast.error(res.message || 'Failed to clear dues');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to clear vendor dues');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   const handleApproveSettlement = async () => {
     try {
       setActionLoading(true);
@@ -315,12 +381,16 @@ const SettlementManagement = () => {
   const handleExport = () => {
     if (activeTab === 'history' && history.length > 0) {
       exportToCSV(history, 'settlement_history', [
-        { key: 'vendorId.name', label: 'Vendor Name' },
+        { key: 'vendorId.name', label: 'Partner Name' },
         { key: 'vendorId.businessName', label: 'Business Name' },
-        { key: 'amount', label: 'Amount', type: 'currency' },
+        { key: 'vendorId.phone', label: 'Phone' },
+        { key: 'amount', label: 'Cleared Amount', type: 'currency' },
+        { key: 'balanceBefore', label: 'Balance Before', type: 'currency' },
+        { key: 'balanceAfter', label: 'Balance After', type: 'currency' },
         { key: 'paymentMethod', label: 'Payment Method' },
-        { key: 'paymentReference', label: 'Reference' },
+        { key: 'paymentReference', label: 'Reference / UTR' },
         { key: 'status', label: 'Status' },
+        { key: 'processedBy.name', label: 'Processed By' },
         { key: 'createdAt', label: 'Date', type: 'datetime' }
       ]);
     } else if (activeTab === 'vendors' && vendors.length > 0) {
@@ -687,7 +757,17 @@ const SettlementManagement = () => {
                   </span>
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <div className="flex justify-end gap-2">
+                  <div className="flex justify-end items-center gap-2">
+                    {canEdit && (vendor.amountDue > 0) && (
+                      <button
+                        onClick={() => openClearDueModal(vendor)}
+                        className="px-3 py-1.5 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg text-xs font-bold uppercase transition-all shadow-xs flex items-center gap-1 active:scale-95"
+                        title="Clear dues for this partner"
+                      >
+                        <FiCheck className="w-3.5 h-3.5" />
+                        Clear Due
+                      </button>
+                    )}
                     <button
                       onClick={() => openVendorLedger(vendor)}
                       className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -731,52 +811,192 @@ const SettlementManagement = () => {
     )
   );
 
-  const renderHistoryList = () => (
-    history.length === 0 ? (
-      <div className="text-center py-10">
-        <FiTrendingUp className="w-12 h-12 mx-auto mb-3 text-gray-200" />
-        <p className="text-gray-500 text-sm font-medium">No settlement history found</p>
-      </div>
-    ) : (
-      <div className="space-y-3">
-        {history.map(settlement => (
-          <div
-            key={settlement._id}
-            className={`bg-white rounded-xl p-4 border transition-all hover:shadow-md ${settlement.status === 'approved' ? 'border-l-4 border-l-green-500 border-gray-100' :
-              settlement.status === 'rejected' ? 'border-l-4 border-l-red-500 border-gray-100' :
-                'border-l-4 border-l-orange-500 border-gray-100'
-              }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${settlement.status === 'approved' ? 'bg-green-100 text-green-600' :
-                  settlement.status === 'rejected' ? 'bg-red-100 text-red-600' :
-                    'bg-orange-100 text-orange-600'
-                  }`}>
-                  {settlement.status === 'approved' ? <FiCheck /> : settlement.status === 'rejected' ? <FiX /> : <FiClock />}
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-gray-900">{settlement.vendorId?.name || 'Unknown'} <span className="font-normal text-gray-500">paid</span> ₹{settlement.amount?.toLocaleString()}</h4>
-                  <p className="text-xs text-gray-500">{formatDate(settlement.createdAt)} • via {settlement.paymentMethod}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide ${settlement.status === 'approved' ? 'bg-green-50 text-green-700' :
-                  settlement.status === 'rejected' ? 'bg-red-50 text-red-700' :
-                    'bg-orange-50 text-orange-700'
-                  }`}>
-                  {settlement.status}
-                </span>
-                {settlement.rejectionReason && (
-                  <p className="text-xs text-red-500 mt-1 max-w-[200px] truncate" title={settlement.rejectionReason}>{settlement.rejectionReason}</p>
-                )}
-              </div>
-            </div>
+  const renderHistoryList = () => {
+    const methodLabels = {
+      cash: 'Cash',
+      upi: 'UPI',
+      bank_transfer: 'Bank Transfer',
+      other: 'Other'
+    };
+
+    return (
+      <div className="space-y-4">
+        {/* Search & Filter Header for History */}
+        <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 pb-3 border-b border-gray-100">
+          <div className="flex-1 max-w-md relative">
+            <input
+              type="text"
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') loadData(); }}
+              placeholder="Search partner, phone, reference..."
+              className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            />
+            <span className="absolute left-3 top-2.5 text-gray-400">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+            </span>
           </div>
-        ))}
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => loadData()}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors"
+            >
+              Search
+            </button>
+            <select
+              value={historyStatusFilter}
+              onChange={(e) => setHistoryStatusFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 shadow-xs outline-none focus:ring-2 focus:ring-blue-500/20"
+            >
+              <option value="all">All Status</option>
+              <option value="approved">Approved / Cleared</option>
+              <option value="pending">Pending</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+        </div>
+
+        {history.length === 0 ? (
+          <div className="text-center py-12 bg-gray-50/50 rounded-2xl border border-dashed border-gray-200">
+            <FiTrendingUp className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <p className="text-gray-600 font-semibold text-sm">No settlement history found</p>
+            <p className="text-gray-400 text-xs mt-1">Cleared partner dues and approved settlements will appear here</p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {history.map(settlement => {
+              const isApproved = settlement.status === 'approved' || settlement.status === 'completed';
+              const isRejected = settlement.status === 'rejected';
+
+              return (
+                <div
+                  key={settlement._id}
+                  className={`bg-white rounded-2xl p-4 sm:p-5 border transition-all hover:shadow-md ${
+                    isApproved ? 'border-l-4 border-l-emerald-500 border-gray-100 hover:border-emerald-200' :
+                    isRejected ? 'border-l-4 border-l-red-500 border-gray-100 hover:border-red-200' :
+                    'border-l-4 border-l-orange-500 border-gray-100 hover:border-orange-200'
+                  }`}
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    {/* Left: Partner details + Avatar */}
+                    <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                      <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 font-black text-sm shadow-xs ${
+                        isApproved ? 'bg-emerald-100 text-emerald-700' :
+                        isRejected ? 'bg-red-100 text-red-700' :
+                        'bg-orange-100 text-orange-700'
+                      }`}>
+                        {isApproved ? <FiCheck className="w-5 h-5" /> : isRejected ? <FiX className="w-5 h-5" /> : <FiClock className="w-5 h-5" />}
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-sm font-bold text-gray-900 truncate">
+                            {settlement.vendorId?.name || 'Unknown Partner'}
+                          </h4>
+                          {settlement.vendorId?.businessName && (
+                            <span className="text-xs text-gray-500 font-medium">
+                              ({settlement.vendorId.businessName})
+                            </span>
+                          )}
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                            isApproved ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' :
+                            isRejected ? 'bg-red-50 text-red-700 border border-red-200/60' :
+                            'bg-orange-50 text-orange-700 border border-orange-200/60'
+                          }`}>
+                            {settlement.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1">
+                          {settlement.vendorId?.phone && (
+                            <span>📞 {settlement.vendorId.phone}</span>
+                          )}
+                          <span>📅 {formatDate(settlement.processedAt || settlement.createdAt)}</span>
+                          <span className="inline-flex items-center gap-1 font-semibold text-gray-700">
+                            💳 {methodLabels[settlement.paymentMethod] || settlement.paymentMethod || 'Cash'}
+                          </span>
+                          {settlement.paymentReference && (
+                            <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-mono text-[11px] font-medium" title="Payment Reference / UTR">
+                              Ref: {settlement.paymentReference}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: Amount & Related Balance */}
+                    <div className="flex flex-wrap sm:flex-nowrap items-center lg:items-end justify-between lg:justify-end gap-4 border-t lg:border-t-0 pt-3 lg:pt-0">
+                      {/* Related Balance Info */}
+                      {(settlement.balanceBefore !== undefined || settlement.balanceAfter !== undefined) && (
+                        <div className="bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-100 text-right">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">COD Due Balance</p>
+                          <div className="flex items-center gap-1.5 text-xs mt-0.5">
+                            <span className="text-gray-500 line-through">₹{Number(settlement.balanceBefore || 0).toLocaleString()}</span>
+                            <span className="text-gray-400">→</span>
+                            <span className="font-bold text-gray-800">₹{Number(settlement.balanceAfter || 0).toLocaleString()}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Cleared Amount */}
+                      <div className="text-right">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Cleared Amount</p>
+                        <p className="text-xl font-extrabold text-emerald-600">
+                          ₹{Number(settlement.amount || 0).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Footer details: Processed By, Notes & Proof */}
+                  {(settlement.processedBy || settlement.adminNotes || settlement.vendorNotes || settlement.paymentProof || settlement.rejectionReason) && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="space-y-1">
+                        {settlement.processedBy?.name && (
+                          <p className="text-gray-500 text-[11px]">
+                            Processed by: <span className="font-semibold text-gray-700">{settlement.processedBy.name}</span>
+                          </p>
+                        )}
+                        {settlement.adminNotes && (
+                          <p className="text-gray-600 italic text-[11px]">
+                            Note: "{settlement.adminNotes}"
+                          </p>
+                        )}
+                        {settlement.vendorNotes && (
+                          <p className="text-gray-500 italic text-[11px]">
+                            Partner Note: "{settlement.vendorNotes}"
+                          </p>
+                        )}
+                        {settlement.rejectionReason && (
+                          <p className="text-red-600 font-semibold text-[11px]">
+                            Rejection Reason: {settlement.rejectionReason}
+                          </p>
+                        )}
+                      </div>
+
+                      {settlement.paymentProof && (
+                        <a
+                          href={settlement.paymentProof}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-semibold transition-colors"
+                        >
+                          View Payment Proof ↗
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
-    )
-  );
+    );
+  };
 
   const renderWithdrawalsList = () => (
     withdrawals.length === 0 ? (
@@ -979,6 +1199,154 @@ const SettlementManagement = () => {
       </div>
 
       {/* --- Modals --- */}
+      {/* Clear Partner Due Modal */}
+      <Modal
+        isOpen={activeModal === 'clear_due'}
+        onClose={closeModals}
+        title="Clear Partner Due (बकाया चुकता करें)"
+        size="md"
+      >
+        <form onSubmit={handleClearDueSubmit} className="space-y-4">
+          {/* Partner Info Banner */}
+          <div className="p-3.5 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-100 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+                {clearDueVendor?.name?.charAt(0) || 'P'}
+              </div>
+              <div>
+                <p className="font-bold text-gray-900 text-sm">{clearDueVendor?.name}</p>
+                <p className="text-xs text-gray-500">{clearDueVendor?.businessName} • {clearDueVendor?.phone}</p>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] font-bold uppercase text-gray-400">Total Outstanding</p>
+              <p className="text-base font-extrabold text-red-600">₹{clearDueVendor?.amountDue?.toLocaleString() || 0}</p>
+            </div>
+          </div>
+
+          {/* Amount Input */}
+          <div>
+            <div className="flex justify-between items-center mb-1">
+              <label className="text-xs font-bold text-gray-700 uppercase tracking-wider">
+                Clearance Amount (₹) <span className="text-red-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setClearDueAmount(clearDueVendor?.amountDue?.toString() || '0')}
+                className="text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md hover:bg-emerald-100 transition-colors"
+              >
+                Clear Full Due (₹{clearDueVendor?.amountDue?.toLocaleString()})
+              </button>
+            </div>
+            <div className="relative">
+              <span className="absolute left-3 top-2.5 text-gray-500 font-bold">₹</span>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                max={clearDueVendor?.amountDue || undefined}
+                value={clearDueAmount}
+                onChange={(e) => setClearDueAmount(e.target.value)}
+                placeholder="Enter amount to clear"
+                className="w-full p-2.5 pl-8 border border-gray-300 rounded-xl text-sm font-semibold focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                required
+              />
+            </div>
+          </div>
+
+          {/* Payment Method Selector */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1">
+              Payment Method (भुगतान माध्यम) <span className="text-red-500">*</span>
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { id: 'cash', label: 'Cash', icon: '💵' },
+                { id: 'upi', label: 'UPI / QR', icon: '📱' },
+                { id: 'bank_transfer', label: 'Bank Transfer', icon: '🏦' },
+                { id: 'other', label: 'Other', icon: '📝' }
+              ].map(method => (
+                <button
+                  type="button"
+                  key={method.id}
+                  onClick={() => setClearDueMethod(method.id)}
+                  className={`py-2 px-1.5 rounded-xl text-xs font-bold border transition-all text-center ${
+                    clearDueMethod === method.id
+                      ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs'
+                      : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="block text-sm mb-0.5">{method.icon}</span>
+                  <span className="truncate block">{method.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Reference / UTR Number */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1">
+              Payment Reference / UTR / Receipt No.
+            </label>
+            <input
+              type="text"
+              value={clearDueReference}
+              onChange={(e) => setClearDueReference(e.target.value)}
+              placeholder="e.g. UPI Ref, NEFT UTR, Cash receipt no..."
+              className="w-full p-2.5 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+            />
+          </div>
+
+          {/* Admin Notes */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1">
+              Notes (टिप्पणी - optional)
+            </label>
+            <textarea
+              value={clearDueNotes}
+              onChange={(e) => setClearDueNotes(e.target.value)}
+              placeholder="Additional details about this settlement..."
+              rows={2}
+              className="w-full p-2.5 border border-gray-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+            />
+          </div>
+
+          {/* Live Balance Preview */}
+          {parseFloat(clearDueAmount) > 0 && (
+            <div className="p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs space-y-1.5">
+              <div className="flex justify-between text-gray-600">
+                <span>Current Outstanding Due:</span>
+                <span className="font-semibold">₹{clearDueVendor?.amountDue?.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Amount to Clear:</span>
+                <span>-₹{parseFloat(clearDueAmount).toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-gray-900 font-bold pt-1.5 border-t border-gray-200">
+                <span>Remaining Due After Settlement:</span>
+                <span className={Math.max(0, (clearDueVendor?.amountDue || 0) - parseFloat(clearDueAmount)) === 0 ? 'text-emerald-600' : 'text-gray-900'}>
+                  ₹{Math.max(0, (clearDueVendor?.amountDue || 0) - parseFloat(clearDueAmount)).toLocaleString()}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="ghost" onClick={closeModals} type="button">
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              isLoading={actionLoading}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+            >
+              Confirm Due Clearance
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Approve Settlement Modal */}
       <Modal
         isOpen={activeModal === 'approve_settlement'}

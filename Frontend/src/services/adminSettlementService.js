@@ -90,6 +90,14 @@ const adminSettlementService = {
   },
 
   /**
+   * Clear vendor dues directly and record settlement
+   */
+  clearVendorDue: async (vendorId, data) => {
+    const response = await api.post(`/admin/settlements/vendors/${vendorId}/clear-due`, data);
+    return response.data;
+  },
+
+  /**
    * Get withdrawal requests
    */
   getWithdrawalRequests: async (params = {}) => {

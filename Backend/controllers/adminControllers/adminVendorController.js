@@ -1760,7 +1760,31 @@ const adjustVendorWallet = async (req, res) => {
         // Admin reduces/clears dues owed by vendor
         const duesReduction = Math.min(curDues, parsedAmount);
         vendor.wallet.dues = Math.max(0, Math.round((curDues - duesReduction) * 100) / 100);
+        vendor.wallet.totalSettled = (vendor.wallet.totalSettled || 0) + duesReduction;
         balanceAfter = vendor.wallet.dues;
+
+        // Auto-unblock if dues drop below cash limit
+        if (vendor.wallet.isBlocked && vendor.wallet.dues <= (vendor.wallet.cashLimit || 10000)) {
+          vendor.wallet.isBlocked = false;
+          vendor.wallet.blockedAt = null;
+          vendor.wallet.blockReason = null;
+        }
+
+        const Settlement = require('../../models/Settlement');
+        const cleanRef = `ADJUST-CLEAR-${Date.now()}`;
+        const settlement = await Settlement.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          amount: duesReduction,
+          balanceBefore,
+          balanceAfter,
+          status: 'approved',
+          paymentMethod: 'other',
+          paymentReference: cleanRef,
+          adminNotes: reason ? `Admin Dues Adjustment: ${reason}` : `Admin cleared/reduced dues by ₹${duesReduction}`,
+          processedBy: req.user._id || req.user.id,
+          processedAt: new Date()
+        });
 
         await Transaction.create({
           vendorId: vendor._id,
@@ -1770,10 +1794,22 @@ const adjustVendorWallet = async (req, res) => {
           status: 'completed',
           paymentMethod: 'system',
           referenceType: 'admin_adjustment',
+          referenceId: cleanRef,
           balanceBefore,
           balanceAfter,
-          description: reason ? `Admin Dues Reduction: ${reason}` : `Admin reduced COD dues by ₹${duesReduction}`
+          description: reason ? `Admin Dues Reduction: ${reason}` : `Admin reduced COD dues by ₹${duesReduction}`,
+          metadata: {
+            settlementId: settlement._id,
+            processedBy: req.user._id || req.user.id
+          }
         });
+
+        try {
+          const { recordSettlement } = require('../../services/earningTrackerService');
+          recordSettlement(new Date(), duesReduction);
+        } catch (trackerErr) {
+          console.error('Record settlement in tracker error:', trackerErr.message);
+        }
 
         try {
           await createNotification({

@@ -118,7 +118,7 @@ const MyRating = () => {
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="font-bold text-xs sm:text-sm tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>{rating.vendorId?.businessName || rating.vendorId?.name || 'Service Provider'}</h4>
+                      <h4 className="font-bold text-xs sm:text-sm tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>{rating.vendorId?.businessName || rating.vendorId?.name || 'Service Partner'}</h4>
                       <div className="flex items-center gap-2 mt-0.5">
                         <div className="flex shrink-0">
                           {[1, 2, 3, 4, 5].map((s) => (

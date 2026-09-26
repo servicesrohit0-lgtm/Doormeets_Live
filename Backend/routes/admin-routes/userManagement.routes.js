@@ -6,6 +6,7 @@ const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMi
 const {
   getAllUsers,
   getUserDetails,
+  updateUserDetails,
   toggleUserStatus,
   deleteUser,
   getUserBookings,
@@ -26,6 +27,7 @@ router.get('/users/bookings', authenticate, isAdmin, getAllUserBookings);
 router.get('/users/referral/stats', authenticate, isAdmin, getReferralStats);
 router.get('/users/referrals/list', authenticate, isAdmin, getReferralsList);
 router.get('/users/:id', authenticate, isAdmin, getUserDetails);
+router.put('/users/:id', authenticate, isAdmin, canZoneEdit, updateUserDetails);
 router.put('/users/:id/status', authenticate, isAdmin, canZoneEdit, toggleStatusValidation, toggleUserStatus);
 router.delete('/users/:id', authenticate, isAdmin, canZoneDelete, deleteUser);
 router.get('/users/:id/bookings', authenticate, isAdmin, getUserBookings);

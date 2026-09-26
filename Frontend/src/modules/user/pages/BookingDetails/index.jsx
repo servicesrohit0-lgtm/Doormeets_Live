@@ -390,7 +390,7 @@ const BookingDetails = () => {
       // Handler for payment_required event — auto-trigger Razorpay
       const handlePaymentRequired = (data) => {
         if (data.bookingId === id) {
-          toast.success(data.message || 'Vendor accepted! Please pay to confirm.', { icon: '💳', duration: 5000 });
+          toast.success(data.message || 'Partner accepted! Please pay to confirm.', { icon: '💳', duration: 5000 });
           // Reload booking to get latest status — silent, same reasoning as handleUpdate above.
           loadBooking(true);
           // Auto-trigger online payment after short delay (to ensure booking state is loaded)
@@ -1046,7 +1046,7 @@ const BookingDetails = () => {
                     {booking.status?.toLowerCase() === 'pending_admin'
                       ? "No immediate experts were available to accept your booking. We have routed your request to our admin team who will manually assign a professional to you shortly."
                       : booking.status?.toLowerCase() === 'bidding'
-                      ? "Vendors are now submitting their best prices for your request. View the quotes below and pick the best one!"
+                      ? "Partners are now submitting their best prices for your request. View the quotes below and pick the best one!"
                       : "We've sent your request to all verified experts in your area. You'll be notified automatically as soon as someone accepts."}
                   </p>
                   <div className="flex flex-col gap-2">
@@ -1263,7 +1263,7 @@ const BookingDetails = () => {
                           {booking.status?.toLowerCase() === 'work_done' ? 'Finalizing Bill' : 'Plan Benefit Active'}
                         </h3>
                         <p className="text-xs font-medium text-emerald-100">
-                          {booking.status?.toLowerCase() === 'work_done' ? 'Vendor preparing final bill' : 'Base service covered by your plan'}
+                          {booking.status?.toLowerCase() === 'work_done' ? 'Partner preparing final bill' : 'Base service covered by your plan'}
                         </p>
                       </div>
                     </div>
@@ -1274,14 +1274,14 @@ const BookingDetails = () => {
                         <span className="font-bold text-white">Base Service Covered</span>
                       </div>
                       <p className="text-sm text-emerald-100 leading-relaxed">
-                        Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The vendor is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
+                        Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The partner is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
                       </p>
                     </div>
 
                     {booking.status?.toLowerCase() === 'work_done' && (
                       <div className="mt-4 flex items-center justify-center gap-2 text-white/80">
                         <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                        <span className="text-xs font-medium">Waiting for vendor to finalize...</span>
+                        <span className="text-xs font-medium">Waiting for partner to finalize...</span>
                       </div>
                     )}
                   </div>
@@ -2362,7 +2362,7 @@ const BidsList = ({ bookingId, onAccept }) => {
   if (bids.length === 0) return (
     <div className="bg-card-bg rounded-3xl p-8 border border-border-color text-center">
       <FiLoader className="w-8 h-8 text-brand/35 mx-auto mb-3 animate-spin" />
-      <p className="text-xs font-bold text-secondary-text uppercase tracking-widest">Waiting for vendors to quote...</p>
+      <p className="text-xs font-bold text-secondary-text uppercase tracking-widest">Waiting for partners to quote...</p>
     </div>
   );
 

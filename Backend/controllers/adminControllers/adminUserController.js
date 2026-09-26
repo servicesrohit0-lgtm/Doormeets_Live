@@ -148,6 +148,146 @@ const getUserDetails = async (req, res) => {
 };
 
 /**
+ * Admin edit of a user's details (profile, verification flags, addresses, wallet, loyalty points).
+ * Credentials (password/passcode), role, FCM tokens and referral linkage are deliberately not
+ * editable here. Wallet/loyalty changes are written to the Transaction ledger so the user's
+ * history and running balance stay consistent and the change is auditable.
+ */
+const updateUserDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const body = req.body || {};
+
+    const user = await User.findById(id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    if (body.name !== undefined) {
+      const name = String(body.name).trim();
+      if (!name) return res.status(400).json({ success: false, message: 'Name cannot be empty' });
+      user.name = name;
+    }
+
+    if (body.phone !== undefined) {
+      const phone = String(body.phone).trim();
+      if (!/^\d{10}$/.test(phone.replace(/^\+?91/, ''))) {
+        return res.status(400).json({ success: false, message: 'Enter a valid 10-digit phone number' });
+      }
+      if (phone !== user.phone) {
+        const clash = await User.findOne({ phone, _id: { $ne: user._id } }).select('_id');
+        if (clash) return res.status(409).json({ success: false, message: 'Another user already uses this phone number' });
+        user.phone = phone;
+      }
+    }
+
+    if (body.email !== undefined) {
+      const email = String(body.email || '').trim().toLowerCase();
+      if (email) {
+        if (!/^\S+@\S+\.\S+$/.test(email)) {
+          return res.status(400).json({ success: false, message: 'Enter a valid email address' });
+        }
+        if (email !== user.email) {
+          const clash = await User.findOne({ email, _id: { $ne: user._id } }).select('_id');
+          if (clash) return res.status(409).json({ success: false, message: 'Another user already uses this email' });
+        }
+      }
+      user.email = email || undefined;
+    }
+
+    ['isActive', 'isPhoneVerified', 'isEmailVerified'].forEach((field) => {
+      if (typeof body[field] === 'boolean') user[field] = body[field];
+    });
+
+    if (body.profilePhoto !== undefined) user.profilePhoto = body.profilePhoto || null;
+
+    if (Array.isArray(body.addresses)) {
+      user.addresses = body.addresses.map((a) => ({
+        type: a.type || 'home',
+        addressLine1: a.addressLine1,
+        addressLine2: a.addressLine2,
+        city: a.city,
+        state: a.state,
+        pincode: a.pincode,
+        landmark: a.landmark,
+        lat: a.lat,
+        lng: a.lng,
+        isDefault: !!a.isDefault
+      }));
+    }
+
+    const ledger = [];
+    const reason = String(body.adjustmentReason || '').trim();
+    const num = (v) => (v === '' || v === null || v === undefined ? NaN : Number(v));
+
+    const newBalance = num(body.walletBalance);
+    if (!Number.isNaN(newBalance)) {
+      if (newBalance < 0) return res.status(400).json({ success: false, message: 'Wallet balance cannot be negative' });
+      const oldBalance = user.wallet?.balance || 0;
+      const diff = parseFloat((newBalance - oldBalance).toFixed(2));
+      if (diff !== 0) {
+        user.wallet.balance = parseFloat(newBalance.toFixed(2));
+        ledger.push({
+          userId: user._id,
+          amount: Math.abs(diff),
+          type: diff > 0 ? 'credit' : 'debit',
+          paymentMethod: 'system',
+          status: 'completed',
+          description: `Wallet ${diff > 0 ? 'credited' : 'debited'} by support${reason ? ` - ${reason}` : ''}`,
+          balanceBefore: oldBalance,
+          balanceAfter: user.wallet.balance,
+          metadata: { type: 'admin_wallet_adjustment', adminId: req.user?._id || req.user?.id }
+        });
+      }
+    }
+
+    const newPenalty = num(body.walletPenalty);
+    if (!Number.isNaN(newPenalty)) {
+      if (newPenalty < 0) return res.status(400).json({ success: false, message: 'Penalty cannot be negative' });
+      user.wallet.penalty = parseFloat(newPenalty.toFixed(2));
+    }
+
+    const newPoints = num(body.loyaltyPoints);
+    if (!Number.isNaN(newPoints)) {
+      if (newPoints < 0 || !Number.isInteger(newPoints)) {
+        return res.status(400).json({ success: false, message: 'Loyalty points must be a whole number, 0 or more' });
+      }
+      const oldPoints = user.loyaltyPoints || 0;
+      const diff = newPoints - oldPoints;
+      if (diff !== 0) {
+        user.loyaltyPoints = newPoints;
+        ledger.push({
+          userId: user._id,
+          amount: Math.abs(diff),
+          type: diff > 0 ? 'credit' : 'debit',
+          paymentMethod: 'system',
+          status: 'completed',
+          description: `${Math.abs(diff)} Loyalty Points ${diff > 0 ? 'added' : 'removed'} by support${reason ? ` - ${reason}` : ''}`,
+          metadata: { type: 'loyalty_points', adminAdjustment: true, adminId: req.user?._id || req.user?.id }
+        });
+      }
+    }
+
+    await user.save();
+
+    if (ledger.length) {
+      const Transaction = require('../../models/Transaction');
+      try {
+        await Transaction.insertMany(ledger);
+      } catch (txnErr) {
+        console.error('Admin user edit: failed to write ledger rows:', txnErr);
+      }
+    }
+
+    const updated = await User.findById(id).select('-password');
+    res.status(200).json({ success: true, message: 'User updated successfully', data: updated });
+  } catch (error) {
+    console.error('Update user details error:', error);
+    res.status(500).json({ success: false, message: 'Failed to update user. Please try again.' });
+  }
+};
+
+/**
  * Block/unblock user
  */
 const toggleUserStatus = async (req, res) => {
@@ -439,6 +579,7 @@ const getReferralsList = async (req, res) => {
 module.exports = {
   getAllUsers,
   getUserDetails,
+  updateUserDetails,
   toggleUserStatus,
   deleteUser,
   getUserBookings,

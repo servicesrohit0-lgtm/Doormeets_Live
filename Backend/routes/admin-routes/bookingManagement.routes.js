@@ -43,7 +43,8 @@ const {
 const { getVendorWorkers } = require('../../controllers/vendorControllers/vendorWorkerController');
 const {
   adminCreateSelfBookingForUser,
-  adminCreateSelfBookingGroupForUser
+  adminCreateSelfBookingGroupForUser,
+  lookupCustomerByPhone
 } = require('../../controllers/bookingControllers/adminUserBookingController');
 const { getSlotAvailability } = require('../../controllers/bookingControllers/userBookingController');
 const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
@@ -119,6 +120,7 @@ const manage = [authenticate, isAdmin, adminAsBookingVendor];
 // ── Read-only admin booking views ──────────────────────────────────────────
 router.get('/bookings', authenticate, isAdmin, getAllBookings);
 router.get('/bookings/analytics', authenticate, isAdmin, getBookingAnalytics);
+router.get('/bookings/lookup-customer', authenticate, isAdmin, lookupCustomerByPhone);
 router.get('/bookings/:id', authenticate, isAdmin, getBookingById);
 router.post('/bookings/:id/cancel', authenticate, isAdmin, cancelBookingValidation, cancelBooking);
 router.post('/bookings/:id/assign', authenticate, isAdmin, assignVendor);

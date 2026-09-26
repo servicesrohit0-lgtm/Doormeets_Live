@@ -55,6 +55,31 @@ const VendorSignup = () => {
     sessionStorage.setItem('vendorSignupDraft', JSON.stringify(formData));
   }, [formData]);
 
+  const openModal = async (type) => {
+    setModalType(type);
+    if ((type === 'terms' && legalContent.terms) || (type === 'privacy' && legalContent.privacy)) return;
+
+    setFetchingLegal(true);
+    try {
+      const res = await api.get('/public/config');
+      let vendorPolicy = null;
+      try {
+        const pr = await api.get('/public/vendor-privacy-policy');
+        if (pr.data?.success && pr.data.show) vendorPolicy = pr.data.policy;
+      } catch (e) { /* fall back to the general privacy policy below */ }
+      if (res.data?.success && res.data?.settings) {
+        setLegalContent({
+          terms: res.data.settings.termsAndConditions || 'Terms and Conditions not configured.',
+          privacy: vendorPolicy?.content || res.data.settings.privacyPolicy || 'Privacy Policy not configured.'
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load legal policy settings:', err);
+      showError('Could not load content');
+    } finally {
+      setFetchingLegal(false);
+    }
+  };
   // Close dropdown on click outside
   useEffect(() => {
     const handleClickOutside = (event) => {

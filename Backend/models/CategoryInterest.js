@@ -32,7 +32,12 @@ const categoryInterestSchema = new mongoose.Schema({
   city: {
     type: String,
     default: null
-  }
+  },
+  // The user's device coordinates when they tapped "I'm Interested!" (when they allowed
+  // location), shown to admin as the requester's location. Older rows don't have these.
+  lat: { type: Number, default: null },
+  lng: { type: Number, default: null },
+  address: { type: String, default: null }
 }, {
   timestamps: true
 });

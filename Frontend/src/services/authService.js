@@ -59,12 +59,12 @@ export const userAuthService = {
   // Set or Update Passcode
   setPasscode: async (data) => {
     const response = await api.post('/users/auth/set-passcode', data);
-    if (response.data.user) {
+    if (response.data.user || response.data.success) {
       const existing = localStorage.getItem('userData');
       if (existing) {
         try {
           const parsed = JSON.parse(existing);
-          localStorage.setItem('userData', JSON.stringify({ ...parsed, ...response.data.user }));
+          localStorage.setItem('userData', JSON.stringify({ ...parsed, ...(response.data.user || {}), hasPasscode: true }));
         } catch (e) {}
       }
     }

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { FiGrid, FiPlus, FiTrash2, FiSave, FiEdit2, FiCheck } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -393,6 +394,7 @@ const EditableSectionTitle = ({
 };
 
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
+  const navigate = useNavigate();
   // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
   // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used
   // to shadow it with its own dead local state that nothing ever set, so home content (banners,
@@ -2226,9 +2228,14 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
                           <option value="coming_soon" className="bg-white text-gray-800">COMING SOON</option>
                         </select>
                         {c.status === "coming_soon" && (
-                          <div className="text-[10px] text-gray-500 mt-1 font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/admin/user-categories/category-interests/${c.id}`)}
+                            className="text-[10px] text-blue-600 hover:text-blue-800 hover:underline mt-1 font-semibold cursor-pointer"
+                            title="View who is interested, with their location"
+                          >
                             {c.interestedCount || 0} Interested
-                          </div>
+                          </button>
                         )}
                       </td>
                       <td className="py-4 px-4 text-center">

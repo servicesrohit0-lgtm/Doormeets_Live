@@ -126,6 +126,7 @@ const getChildRoute = (parentRoute, childName) => {
 
     "/admin/home-management": {
       "Banners & Categories": "/admin/user-categories/home",
+      "Service Interests": "/admin/user-categories/category-interests",
       "Combined Categories": "/admin/user-categories/combined-categories",
       "Image Boxes": "/admin/user-categories/image-boxes",
       "Vendor Privacy Policy": "/admin/user-categories/vendor-privacy-policy",
@@ -316,6 +317,8 @@ const childPermissionMap = {
   "Revenue Report": "view_reports_revenue",
   "Booking Report": "view_reports_bookings",
   "Payment Report": "view_reports_payments",
+  // Catalog
+  "Service Interests": "manage_homepage",
 };
 
 const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMode }) => {

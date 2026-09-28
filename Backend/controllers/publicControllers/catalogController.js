@@ -2532,9 +2532,193 @@ const getPublicConsultantPage = async (req, res) => {
   }
 };
 
+/**
+ * Public Interior Services Storefront Data
+ * Returns all active IMAGE_CONSULTANT categories ("Explore by Room"), inspirations, hero, and highlights
+ */
+const getPublicInteriorStorefront = async (req, res) => {
+  try {
+    const CategoryTemplate = require('../../models/CategoryTemplate');
+    const template = await CategoryTemplate.findOne({ code: 'IMAGE_CONSULTANT' }).lean();
+
+    const or = [];
+    if (template) or.push({ templateId: template._id });
+    or.push({ enableConsultantBooking: true });
+    
+    // Also include any category that has a ConsultantPage or ConsultantProduct
+    const pageCatIds = await ConsultantPage.distinct('categoryId');
+    if (pageCatIds.length) or.push({ _id: { $in: pageCatIds } });
+
+    // Also include any category that holds an active image_base service
+    const serviceCatIds = await Service.distinct('categoryId', { serviceType: 'image_base', status: 'active' });
+    if (serviceCatIds.length) or.push({ _id: { $in: serviceCatIds } });
+
+    // Also include any category linked to ImageBox
+    try {
+      const ImageBox = require('../../models/ImageBox');
+      const boxCatIds = await ImageBox.distinct('categoryId', { isActive: true });
+      if (boxCatIds.length) or.push({ _id: { $in: boxCatIds } });
+    } catch (e) {}
+
+    let categories = [];
+    if (or.length) {
+      categories = await Category.find({
+        $or: or,
+        status: { $in: ['active', 'coming_soon'] }
+      })
+      .select('title slug homeIconUrl bannerImage description status homeOrder')
+      .sort({ homeOrder: 1, title: 1 })
+      .lean();
+    }
+
+    const catIds = categories.map(c => c._id);
+
+    // Fetch consultant products for "Inspired Spaces" showcase
+    const products = await ConsultantProduct.find({
+      categoryId: { $in: catIds },
+      isActive: true,
+      isDeleted: false
+    })
+    .populate('categoryId', 'title slug')
+    .sort({ displayOrder: 1, createdAt: -1 })
+    .limit(20)
+    .lean();
+
+    // Fetch consultant pages for complete set info/images
+    const pages = await ConsultantPage.find({
+      categoryId: { $in: catIds }
+    }).select('categoryId setTitle setPrice setMrp setImages blocks').lean();
+
+    const pagesMap = new Map();
+    pages.forEach(p => pagesMap.set(String(p.categoryId), p));
+
+    const formattedCategories = categories.map(cat => {
+      const p = pagesMap.get(String(cat._id));
+      const firstProd = products.find(prod => String(prod.categoryId?._id || prod.categoryId) === String(cat._id));
+      const image = p?.setImages?.[0] || firstProd?.images?.[0]?.url || cat.bannerImage || cat.homeIconUrl || '';
+      return {
+        id: String(cat._id),
+        title: cat.title,
+        slug: cat.slug,
+        image,
+        description: cat.description || p?.setTitle || '',
+        price: p?.setPrice || firstProd?.price || 0,
+        mrp: p?.setMrp || firstProd?.mrp || 0,
+        status: cat.status
+      };
+    });
+
+    const inspirations = products.map(prod => ({
+      id: String(prod._id),
+      name: prod.name,
+      description: prod.description,
+      price: prod.price,
+      mrp: prod.mrp,
+      image: prod.images?.[0]?.url || '',
+      images: prod.images?.map(img => img.url) || [],
+      categoryTitle: prod.categoryId?.title || '',
+      categorySlug: prod.categoryId?.slug || '',
+      categoryId: prod.categoryId?._id ? String(prod.categoryId._id) : String(prod.categoryId)
+    }));
+
+    // Fetch Admin-configured Interior Storefront Banners
+    const InteriorBanner = require('../../models/InteriorBanner');
+    const { zoneId } = req.query;
+    const bannerQuery = {
+      isActive: true,
+      ...(zoneId ? {
+        $or: [{ zoneIds: zoneId }, { zoneIds: { $exists: false } }, { zoneIds: { $size: 0 } }]
+      } : {
+        $or: [{ zoneIds: { $exists: false } }, { zoneIds: { $size: 0 } }]
+      })
+    };
+    const adminInteriorBanners = await InteriorBanner.find(bannerQuery)
+      .populate('targetCategoryId', 'title slug')
+      .sort({ priority: 1, createdAt: -1 })
+      .lean();
+
+    let finalHeroSlides = [];
+    if (adminInteriorBanners && adminInteriorBanners.length > 0) {
+      finalHeroSlides = adminInteriorBanners.map(b => ({
+        id: String(b._id),
+        tag: b.tag || 'PREMIUM INTERIORS',
+        headline: b.headline,
+        subheadline: b.subheadline,
+        image: b.imageUrl,
+        ctaText: b.ctaText || 'Book a Consultation',
+        categorySlug: b.targetCategoryId?.slug || '',
+        consultationPrice: b.consultationPrice || 49,
+        features: (b.features && b.features.length > 0) ? b.features : [
+          { icon: 'shield', title: '1-Year Warranty' },
+          { icon: 'truck', title: '2-Day Delivery' },
+          { icon: 'tool', title: 'Professional Installation' }
+        ]
+      }));
+    } else {
+      // Dynamic fallback derived from Category Banners / Consultant Pages
+      finalHeroSlides = categories
+        .filter(c => c.bannerImage || c.homeIconUrl)
+        .map(c => {
+          const p = pagesMap.get(String(c._id));
+          return {
+            id: String(c._id),
+            tag: (c.title || 'PREMIUM INTERIORS').toUpperCase(),
+            headline: p?.setTitle || `Elevate Your ${c.title}`,
+            subheadline: c.description || 'Stylish, durable, and crafted for modern homes.',
+            image: c.bannerImage || c.homeIconUrl,
+            categorySlug: c.slug,
+            consultationPrice: 49,
+            features: [
+              { icon: 'shield', title: '1-Year Warranty' },
+              { icon: 'truck', title: '2-Day Delivery' },
+              { icon: 'tool', title: 'Professional Installation' }
+            ]
+          };
+        });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        categories: formattedCategories,
+        inspirations,
+        heroSlides: finalHeroSlides,
+        hero: {
+          tag: 'PREMIUM WALL PANELS',
+          headline: 'Walls That Define You',
+          subheadline: 'Stylish. Durable. Hassle-free.',
+          ctaText: 'Book a Consultation',
+          bannerImage: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=1200&auto=format&fit=crop&q=80',
+          features: [
+            { icon: 'shield', label: '1-Year Warranty' },
+            { icon: 'truck', label: '2-Day Delivery' },
+            { icon: 'wrench', label: 'Professional Installation' }
+          ]
+        },
+        highlights: [
+          { icon: 'leaf', title: 'Premium Materials', desc: 'Crafted with top-grade eco-friendly materials' },
+          { icon: 'water', title: 'Waterproof & Termite Proof', desc: '100% moisture resistant and durable' },
+          { icon: 'diamond', title: 'Real Textures', desc: 'Authentic touch and premium finish' },
+          { icon: 'clock', title: 'Transform in Just 8 Hours', desc: 'Quick and dust-free installation' }
+        ],
+        consultationOffer: {
+          title: 'Not sure what will look best?',
+          subtitle: 'Talk to our design expert for personalised recommendations.',
+          fee: 49,
+          ctaText: 'Book at Home Consultation'
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching interior storefront data:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch interior storefront data' });
+  }
+};
+
 module.exports = {
   getPublicConsultantPage,
   getPublicConsultantProducts,
+  getPublicInteriorStorefront,
   getPublicCategories,
   getPublicSubCategories,
   getPublicBrands,

@@ -728,6 +728,22 @@ const Home = () => {
       setComingSoonCategory(category);
       return;
     }
+
+    const isInteriorCategory = (cat) => {
+      if (!cat) return false;
+      const slug = (cat.slug || '').toLowerCase();
+      const title = (cat.title || '').toLowerCase();
+      const template = (cat.templateCode || cat.type || '').toUpperCase();
+      return (
+        slug === 'interior' ||
+        slug === 'interior-service' ||
+        slug === 'interior-services' ||
+        slug.includes('interior') ||
+        title.includes('interior') ||
+        template === 'IMAGE_CONSULTANT'
+      );
+    };
+
     // If this is a group category:
     // If it contains only 1 category, navigate directly without showing any popup modal (not even for a fraction of a second)
     if (category.isGroupCategory) {
@@ -744,6 +760,10 @@ const Home = () => {
           setComingSoonCategory(targetCategory);
           return;
         }
+        if (isInteriorCategory(targetCategory)) {
+          navigate('/user/interior');
+          return;
+        }
         const isPainting = targetCategory.slug === 'painting' || (targetCategory.title && targetCategory.title.toLowerCase() === 'painting');
         if (isPainting) {
           navigate('/user/painting');
@@ -756,6 +776,12 @@ const Home = () => {
       setGroupCategorySheet({ open: true, category });
       return;
     }
+
+    if (isInteriorCategory(category)) {
+      navigate('/user/interior');
+      return;
+    }
+
     const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
     if (isPainting) {
       navigate('/user/painting');
@@ -1492,12 +1518,32 @@ const Home = () => {
                               >
                                 <div className="grid grid-cols-3 gap-x-4 gap-y-5 md:w-[480px] lg:w-[520px]">
                                   {imageBoxes.map((box) => {
-                                    const matched = categories.find(c => String(c.id) === String(box.category?.id));
+                                    const matched = categories.find(c => String(c.id || c._id) === String(box.category?.id || box.category?._id || box.categoryId));
                                     const target = matched || box.category;
+
+                                    const handleBoxClick = () => {
+                                      const boxTitle = (box.title || '').toLowerCase().trim();
+                                      const catTitle = (target?.title || '').toLowerCase().trim();
+                                      const catSlug = (target?.slug || '').toLowerCase().trim();
+
+                                      if (
+                                        boxTitle.includes('interior') ||
+                                        catTitle.includes('interior') ||
+                                        catSlug.includes('interior') ||
+                                        target?.templateCode === 'IMAGE_CONSULTANT' ||
+                                        target?.type === 'IMAGE_CONSULTANT'
+                                      ) {
+                                        navigate('/user/interior');
+                                        return;
+                                      }
+
+                                      handleCategoryClick(target);
+                                    };
+
                                     return (
                                       <div
-                                        key={box.id}
-                                        onClick={() => handleCategoryClick(target)}
+                                        key={box.id || box._id}
+                                        onClick={handleBoxClick}
                                         className="flex flex-col items-center gap-2 cursor-pointer active:scale-95 transition-all duration-200 group w-full"
                                       >
                                         <div className="w-full aspect-square rounded-md overflow-hidden relative shadow-[0_2px_8px_rgba(0,0,0,0.06)] group-hover:scale-[1.02] transition-transform duration-200 bg-gray-100">

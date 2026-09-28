@@ -508,6 +508,16 @@ export const publicCatalogService = {
     return response.data;
   },
 
+  // Get interior storefront data
+  getInteriorStorefront: async (zoneId) => {
+    const userZoneId = zoneId || localStorage.getItem('user_zone_id');
+    const queryParams = new URLSearchParams();
+    if (userZoneId) queryParams.append('zoneId', userZoneId);
+    const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+    const response = await api.get(`/public/interior-storefront${queryString}`);
+    return response.data;
+  },
+
   // Invalidate all public caches (useful after admin updates)
   invalidateCache: () => {
     apiCache.invalidatePrefix('public:');

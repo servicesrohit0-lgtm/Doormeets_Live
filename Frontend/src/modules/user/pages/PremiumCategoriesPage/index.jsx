@@ -132,7 +132,18 @@ const PremiumCategoriesPage = () => {
       .filter(Boolean);
   }, [categoriesWithSubs, query]);
 
+  const isInteriorCat = (cat) => {
+    if (!cat) return false;
+    const s = (cat.slug || '').toLowerCase();
+    const t = (cat.title || '').toLowerCase();
+    return s === 'interior' || s === 'interior-service' || s === 'interior-services' || s.includes('interior') || t.includes('interior');
+  };
+
   const handleSubCategoryClick = (category, subCategory) => {
+    if (isInteriorCat(category)) {
+      navigate('/user/interior');
+      return;
+    }
     const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
     if (isPainting) {
       navigate('/user/painting');
@@ -144,6 +155,10 @@ const PremiumCategoriesPage = () => {
   };
 
   const handleServiceClick = (category, service) => {
+    if (isInteriorCat(category)) {
+      navigate('/user/interior');
+      return;
+    }
     const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
     if (isPainting) {
       navigate('/user/painting');
@@ -226,6 +241,10 @@ const PremiumCategoriesPage = () => {
                   </h2>
                   <button
                     onClick={() => {
+                      if (isInteriorCat(category)) {
+                        navigate('/user/interior');
+                        return;
+                      }
                       const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
                       if (isPainting) {
                         navigate('/user/painting');

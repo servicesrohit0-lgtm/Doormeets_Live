@@ -21,29 +21,35 @@ const UpdateProfile = () => {
 
   // Initialize form data instantly from cache or localStorage (no delay/empty fields)
   const [formData, setFormData] = useState(() => {
-    const cached = apiCache.getStale('user:profile');
-    if (cached) {
-      return {
-        name: cached.name || '',
-        email: cached.email || '',
-        phone: cached.phone || '',
-        profilePhoto: cached.profilePhoto || '',
-        hasPasscode: Boolean(cached.hasPasscode)
-      };
-    }
+    let localHasPasscode = false;
+    let localUser = null;
     try {
       const stored = localStorage.getItem('userData');
       if (stored) {
-        const u = JSON.parse(stored);
-        return {
-          name: u.name || '',
-          email: u.email || '',
-          phone: u.phone || '',
-          profilePhoto: u.profilePhoto || '',
-          hasPasscode: Boolean(u.hasPasscode)
-        };
+        localUser = JSON.parse(stored);
+        localHasPasscode = Boolean(localUser.hasPasscode);
       }
     } catch {}
+
+    const cached = apiCache.getStale('user:profile');
+    if (cached) {
+      return {
+        name: cached.name || localUser?.name || '',
+        email: cached.email || localUser?.email || '',
+        phone: cached.phone || localUser?.phone || '',
+        profilePhoto: cached.profilePhoto || localUser?.profilePhoto || '',
+        hasPasscode: cached.hasPasscode !== undefined ? Boolean(cached.hasPasscode) : localHasPasscode
+      };
+    }
+    if (localUser) {
+      return {
+        name: localUser.name || '',
+        email: localUser.email || '',
+        phone: localUser.phone || '',
+        profilePhoto: localUser.profilePhoto || '',
+        hasPasscode: localHasPasscode
+      };
+    }
     return { name: '', email: '', phone: '', profilePhoto: '', hasPasscode: false };
   });
 
@@ -102,9 +108,9 @@ const UpdateProfile = () => {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        // SWR: Skip fetch if cache still fresh
+        // Show cached profile immediately if valid
         const cached = apiCache.get('user:profile');
-        if (cached) {
+        if (cached && cached.hasPasscode !== undefined) {
           setFormData({
             name: cached.name || '',
             email: cached.email || '',
@@ -113,14 +119,14 @@ const UpdateProfile = () => {
             hasPasscode: Boolean(cached.hasPasscode)
           });
           setIsLoading(false);
-          return;
         }
 
-        // Fetch fresh data from API
+        // Fetch fresh data from API to ensure accurate, up-to-date state
         const response = await userAuthService.getProfile();
         if (response.success && response.user) {
           const user = response.user;
           const freshProfile = {
+            id: user.id || user._id,
             name: user.name || '',
             email: user.email || '',
             phone: user.phone || '',
@@ -142,7 +148,7 @@ const UpdateProfile = () => {
           // Update localStorage with fresh data
           const storedUserData = localStorage.getItem('userData');
           if (storedUserData) {
-            const updatedLocal = { ...JSON.parse(storedUserData), ...user };
+            const updatedLocal = { ...JSON.parse(storedUserData), ...user, hasPasscode: freshProfile.hasPasscode };
             localStorage.setItem('userData', JSON.stringify(updatedLocal));
           }
         }
@@ -156,6 +162,7 @@ const UpdateProfile = () => {
             email: userData.email || '',
             phone: userData.phone || '',
             profilePhoto: userData.profilePhoto || '',
+            hasPasscode: Boolean(userData.hasPasscode)
           });
         } else {
           toast.error('Failed to load profile data');
@@ -262,17 +269,34 @@ const UpdateProfile = () => {
 
       if (response.success) {
         toast.success('Profile updated successfully!');
-        // Clear cached profile to ensure fresh fetch across app
-        apiCache.delete('user:profile');
+        const updatedHasPasscode = response.user?.hasPasscode !== undefined
+          ? Boolean(response.user.hasPasscode)
+          : formData.hasPasscode;
+
         if (response.user) {
+          const freshProfile = {
+            id: response.user.id || response.user._id,
+            name: response.user.name || '',
+            email: response.user.email || '',
+            phone: response.user.phone || '',
+            profilePhoto: response.user.profilePhoto || '',
+            walletBalance: response.user.wallet?.balance ?? 0,
+            plans: response.user.plans,
+            addresses: response.user.addresses || [],
+            hasPasscode: updatedHasPasscode
+          };
+          apiCache.set('user:profile', freshProfile, 60);
+
           const storedUserData = localStorage.getItem('userData');
           if (storedUserData) {
             const existingData = JSON.parse(storedUserData);
-            const updatedData = { ...existingData, ...response.user };
+            const updatedData = { ...existingData, ...response.user, hasPasscode: updatedHasPasscode };
             localStorage.setItem('userData', JSON.stringify(updatedData));
           } else {
-            localStorage.setItem('userData', JSON.stringify(response.user));
+            localStorage.setItem('userData', JSON.stringify({ ...response.user, hasPasscode: updatedHasPasscode }));
           }
+        } else {
+          apiCache.delete('user:profile');
         }
         navigate('/user/account');
       } else {
@@ -320,7 +344,15 @@ const UpdateProfile = () => {
         setShowPasscodeModal(false);
         setNewPasscode(['', '', '', '']);
         setConfirmPasscode(['', '', '', '']);
-        apiCache.delete('user:profile');
+        
+        // Update user:profile in apiCache
+        const cached = apiCache.getStale('user:profile');
+        if (cached) {
+          apiCache.set('user:profile', { ...cached, hasPasscode: true }, 60);
+        } else {
+          apiCache.delete('user:profile');
+        }
+
         try {
           const stored = localStorage.getItem('userData');
           if (stored) {

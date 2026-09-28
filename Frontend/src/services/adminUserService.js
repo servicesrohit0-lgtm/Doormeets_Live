@@ -31,6 +31,26 @@ export const adminUserService = {
     }
   },
 
+  // Create Booking: does a customer already own this mobile number? Returns profile + saved addresses.
+  lookupCustomerByPhone: async (phone) => {
+    try {
+      const response = await api.get('/admin/bookings/lookup-customer', { params: { phone } });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to look up customer' };
+    }
+  },
+
+  // Edit user details (profile, addresses, wallet, loyalty points)
+  updateUser: async (id, payload) => {
+    try {
+      const response = await api.put(`/admin/users/${id}`, payload);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to update user' };
+    }
+  },
+
   // Block/Unblock user
   toggleUserStatus: async (id, isActive) => {
     try {

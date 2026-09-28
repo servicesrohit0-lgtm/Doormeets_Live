@@ -59,6 +59,7 @@ const Signup = lazyLoad(() => import('../pages/signup'));
 const PendingApproval = lazyLoad(() => import('../pages/PendingApproval'));
 const SubscriptionSelection = lazyLoad(() => import('../pages/Subscription/SubscriptionSelection'));
 const VerificationPage = lazyLoad(() => import('../pages/VerificationPage'));
+const PrivacyPolicyConsent = lazyLoad(() => import('../pages/PrivacyPolicyConsent'));
 const Dashboard = lazyLoad(() => import('../pages/Dashboard'));
 const BookingAlert = lazyLoad(() => import('../pages/BookingAlert'));
 const BookingAlerts = lazyLoad(() => import('../pages/BookingAlerts'));
@@ -113,6 +114,7 @@ const VendorRoutes = () => {
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||
     location.pathname === '/vendor/signup' ||
     location.pathname === '/vendor/verification' ||
+    location.pathname === '/vendor/policy-consent' ||
     location.pathname === '/vendor/pending-approval' ||
     location.pathname === '/vendor/subscription' ||
     location.pathname.endsWith('/map') ||
@@ -132,6 +134,7 @@ const VendorRoutes = () => {
               <Route path="/signup" element={<PublicRoute userType="vendor"><Signup /></PublicRoute>} />
               <Route path="pending-approval" element={<PendingApproval />} />
               <Route path="subscription" element={<SubscriptionSelection />} />
+              <Route path="policy-consent" element={<PrivacyPolicyConsent />} />
               <Route path="verification" element={<ProtectedRoute userType="vendor"><VerificationPage /></ProtectedRoute>} />
 
               {/* Protected routes (auth required) */}

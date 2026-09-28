@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
-import { FiUser, FiPhone, FiBriefcase, FiArrowRight, FiChevronDown, FiCheck, FiGift, FiX } from 'react-icons/fi';
+import { FiUser, FiPhone, FiBriefcase, FiArrowRight, FiChevronDown, FiCheck, FiGift } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../theme';
 import { register, sendRegisterOTP, verifyRegisterOTP } from '../services/authService';
@@ -19,12 +19,12 @@ const VendorSignup = () => {
   };
 
   const [formData, setFormData] = useState(() => {
-    let initial = { name: '', phone: '', professionIds: [], referralCode: '' };
+    let initial = { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     try {
       const saved = sessionStorage.getItem('vendorSignupDraft');
-      return saved ? JSON.parse(saved) : { name: '', phone: '', professionIds: [], referralCode: '' };
+      return saved ? JSON.parse(saved) : { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     } catch {
-      return { name: '', phone: '', professionIds: [], referralCode: '' };
+      return { name: '', phone: '', alternatePhone: '', professionIds: [], referralCode: '' };
     }
     return initial;
   });
@@ -32,10 +32,6 @@ const VendorSignup = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingProfessions, setLoadingProfessions] = useState(true);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [agreedToTerms, setAgreedToTerms] = useState(true);
-  const [modalType, setModalType] = useState(null); // 'terms' | 'privacy' | null
-  const [legalContent, setLegalContent] = useState({ terms: '', privacy: '' });
-  const [fetchingLegal, setFetchingLegal] = useState(false);
 
   // Phone must be OTP-verified before Register can be tapped — verificationToken (bound to this
   // exact phone) is what register() actually submits; it's cleared any time the phone is edited
@@ -66,10 +62,15 @@ const VendorSignup = () => {
     setFetchingLegal(true);
     try {
       const res = await api.get('/public/config');
+      let vendorPolicy = null;
+      try {
+        const pr = await api.get('/public/vendor-privacy-policy');
+        if (pr.data?.success && pr.data.show) vendorPolicy = pr.data.policy;
+      } catch (e) { /* fall back to the general privacy policy below */ }
       if (res.data?.success && res.data?.settings) {
         setLegalContent({
           terms: res.data.settings.termsAndConditions || 'Terms and Conditions not configured.',
-          privacy: res.data.settings.privacyPolicy || 'Privacy Policy not configured.'
+          privacy: vendorPolicy?.content || res.data.settings.privacyPolicy || 'Privacy Policy not configured.'
         });
       }
     } catch (err) {
@@ -79,7 +80,6 @@ const VendorSignup = () => {
       setFetchingLegal(false);
     }
   };
-
   // Close dropdown on click outside
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -214,27 +214,47 @@ const VendorSignup = () => {
       showError('Please verify your phone number with OTP first');
       return;
     }
+    if (formData.alternatePhone) {
+      if (!/^[6-9]\d{9}$/.test(formData.alternatePhone)) {
+        showError('Please enter a valid 10-digit alternate number starting with 6, 7, 8, or 9');
+        return;
+      }
+      if (formData.alternatePhone === formData.phone) {
+        showError('Alternate number cannot be the same as your phone number');
+        return;
+      }
+    }
     if (!formData.professionIds || formData.professionIds.length === 0) {
       showError('Please select at least one profession');
       return;
     }
-    if (!agreedToTerms) {
-      showError('Please accept the Terms & Conditions and Privacy Policy to continue');
-      return;
-    }
+
+    const payload = {
+      name: formData.name,
+      businessName: formData.businessName,
+      phone: formData.phone,
+      alternatePhone: formData.alternatePhone || undefined,
+      verificationToken,
+      professionIds: formData.professionIds,
+      professionId: formData.professionIds[0], // Fallback for backward compatibility
+      referralCode: formData.referralCode
+    };
 
     isSubmittingRef.current = true;
     setIsLoading(true);
     try {
-      const payload = {
-        name: formData.name,
-        businessName: formData.businessName,
-        phone: formData.phone,
-        verificationToken,
-        professionIds: formData.professionIds,
-        professionId: formData.professionIds[0], // Fallback for backward compatibility
-        referralCode: formData.referralCode
-      };
+      // If admin has the vendor privacy policy switched on, show it (with an "I agree" checkbox)
+      // BEFORE registering — the consent page submits the registration once the vendor agrees.
+      try {
+        const policyRes = await api.get('/public/vendor-privacy-policy');
+        if (policyRes.data?.success && policyRes.data.show) {
+          navigate('/vendor/policy-consent', { state: { payload } });
+          return;
+        }
+      } catch (policyErr) {
+        console.error('Could not check vendor privacy policy, registering directly:', policyErr);
+      }
+
       const response = await register(payload);
       if (response.success) {
         toast.success('Registration successful!');
@@ -426,6 +446,38 @@ const VendorSignup = () => {
                   )}
                 </div>
 
+                {/* Alternate Number (optional, not OTP-verified — must differ from the phone above) */}
+                <div>
+                  <label htmlFor="alternatePhone" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5 flex justify-between items-center">
+                    <span>Alternate Number</span>
+                    <span className="text-[10px] text-gray-400 font-normal normal-case">Optional</span>
+                  </label>
+                  <div className="relative rounded-2xl border border-gray-200 overflow-hidden focus-within:border-[#B33A35] focus-within:ring-1 focus-within:ring-[#B33A35] transition-all">
+                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                      <span className="text-gray-500 font-medium text-sm border-r border-gray-200 pr-3">+91</span>
+                    </div>
+                    <input
+                      id="alternatePhone"
+                      name="alternatePhone"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={10}
+                      value={formData.alternatePhone || ''}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        if (digits.length === 0 || /^[6-9]/.test(digits)) {
+                          setFormData(p => ({ ...p, alternatePhone: digits }));
+                        }
+                      }}
+                      className="block w-full pl-16 pr-4 py-2.5 bg-transparent border-0 text-sm text-gray-900 focus:outline-none focus:ring-0 focus:border-0"
+                      placeholder="Another number to reach you"
+                    />
+                  </div>
+                  {formData.alternatePhone && formData.alternatePhone === formData.phone && (
+                    <p className="mt-1 text-[11px] text-red-500 font-medium">Alternate number must be different from your phone number.</p>
+                  )}
+                </div>
+
                 {/* Referral Code */}
                 <div>
                   <label htmlFor="referralCode" className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1.5 flex justify-between items-center">
@@ -515,35 +567,6 @@ const VendorSignup = () => {
                   )}
                 </div>
 
-                {/* Terms and Privacy Policy Agreement */}
-                <div className="flex items-start gap-2 pt-1">
-                  <input
-                    id="agreedToTerms"
-                    type="checkbox"
-                    checked={agreedToTerms}
-                    onChange={(e) => setAgreedToTerms(e.target.checked)}
-                    className="mt-0.5 rounded border-gray-300 text-[#B33A35] focus:ring-[#B33A35]"
-                  />
-                  <label htmlFor="agreedToTerms" className="text-[11px] text-gray-600 leading-snug">
-                    I agree to the{' '}
-                    <button
-                      type="button"
-                      onClick={() => openModal('terms')}
-                      className="text-[#B33A35] font-bold hover:underline"
-                    >
-                      Terms & Conditions
-                    </button>{' '}
-                    and{' '}
-                    <button
-                      type="button"
-                      onClick={() => openModal('privacy')}
-                      className="text-[#B33A35] font-bold hover:underline"
-                    >
-                      Privacy Policy
-                    </button>
-                  </label>
-                </div>
-
                 <button
                   type="submit"
                   disabled={isLoading || !isPhoneVerified}
@@ -579,46 +602,6 @@ const VendorSignup = () => {
 
       </div>
 
-      {/* Dynamic Legal Policy Modal */}
-      {modalType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden border border-gray-100 animate-in zoom-in-95 duration-200">
-            {/* Header */}
-            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
-              <h3 className="font-bold text-gray-900 text-base">
-                {modalType === 'terms' ? 'Terms & Conditions' : 'Privacy Policy'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalType(null)}
-                className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-gray-400 hover:text-gray-600 shadow-xs border border-gray-200 transition-all active:scale-95"
-              >
-                <FiX className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto text-xs text-gray-700 leading-relaxed font-normal whitespace-pre-wrap">
-              {fetchingLegal ? (
-                <div className="py-12 text-center text-gray-400">Loading policy details...</div>
-              ) : (
-                (modalType === 'terms' ? legalContent.terms : legalContent.privacy) || 'No details available.'
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3 border-t border-gray-100 flex justify-end bg-gray-50">
-              <button
-                type="button"
-                onClick={() => setModalType(null)}
-                className="px-5 py-2 bg-[#B33A35] text-white text-xs font-bold rounded-xl hover:bg-[#9E2E2A] transition-all"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

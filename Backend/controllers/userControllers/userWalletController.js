@@ -316,8 +316,17 @@ const getWalletTransactions = async (req, res) => {
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Only fetch transaction types relevant to the customer
-    const filter = { userId, type: { $in: USER_VISIBLE_TX_TYPES } };
+    // Only fetch transaction types relevant to the customer. Loyalty-point earn/redeem rows
+    // reuse the same 'credit'/'debit' types as real ₹ wallet movements (see
+    // calculateUserRunningBalances's identical isLoyalty check above) — they belong in the
+    // Loyalty Points history, not this ₹ wallet ledger, so they're excluded here by the same
+    // metadata flag / description fallback.
+    const filter = {
+      userId,
+      type: { $in: USER_VISIBLE_TX_TYPES },
+      'metadata.type': { $ne: 'loyalty_points' },
+      description: { $not: /loyalty points/i }
+    };
 
     // Get transactions
     const transactions = await Transaction.find(filter)

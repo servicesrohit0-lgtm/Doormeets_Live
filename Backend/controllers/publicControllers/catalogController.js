@@ -2015,6 +2015,9 @@ const registerInterest = async (req, res) => {
     // Interested!" (see localStorage 'user_zone_id' on the frontend) — this is what actually lets
     // admin see WHICH area a service is being asked for, not just a bare user list.
     const { zoneId, city } = req.body;
+    const lat = Number.isFinite(Number(req.body.lat)) && req.body.lat !== null && req.body.lat !== '' ? Number(req.body.lat) : null;
+    const lng = Number.isFinite(Number(req.body.lng)) && req.body.lng !== null && req.body.lng !== '' ? Number(req.body.lng) : null;
+    const address = req.body.address ? String(req.body.address).slice(0, 300) : null;
     const userId = req.user ? req.user.id : null;
 
     if (!userId) {
@@ -2048,7 +2051,7 @@ const registerInterest = async (req, res) => {
       const CategoryInterest = require('../../models/CategoryInterest');
       await CategoryInterest.findOneAndUpdate(
         { categoryId, userId },
-        { categoryId, userId, zoneId: zoneId || null, city: city || null },
+        { categoryId, userId, zoneId: zoneId || null, city: city || null, lat, lng, address },
         { upsert: true, setDefaultsOnInsert: true }
       );
     } catch (detailErr) {

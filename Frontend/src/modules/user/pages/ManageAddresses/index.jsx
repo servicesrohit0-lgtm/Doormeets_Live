@@ -68,13 +68,15 @@ const ManageAddresses = () => {
         setAddresses(response.user.addresses);
         addressHelper.set(response.user.addresses);
         const freshProfile = {
+          id: response.user.id || response.user._id,
           name: response.user.name || '',
           phone: response.user.phone || '',
           email: response.user.email || '',
           profilePhoto: response.user.profilePhoto || '',
           walletBalance: response.user.wallet?.balance ?? 0,
           plans: response.user.plans,
-          addresses: response.user.addresses
+          addresses: response.user.addresses,
+          hasPasscode: Boolean(response.user.hasPasscode)
         };
         apiCache.set('user:profile', freshProfile, 60);
         try { localStorage.setItem('userData', JSON.stringify(response.user)); } catch {}

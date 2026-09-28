@@ -108,6 +108,8 @@ const VendorWallets = () => {
     const totalEarnings = earnings + incentives;
     const dues = Number(vendor.wallet?.dues) || 0;
     const credits = Number(vendor.wallet?.credits) || 0;
+    const creditRate = vendor.creditRate || 10;
+    const availableBalance = vendor.availableBalance !== undefined ? Number(vendor.availableBalance) : credits * creditRate;
 
     setAdjustModal({
       vendorId: vendor._id,
@@ -117,7 +119,9 @@ const VendorWallets = () => {
       incentives,
       totalEarnings,
       dues,
-      credits
+      credits,
+      creditRate,
+      availableBalance
     });
     setAdjustType('credit');
     setAdjustTarget('balance');
@@ -136,8 +140,9 @@ const VendorWallets = () => {
     }
 
     if (adjustTarget === 'balance' && adjustType === 'debit') {
-      if (numAmount > adjustModal.totalEarnings) {
-        toast.error(`Cannot deduct ₹${numAmount}. Vendor only has ₹${adjustModal.totalEarnings.toFixed(2)} available.`);
+      const maxLimit = Math.max(adjustModal.availableBalance ?? 0, adjustModal.totalEarnings ?? 0);
+      if (numAmount > maxLimit) {
+        toast.error(`Cannot deduct ₹${numAmount}. Vendor only has ₹${maxLimit.toFixed(2)} available.`);
         return;
       }
     }
@@ -174,11 +179,11 @@ const VendorWallets = () => {
 
   if (adjustModal) {
     if (adjustTarget === 'balance') {
-      previewBefore = adjustModal.totalEarnings;
+      previewBefore = adjustModal.availableBalance ?? adjustModal.totalEarnings;
       previewAfter = adjustType === 'credit'
         ? previewBefore + numAmount
         : Math.max(0, previewBefore - numAmount);
-      previewLabel = 'Wallet Balance (Earnings)';
+      previewLabel = 'Wallet Balance';
     } else {
       previewBefore = adjustModal.dues;
       previewAfter = adjustType === 'credit'
@@ -282,7 +287,7 @@ const VendorWallets = () => {
             <thead>
               <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/50">
                 <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Vendor</th>
-                <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Earnings</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Wallet Balance</th>
                 <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Dues</th>
                 <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Withdrawn</th>
                 <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Wallet Status</th>
@@ -315,6 +320,9 @@ const VendorWallets = () => {
                 const isFrozen = vendor.wallet?.isBlocked || false;
                 const earnings = Number(vendor.wallet?.earnings) || 0;
                 const incentives = Number(vendor.wallet?.incentives) || 0;
+                const credits = Number(vendor.wallet?.credits) || 0;
+                const creditRate = vendor.creditRate || 10;
+                const availableBalance = vendor.availableBalance !== undefined ? Number(vendor.availableBalance) : credits * creditRate;
                 const totalEarnings = earnings + incentives;
                 const dues = Number(vendor.wallet?.dues) || 0;
                 const totalCashCollected = Number(vendor.wallet?.totalCashCollected) || 0;
@@ -343,16 +351,16 @@ const VendorWallets = () => {
                       </div>
                     </td>
 
-                    {/* Earnings (Job Earnings + Admin Incentives) */}
+                    {/* Wallet Balance (Full Wallet Amount) */}
                     <td className="px-4 py-4 text-right">
                       <span className="font-semibold text-green-600 dark:text-green-400">
-                        ₹{totalEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ₹{availableBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
-                      {incentives > 0 && (
-                        <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 leading-snug">
-                          ₹{earnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} job + ₹{incentives.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} incentive
-                        </p>
-                      )}
+                      <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-0.5 leading-snug">
+                        {credits.toFixed(1)} Credits
+                        {incentives > 0 && ` • ₹${incentives.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} inc`}
+                        {earnings > 0 && ` • ₹${earnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} job`}
+                      </p>
                     </td>
 
                     {/* Dues */}
@@ -540,9 +548,9 @@ const VendorWallets = () => {
             {/* Current Balance Summary */}
             <div className="grid grid-cols-3 gap-2 p-3 bg-gray-50 dark:bg-gray-700/40 rounded-xl border border-gray-100 dark:border-gray-700 text-center mb-4">
               <div>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Total Balance</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Wallet Balance</p>
                 <p className="text-sm font-bold text-green-600 dark:text-green-400 mt-0.5">
-                  ₹{adjustModal.totalEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  ₹{(adjustModal.availableBalance ?? adjustModal.totalEarnings).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div>

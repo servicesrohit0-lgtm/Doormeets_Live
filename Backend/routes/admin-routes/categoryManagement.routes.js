@@ -10,7 +10,8 @@ const {
   updateCategory,
   deleteCategory,
   updateCategoryOrder,
-  getInterestedUsersForCategory
+  getInterestedUsersForCategory,
+  getAllCategoryInterests
 } = require('../../controllers/adminControllers/categoryController');
 
 // Validation rules
@@ -79,6 +80,9 @@ router.delete('/categories/:id', authenticate, isAdmin, canZoneDelete, deleteCat
 
 // PATCH /api/admin/categories/:id/order - Update category order
 router.patch('/categories/:id/order', authenticate, isAdmin, canZoneEdit, updateCategoryOrder);
+
+// GET /api/admin/categories/interests/all - Get all interested users across all categories
+router.get('/categories/interests/all', authenticate, isAdmin, getAllCategoryInterests);
 
 // GET /api/admin/categories/:id/interested - Get interested users
 router.get('/categories/:id/interested', authenticate, isAdmin, getInterestedUsersForCategory);

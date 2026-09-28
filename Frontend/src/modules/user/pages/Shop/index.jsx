@@ -63,6 +63,10 @@ const UserShopPage = () => {
       case 'visited': return 'Arrived';
       case 'awaiting_payment': return 'Request Accepted';
       case 'work_done': return 'Work Completed';
+      case 'no_vendors':
+      case 'cancelled':
+      case 'rejected':
+        return 'Cancelled';
       default: return status.charAt(0).toUpperCase() + status.slice(1).replace('_', ' ');
     }
   };

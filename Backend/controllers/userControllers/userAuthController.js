@@ -1,5 +1,6 @@
 const User = require('../../models/User');
-const { generateTokenPair, verifyRefreshToken, generateVerificationToken, verifyVerificationToken } = require('../../utils/tokenService');
+const bcrypt = require('bcryptjs');
+const { generateTokenPair, verifyRefreshToken, verifyAccessToken, generateVerificationToken, verifyVerificationToken } = require('../../utils/tokenService');
 const { generateOTP, hashOTP, storeOTP, verifyOTP, checkRateLimit } = require('../../utils/redisOtp.util');
 const { sendOTP: sendSMSOTP } = require('../../services/smsService');
 const { sendOTPEmail, sendWelcomeEmail } = require('../../services/emailService');
@@ -646,9 +647,15 @@ const setPasscode = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    targetUser.passcode = String(passcode).trim();
-    targetUser.hasPasscode = true;
-    await targetUser.save();
+    const salt = await bcrypt.genSalt(10);
+    const hashedPasscode = await bcrypt.hash(String(passcode).trim(), salt);
+
+    await User.findByIdAndUpdate(targetUser._id, {
+      $set: {
+        passcode: hashedPasscode,
+        hasPasscode: true
+      }
+    });
 
     res.status(200).json({
       success: true,

@@ -1442,6 +1442,29 @@ const BookingDetails = () => {
                   </span>
                 </div>
               )}
+              {booking.instantMarkupCharged > 0 && (
+                <div className="flex justify-between text-xs text-amber-700 font-medium">
+                  <span>⚡ Instant Booking Fee:</span>
+                  <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
+                </div>
+              )}
+              {/* Vendor-added extras/add-ons — see addonChargeTotal above for why the bill wins. */}
+              {addonChargeTotal > 0 && (
+                <div className="flex justify-between text-xs text-indigo-700 font-medium">
+                  <span>+ Extra/Add-on Services:</span>
+                  <span className="font-semibold">{formatCurrency(addonChargeTotal)}</span>
+                </div>
+              )}
+              {/* Addon GST-inclusive note */}
+              {booking.vendorBill?.vendorServiceGST > 0 && (
+                <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
+                  <span>↳ GST included: {formatCurrency(booking.vendorBill.vendorServiceGST)}</span>
+                </div>
+              )}
+              {/* Discounts sit last, directly above Grand Total — they're subtracted FROM the
+                  price/fee lines above to arrive at Grand Total, so showing them right before it
+                  reads as a running total (price + fee − discount = Grand Total) instead of
+                  looking like Grand Total is what got discounted. */}
               {booking.discount > 0 && (
                 <div className="flex justify-between text-xs text-red-500">
                   <span>Discounts Applied:</span>
@@ -1466,32 +1489,34 @@ const BookingDetails = () => {
                   <span className="font-semibold">-{formatCurrency(booking.loyaltyDiscountAmount || 0)}</span>
                 </div>
               )}
-              {booking.instantMarkupCharged > 0 && (
-                <div className="flex justify-between text-xs text-amber-700 font-medium">
-                  <span>⚡ Instant Booking Fee:</span>
-                  <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
-                </div>
-              )}
-              {/* Vendor-added extras/add-ons — see addonChargeTotal above for why the bill wins. */}
-              {addonChargeTotal > 0 && (
-                <div className="flex justify-between text-xs text-indigo-700 font-medium">
-                  <span>+ Extra/Add-on Services:</span>
-                  <span className="font-semibold">{formatCurrency(addonChargeTotal)}</span>
-                </div>
-              )}
-              {/* Addon GST-inclusive note */}
-              {booking.vendorBill?.vendorServiceGST > 0 && (
-                <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
-                  <span>↳ GST included: {formatCurrency(booking.vendorBill.vendorServiceGST)}</span>
-                </div>
-              )}
               <div className="border-t border-gray-100 my-2 pt-2 flex justify-between text-sm font-bold text-gray-800">
                 <span>Grand Total:</span>
-                {/* booking.finalAmount is the true payable amount — vendorBill.grandTotal is the
-                    GROSS figure before the promo/voucher/loyalty/wallet reductions shown above,
-                    so using it here made Grand Total ignore those discount lines. */}
-                <span className="text-green-600">{formatCurrency(booking.finalAmount || booking.vendorBill?.grandTotal || 0)}</span>
+                {/* This is the booking's actual price — after promo/voucher/loyalty (shown as
+                    discount lines above) but BEFORE wallet, since wallet is a payment source, not
+                    a discount (see the Wallet/Payable split right below). booking.finalAmount is
+                    already net of wallet, so add walletAmountApplied back to get this figure —
+                    vendorBill.grandTotal is the GROSS figure before promo/voucher/loyalty too, so
+                    it can't be used here either or Grand Total would ignore those discount lines. */}
+                <span className="text-green-600">
+                  {formatCurrency((booking.finalAmount || booking.vendorBill?.grandTotal || 0) + (booking.walletAmountApplied || 0))}
+                </span>
               </div>
+
+              {/* How the Grand Total above was actually paid — wallet and the selected payment
+                  method (online/cash) shown as their own lines, so "promo minus X" and "wallet
+                  paid Y" never get folded into a single confusing number. */}
+              {booking.walletAmountApplied > 0 && (
+                <div className="space-y-1 pt-1">
+                  <div className="flex justify-between text-xs text-purple-600 font-medium">
+                    <span>Paid from Wallet:</span>
+                    <span className="font-semibold">-{formatCurrency(booking.walletAmountApplied)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs text-blue-600 font-medium">
+                    <span>{booking.paymentMethod === 'cash' || booking.paymentMethod === 'cash collected' ? 'Paid in Cash:' : 'Paid Online:'}</span>
+                    <span className="font-semibold">{formatCurrency(booking.finalAmount || 0)}</span>
+                  </div>
+                </div>
+              )}
 
               {/* Settlement Summary */}
               {(booking.vendorShare > 0 || booking.vendorBill?.vendorTotalEarning > 0) && (

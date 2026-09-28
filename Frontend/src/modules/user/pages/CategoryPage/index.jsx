@@ -378,7 +378,7 @@ const CategoryPage = () => {
               ))}
             </div>
           ) : (
-            <div className="text-center py-12">No vendors available</div>
+            <div className="text-center py-12">No partners available</div>
           )
         ) : (
           services.length > 0 ? (

@@ -953,8 +953,8 @@ const getInterestedUsersForCategory = async (req, res) => {
     const { id } = req.params;
 
     const category = await Category.findById(id)
-      .select('title interestedUsers')
-      .populate('interestedUsers', 'name email phone profilePhoto')
+      .select('title slug status homeIconUrl interestedUsers')
+      .populate('interestedUsers', 'name email phone profilePhoto addresses createdAt')
       .lean();
 
     if (!category) {
@@ -964,23 +964,44 @@ const getInterestedUsersForCategory = async (req, res) => {
       });
     }
 
-    // CategoryInterest carries the WHERE (zone/area) and WHEN for each registration — merged in
-    // per user here, alongside contact info, so admin gets the full picture: which service, which
-    // user, which area. Older registrations (before this tracking existed) simply have no zone on
-    // file and show as such, rather than being dropped from the list.
+    // CategoryInterest carries the WHERE (zone/area/coordinates) and WHEN for each registration —
+    // merged in per user here, alongside contact info, so admin gets the full picture: which
+    // service, which user, which area. Older registrations (before this tracking existed) have no
+    // zone/coordinates on file; for those the user's default saved address is used as the location
+    // (flagged via locationSource) rather than showing nothing.
     const CategoryInterest = require('../../models/CategoryInterest');
     const details = await CategoryInterest.find({ categoryId: id })
       .populate('zoneId', 'name')
-      .select('userId zoneId city createdAt')
+      .select('userId zoneId city lat lng address createdAt')
       .lean();
     const detailByUserId = new Map(details.map(d => [String(d.userId), d]));
 
+    const formatAddress = (a) => [a.addressLine1, a.addressLine2, a.landmark, a.city, a.state, a.pincode].filter(Boolean).join(', ');
+
     const interestedUsers = (category.interestedUsers || []).map(u => {
+      const { addresses, ...user } = u;
       const detail = detailByUserId.get(String(u._id));
+      const saved = (addresses || []).find(a => a.isDefault) || (addresses || [])[0] || null;
+
+      let lat = detail?.lat ?? null;
+      let lng = detail?.lng ?? null;
+      let address = detail?.address || null;
+      let locationSource = (lat != null && lng != null) ? 'device' : null;
+      if (lat == null && lng == null && saved) {
+        lat = saved.lat ?? null;
+        lng = saved.lng ?? null;
+        address = address || formatAddress(saved) || null;
+        locationSource = 'saved_address';
+      }
+
       return {
-        ...u,
+        ...user,
         zoneName: detail?.zoneId?.name || null,
-        city: detail?.city || null,
+        city: detail?.city || saved?.city || null,
+        lat,
+        lng,
+        address,
+        locationSource,
         registeredAt: detail?.createdAt || null
       };
     });
@@ -988,6 +1009,13 @@ const getInterestedUsersForCategory = async (req, res) => {
     res.status(200).json({
       success: true,
       categoryTitle: category.title,
+      category: {
+        id: String(category._id),
+        title: category.title,
+        slug: category.slug,
+        status: category.status,
+        homeIconUrl: category.homeIconUrl || null
+      },
       interestedUsers
     });
   } catch (error) {
@@ -999,6 +1027,94 @@ const getInterestedUsersForCategory = async (req, res) => {
   }
 };
 
+/**
+ * Get all category interests across all services
+ */
+const getAllCategoryInterests = async (req, res) => {
+  try {
+    require('../../models/User');
+    require('../../models/Zone');
+    const CategoryInterest = require('../../models/CategoryInterest');
+
+    // Find all categories that have at least 1 interested user
+    const categories = await Category.find({ 'interestedUsers.0': { $exists: true } })
+      .select('title slug status homeIconUrl interestedUsers')
+      .populate('interestedUsers', 'name email phone profilePhoto addresses createdAt')
+      .lean();
+
+    const categoryIds = categories.map(c => c._id);
+    const details = await CategoryInterest.find({ categoryId: { $in: categoryIds } })
+      .populate('zoneId', 'name')
+      .select('categoryId userId zoneId city lat lng address createdAt')
+      .lean();
+
+    const detailMap = new Map(details.map(d => [`${String(d.categoryId)}_${String(d.userId)}`, d]));
+    const formatAddress = (a) => [a.addressLine1, a.addressLine2, a.landmark, a.city, a.state, a.pincode].filter(Boolean).join(', ');
+
+    const allCategoriesList = [];
+    const allUsers = [];
+
+    for (const cat of categories) {
+      const catUsers = cat.interestedUsers || [];
+      if (catUsers.length === 0) continue;
+
+      allCategoriesList.push({
+        id: String(cat._id),
+        title: cat.title,
+        slug: cat.slug,
+        status: cat.status,
+        homeIconUrl: cat.homeIconUrl || null,
+        interestedCount: catUsers.length
+      });
+
+      for (const u of catUsers) {
+        const { addresses, ...user } = u;
+        const detail = detailMap.get(`${String(cat._id)}_${String(u._id)}`);
+        const saved = (addresses || []).find(a => a.isDefault) || (addresses || [])[0] || null;
+
+        let lat = detail?.lat ?? null;
+        let lng = detail?.lng ?? null;
+        let address = detail?.address || null;
+        let locationSource = (lat != null && lng != null) ? 'device' : null;
+        if (lat == null && lng == null && saved) {
+          lat = saved.lat ?? null;
+          lng = saved.lng ?? null;
+          address = address || formatAddress(saved) || null;
+          locationSource = 'saved_address';
+        }
+
+        allUsers.push({
+          ...user,
+          categoryId: String(cat._id),
+          categoryTitle: cat.title,
+          categoryStatus: cat.status,
+          categoryIconUrl: cat.homeIconUrl || null,
+          zoneName: detail?.zoneId?.name || null,
+          city: detail?.city || saved?.city || null,
+          lat,
+          lng,
+          address,
+          locationSource,
+          registeredAt: detail?.createdAt || null
+        });
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      categories: allCategoriesList,
+      interestedUsers: allUsers,
+      totalCount: allUsers.length
+    });
+  } catch (error) {
+    console.error('Get all category interests error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch category interests'
+    });
+  }
+};
+
 module.exports = {
   getAllCategories,
   getCategoryById,
@@ -1006,6 +1122,7 @@ module.exports = {
   updateCategory,
   deleteCategory,
   updateCategoryOrder,
-  getInterestedUsersForCategory
+  getInterestedUsersForCategory,
+  getAllCategoryInterests
 };
 

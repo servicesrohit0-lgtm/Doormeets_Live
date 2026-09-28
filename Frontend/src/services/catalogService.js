@@ -85,6 +85,12 @@ export const categoryService = {
   getInterestedUsers: async (id) => {
     const response = await api.get(`/admin/categories/${id}/interested`);
     return response.data;
+  },
+
+  // Get all interested users across all categories
+  getAllInterestedUsers: async () => {
+    const response = await api.get('/admin/categories/interests/all');
+    return response.data;
   }
 };
 
@@ -500,11 +506,16 @@ export const publicCatalogService = {
     // coming-soon service is actually being asked for, not just who asked.
     let zoneId = null;
     let city = null;
+    let lat = null;
+    let lng = null;
     try {
       zoneId = localStorage.getItem('user_zone_id') || null;
       city = localStorage.getItem('user_zone_name') || null;
+      // Device coordinates the app already resolved — lets admin see where the request came from.
+      lat = localStorage.getItem('user_lat') || null;
+      lng = localStorage.getItem('user_lng') || null;
     } catch (e) { /* best-effort only */ }
-    const response = await api.post(`/public/categories/${categoryId}/interested`, { zoneId, city });
+    const response = await api.post(`/public/categories/${categoryId}/interested`, { zoneId, city, lat, lng });
     return response.data;
   },
 

@@ -88,7 +88,7 @@ const PaintingWizard = ({ onSuccess, propertyType }) => {
         wizardData
       };
       await requestConsultation(payload);
-      toast.success('🎉 Quotation Generated! Vendors are being notified.');
+      toast.success('🎉 Quotation Generated! Partners are being notified.');
       localStorage.removeItem('paintingWizardProgress');
       if (onSuccess) onSuccess();
     } catch (error) {

@@ -1200,7 +1200,7 @@ const getVendorIncentiveStats = async (req, res) => {
 
     const [vendors, creditRate] = await Promise.all([
       Vendor.find({ approvalStatus: VENDOR_STATUS.APPROVED, isActive: true })
-        .select('name businessName phone wallet.credits wallet.dues wallet.earnings')
+        .select('name businessName phone wallet.credits wallet.dues wallet.earnings wallet.incentives')
         .lean(),
       getWalletCreditValue()
     ]);
@@ -1237,9 +1237,10 @@ const getVendorIncentiveStats = async (req, res) => {
         name: vendor.name,
         businessName: vendor.businessName,
         phone: vendor.phone,
-        earnings: vendor.wallet?.earnings || 0, // real job income only, not credits*rate — see vendorWalletController.js#getWallet
+        incentives: Number(vendor.wallet?.incentives) || 0,
+        earnings: vendor.wallet?.earnings || 0, // real job income only
         credits: vendor.wallet?.credits || 0,
-        availableBalance: (vendor.wallet?.credits || 0) * creditRate, // unified balance shown on the vendor's own Wallet page
+        availableBalance: (vendor.wallet?.credits || 0) * creditRate, // full wallet balance
         dues: vendor.wallet?.dues || 0,
         bookingsCount,
         averageRating
@@ -1443,7 +1444,8 @@ const getVendorWallets = async (req, res) => {
     const statsQuery = { isDeleted: { $ne: true } };
     Object.assign(statsQuery, adminFilter);
 
-    const [vendors, total, statsAgg] = await Promise.all([
+    const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
+    const [vendors, total, statsAgg, creditRate] = await Promise.all([
       Vendor.find(query)
         .select('name businessName phone profilePhoto approvalStatus isActive wallet createdAt')
         .sort({ createdAt: -1 })
@@ -1467,7 +1469,8 @@ const getVendorWallets = async (req, res) => {
             totalWithdrawn: { $sum: { $ifNull: ['$wallet.totalWithdrawn', 0] } }
           }
         }
-      ])
+      ]),
+      getWalletCreditValue()
     ]);
 
     const statsData = (statsAgg && statsAgg[0]) || {
@@ -1482,9 +1485,22 @@ const getVendorWallets = async (req, res) => {
 
     const combinedTotalEarnings = (Number(statsData.totalEarnings) || 0) + (Number(statsData.totalIncentives) || 0);
 
+    const enrichedVendors = vendors.map(v => {
+      const credits = Number(v.wallet?.credits) || 0;
+      const earnings = Number(v.wallet?.earnings) || 0;
+      const incentives = Number(v.wallet?.incentives) || 0;
+      return {
+        ...v,
+        creditRate,
+        availableBalance: credits * creditRate,
+        totalEarnings: earnings + incentives
+      };
+    });
+
     res.status(200).json({
       success: true,
-      data: vendors,
+      data: enrichedVendors,
+      creditRate,
       stats: {
         totalVendors: statsData.totalVendors,
         frozenWallets: statsData.frozenWallets,
@@ -1612,7 +1628,7 @@ const adjustVendorWallet = async (req, res) => {
       };
     }
 
-    const { rupeesToCredits } = require('../../utils/walletCreditHelper');
+    const { rupeesToCredits, getWalletCreditValue } = require('../../utils/walletCreditHelper');
     const Transaction = require('../../models/Transaction');
     const CreditTransaction = require('../../models/CreditTransaction');
 
@@ -1676,10 +1692,13 @@ const adjustVendorWallet = async (req, res) => {
 
       } else {
         // type === 'debit' (Kam karna / deduct)
-        if (parsedAmount > curTotalEarnings) {
+        const creditRate = await getWalletCreditValue();
+        const availableBalance = curCredits * creditRate;
+        const maxDeductible = Math.max(curTotalEarnings, availableBalance);
+        if (parsedAmount > maxDeductible) {
           return res.status(400).json({
             success: false,
-            message: `Cannot deduct ₹${parsedAmount}. Vendor only has ₹${curTotalEarnings.toFixed(2)} available in total earnings/incentives.`
+            message: `Cannot deduct ₹${parsedAmount}. Vendor only has ₹${maxDeductible.toFixed(2)} available.`
           });
         }
 
@@ -1741,7 +1760,31 @@ const adjustVendorWallet = async (req, res) => {
         // Admin reduces/clears dues owed by vendor
         const duesReduction = Math.min(curDues, parsedAmount);
         vendor.wallet.dues = Math.max(0, Math.round((curDues - duesReduction) * 100) / 100);
+        vendor.wallet.totalSettled = (vendor.wallet.totalSettled || 0) + duesReduction;
         balanceAfter = vendor.wallet.dues;
+
+        // Auto-unblock if dues drop below cash limit
+        if (vendor.wallet.isBlocked && vendor.wallet.dues <= (vendor.wallet.cashLimit || 10000)) {
+          vendor.wallet.isBlocked = false;
+          vendor.wallet.blockedAt = null;
+          vendor.wallet.blockReason = null;
+        }
+
+        const Settlement = require('../../models/Settlement');
+        const cleanRef = `ADJUST-CLEAR-${Date.now()}`;
+        const settlement = await Settlement.create({
+          vendorId: vendor._id,
+          zoneId: vendor.zoneId || (vendor.zoneIds && vendor.zoneIds[0]) || null,
+          amount: duesReduction,
+          balanceBefore,
+          balanceAfter,
+          status: 'approved',
+          paymentMethod: 'other',
+          paymentReference: cleanRef,
+          adminNotes: reason ? `Admin Dues Adjustment: ${reason}` : `Admin cleared/reduced dues by ₹${duesReduction}`,
+          processedBy: req.user._id || req.user.id,
+          processedAt: new Date()
+        });
 
         await Transaction.create({
           vendorId: vendor._id,
@@ -1751,10 +1794,22 @@ const adjustVendorWallet = async (req, res) => {
           status: 'completed',
           paymentMethod: 'system',
           referenceType: 'admin_adjustment',
+          referenceId: cleanRef,
           balanceBefore,
           balanceAfter,
-          description: reason ? `Admin Dues Reduction: ${reason}` : `Admin reduced COD dues by ₹${duesReduction}`
+          description: reason ? `Admin Dues Reduction: ${reason}` : `Admin reduced COD dues by ₹${duesReduction}`,
+          metadata: {
+            settlementId: settlement._id,
+            processedBy: req.user._id || req.user.id
+          }
         });
+
+        try {
+          const { recordSettlement } = require('../../services/earningTrackerService');
+          recordSettlement(new Date(), duesReduction);
+        } catch (trackerErr) {
+          console.error('Record settlement in tracker error:', trackerErr.message);
+        }
 
         try {
           await createNotification({

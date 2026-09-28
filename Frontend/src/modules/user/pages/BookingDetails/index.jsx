@@ -390,7 +390,7 @@ const BookingDetails = () => {
       // Handler for payment_required event — auto-trigger Razorpay
       const handlePaymentRequired = (data) => {
         if (data.bookingId === id) {
-          toast.success(data.message || 'Vendor accepted! Please pay to confirm.', { icon: '💳', duration: 5000 });
+          toast.success(data.message || 'Partner accepted! Please pay to confirm.', { icon: '💳', duration: 5000 });
           // Reload booking to get latest status — silent, same reasoning as handleUpdate above.
           loadBooking(true);
           // Auto-trigger online payment after short delay (to ensure booking state is loaded)
@@ -860,14 +860,17 @@ const BookingDetails = () => {
     ? parseFloat(booking.minCartServiceCharge)
     : 0;
 
-  // Promo/voucher/loyalty discounts and wallet balance applied at checkout — all platform-funded
-  // reductions subtracted from the gross bill total, same fields vendorBillController.js sums as
-  // `priorReductions` when computing booking.finalAmount.
+  // Promo/voucher/loyalty are platform-funded DISCOUNTS — they lower the actual price of the
+  // booking, same fields vendorBillController.js sums when computing booking.finalAmount.
+  // Wallet is NOT a discount — it's a payment source, exactly like paying online or in cash, just
+  // pre-paid from the customer's own balance. Keeping it out of `discountsTotal` is what lets
+  // Grand Total show the booking's real price, with wallet/online shown separately below as
+  // "who paid how much of it" rather than folding both into one shrunk number.
   const promoDiscount = parseFloat(booking.promoDiscountAmount) || 0;
   const voucherDiscount = parseFloat(booking.voucherDiscountAmount) || 0;
   const loyaltyDiscount = parseFloat(booking.loyaltyDiscountAmount) || 0;
   const walletApplied = parseFloat(booking.walletAmountApplied) || 0;
-  const priorReductions = promoDiscount + voucherDiscount + loyaltyDiscount + walletApplied;
+  const discountsTotal = promoDiscount + voucherDiscount + loyaltyDiscount;
   // The booking only stores the promo's ₹ discount, never its %/discountType — derived here from
   // the same GST-inclusive service total the "Total Service" line above shows, since that's what
   // the discount was computed against. Only meaningful for a percentage-type promo; a flat-₹
@@ -881,12 +884,17 @@ const BookingDetails = () => {
   // Final Total
   const hasBill = !!bill;
   // booking.finalAmount is the true payable/collected amount — bill.grandTotal is the GROSS
-  // figure before promo/voucher/loyalty/wallet reductions (see vendorBillController.js's
+  // figure before promo/voucher/loyalty reductions (see vendorBillController.js's
   // `customerPayable` comment). Preferring the gross figure here made Grand Total ignore the
-  // Promo Discount line shown just above it.
+  // Promo Discount line shown just above it. Wallet is deliberately NOT subtracted here — Grand
+  // Total is the booking's real price; how much of it came from wallet vs. online is shown as its
+  // own line below, not baked into this number.
   const finalTotal = hasBill
-    ? Math.max(0, (bill.grandTotal || 0) - priorReductions)
-    : (booking.finalAmount || booking.totalAmount || 0);
+    ? Math.max(0, (bill.grandTotal || 0) - discountsTotal)
+    : (booking.finalAmount || booking.totalAmount || 0) + walletApplied;
+  // What's left to pay via the selected payment method once wallet's share is taken out —
+  // matches booking.finalAmount, the amount actually charged online/collected in cash.
+  const amountAfterWallet = Math.max(0, finalTotal - walletApplied);
   // finalAmount stays permanently higher than totalAmount once an add-on is billed — that alone
   // can't signal "still owed", or this banner/button never goes away even after the add-on is
   // paid. status only reaches 'completed' once the vendor has actually collected the (add-on
@@ -1038,7 +1046,7 @@ const BookingDetails = () => {
                     {booking.status?.toLowerCase() === 'pending_admin'
                       ? "No immediate experts were available to accept your booking. We have routed your request to our admin team who will manually assign a professional to you shortly."
                       : booking.status?.toLowerCase() === 'bidding'
-                      ? "Vendors are now submitting their best prices for your request. View the quotes below and pick the best one!"
+                      ? "Partners are now submitting their best prices for your request. View the quotes below and pick the best one!"
                       : "We've sent your request to all verified experts in your area. You'll be notified automatically as soon as someone accepts."}
                   </p>
                   <div className="flex flex-col gap-2">
@@ -1255,7 +1263,7 @@ const BookingDetails = () => {
                           {booking.status?.toLowerCase() === 'work_done' ? 'Finalizing Bill' : 'Plan Benefit Active'}
                         </h3>
                         <p className="text-xs font-medium text-emerald-100">
-                          {booking.status?.toLowerCase() === 'work_done' ? 'Vendor preparing final bill' : 'Base service covered by your plan'}
+                          {booking.status?.toLowerCase() === 'work_done' ? 'Partner preparing final bill' : 'Base service covered by your plan'}
                         </p>
                       </div>
                     </div>
@@ -1266,14 +1274,14 @@ const BookingDetails = () => {
                         <span className="font-bold text-white">Base Service Covered</span>
                       </div>
                       <p className="text-sm text-emerald-100 leading-relaxed">
-                        Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The vendor is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
+                        Your base service fee is covered by your membership plan. {booking.status?.toLowerCase() === 'work_done' ? 'The partner is preparing the final bill for any additional charges.' : 'You may only need to pay for extra parts or services.'}
                       </p>
                     </div>
 
                     {booking.status?.toLowerCase() === 'work_done' && (
                       <div className="mt-4 flex items-center justify-center gap-2 text-white/80">
                         <div className="w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                        <span className="text-xs font-medium">Waiting for vendor to finalize...</span>
+                        <span className="text-xs font-medium">Waiting for partner to finalize...</span>
                       </div>
                     )}
                   </div>
@@ -1749,17 +1757,35 @@ const BookingDetails = () => {
                                   <span>₹{(originalBase + extraServiceBase + originalGST + extraServiceGST).toFixed(2)}</span>
                                 </div>
 
-                                {/* The discount comes off the service amount (e.g. 10% of the
+                                {/* Each discount comes off the service amount (e.g. 10% of the
                                     service, not of the instant fee), so it sits directly under
-                                    "Total Service" — before any separate fee is added on. */}
-                                {priorReductions > 0 && (
+                                    "Total Service" — before any separate fee is added on. Shown
+                                    as its own line per source (promo/voucher/loyalty) rather than
+                                    one combined figure, so it's clear WHICH discount saved how
+                                    much — wallet is a payment source, not a discount, so it is
+                                    never mixed in here (see the Payment Method section below). */}
+                                {promoDiscount > 0 && (
                                   <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5">
                                     <span className="text-xs">
-                                      {promoDiscount > 0 && booking.promoCode
-                                      ? `Promo Discount (${booking.promoCode}${promoPercent > 0 ? ` · ${promoPercent}%` : ''})`
-                                      : 'Discount Applied'}
+                                      {booking.promoCode
+                                        ? `Promo Discount (${booking.promoCode}${promoPercent > 0 ? ` · ${promoPercent}%` : ''})`
+                                        : 'Promo Discount'}
                                     </span>
-                                    <span className="font-bold">-₹{priorReductions.toFixed(2)}</span>
+                                    <span className="font-bold">-₹{promoDiscount.toFixed(2)}</span>
+                                  </div>
+                                )}
+                                {voucherDiscount > 0 && (
+                                  <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5">
+                                    <span className="text-xs">Gift Voucher</span>
+                                    <span className="font-bold">-₹{voucherDiscount.toFixed(2)}</span>
+                                  </div>
+                                )}
+                                {loyaltyDiscount > 0 && (
+                                  <div className="flex justify-between items-center text-green-600 pt-1.5 mt-1.5">
+                                    <span className="text-xs">
+                                      Loyalty Points Redeemed{booking.loyaltyPointsRedeemed > 0 ? ` (${booking.loyaltyPointsRedeemed} pts)` : ''}
+                                    </span>
+                                    <span className="font-bold">-₹{loyaltyDiscount.toFixed(2)}</span>
                                   </div>
                                 )}
 
@@ -1823,7 +1849,36 @@ const BookingDetails = () => {
                               </div>
                             )}
 
-                            {(booking.paymentMethod || booking.paymentStatus === 'success') && (
+                            <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t-2 border-border-color flex justify-between items-center">
+                              <span className="font-bold text-dark-text text-sm md:text-lg">Grand Total</span>
+                              <span className="font-black text-brand text-base md:text-2xl">
+                                ₹{finalTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </span>
+                            </div>
+
+                            {/* How the Grand Total above was actually paid — wallet and the
+                                selected payment method (online/cash) each shown as their own
+                                line, never combined, so it's clear how much came from where. */}
+                            {walletApplied > 0 && (
+                              <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
+                                <div className="flex justify-between items-center text-purple-600">
+                                  <span>Paid from Wallet</span>
+                                  <span>-₹{walletApplied.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                </div>
+                                {(booking.paymentMethod || booking.paymentStatus === 'success') && (
+                                  <div className="flex justify-between items-center text-blue-500">
+                                    <span className="uppercase tracking-wide">
+                                      {booking.paymentMethod === 'cash collected' ? 'Paid in Cash' :
+                                        booking.paymentMethod === 'plan_benefit' ? 'Plan Benefit' :
+                                          'Paid Online'}
+                                    </span>
+                                    <span>₹{amountAfterWallet.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {walletApplied === 0 && (booking.paymentMethod || booking.paymentStatus === 'success') && (
                               <div className="mt-1.5 pt-1.5 border-t border-border-color">
                                 <div className="flex justify-between text-xs font-bold text-secondary-text">
                                   <span className="flex items-center gap-2 uppercase tracking-wide">
@@ -1841,12 +1896,6 @@ const BookingDetails = () => {
                               </div>
                             )}
 
-                            <div className="pt-2.5 md:pt-4 mt-1.5 md:mt-2 border-t-2 border-border-color flex justify-between items-center">
-                              <span className="font-bold text-dark-text text-sm md:text-lg">Grand Total</span>
-                              <span className="font-black text-brand text-base md:text-2xl">
-                                ₹{finalTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                              </span>
-                            </div>
                             {booking.paymentMethod === 'pay_at_home' && booking.codAdvanceAmount > 0 && (
                               <div className="mt-2 space-y-1.5 border-t border-dashed border-border-color pt-2 text-xs font-semibold">
                                 <div className="flex justify-between items-center text-green-600">
@@ -1855,7 +1904,7 @@ const BookingDetails = () => {
                                 </div>
                                 <div className="flex justify-between items-center text-[#B33A35] font-bold text-sm">
                                   <span>Amount Left (Pay at Home)</span>
-                                  <span>₹{Math.max(0, finalTotal - booking.codAdvanceAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                  <span>₹{Math.max(0, amountAfterWallet - booking.codAdvanceAmount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                 </div>
                               </div>
                             )}
@@ -2313,7 +2362,7 @@ const BidsList = ({ bookingId, onAccept }) => {
   if (bids.length === 0) return (
     <div className="bg-card-bg rounded-3xl p-8 border border-border-color text-center">
       <FiLoader className="w-8 h-8 text-brand/35 mx-auto mb-3 animate-spin" />
-      <p className="text-xs font-bold text-secondary-text uppercase tracking-widest">Waiting for vendors to quote...</p>
+      <p className="text-xs font-bold text-secondary-text uppercase tracking-widest">Waiting for partners to quote...</p>
     </div>
   );
 

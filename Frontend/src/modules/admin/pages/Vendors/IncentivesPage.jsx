@@ -226,7 +226,7 @@ const IncentivesPage = () => {
                         Vendor Info
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Available Balance
+                        Incentive
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                         Dues
@@ -258,11 +258,11 @@ const IncentivesPage = () => {
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          {/* Same unified figure the vendor's own Wallet page shows as "Available Balance"
-                              (wallet.credits × 10) — combines job commission, admin incentives and any
-                              credit-package top-ups into the one balance the vendor actually spends from. */}
-                          <div className="text-sm font-medium text-green-600 dark:text-green-400">
-                            ₹{vendor.availableBalance.toFixed(2)}
+                          <div className="text-sm font-semibold text-green-600 dark:text-green-400">
+                            ₹{(vendor.incentives !== undefined ? vendor.incentives : 0).toFixed(2)}
+                          </div>
+                          <div className="text-[11px] text-gray-400 dark:text-gray-500">
+                            Wallet: ₹{(vendor.availableBalance || 0).toFixed(2)}
                           </div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">

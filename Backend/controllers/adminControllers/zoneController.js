@@ -58,7 +58,38 @@ const getZones = async (req, res) => {
       filter.isActive = isActive === 'true';
     }
 
-    const zones = await Zone.find(filter).sort({ displayOrder: 1, createdAt: -1 });
+    const zoneDocs = await Zone.find(filter).sort({ displayOrder: 1, createdAt: -1 });
+
+    // Partner counts per zone. A vendor belongs to a zone by the same rule the dispatcher uses
+    // (see adminHeatmapController.vendorServesZone): once an admin has assigned `zoneIds`, that
+    // list wins outright; the legacy single `zoneId` counts only for vendors never assigned.
+    // Only approved, active, non-deleted vendors are partners; "online" is the vendor's own
+    // online toggle.
+    const Vendor = require('../../models/Vendor');
+    const { VENDOR_STATUS } = require('../../utils/constants');
+    const vendorDocs = await Vendor.find({
+      isDeleted: { $ne: true },
+      isActive: true,
+      approvalStatus: VENDOR_STATUS.APPROVED
+    }).select('zoneId zoneIds isOnline').lean();
+
+    const partnerCounts = new Map();
+    const bump = (zoneKey, isOnline) => {
+      const row = partnerCounts.get(zoneKey) || { total: 0, online: 0 };
+      row.total += 1;
+      if (isOnline) row.online += 1;
+      partnerCounts.set(zoneKey, row);
+    };
+    for (const vendor of vendorDocs) {
+      const assigned = [...new Set((vendor.zoneIds || []).map(String))];
+      if (assigned.length > 0) assigned.forEach((id) => bump(id, vendor.isOnline));
+      else if (vendor.zoneId) bump(String(vendor.zoneId), vendor.isOnline);
+    }
+
+    const zones = zoneDocs.map((zone) => {
+      const counts = partnerCounts.get(String(zone._id)) || { total: 0, online: 0 };
+      return { ...zone.toObject(), totalPartners: counts.total, onlinePartners: counts.online };
+    });
 
     res.status(200).json({ success: true, count: zones.length, zones });
   } catch (error) {

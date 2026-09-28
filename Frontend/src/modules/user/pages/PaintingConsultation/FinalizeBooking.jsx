@@ -37,8 +37,8 @@ const FinalizeBooking = ({ wizardData, updateWizardData, onBack, onSuccess, prop
       };
       await requestConsultation(payload);
       const successMsg = bookingType === 'SCHEDULED'
-        ? `📅 Inspection scheduled for ${scheduledSlot?.timeSlot}! Vendors are being notified.`
-        : '🎉 Booking submitted! Vendors near you are being notified.';
+        ? `📅 Inspection scheduled for ${scheduledSlot?.timeSlot}! Partners are being notified.`
+        : '🎉 Booking submitted! Partners near you are being notified.';
       toast.success(successMsg);
       if (onSuccess) onSuccess();
     } catch (err) {
@@ -83,7 +83,7 @@ const FinalizeBooking = ({ wizardData, updateWizardData, onBack, onSuccess, prop
             <p className="text-sm font-semibold text-gray-800">
               {bookingType === 'SCHEDULED' && scheduledSlot?.timeSlot
                 ? `${new Date(scheduledSlot.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · ${scheduledSlot.timeSlot}`
-                : 'A vendor will be assigned within 2–4 hours'}
+                : 'A partner will be assigned within 2–4 hours'}
             </p>
           </div>
         </div>

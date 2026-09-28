@@ -49,9 +49,9 @@ dotenv.config({ path: path.join(__dirname, '.env') });
 
 const verboseLogs = process.env.LOG_VERBOSE === '1' || process.env.LOG_VERBOSE === 'true';
 if (!verboseLogs) {
-  console.log = () => {};
-  console.info = () => {};
-  console.warn = () => {};
+  console.log = () => { };
+  console.info = () => { };
+  console.warn = () => { };
   console.error = function (...args) {
     writeErrorFile(...args);
   };
@@ -361,6 +361,7 @@ app.use('/api/admin/support', require('./routes/admin-routes/support.routes'));
 app.use('/api/admin/banners', require('./routes/admin-routes/banner.routes'));
 app.use('/api/admin/image-boxes', require('./routes/admin-routes/imageBox.routes'));
 app.use('/api/admin/interior-banners', require('./routes/admin-routes/interiorBanner.routes'));
+app.use('/api/admin/vendor-privacy-policy', require('./routes/admin-routes/vendorPrivacyPolicy.routes'));
 app.use('/api/admin/training', require('./routes/admin-routes/trainingManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorCategoryRequest.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorOfflineRequest.routes'));
@@ -401,6 +402,7 @@ app.use('/api/public', require('./routes/public-routes/plan.routes'));
 app.use('/api/public', require('./routes/public-routes/config.routes'));
 app.use('/api/public/banners', require('./routes/user-routes/banner.routes'));
 app.use('/api/public/image-boxes', require('./routes/user-routes/imageBox.routes'));
+app.use('/api/public/vendor-privacy-policy', require('./routes/public-routes/vendorPrivacyPolicy.routes'));
 
 // 404 handler
 app.use((req, res) => {

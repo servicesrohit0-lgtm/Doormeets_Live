@@ -21,7 +21,7 @@ const TICKET_CATEGORIES = [
   { value: 'refund_issue', label: 'Refund Issue' },
   { value: 'payment_issue', label: 'Payment Issue' },
   { value: 'complaint', label: 'Complaint' },
-  { value: 'worker_vendor_issue', label: 'Worker/Vendor Issue' },
+  { value: 'worker_vendor_issue', label: 'Worker/Partner Issue' },
   { value: 'cancellation_issue', label: 'Cancellation Issue' },
   { value: 'technical_issue', label: 'Technical Issue' },
   { value: 'account_profile_issue', label: 'Account & Profile Issue' },

@@ -17,6 +17,19 @@ const EVENT_LABELS = {
   refund: 'Refund'
 };
 
+// 'debit' is reused for both a wallet-balance payment and a loyalty-points redemption —
+// paymentMethod/metadata is what tells them apart (see userBookingController.js).
+const isLoyaltyRow = (t) => t.type === 'debit' && t.metadata?.type === 'loyalty_points';
+const labelFor = (t) => {
+  if (t.type === 'debit') {
+    if (isLoyaltyRow(t)) return 'Loyalty points redeemed by customer';
+    if (t.paymentMethod === 'wallet') return 'Customer paid from wallet balance';
+  }
+  return EVENT_LABELS[t.type] || t.type;
+};
+// A loyalty row's `amount` is a point count, not ₹ — every other row's `amount` is ₹.
+const valueFor = (t) => (isLoyaltyRow(t) ? `${t.amount} pts` : formatCurrency(t.amount));
+
 const formatWhen = (d) =>
   new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
@@ -62,6 +75,17 @@ const PaymentTrail = ({ booking }) => {
   const figures = useMemo(() => {
     const ofType = (type) => txs.filter((t) => t.type === type);
     const onlinePaid = sum(ofType('payment'), (t) => t.amount);
+    // Wallet-balance payment (full payment via processWalletPayment, or the partial amount
+    // applied at booking creation up to Settings.maxWalletUsagePercentage) — both log a
+    // type:'debit', paymentMethod:'wallet' row against this bookingId.
+    const walletPaid = sum(
+      ofType('debit').filter((t) => t.paymentMethod === 'wallet'),
+      (t) => t.amount
+    );
+    // Loyalty points redeemed as a discount — logged as amount = points (not ₹), converted here
+    // using the same 1-point-per-metadata assumption the row's own amount already encodes as ₹
+    // via loyaltyDiscountAmount on the booking, so we read that instead of the point count.
+    const loyaltyRedeemed = ofType('debit').some((t) => t.metadata?.type === 'loyalty_points');
     const cashRows = ofType('cash_collection');
     // A cash row's metadata carries how much cash the vendor actually took (whole job, or an
     // add-on's amount) — its own `amount` is only the admin's share of that.
@@ -70,13 +94,26 @@ const PaymentTrail = ({ booking }) => {
     const vendorEarned = sum(ofType('earnings_credit'), (t) => t.amount);
     const leadFee = sum(ofType('booking_acceptance'), (t) => t.amount);
     const refunded = sum(ofType('refund').filter((t) => t.userId), (t) => t.amount);
-    return { onlinePaid, cashCollected, adminDue, vendorEarned, leadFee, refunded, totalPaid: round2(onlinePaid + cashCollected) };
+    return {
+      onlinePaid,
+      walletPaid,
+      loyaltyRedeemed,
+      cashCollected,
+      adminDue,
+      vendorEarned,
+      leadFee,
+      refunded,
+      totalPaid: round2(onlinePaid + walletPaid + cashCollected)
+    };
   }, [txs]);
 
   const vendorName = booking.vendorId?.businessName || booking.vendorId?.name || 'Vendor';
-  const mode = figures.onlinePaid > 0 && figures.cashCollected > 0
-    ? 'Online + Cash'
-    : figures.cashCollected > 0 ? 'Cash' : figures.onlinePaid > 0 ? 'Online' : null;
+  const modeParts = [
+    figures.onlinePaid > 0 && 'Online',
+    figures.walletPaid > 0 && 'Wallet',
+    figures.cashCollected > 0 && 'Cash'
+  ].filter(Boolean);
+  const mode = modeParts.length ? modeParts.join(' + ') : null;
   const settled = ['completed'].includes(String(booking.status).toLowerCase());
   const platformProfit = booking.platformProfit ?? null;
 
@@ -118,12 +155,16 @@ const PaymentTrail = ({ booking }) => {
             </p>
             <div className="divide-y divide-gray-50">
               <Row label="Paid online" sub="Received by the platform (Razorpay)" value={formatCurrency(figures.onlinePaid)} tone={figures.onlinePaid ? 'text-blue-700' : 'text-gray-300'} />
+              <Row label="Paid from wallet" sub="Deducted from customer's wallet balance" value={formatCurrency(figures.walletPaid)} tone={figures.walletPaid ? 'text-purple-700' : 'text-gray-300'} />
               <Row label="Paid in cash" sub={`Handed to ${vendorName}`} value={formatCurrency(figures.cashCollected)} tone={figures.cashCollected ? 'text-amber-700' : 'text-gray-300'} />
             </div>
             <div className="flex items-center justify-between mt-1 pt-2 border-t border-gray-200">
               <p className="text-xs font-bold text-gray-800">Total paid by customer</p>
               <p className="text-base font-extrabold text-gray-900 tabular-nums">{formatCurrency(figures.totalPaid)}</p>
             </div>
+            {figures.loyaltyRedeemed && (
+              <p className="text-[10px] text-gray-400 mt-1">Loyalty points were also redeemed as a discount on this booking (shown in the pricing card above).</p>
+            )}
           </section>
 
           {/* 2. Vendor */}
@@ -201,10 +242,10 @@ const PaymentTrail = ({ booking }) => {
                     <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-blue-400" />
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-gray-700">{EVENT_LABELS[t.type] || t.type}</p>
+                        <p className="text-xs font-semibold text-gray-700">{labelFor(t)}</p>
                         <p className="text-[10px] text-gray-400">{formatWhen(t.createdAt)}</p>
                       </div>
-                      <p className="text-xs font-bold text-gray-800 tabular-nums shrink-0">{formatCurrency(t.amount)}</p>
+                      <p className="text-xs font-bold text-gray-800 tabular-nums shrink-0">{valueFor(t)}</p>
                     </div>
                   </li>
                 ))}

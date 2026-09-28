@@ -87,6 +87,10 @@ const Checkout = () => {
   // New state for vendor search flow
   const [currentStep, setCurrentStep] = useState('details'); // 'details' | 'searching' | 'waiting' | 'accepted' | 'payment'
   const [acceptedVendor, setAcceptedVendor] = useState(null);
+  // Shown inside the VendorSearchModal's FAILED state — a business-rule rejection (e.g. the
+  // admin paused ordering in this zone) needs the customer to actually READ the reason, not just
+  // catch a toast before the modal closes. Falls back to the modal's generic copy when unset.
+  const [searchFailureMessage, setSearchFailureMessage] = useState('');
   const [bookingRequest, setBookingRequest] = useState(null);
   // Group mode only. `bookingRequest` stays the FIRST booking so the existing search modal keeps
   // working unchanged; these are every booking the checkout produced, tracked so the socket
@@ -620,6 +624,7 @@ const Checkout = () => {
     try {
       setShowVendorModal(true);
       setCurrentStep('searching');
+      setSearchFailureMessage('');
 
       const firstItem = cartItems[0];
       if (!firstItem) {
@@ -803,8 +808,12 @@ const Checkout = () => {
         return;
       }
 
-      toast.error(error.response?.data?.message || 'Failed to initiate booking request. Please try again.');
-      setShowVendorModal(false);
+      // Any other rejection (e.g. ZONE_ORDERING_PAUSED) is shown INSIDE the search modal's
+      // failed state, where the customer will actually read it, instead of a toast racing the
+      // modal close. The modal stays open (it just switches step) so nothing flashes shut.
+      const message = error.response?.data?.message || 'Failed to initiate booking request. Please try again.';
+      setSearchFailureMessage(message);
+      setCurrentStep('failed');
       setSearchingVendors(false);
     }
   };
@@ -891,6 +900,7 @@ const Checkout = () => {
     socket.on('booking_search_failed', (data) => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         setSearchingVendors(false);
+        setSearchFailureMessage(data.message || '');
         setCurrentStep('failed');
         toast.error(data.message || 'No partners available at the moment.');
       } else if (isBackgroundBooking(data.bookingId)) {
@@ -902,6 +912,7 @@ const Checkout = () => {
       if (String(data.bookingId) === String(bookingRequest?._id)) {
         if (data.status === 'no_vendors' || data.status === 'rejected' || data.status === 'cancelled') {
           setSearchingVendors(false);
+          setSearchFailureMessage(data.message || '');
           setCurrentStep('failed');
           toast.error(data.message || 'All partners are currently unavailable.');
         } else if (data.status === 'pending_admin') {
@@ -1033,6 +1044,7 @@ const Checkout = () => {
       setShowVendorModal(true);
       setCurrentStep('searching');
       setSearchingVendors(true);
+      setSearchFailureMessage('');
 
       // Get first service
       const firstItem = cartItems[0];
@@ -1183,10 +1195,9 @@ const Checkout = () => {
 
       if (!bookingResponse.success) {
         toast.dismiss();
-        toast.error(bookingResponse.message || 'Failed to search for partners');
-        setCurrentStep('details');
+        setSearchFailureMessage(bookingResponse.message || '');
+        setCurrentStep('failed');
         setSearchingVendors(false);
-        setShowVendorModal(false);
         return;
       }
 
@@ -1277,10 +1288,13 @@ const Checkout = () => {
         return;
       }
 
-      toast.error(error.response?.data?.message || 'Failed to search for partners. Please try again.');
-      setCurrentStep('details');
+      // Any other rejection (e.g. ZONE_ORDERING_PAUSED, category/pricing not available in this
+      // zone) is shown INSIDE the search modal's failed state so the customer actually reads it,
+      // instead of a toast racing the modal closing back to the cart in the same instant.
+      const message = error.response?.data?.message || 'Failed to search for partners. Please try again.';
+      setSearchFailureMessage(message);
+      setCurrentStep('failed');
       setSearchingVendors(false);
-      setShowVendorModal(false);
     }
   };
 
@@ -2067,21 +2081,6 @@ const Checkout = () => {
 
   // If payment method is COD, the amount they pay online upfront is the advance amount
   const amountToPay = paymentMethod === 'pay_at_home' ? finalCodAdvanceAmount : totalAmount;
-
-  console.log('[DEBUG] customCodAdvanceSum calculation:', {
-    cartItems: cartItems.map(item => ({
-      title: item.title,
-      serviceIdExists: !!item.serviceId,
-      serviceIdIsObject: typeof item.serviceId === 'object',
-      serviceIdTitle: item.serviceId?.title,
-      packagesLength: item.serviceId?.packages?.length,
-      codAdvanceAmount: item.codAdvanceAmount,
-      serviceIdCodAdvance: item.serviceId?.codAdvanceAmount
-    })),
-    customCodAdvanceSum,
-    codAdvancePercentage,
-    finalCodAdvanceAmount
-  });
 
   // Helper for Free Plan Full Breakdown Display
   const displayTax = 0;
@@ -3306,12 +3305,14 @@ const Checkout = () => {
           }
         }}
         currentStep={currentStep}
+        failureMessage={searchFailureMessage}
         acceptedVendor={acceptedVendor}
         bids={bids}
         onSelectBid={handleSelectBid}
         onWait={handleWait}
         onRetry={() => {
           setBids([]);
+          setSearchFailureMessage('');
           handleSearchVendors();
         }}
         onCancelSearch={handleCancelSearch}

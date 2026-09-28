@@ -235,6 +235,19 @@ const createBooking = async (req, res) => {
         });
       }
 
+      // Zone-wise order pause: the zone itself, its categories and vendors all stay visible to
+      // the customer (browsing is unaffected) — only NEW order/booking creation is blocked, with
+      // whatever message the admin set for this zone. This is deliberately separate from
+      // isActive/isComingSoon, which hide the zone entirely.
+      if (resolvedBookingZone.isOrderingPaused) {
+        return res.status(400).json({
+          success: false,
+          code: 'ZONE_ORDERING_PAUSED',
+          message: resolvedBookingZone.pausedMessage
+            || `Orders in ${resolvedBookingZone.name} are temporarily paused. Please try again later.`
+        });
+      }
+
       if (category && Array.isArray(category.zoneIds) && category.zoneIds.length > 0) {
         const categoryCoversZone = category.zoneIds.some(z => z.toString() === resolvedBookingZone._id.toString());
         if (!categoryCoversZone) {

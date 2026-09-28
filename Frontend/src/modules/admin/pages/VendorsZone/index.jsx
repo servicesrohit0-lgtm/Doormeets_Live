@@ -41,6 +41,8 @@ const VendorsZone = () => {
   const [editZoneMode, setEditZoneMode] = useState('active'); // 'active' | 'deactive' | 'coming_soon'
   const [savingZone, setSavingZone] = useState(false);
   const [editingZone, setEditingZone] = useState(null); // Zone object being edited
+  const [orderingPaused, setOrderingPaused] = useState(false);
+  const [pausedMessage, setPausedMessage] = useState('');
 
   // Search & Map Instance
   const [mapInstance, setMapInstance] = useState(null);
@@ -166,6 +168,8 @@ const VendorsZone = () => {
     } else {
       setEditZoneMode('active');
     }
+    setOrderingPaused(!!zone.isOrderingPaused);
+    setPausedMessage(zone.pausedMessage || '');
     const points = ringToDrawnPoints(zone?.coordinates?.coordinates?.[0]);
     setDrawnPoints(points);
 
@@ -211,6 +215,8 @@ const VendorsZone = () => {
     setEditingZone(null);
     setNewZoneName('');
     setEditZoneMode('active');
+    setOrderingPaused(false);
+    setPausedMessage('');
     setDrawnPoints([]);
     setSelectedZone(null);
     setMapCenter(DEFAULT_CENTER);
@@ -294,23 +300,28 @@ const VendorsZone = () => {
       const isActiveValue = editZoneMode === 'active';
       const isComingSoonValue = editZoneMode === 'coming_soon';
 
+      if (orderingPaused && !pausedMessage.trim()) {
+        toast.error('Please enter the message users should see when ordering is paused');
+        setSavingZone(false);
+        return;
+      }
+
+      const payload = {
+        name: newZoneName,
+        coordinates: [geoJsonCoordinates],
+        isActive: isActiveValue,
+        isComingSoon: isComingSoonValue,
+        isOrderingPaused: orderingPaused,
+        pausedMessage: orderingPaused ? pausedMessage.trim() : ''
+      };
+
       let response;
       if (editingZone) {
         // Update existing zone
-        response = await api.put(`/admin/zones/${editingZone._id}`, {
-          name: newZoneName,
-          coordinates: [geoJsonCoordinates],
-          isActive: isActiveValue,
-          isComingSoon: isComingSoonValue
-        });
+        response = await api.put(`/admin/zones/${editingZone._id}`, payload);
       } else {
         // Create new zone
-        response = await api.post('/admin/zones', {
-          name: newZoneName,
-          coordinates: [geoJsonCoordinates],
-          isActive: isActiveValue,
-          isComingSoon: isComingSoonValue
-        });
+        response = await api.post('/admin/zones', payload);
       }
 
       if (response.data.success) {
@@ -319,6 +330,8 @@ const VendorsZone = () => {
         setDrawnPoints([]);
         setIsDrawing(false);
         setEditingZone(null);
+        setOrderingPaused(false);
+        setPausedMessage('');
         fetchZones();
       } else {
         toast.error(response.data.message || 'Failed to save zone');
@@ -368,6 +381,44 @@ const VendorsZone = () => {
     } catch (error) {
       console.error('Toggle coming soon status error:', error);
       toast.error('Failed to update Coming Soon status');
+    }
+  };
+
+  // Toggle zone Ordering Paused mode — pausing asks for the message users will see; the zone,
+  // its categories and vendors all stay visible, only new order/booking creation is blocked.
+  const handleToggleOrderingPaused = async (zone, e) => {
+    if (e) e.stopPropagation();
+    const currentlyPaused = !!zone.isOrderingPaused;
+    let message = zone.pausedMessage || '';
+
+    if (!currentlyPaused) {
+      const entered = window.prompt(
+        `Message customers will see when they try to order in "${zone.name}":`,
+        message || 'We are temporarily not accepting new orders in your area. Please check back soon.'
+      );
+      if (entered === null) return; // cancelled
+      if (!entered.trim()) {
+        toast.error('Please enter a message to show customers');
+        return;
+      }
+      message = entered.trim();
+    }
+
+    try {
+      const response = await api.put(`/admin/zones/${zone._id}`, {
+        isOrderingPaused: !currentlyPaused,
+        pausedMessage: !currentlyPaused ? message : zone.pausedMessage || ''
+      });
+      if (response.data.success) {
+        toast.success(`Ordering ${!currentlyPaused ? 'paused' : 'resumed'} for this zone`);
+        fetchZones();
+        if (selectedZone && selectedZone._id === zone._id) {
+          setSelectedZone(prev => ({ ...prev, isOrderingPaused: !currentlyPaused, pausedMessage: message }));
+        }
+      }
+    } catch (error) {
+      console.error('Toggle ordering paused error:', error);
+      toast.error('Failed to update ordering status');
     }
   };
 
@@ -461,8 +512,16 @@ const VendorsZone = () => {
                 }`}>
                   {selectedZone.isComingSoon ? '🚀 Coming Soon' : selectedZone.isActive ? '🟢 Active' : '🟠 Deactive'}
                 </span>
+                {selectedZone.isOrderingPaused && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                    🛑 Ordering Paused
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">Created on {new Date(selectedZone.createdAt).toLocaleDateString()}</p>
+              {selectedZone.isOrderingPaused && selectedZone.pausedMessage && (
+                <p className="text-xs text-rose-600 mt-1 max-w-md italic">"{selectedZone.pausedMessage}"</p>
+              )}
             </div>
           </div>
 
@@ -493,6 +552,16 @@ const VendorsZone = () => {
                   }`}
                 >
                   {selectedZone.isActive ? 'Deactivate Zone' : 'Activate Zone'}
+                </button>
+                <button
+                  onClick={(e) => handleToggleOrderingPaused(selectedZone, e)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    selectedZone.isOrderingPaused
+                      ? 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  {selectedZone.isOrderingPaused ? '🛑 Ordering Paused' : '⏸️ Pause Ordering'}
                 </button>
               </>
             )}
@@ -777,6 +846,31 @@ const VendorsZone = () => {
                 </p>
               </div>
 
+              <div className="space-y-1.5 pt-1 border-t border-amber-200/70 mt-1">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={orderingPaused}
+                    onChange={(e) => setOrderingPaused(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-rose-600 cursor-pointer"
+                  />
+                  <span className="text-[11px] font-bold text-slate-700">Pause New Orders in this Zone</span>
+                </label>
+                <p className="text-[9px] text-slate-500 italic">
+                  🛑 The zone, its categories and vendors stay visible to users as normal — only placing a
+                  NEW order/booking in this zone is blocked, and the customer sees the message below instead.
+                </p>
+                {orderingPaused && (
+                  <textarea
+                    value={pausedMessage}
+                    onChange={(e) => setPausedMessage(e.target.value)}
+                    placeholder="Message shown to the customer, e.g. 'We are temporarily not accepting new orders in your area. Please check back soon.'"
+                    rows={3}
+                    className="w-full px-3 py-2 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-rose-500 focus:border-rose-500 bg-white resize-none"
+                  />
+                )}
+              </div>
+
               <div className="flex gap-2">
                 <button
                   onClick={handleSaveZone}
@@ -910,6 +1004,12 @@ const VendorsZone = () => {
                         </span>
                       </div>
 
+                      {zone.isOrderingPaused && (
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-100 text-rose-700 border border-rose-200">
+                          🛑 Ordering Paused
+                        </span>
+                      )}
+
                       <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
                         <div className="bg-indigo-50 p-2.5 rounded-xl border border-indigo-100">
                           <span className="text-indigo-400 block text-[10px]">Total Partners</span>
@@ -950,6 +1050,12 @@ const VendorsZone = () => {
                                 className={`font-semibold cursor-pointer ${zone.isComingSoon ? 'text-purple-600 font-bold' : 'text-slate-500 hover:text-purple-600'}`}
                               >
                                 {zone.isComingSoon ? '🚀 Coming Soon' : 'Set Coming Soon'}
+                              </button>
+                              <button
+                                onClick={(e) => handleToggleOrderingPaused(zone, e)}
+                                className={`font-semibold cursor-pointer ${zone.isOrderingPaused ? 'text-rose-600 font-bold' : 'text-slate-500 hover:text-rose-600'}`}
+                              >
+                                {zone.isOrderingPaused ? '🛑 Resume Ordering' : 'Pause Ordering'}
                               </button>
                               <button
                                 onClick={(e) => handleStartEditZone(zone, e)}

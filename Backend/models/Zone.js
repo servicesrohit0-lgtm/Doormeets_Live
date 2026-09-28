@@ -35,6 +35,19 @@ const zoneSchema = new mongoose.Schema({
     default: false,
     index: true
   },
+  // Lets an admin pause NEW orders/bookings in this zone without hiding the zone or its
+  // categories from the platform — browsing stays exactly as it is. Only order/booking
+  // creation is blocked, and the customer sees `pausedMessage` instead of a generic error.
+  isOrderingPaused: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
+  pausedMessage: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   displayOrder: {
     type: Number,
     default: 0

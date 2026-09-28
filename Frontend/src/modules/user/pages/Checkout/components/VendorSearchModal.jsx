@@ -7,6 +7,10 @@ const VendorSearchModal = ({
   isOpen,
   onClose,
   currentStep,
+  // A specific reason for the FAILED state (e.g. the admin's zone-paused message, or a
+  // zone/category/pricing rejection from the server). Falls back to the generic "No Partners"
+  // copy below when not supplied (socket-driven no_vendors/cancelled/rejected without a message).
+  failureMessage,
   acceptedVendor,
   onRetry,
   bids = [],
@@ -354,23 +358,54 @@ const VendorSearchModal = ({
           </div>
         )}
 
-        {/* FAILED STATE */}
+        {/* FAILED STATE — two tones: a deliberate business rejection (admin paused ordering,
+            zone/category/pricing not available) reads as a calm "come back later" notice, while
+            a genuine "nobody was free" reads as the original alert-red failure. */}
         {currentStep === 'failed' && (
           <div className="flex flex-col items-center pt-14 pb-10 px-8 w-full h-full min-h-[480px]" style={{ backgroundColor: 'var(--card-bg)' }}>
-            <div className="w-24 h-24 rounded-[2.5rem] flex items-center justify-center mb-8 shadow-2xl shadow-red-500/20 bg-gradient-to-br from-red-500 to-rose-600"><FiX className="w-12 h-12 text-white" strokeWidth={3} /></div>
-            <h3 className="text-3xl font-normal mb-2 italic uppercase" style={{ color: 'var(--text-primary)' }}>No Partners!</h3>
-            <p className="text-xs text-center mb-10 px-4 font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              We couldn't find any available professionals for your request at the moment.
+            <div
+              className={`w-24 h-24 rounded-[2.5rem] flex items-center justify-center mb-7 shadow-2xl bg-gradient-to-br ${
+                failureMessage
+                  ? 'from-amber-400 to-orange-500 shadow-amber-500/20'
+                  : 'from-red-500 to-rose-600 shadow-red-500/20'
+              }`}
+            >
+              {failureMessage
+                ? <FiClock className="w-11 h-11 text-white" strokeWidth={2.5} />
+                : <FiX className="w-12 h-12 text-white" strokeWidth={3} />}
+            </div>
+
+            <h3 className="text-3xl font-normal mb-2 italic uppercase text-center" style={{ color: 'var(--text-primary)' }}>
+              {failureMessage ? 'Temporarily Unavailable' : 'No Partners!'}
+            </h3>
+            <p className="text-gray-400 text-[10px] font-normal uppercase tracking-[0.2em] mb-7 text-center">
+              {failureMessage ? "We're not taking new requests in your area right now" : "Nobody nearby could take this right now"}
             </p>
+
+            {failureMessage ? (
+              <div className="w-full rounded-[1.75rem] p-5 border mb-10 flex items-start gap-3.5 text-left" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-amber-50">
+                  <FiAlertCircle className="w-4 h-4 text-amber-500" />
+                </div>
+                <p className="text-[13px] leading-relaxed font-medium pt-1" style={{ color: 'var(--text-secondary)' }}>
+                  {failureMessage}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-center mb-10 px-4 font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                We couldn't find any available professionals for your request at the moment.
+              </p>
+            )}
+
             <div className="w-full space-y-3">
-              <button 
+              <button
                 onClick={() => {
                   onClose();
                   setTimeout(() => window.location.reload(), 500);
-                }} 
+                }}
                 className="w-full py-5 bg-black text-white rounded-[2rem] font-normal text-xs uppercase tracking-[0.2em] shadow-xl transition-all active:scale-95"
               >
-                Back to Details
+                {failureMessage ? 'Okay, Got It' : 'Back to Details'}
               </button>
             </div>
           </div>

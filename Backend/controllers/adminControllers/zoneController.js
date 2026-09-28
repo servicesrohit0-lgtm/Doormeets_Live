@@ -5,7 +5,7 @@ const Zone = require('../../models/Zone');
  */
 const createZone = async (req, res) => {
   try {
-    const { name, coordinates, isActive, isComingSoon, displayOrder } = req.body;
+    const { name, coordinates, isActive, isComingSoon, displayOrder, isOrderingPaused, pausedMessage } = req.body;
 
     if (!name || !coordinates || !coordinates.length) {
       return res.status(400).json({ success: false, message: 'Name and coordinates polygon are required' });
@@ -33,6 +33,8 @@ const createZone = async (req, res) => {
       },
       isActive: isActive !== undefined ? isActive : true,
       isComingSoon: isComingSoon !== undefined ? isComingSoon : false,
+      isOrderingPaused: isOrderingPaused !== undefined ? isOrderingPaused : false,
+      pausedMessage: pausedMessage || '',
       displayOrder: displayOrder || 0,
       createdBy: req.user?.id
     });
@@ -119,7 +121,7 @@ const getZoneById = async (req, res) => {
  */
 const updateZone = async (req, res) => {
   try {
-    const { name, coordinates, isActive, isComingSoon, displayOrder } = req.body;
+    const { name, coordinates, isActive, isComingSoon, displayOrder, isOrderingPaused, pausedMessage } = req.body;
     const zone = await Zone.findById(req.params.id);
 
     if (!zone) {
@@ -130,6 +132,8 @@ const updateZone = async (req, res) => {
     if (isActive !== undefined) zone.isActive = isActive;
     if (isComingSoon !== undefined) zone.isComingSoon = isComingSoon;
     if (displayOrder !== undefined) zone.displayOrder = displayOrder;
+    if (isOrderingPaused !== undefined) zone.isOrderingPaused = isOrderingPaused;
+    if (pausedMessage !== undefined) zone.pausedMessage = pausedMessage;
 
     if (coordinates) {
       if (!Array.isArray(coordinates) || !Array.isArray(coordinates[0]) || coordinates[0].length < 3) {

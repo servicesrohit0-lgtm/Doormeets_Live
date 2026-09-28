@@ -42,4 +42,23 @@ export const userImageBoxService = {
     const response = await API.get(`/public/image-boxes/active${qs}`);
     return response.data;
   }
+};// Admin CRUD for Interior Storefront Hero Banners
+export const adminInteriorBannerService = {
+  getAll: async (params = {}) => {
+    const qs = params.zoneId ? `?zoneId=${encodeURIComponent(params.zoneId)}` : '';
+    const response = await API.get(`/admin/interior-banners${qs}`);
+    return response.data;
+  },
+  create: async (data) => {
+    const response = await API.post('/admin/interior-banners', data);
+    return response.data;
+  },
+  update: async (id, data) => {
+    const response = await API.put(`/admin/interior-banners/${id}`, data);
+    return response.data;
+  },
+  remove: async (id) => {
+    const response = await API.delete(`/admin/interior-banners/${id}`);
+    return response.data;
+  }
 };

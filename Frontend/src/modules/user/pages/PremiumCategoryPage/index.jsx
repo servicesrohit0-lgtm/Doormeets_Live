@@ -85,8 +85,14 @@ const PremiumCategoryPage = () => {
 
   // Redirect painting category to the painting consultation flow
   useEffect(() => {
-    if (slug === 'painting' || (slug && slug.toLowerCase() === 'painting')) {
+    const s = (slug || '').toLowerCase();
+    if (s === 'painting') {
       navigate('/user/painting', { replace: true });
+      return;
+    }
+    if (s === 'interior' || s === 'interior-service' || s === 'interior-services') {
+      navigate('/user/interior', { replace: true });
+      return;
     }
   }, [slug, navigate]);
 

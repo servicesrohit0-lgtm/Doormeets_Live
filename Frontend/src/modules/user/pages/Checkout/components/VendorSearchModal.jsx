@@ -378,23 +378,20 @@ const VendorSearchModal = ({
             <h3 className="text-3xl font-normal mb-2 italic uppercase text-center" style={{ color: 'var(--text-primary)' }}>
               {failureMessage ? 'Temporarily Unavailable' : 'No Partners!'}
             </h3>
-            <p className="text-gray-400 text-[10px] font-normal uppercase tracking-[0.2em] mb-7 text-center">
-              {failureMessage ? "We're not taking new requests in your area right now" : "Nobody nearby could take this right now"}
-            </p>
 
             {failureMessage ? (
-              <div className="w-full rounded-[1.75rem] p-5 border mb-10 flex items-start gap-3.5 text-left" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
-                <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 bg-amber-50">
-                  <FiAlertCircle className="w-4 h-4 text-amber-500" />
-                </div>
-                <p className="text-[13px] leading-relaxed font-medium pt-1" style={{ color: 'var(--text-secondary)' }}>
-                  {failureMessage}
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-center mb-10 px-4 font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                We couldn't find any available professionals for your request at the moment.
+              <p className="text-sm text-center mb-10 px-4 font-medium leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                {failureMessage}
               </p>
+            ) : (
+              <>
+                <p className="text-gray-400 text-[10px] font-normal uppercase tracking-[0.2em] mb-7 text-center">
+                  Nobody nearby could take this right now
+                </p>
+                <p className="text-xs text-center mb-10 px-4 font-normal leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  We couldn't find any available professionals for your request at the moment.
+                </p>
+              </>
             )}
 
             <div className="w-full space-y-3">

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { GoogleMap, useJsApiLoader, Marker, Polygon, InfoWindow, Autocomplete } from '@react-google-maps/api';
 import api from '../../../../services/api';
-import { FiMapPin, FiPhone, FiStar, FiLayers, FiTrash2, FiPlus, FiX, FiCheck, FiSearch, FiCornerDownLeft, FiEdit2 } from 'react-icons/fi';
+import { FiMapPin, FiPhone, FiStar, FiLayers, FiTrash2, FiPlus, FiX, FiCheck, FiSearch, FiCornerDownLeft, FiEdit2, FiPower, FiClock, FiPause, FiMessageSquare, FiEdit3 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { GOOGLE_MAPS_LOADER_OPTIONS } from '../../utils/googleMaps';
 
@@ -24,6 +24,41 @@ const MAP_OPTIONS = {
   zoomControl: true,
   gestureHandling: 'greedy'
 };
+
+/**
+ * A single labelled toggle row used in the Zone Controls panel — icon + title + description on
+ * the left, an iOS-style switch on the right. Colors are passed as full static class strings
+ * (never interpolated) so Tailwind's JIT scanner picks them up.
+ */
+const ToggleSwitch = ({ icon, label, description, checked, onChange, disabled, activeBg, activeIconBg, activeIconColor }) => (
+  <div className="flex items-start justify-between gap-4 py-4">
+    <div className="flex items-start gap-3 min-w-0">
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+        checked ? activeIconBg : 'bg-slate-100 text-slate-400'
+      } ${checked ? activeIconColor : ''}`}>
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm font-bold text-slate-800">{label}</p>
+        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{description}</p>
+      </div>
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+        checked ? activeBg : 'bg-slate-300'
+      }`}
+    >
+      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+        checked ? 'translate-x-6' : 'translate-x-1'
+      }`} />
+    </button>
+  </div>
+);
 
 const VendorsZone = () => {
   const { canEdit, canDelete } = useAdminRole();
@@ -386,7 +421,7 @@ const VendorsZone = () => {
 
   // Toggle zone Ordering Paused mode — pausing asks for the message users will see; the zone,
   // its categories and vendors all stay visible, only new order/booking creation is blocked.
-  const handleToggleOrderingPaused = async (zone, e) => {
+  const handleToggleOrderingPaused = async (zone, e, editOnly = false) => {
     if (e) e.stopPropagation();
     const currentlyPaused = !!zone.isOrderingPaused;
     let message = zone.pausedMessage || '';
@@ -410,7 +445,7 @@ const VendorsZone = () => {
         pausedMessage: !currentlyPaused ? message : zone.pausedMessage || ''
       });
       if (response.data.success) {
-        toast.success(`Ordering ${!currentlyPaused ? 'paused' : 'resumed'} for this zone`);
+        toast.success(editOnly ? 'Message updated' : `Ordering ${!currentlyPaused ? 'paused' : 'resumed'} for this zone`);
         fetchZones();
         if (selectedZone && selectedZone._id === zone._id) {
           setSelectedZone(prev => ({ ...prev, isOrderingPaused: !currentlyPaused, pausedMessage: message }));
@@ -519,51 +554,18 @@ const VendorsZone = () => {
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">Created on {new Date(selectedZone.createdAt).toLocaleDateString()}</p>
-              {selectedZone.isOrderingPaused && selectedZone.pausedMessage && (
-                <p className="text-xs text-rose-600 mt-1 max-w-md italic">"{selectedZone.pausedMessage}"</p>
-              )}
             </div>
           </div>
 
           <div className="flex items-center gap-3">
             {canEdit && (
-              <>
-                <button
-                  onClick={(e) => handleStartEditZone(selectedZone, e)}
-                  className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  <FiEdit2 className="w-4 h-4" />
-                  <span>Edit Zone</span>
-                </button>
-                <button
-                  onClick={(e) => handleToggleComingSoon(selectedZone._id, selectedZone.isComingSoon, e)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                    selectedZone.isComingSoon
-                      ? 'bg-purple-600 text-white border-purple-600 hover:bg-purple-700'
-                      : 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
-                  }`}
-                >
-                  {selectedZone.isComingSoon ? '🚀 Coming Soon (Active)' : '✨ Set Coming Soon'}
-                </button>
-                <button
-                  onClick={(e) => handleToggleZoneStatus(selectedZone._id, selectedZone.isActive, e)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    selectedZone.isActive ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  }`}
-                >
-                  {selectedZone.isActive ? 'Deactivate Zone' : 'Activate Zone'}
-                </button>
-                <button
-                  onClick={(e) => handleToggleOrderingPaused(selectedZone, e)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                    selectedZone.isOrderingPaused
-                      ? 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700'
-                      : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                  }`}
-                >
-                  {selectedZone.isOrderingPaused ? '🛑 Ordering Paused' : '⏸️ Pause Ordering'}
-                </button>
-              </>
+              <button
+                onClick={(e) => handleStartEditZone(selectedZone, e)}
+                className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <FiEdit2 className="w-4 h-4" />
+                <span>Edit Zone</span>
+              </button>
             )}
             {canDelete && (
               <button
@@ -576,6 +578,64 @@ const VendorsZone = () => {
             )}
           </div>
         </div>
+
+        {/* Zone Controls — state toggles, laid out vertically as switches rather than a row of
+            buttons so each one reads as "current state + what flipping it does" at a glance. */}
+        {canEdit && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <h3 className="font-bold text-slate-800 text-sm mb-1">Zone Controls</h3>
+            <p className="text-xs text-slate-400 mb-1">Switch this zone's visibility and ordering state for customers.</p>
+            <div className="divide-y divide-slate-100">
+              <ToggleSwitch
+                icon={<FiPower className="w-[18px] h-[18px]" />}
+                label="Zone Active"
+                description="Turn off to hide this zone from customers entirely — categories and services stop showing here."
+                checked={!!selectedZone.isActive}
+                onChange={(e) => handleToggleZoneStatus(selectedZone._id, selectedZone.isActive, e)}
+                activeBg="bg-emerald-500"
+                activeIconBg="bg-emerald-50"
+                activeIconColor="text-emerald-600"
+              />
+              <ToggleSwitch
+                icon={<FiClock className="w-[18px] h-[18px]" />}
+                label="Coming Soon"
+                description="Show a 'Coming Soon to Your City' poster to customers instead of live services."
+                checked={!!selectedZone.isComingSoon}
+                onChange={(e) => handleToggleComingSoon(selectedZone._id, selectedZone.isComingSoon, e)}
+                activeBg="bg-purple-500"
+                activeIconBg="bg-purple-50"
+                activeIconColor="text-purple-600"
+              />
+              <ToggleSwitch
+                icon={<FiPause className="w-[18px] h-[18px]" />}
+                label="Pause New Orders"
+                description="Zone, categories and vendors stay fully visible — only placing a NEW order here is blocked, with your custom message."
+                checked={!!selectedZone.isOrderingPaused}
+                onChange={(e) => handleToggleOrderingPaused(selectedZone, e)}
+                activeBg="bg-rose-500"
+                activeIconBg="bg-rose-50"
+                activeIconColor="text-rose-600"
+              />
+            </div>
+
+            {selectedZone.isOrderingPaused && (
+              <div className="mt-1 flex items-start gap-3 rounded-xl border border-rose-100 bg-rose-50/60 p-3.5">
+                <FiMessageSquare className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-rose-400 mb-0.5">Message shown to customers</p>
+                  <p className="text-xs text-rose-700 leading-relaxed break-words">{selectedZone.pausedMessage || '—'}</p>
+                </div>
+                <button
+                  onClick={(e) => handleToggleOrderingPaused({ ...selectedZone, isOrderingPaused: false }, e, true)}
+                  className="shrink-0 text-rose-500 hover:text-rose-700 cursor-pointer p-1"
+                  title="Edit message"
+                >
+                  <FiEdit3 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Detail Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

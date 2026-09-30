@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FiX } from 'react-icons/fi';
+import { FiAlertCircle, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { adminUserService } from '../../../../services/adminUserService';
 
@@ -20,10 +20,16 @@ const Field = ({ label, required = false, children }) => (
 const AddUserModal = ({ onClose, onCreated }) => {
   const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
-  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const [errorMessage, setErrorMessage] = useState('');
+  const isExistingUserError = /already exists|deleted user account/i.test(errorMessage);
+  const set = (key) => (event) => {
+    setErrorMessage('');
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    setErrorMessage('');
     const phone = form.phone.replace(/\D/g, '').slice(-10);
     if (form.name.trim().length < 2) return toast.error('Enter the user name');
     if (!/^\d{10}$/.test(phone)) return toast.error('Enter a valid 10-digit phone number');
@@ -49,7 +55,9 @@ const AddUserModal = ({ onClose, onCreated }) => {
         onCreated(response.data);
       }
     } catch (error) {
-      toast.error(error.message || 'Failed to add user');
+      const message = error.message || 'Failed to add user';
+      setErrorMessage(message);
+      toast.error(message, { duration: 5000 });
     } finally {
       setSaving(false);
     }
@@ -69,6 +77,16 @@ const AddUserModal = ({ onClose, onCreated }) => {
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {errorMessage && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-3 text-red-700">
+              <FiAlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="text-xs font-bold">{isExistingUserError ? 'User already exists' : 'Unable to add user'}</p>
+                <p className="mt-0.5 text-[11px]">{errorMessage}</p>
+              </div>
+            </div>
+          )}
+
           <section className="space-y-3">
             <p className="text-[11px] font-extrabold text-gray-800 uppercase tracking-wider">Basic details</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

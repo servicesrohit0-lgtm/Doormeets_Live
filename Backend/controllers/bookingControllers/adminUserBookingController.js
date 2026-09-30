@@ -10,6 +10,27 @@ const toCoord = (value) => {
 
 const sanitizeUserName = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
+const toSavedAddress = (address, isDefault = false) => ({
+  type: address.type || 'home',
+  addressLine1: String(address.addressLine1 || '').trim(),
+  addressLine2: String(address.addressLine2 || '').trim(),
+  city: String(address.city || '').trim(),
+  state: String(address.state || '').trim(),
+  pincode: String(address.pincode || '').trim(),
+  landmark: String(address.landmark || '').trim(),
+  lat: address.lat,
+  lng: address.lng,
+  isDefault
+});
+
+const addressFingerprint = (address) => [
+  address?.addressLine1,
+  address?.addressLine2,
+  address?.city,
+  address?.state,
+  address?.pincode
+].map((value) => String(value || '').trim().toLowerCase()).join('|');
+
 /**
  * Admin self-booking creation for an arbitrary user (by phone + name).
  *
@@ -60,8 +81,9 @@ const prepareAdminSelfBooking = async (req, res) => {
   let user = await User.findOne({
     phone: { $in: phones },
     isDeleted: { $ne: true }
-  }).select('_id name phone');
+  }).select('_id name phone addresses');
 
+  let userWasCreated = false;
   if (!user) {
     try {
       user = await User.create({
@@ -70,24 +92,15 @@ const prepareAdminSelfBooking = async (req, res) => {
         isPhoneVerified: true,
         isActive: true,
         role: 'user',
-        addresses: req.body.address ? [{
-          type: req.body.address.type || 'home',
-          addressLine1: req.body.address.addressLine1,
-          addressLine2: req.body.address.addressLine2 || '',
-          city: req.body.address.city,
-          state: req.body.address.state,
-          pincode: req.body.address.pincode,
-          lat: req.body.address.lat,
-          lng: req.body.address.lng,
-          isDefault: true
-        }] : []
+        addresses: req.body.address ? [toSavedAddress(req.body.address, true)] : []
       });
+      userWasCreated = true;
     } catch (createErr) {
       if (createErr?.code === 11000) {
         user = await User.findOne({
           phone: { $in: phones },
           isDeleted: { $ne: true }
-        }).select('_id name phone');
+        }).select('_id name phone addresses');
       }
       if (!user) {
         console.error('adminCreateSelfBooking create user error:', createErr);
@@ -95,9 +108,30 @@ const prepareAdminSelfBooking = async (req, res) => {
         return false;
       }
     }
-  } else if (user.name !== userName) {
-    user.name = userName;
-    await user.save();
+  }
+
+  // The address selected by the admin belongs to the customer's profile too, not only to the
+  // booking. This lets an existing customer see and reuse it when they later log in to the app.
+  // Do not add another copy when the same normalized address is booked again.
+  if (!userWasCreated) {
+    let userChanged = false;
+    if (user.name !== userName) {
+      user.name = userName;
+      userChanged = true;
+    }
+
+    if (req.body.address) {
+      const existingAddresses = Array.isArray(user.addresses) ? user.addresses : [];
+      const bookingAddressKey = addressFingerprint(req.body.address);
+      const alreadySaved = existingAddresses.some((address) => addressFingerprint(address) === bookingAddressKey);
+      if (!alreadySaved) {
+        const hasDefault = existingAddresses.some((address) => address.isDefault);
+        user.addresses.push(toSavedAddress(req.body.address, !hasDefault));
+        userChanged = true;
+      }
+    }
+
+    if (userChanged) await user.save();
   }
 
   // Impersonate the user for the existing booking creation logic.

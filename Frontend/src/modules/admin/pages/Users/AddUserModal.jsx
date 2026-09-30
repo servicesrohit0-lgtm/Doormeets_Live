@@ -101,7 +101,7 @@ const AddUserModal = ({ onClose, onCreated }) => {
           <section className="space-y-3">
             <div>
               <p className="text-[11px] font-extrabold text-gray-800 uppercase tracking-wider">Address</p>
-              <p className="text-[10px] text-gray-400 mt-0.5">Optional. If you enter an address, line 1, city, state and pincode are required.</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">Optional. Add any address details that are available.</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Address line 1"><input className={inputCls} value={form.addressLine1} onChange={set('addressLine1')} /></Field>

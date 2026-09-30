@@ -45,14 +45,12 @@ const createUser = async (req, res) => {
     const hasAddress = address && [address.addressLine1, address.city, address.state, address.pincode]
       .some((value) => String(value || '').trim());
 
-    if (hasAddress) {
-      if (!String(address.addressLine1 || '').trim() || !String(address.city || '').trim()
-        || !String(address.state || '').trim() || !/^\d{6}$/.test(String(address.pincode || '').trim())) {
-        return res.status(400).json({
-          success: false,
-          message: 'For an address, line 1, city, state and a valid 6-digit pincode are required'
-        });
-      }
+    const pincode = String(address?.pincode || '').trim();
+    if (pincode && !/^\d{6}$/.test(pincode)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Pincode must be 6 digits when provided'
+      });
     }
 
     const user = await User.create({
@@ -70,7 +68,7 @@ const createUser = async (req, res) => {
         addressLine2: String(address.addressLine2 || '').trim(),
         city: String(address.city).trim(),
         state: String(address.state).trim(),
-        pincode: String(address.pincode).trim(),
+        pincode,
         landmark: String(address.landmark || '').trim(),
         isDefault: true
       }] : []

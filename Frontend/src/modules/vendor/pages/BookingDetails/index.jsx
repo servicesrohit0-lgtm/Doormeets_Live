@@ -1783,6 +1783,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const isStartJourneyDisabled = () => {
     if (!booking) return false;
 
+    // One-off vendor override requested for this booking. Use the route itself
+    // instead of the cached role because an old worker role can remain in localStorage.
+    const isVendorRoute = window.location.pathname.startsWith('/vendor/');
+    if (isVendorRoute && (String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
+
     // Multi-visit bookings: gate against the CURRENT visit's own scheduledDate, not
     // booking.scheduledDate — that field only ever describes the FIRST visit, so once visit 1
     // completes and the booking moves on, every later visit inherited an already-past date and
@@ -2962,7 +2967,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
                             {/* STAGE 4: Journey Started → Start Journey Button */}
                             {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned' || booking.status === 'awaiting_next_visit') && (() => {
-                              const disabled = isStartJourneyDisabled();
+                              // Keep this override at the actual button as well as in the helper so
+                              // stale role/booking state cannot disable this specific vendor job.
+                              const forceEnabled = window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
+                              const disabled = forceEnabled ? false : isStartJourneyDisabled();
                               return (
                                 <div className="mt-2.5">
                                   <button

@@ -4,6 +4,7 @@ const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
 const {
+  createUser,
   getAllUsers,
   getUserDetails,
   updateUserDetails,
@@ -21,8 +22,16 @@ const toggleStatusValidation = [
   body('isActive').isBoolean().withMessage('isActive must be a boolean')
 ];
 
+const createUserValidation = [
+  body('name').trim().isLength({ min: 2, max: 60 }).withMessage('Name must be between 2 and 60 characters'),
+  body('phone').customSanitizer((value) => String(value || '').replace(/\D/g, '').slice(-10))
+    .matches(/^\d{10}$/).withMessage('Enter a valid 10-digit phone number'),
+  body('email').optional({ nullable: true, checkFalsy: true }).trim().isEmail().withMessage('Enter a valid email address')
+];
+
 // Routes
 router.get('/users', authenticate, isAdmin, getAllUsers);
+router.post('/users', authenticate, isAdmin, canZoneEdit, createUserValidation, createUser);
 router.get('/users/bookings', authenticate, isAdmin, getAllUserBookings);
 router.get('/users/referral/stats', authenticate, isAdmin, getReferralStats);
 router.get('/users/referrals/list', authenticate, isAdmin, getReferralsList);

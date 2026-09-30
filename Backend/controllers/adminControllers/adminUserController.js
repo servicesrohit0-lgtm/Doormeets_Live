@@ -3,6 +3,93 @@ const Booking = require('../../models/Booking');
 const { validationResult } = require('express-validator');
 const { getCityOnlyFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
 
+const generateUniqueReferralCode = async () => {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const suffix = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
+    const referralCode = `DM-${suffix}`;
+    if (!await User.exists({ referralCode })) return referralCode;
+  }
+  throw new Error('Unable to generate a unique referral code');
+};
+
+/**
+ * Create a customer account from Admin > All Users.
+ */
+const createUser = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0]?.msg || 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const name = String(req.body.name || '').replace(/\s+/g, ' ').trim();
+    const phone = String(req.body.phone || '').replace(/\D/g, '').slice(-10);
+    const email = String(req.body.email || '').trim().toLowerCase() || null;
+    const address = req.body.address && typeof req.body.address === 'object' ? req.body.address : null;
+
+    const phoneVariants = [phone, `91${phone}`, `+91${phone}`];
+    const existingUser = await User.findOne({ phone: { $in: phoneVariants } }).select('_id isDeleted');
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: existingUser.isDeleted
+          ? 'This phone number belongs to a deleted user account'
+          : 'A user with this phone number already exists'
+      });
+    }
+
+    const hasAddress = address && [address.addressLine1, address.city, address.state, address.pincode]
+      .some((value) => String(value || '').trim());
+
+    if (hasAddress) {
+      if (!String(address.addressLine1 || '').trim() || !String(address.city || '').trim()
+        || !String(address.state || '').trim() || !/^\d{6}$/.test(String(address.pincode || '').trim())) {
+        return res.status(400).json({
+          success: false,
+          message: 'For an address, line 1, city, state and a valid 6-digit pincode are required'
+        });
+      }
+    }
+
+    const user = await User.create({
+      name,
+      phone,
+      email,
+      role: 'user',
+      isActive: true,
+      isPhoneVerified: true,
+      isEmailVerified: false,
+      referralCode: await generateUniqueReferralCode(),
+      addresses: hasAddress ? [{
+        type: address.type || 'home',
+        addressLine1: String(address.addressLine1).trim(),
+        addressLine2: String(address.addressLine2 || '').trim(),
+        city: String(address.city).trim(),
+        state: String(address.state).trim(),
+        pincode: String(address.pincode).trim(),
+        landmark: String(address.landmark || '').trim(),
+        isDefault: true
+      }] : []
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'User added successfully',
+      data: user
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ success: false, message: 'A user with these details already exists' });
+    }
+    console.error('Create user error:', error);
+    res.status(500).json({ success: false, message: 'Failed to add user. Please try again.' });
+  }
+};
+
 /**
  * Get all users with filters and pagination
  */
@@ -577,6 +664,7 @@ const getReferralsList = async (req, res) => {
 };
 
 module.exports = {
+  createUser,
   getAllUsers,
   getUserDetails,
   updateUserDetails,

@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin, FiEdit2 } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin, FiEdit2, FiPlus } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { adminUserService } from '../../../../services/adminUserService';
 import EditUserModal from './EditUserModal';
+import AddUserModal from './AddUserModal';
 
 import useAdminRole from '../../hooks/useAdminRole';
 
@@ -17,6 +17,7 @@ const AllUsers = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [totalUsers, setTotalUsers] = useState(0);
   const [editingUser, setEditingUser] = useState(null);
+  const [isAddingUser, setIsAddingUser] = useState(false);
 
   // Debounce search
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -118,6 +119,15 @@ const AllUsers = () => {
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto">
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setIsAddingUser(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-green-600 text-white rounded-lg text-xs font-bold hover:bg-green-700 transition-colors"
+            >
+              <FiPlus className="w-4 h-4" /> Add User
+            </button>
+          )}
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -298,6 +308,19 @@ const AllUsers = () => {
           onSaved={(updated) => {
             setUsers((list) => list.map((u) => (u._id === updated._id ? { ...u, ...updated } : u)));
             setEditingUser(null);
+          }}
+        />
+      )}
+
+      {isAddingUser && (
+        <AddUserModal
+          onClose={() => setIsAddingUser(false)}
+          onCreated={() => {
+            setIsAddingUser(false);
+            setSearch('');
+            setStatusFilter('all');
+            if (page === 1) fetchUsers();
+            else setPage(1);
           }}
         />
       )}

@@ -176,11 +176,11 @@ const getUserDetails = async (req, res) => {
       });
     }
 
-    const cityFilter = await getCityOnlyFilter(req.user);
-    if (cityFilter['address.city'] && cityFilter['address.city'].$in) {
-      // If city filtering is active, verify user's city
-      const allowedCities = cityFilter['address.city'].$in.map(r => r.toString().replace(/^\/\^/, '').replace(/\$\/i$/, ''));
-      if (user.address && user.address.city && !allowedCities.includes(user.address.city)) {
+    // Same scope as the list: a scoped (zone/city) admin may only open users inside it.
+    const scope = await getCityOnlyFilter(req.user);
+    if (Object.keys(scope).length > 0) {
+      const allowed = await User.exists({ $and: [{ _id: user._id }, scope] });
+      if (!allowed) {
         return res.status(403).json({ success: false, message: 'Access denied' });
       }
     }

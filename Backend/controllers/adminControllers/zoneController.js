@@ -60,7 +60,10 @@ const getZones = async (req, res) => {
       filter.isActive = isActive === 'true';
     }
 
-    const zoneDocs = await Zone.find(filter).sort({ displayOrder: 1, createdAt: -1 });
+    // Zone/City admins only see their own assigned zones (Super Admin: {} = all).
+    const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+    const zoneScope = await getZoneMatchFilter(req.user, '_id');
+    const zoneDocs = await Zone.find({ $and: [filter, zoneScope] }).sort({ displayOrder: 1, createdAt: -1 });
 
     // Partner counts per zone. A vendor belongs to a zone by the same rule the dispatcher uses
     // (see adminHeatmapController.vendorServesZone): once an admin has assigned `zoneIds`, that

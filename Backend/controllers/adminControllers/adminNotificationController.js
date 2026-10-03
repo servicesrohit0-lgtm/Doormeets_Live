@@ -6,6 +6,13 @@
 
 const Notification = require('../../models/Notification');
 const User = require('../../models/User');
+const { getCityOnlyFilter, getVendorQueryFilter, getWorkerQueryFilter } = require('../../utils/adminFilterHelper');
+
+// Zone/City admins may only message (or even search for) people inside their own scope. Each
+// scope is {} for Super Admin (no restriction). inScope() is the single-target check.
+const inScope = async (Model, id, scope) =>
+  Object.keys(scope).length === 0 || !!(await Model.exists({ $and: [{ _id: id }, scope] }));
+const OUT_OF_SCOPE = { success: false, message: 'This recipient is outside your assigned zone.' };
 const Vendor = require('../../models/Vendor');
 const {
   sendNotificationToUser,
@@ -16,7 +23,7 @@ const {
   sendBroadcastToAllWorkers
 } = require('../../services/firebaseAdmin');
 const mongoose = require('mongoose');
-const Worker = mongoose.models.Worker || mongoose.model('Worker');
+const Worker = require('../../models/Worker');
 
 // ─── Helper: build FCM payload from admin form data ─────────────────────────
 function buildFCMPayload({ title, body, imageUrl, actionUrl }) {
@@ -49,6 +56,9 @@ const sendToUser = async (req, res) => {
     const user = await User.findById(userId).select('name phone fcmTokens fcmTokenMobile');
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (!(await inScope(User, userId, await getCityOnlyFilter(req.user)))) {
+      return res.status(403).json(OUT_OF_SCOPE);
     }
 
     // Save notification to DB
@@ -105,7 +115,7 @@ const sendToAllUsers = async (req, res) => {
     const payload = buildFCMPayload({ title, body, imageUrl, actionUrl });
 
     // 1. Fetch all active users
-    const allUsers = await User.find({ isActive: true }).select('_id');
+    const allUsers = await User.find({ $and: [{ isActive: true }, await getCityOnlyFilter(req.user)] }).select('_id');
 
     // 2. Insert notification records for all users in DB so it shows in in-app notification bell
     if (allUsers.length > 0) {
@@ -156,6 +166,9 @@ const sendToVendor = async (req, res) => {
     const vendor = await Vendor.findById(vendorId).select('name businessName fcmTokens fcmTokenMobile');
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+    if (!(await inScope(Vendor, vendorId, await getVendorQueryFilter(req.user)))) {
+      return res.status(403).json(OUT_OF_SCOPE);
     }
 
     const notification = await Notification.create({
@@ -211,7 +224,7 @@ const sendToAllVendors = async (req, res) => {
     const payload = buildFCMPayload({ title, body, imageUrl, actionUrl });
 
     // 1. Fetch all active vendors
-    const allVendors = await Vendor.find({ isActive: true }).select('_id');
+    const allVendors = await Vendor.find({ $and: [{ isActive: true }, await getVendorQueryFilter(req.user)] }).select('_id');
 
     // 2. Insert notification records for all vendors in DB so it shows in in-app notification bell
     if (allVendors.length > 0) {
@@ -292,7 +305,7 @@ const searchUsers = async (req, res) => {
       ];
     }
 
-    const users = await User.find(queryObj)
+    const users = await User.find({ $and: [queryObj, await getCityOnlyFilter(req.user)] })
       .select('name phone email profilePhoto')
       .limit(30)
       .lean();
@@ -318,7 +331,7 @@ const searchVendors = async (req, res) => {
       ];
     }
 
-    const vendors = await Vendor.find(queryObj)
+    const vendors = await Vendor.find({ $and: [queryObj, await getVendorQueryFilter(req.user)] })
       .select('name businessName phone')
       .limit(30)
       .lean();
@@ -363,6 +376,9 @@ const sendToWorker = async (req, res) => {
     if (!worker) {
       return res.status(404).json({ success: false, message: 'Worker not found' });
     }
+    if (!(await inScope(Worker, workerId, await getWorkerQueryFilter(req.user)))) {
+      return res.status(403).json(OUT_OF_SCOPE);
+    }
 
     const notification = await Notification.create({
       workerId,
@@ -405,7 +421,7 @@ const sendToAllWorkers = async (req, res) => {
     const payload = buildFCMPayload({ title, body, imageUrl, actionUrl });
 
     // 1. Fetch all active workers
-    const allWorkers = await Worker.find({ status: 'active' }).select('_id');
+    const allWorkers = await Worker.find({ $and: [{ status: 'active' }, await getWorkerQueryFilter(req.user)] }).select('_id');
 
     // 2. Insert notification records for all workers in DB so it shows in in-app notification bell
     if (allWorkers.length > 0) {
@@ -454,7 +470,7 @@ const searchWorkers = async (req, res) => {
       ];
     }
 
-    const workers = await Worker.find(queryObj)
+    const workers = await Worker.find({ $and: [queryObj, await getWorkerQueryFilter(req.user)] })
       .select('name phone')
       .limit(30)
       .lean();

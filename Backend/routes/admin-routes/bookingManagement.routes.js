@@ -11,6 +11,9 @@ const {
   cancelBooking,
   getBookingAnalytics,
   assignVendor,
+  broadcastToZone,
+  rescheduleByAdmin,
+  getRescheduleSlots,
   approveCancelBooking,
   rejectCancelBooking
 } = require('../../controllers/bookingControllers/adminBookingController');
@@ -124,6 +127,9 @@ router.get('/bookings/lookup-customer', authenticate, isAdmin, lookupCustomerByP
 router.get('/bookings/:id', authenticate, isAdmin, getBookingById);
 router.post('/bookings/:id/cancel', authenticate, isAdmin, cancelBookingValidation, cancelBooking);
 router.post('/bookings/:id/assign', authenticate, isAdmin, assignVendor);
+router.post('/bookings/:id/broadcast', authenticate, isAdmin, broadcastToZone);
+router.post('/bookings/:id/reschedule', authenticate, isAdmin, rescheduleByAdmin);
+router.get('/bookings/:id/reschedule-slots', authenticate, isAdmin, getRescheduleSlots);
 router.post('/bookings/:id/approve-cancel', authenticate, isAdmin, approveCancelBooking);
 router.post('/bookings/:id/reject-cancel', authenticate, isAdmin, rejectCancelBooking);
 

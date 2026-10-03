@@ -47,17 +47,12 @@ const AdminLayout = () => {
   };
 
   useEffect(() => {
-    const unlock = () => {
-      unlockAudioContext();
-      // Remove listeners once active
-      window.removeEventListener('click', unlock);
-      window.removeEventListener('keydown', unlock);
-    };
-    window.addEventListener('click', unlock);
-    window.addEventListener('keydown', unlock);
+    // Keep trying on every gesture (not just the first): a context unlocked once can be
+    // re-suspended by the browser later, which silently killed all admin alert sounds.
+    const unlock = () => unlockAudioContext();
+    ['click', 'keydown', 'pointerdown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlock));
     return () => {
-      window.removeEventListener('click', unlock);
-      window.removeEventListener('keydown', unlock);
+      ['click', 'keydown', 'pointerdown', 'touchstart'].forEach(ev => window.removeEventListener(ev, unlock));
     };
   }, []);
 
@@ -127,9 +122,23 @@ const AdminLayout = () => {
       playVendorRegistrationSound().catch(e => console.warn('Vendor registration sound failed:', e));
     };
 
+    // Types whose own socket handler already rings (alarm / chime), so the generic handler
+    // must not ring a second time for the same event.
+    const SELF_SOUNDING_TYPES = new Set([
+      'new_vendor_registration',
+      'admin_booking_requested',
+      'admin_booking_rejected',
+      'booking_escalation'
+    ]);
+
     const handleGenericNotification = (notif) => {
       if (notif?.type === 'new_vendor_registration') {
         handleNewVendorRegistered(notif);
+        return;
+      }
+      // Every other new admin notification gets a sound too.
+      if (!SELF_SOUNDING_TYPES.has(notif?.type)) {
+        playNotificationSound().catch(e => console.warn('Admin notification sound failed:', e));
       }
     };
 

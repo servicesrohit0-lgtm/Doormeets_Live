@@ -10,6 +10,45 @@ const { calculateTotalAcceptanceFee, calculateTotalPackagePayout, calculateVaria
 /**
  * Get vendor bookings with filters
  */
+// Columns returned for each row of the vendor booking list (shared by the paginated query and the
+// open-offer top-up below).
+const BOOKING_LIST_FIELDS = {
+          _id: 1,
+          bookingNumber: 1,
+          status: 1,
+          paymentMethod: 1,
+          finalAmount: 1,
+          vendorEarnings: 1,
+          scheduledDate: 1,
+          scheduledTime: 1,
+          serviceName: 1,
+          serviceCategory: 1,
+          categoryIcon: 1,
+          isSelfJob: 1,
+          createdAt: 1,
+          'address.addressLine1': 1,
+          'address.city': 1,
+          userId: 1,
+          workerId: 1,
+          serviceId: 1,
+          acceptedAt: 1,
+          assignedAt: 1,
+          brandName: 1,
+          brandIcon: 1,
+          brandId: 1,
+          expiresAt: 1,
+          vendorId: 1,
+          notifiedVendors: 1,
+          potentialVendors: 1,
+          // Only needed to compute requiredCredits for open offers below — see the mapping
+          // right after this query.
+          bookedItems: 1,
+          dynamicFields: 1,
+          zoneId: 1,
+          cityId: 1,
+          categoryId: 1
+        };
+
 const getVendorBookings = async (req, res) => {
   try {
     const vendorId = req.user.id;
@@ -82,20 +121,17 @@ const getVendorBookings = async (req, res) => {
     const includeOpenOffers = !status || status === 'all';
     const isWorker = req.userRole === 'WORKER' || req.user?.role === 'WORKER';
 
+    let openOfferClause = null;
     if (includeOpenOffers && !isWorker) {
-      query = {
+      openOfferClause = {
+        vendorId: null,
+        status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] },
         $or: [
-          query,
-          {
-            vendorId: null,
-            status: { $in: [BOOKING_STATUS.SEARCHING, BOOKING_STATUS.REQUESTED] },
-            $or: [
-              { notifiedVendors: vId },
-              { 'potentialVendors.vendorId': vId }
-            ]
-          }
+          { notifiedVendors: vId },
+          { 'potentialVendors.vendorId': vId }
         ]
       };
+      query = { $or: [query, openOfferClause] };
     }
 
     // ── Apply Search Filter (Simple regex on serviceName or bookingNumber) ──
@@ -115,48 +151,29 @@ const getVendorBookings = async (req, res) => {
     // ── Run parallel find and count queries (highly optimized) ──
     const [bookings, total] = await Promise.all([
       Booking.find(query)
-        .select({
-          _id: 1,
-          bookingNumber: 1,
-          status: 1,
-          paymentMethod: 1,
-          finalAmount: 1,
-          vendorEarnings: 1,
-          scheduledDate: 1,
-          scheduledTime: 1,
-          serviceName: 1,
-          serviceCategory: 1,
-          categoryIcon: 1,
-          isSelfJob: 1,
-          createdAt: 1,
-          'address.addressLine1': 1,
-          'address.city': 1,
-          userId: 1,
-          workerId: 1,
-          serviceId: 1,
-          acceptedAt: 1,
-          assignedAt: 1,
-          brandName: 1,
-          brandIcon: 1,
-          brandId: 1,
-          expiresAt: 1,
-          vendorId: 1,
-          notifiedVendors: 1,
-          potentialVendors: 1,
-          // Only needed to compute requiredCredits for open offers below — see the mapping
-          // right after this query.
-          bookedItems: 1,
-          dynamicFields: 1,
-          zoneId: 1,
-          cityId: 1,
-          categoryId: 1
-        })
+        .select(BOOKING_LIST_FIELDS)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
         .lean(),
       Booking.countDocuments(query)
     ]);
+
+    // Open offers must never depend on pagination. The list is newest-first and capped, so an
+    // OLD booking that was just (re)broadcast — e.g. an admin zone broadcast of a booking made
+    // earlier — sorted behind this vendor's 20 most recent bookings and fell off the page. The
+    // vendor app's 5s poll then saw it missing and pruned the pop-up the socket had just shown,
+    // so it flashed for 2-3 seconds and vanished. Always include every live offer.
+    if (openOfferClause) {
+      const have = new Set(bookings.map(b => String(b._id)));
+      const offers = await Booking.find(openOfferClause)
+        .select(BOOKING_LIST_FIELDS)
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+      const missing = offers.filter(o => !have.has(String(o._id)));
+      if (missing.length > 0) bookings.unshift(...missing);
+    }
 
     // ── Populate only required fields ──
     await Booking.populate(bookings, [

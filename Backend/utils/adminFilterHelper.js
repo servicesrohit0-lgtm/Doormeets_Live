@@ -6,6 +6,14 @@ const City = require('../models/City');
  */
 
 const Zone = require('../models/Zone');
+const mongoose = require('mongoose');
+
+// find()/countDocuments() cast id strings to ObjectIds, but aggregate() $match does NOT — so a
+// string-valued zone filter silently matched nothing in every aggregation (analytics, reports,
+// dashboards), leaving zone admins with empty/zero stats. Filters are therefore built with real
+// ObjectIds, which work identically in both.
+const toObjectIds = (ids = []) =>
+  ids.map(id => (mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(String(id)) : id));
 
 /**
  * Get the basic filter configuration for a given admin user
@@ -64,8 +72,8 @@ const getVendorQueryFilter = async (admin, cityField = 'address.city') => {
     // 1. Match vendors explicitly mapped to the zoneId or zoneIds array
     const query = {
       $or: [
-        { zoneId: { $in: config.zoneIds } },
-        { zoneIds: { $in: config.zoneIds } }
+        { zoneId: { $in: toObjectIds(config.zoneIds) } },
+        { zoneIds: { $in: toObjectIds(config.zoneIds) } }
       ]
     };
 
@@ -97,6 +105,26 @@ const getVendorQueryFilter = async (admin, cityField = 'address.city') => {
 };
 
 /**
+ * For collections that reference a vendor (requests, training attempts, ...): {} for Super
+ * Admin, otherwise { [field]: { $in: <ids of vendors inside the admin's zones> } }.
+ */
+const getVendorIdScope = async (admin, field = 'vendorId') => {
+  const vendorFilter = await getVendorQueryFilter(admin);
+  if (Object.keys(vendorFilter).length === 0) return {};
+  const Vendor = require('../models/Vendor');
+  const ids = await Vendor.distinct('_id', vendorFilter);
+  return { [field]: { $in: ids } };
+};
+
+/** True when the vendor is inside the admin's scope (always true for Super Admin). */
+const isVendorInScope = async (admin, vendorId) => {
+  const vendorFilter = await getVendorQueryFilter(admin);
+  if (Object.keys(vendorFilter).length === 0) return true;
+  const Vendor = require('../models/Vendor');
+  return !!(await Vendor.exists({ $and: [{ _id: vendorId }, vendorFilter] }));
+};
+
+/**
  * Filter for Worker collections.
  */
 const getWorkerQueryFilter = async (admin, cityField = 'address.city') => {
@@ -114,8 +142,8 @@ const getWorkerQueryFilter = async (admin, cityField = 'address.city') => {
       $or: [
         { [cityField]: { $in: zoneNames } },
         { 'address.fullAddress': { $in: zoneNames } },
-        { zoneId: { $in: config.zoneIds } },
-        { zoneIds: { $in: config.zoneIds } }
+        { zoneId: { $in: toObjectIds(config.zoneIds) } },
+        { zoneIds: { $in: toObjectIds(config.zoneIds) } }
       ]
     };
   }
@@ -141,7 +169,7 @@ const getBookingQueryFilter = async (admin) => {
     const zoneNames = assignedZonesDocs.map(z => new RegExp(z.name, 'i'));
     return {
       $or: [
-        { zoneId: { $in: config.zoneIds } },
+        { zoneId: { $in: toObjectIds(config.zoneIds) } },
         { 'address.city': { $in: zoneNames } },
         { 'address.fullAddress': { $in: zoneNames } }
       ]
@@ -151,7 +179,7 @@ const getBookingQueryFilter = async (admin) => {
   return {
     $or: [
       { vendorId: null },
-      { vendorId: { $in: config.vendorIds } }
+      { vendorId: { $in: toObjectIds(config.vendorIds) } }
     ]
   };
 };
@@ -164,6 +192,64 @@ const getAggregateMatchFilter = async (admin, type = 'booking') => {
   if (type === 'worker') return getWorkerQueryFilter(admin);
   if (type === 'cityOnly') return getCityOnlyFilter(admin);
   return getBookingQueryFilter(admin);
+};
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Ray-casting point-in-polygon on a GeoJSON ring of [lng, lat] pairs.
+const pointInRing = (lat, lng, ring) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+};
+
+/**
+ * Ids of every User that belongs to the given zones — saved address inside the polygon, or a
+ * booking placed in the zone. See getCityOnlyFilter for why the city-name match alone is not
+ * enough.
+ */
+const resolveZoneUserIds = async (zoneDocs) => {
+  const User = require('../models/User');
+  const Booking = require('../models/Booking');
+  const ids = new Set();
+
+  try {
+    const bookingUsers = await Booking.distinct('userId', { zoneId: { $in: zoneDocs.map(z => z._id) } });
+    bookingUsers.forEach(id => id && ids.add(id.toString()));
+  } catch (e) {
+    console.error('[AdminFilter] zone booking-user lookup failed:', e.message);
+  }
+
+  for (const zone of zoneDocs) {
+    const rings = zone.coordinates?.coordinates;
+    if (!Array.isArray(rings) || !rings[0] || rings[0].length < 3) continue;
+    const outer = rings[0];
+    const lngs = outer.map(p => p[0]);
+    const lats = outer.map(p => p[1]);
+    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    try {
+      // Bounding-box prefilter in Mongo, exact polygon test in memory.
+      const candidates = await User.find({
+        addresses: { $elemMatch: { lat: { $gte: minLat, $lte: maxLat }, lng: { $gte: minLng, $lte: maxLng } } }
+      }).select('addresses.lat addresses.lng').lean();
+      candidates.forEach(u => {
+        if ((u.addresses || []).some(a => typeof a.lat === 'number' && typeof a.lng === 'number' && pointInRing(a.lat, a.lng, outer))) {
+          ids.add(u._id.toString());
+        }
+      });
+    } catch (e) {
+      console.error('[AdminFilter] zone address lookup failed:', e.message);
+    }
+  }
+
+  return Array.from(ids);
 };
 
 /**
@@ -184,10 +270,24 @@ const getCityOnlyFilter = async (admin, cityField = 'addresses.city') => {
     // getZoneMatchFilter already uses, rather than falling through to the "not a city admin"
     // branch below, which used to return {} (no restriction) for exactly this case.
     if (config.zoneIds.length === 0) return { _id: null };
-    const assignedZonesDocs = await Zone.find({ _id: { $in: config.zoneIds } }).select('name');
-    const zoneNames = assignedZonesDocs.map(z => new RegExp(z.name, 'i'));
+    const assignedZonesDocs = await Zone.find({ _id: { $in: config.zoneIds } }).select('name coordinates');
+    const zoneNames = assignedZonesDocs.map(z => new RegExp(escapeRegex(z.name), 'i'));
     if (zoneNames.length === 0) return { _id: null };
-    return { [cityField]: { $in: zoneNames } };
+
+    // Only the User collection (addresses.city) can be resolved to a zone geographically.
+    if (cityField !== 'addresses.city') return { [cityField]: { $in: zoneNames } };
+
+    // User has no zoneId, so matching the zone NAME against a saved address's free-text city
+    // alone missed most of a zone's real customers: a city typed/geocoded as "Gondiya" or a
+    // district name, a user with no saved address yet, or a zone named differently from the
+    // city (e.g. "Gondia Zone"). A user belongs to a zone if ANY of these hold:
+    //   1. a saved address city names the zone,
+    //   2. a saved address lat/lng falls inside the zone polygon,
+    //   3. they have placed a booking in the zone (Booking.zoneId is set from coordinates).
+    const userIds = await resolveZoneUserIds(assignedZonesDocs);
+    const or = [{ [cityField]: { $in: zoneNames } }];
+    if (userIds.length > 0) or.push({ _id: { $in: userIds } });
+    return { $or: or };
   }
 
   if (!config.isCityAdmin) return {};
@@ -227,19 +327,21 @@ const getZoneMatchFilter = async (admin, zoneField = 'zoneId', { includeGlobal =
   if (includeGlobal) {
     return {
       $or: [
-        { [zoneField]: { $in: config.zoneIds } },
+        { [zoneField]: { $in: toObjectIds(config.zoneIds) } },
         { [zoneField]: { $exists: false } },
         { [zoneField]: { $size: 0 } }
       ]
     };
   }
 
-  return { [zoneField]: { $in: config.zoneIds } };
+  return { [zoneField]: { $in: toObjectIds(config.zoneIds) } };
 };
 
 module.exports = {
   getAdminFilterConfig,
   getVendorQueryFilter,
+  getVendorIdScope,
+  isVendorInScope,
   getWorkerQueryFilter,
   getBookingQueryFilter,
   getCityOnlyFilter,

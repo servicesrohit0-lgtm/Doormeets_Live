@@ -1,5 +1,6 @@
 const VendorOfflineRequest = require('../../models/VendorOfflineRequest');
 const Zone = require('../../models/Zone');
+const { getVendorIdScope, isVendorInScope } = require('../../utils/adminFilterHelper');
 const { formatRequest, adminReview } = require('../../services/vendorOfflineService');
 const { createNotification } = require('../notificationControllers/notificationController');
 
@@ -75,7 +76,9 @@ const getAllOfflineRequests = async (req, res) => {
     const { status, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
 
-    const query = {};
+    // Zone/City admins only see requests from vendors inside their own scope.
+    const scope = await getVendorIdScope(req.user);
+    const query = { ...scope };
     if (status && ['pending', 'approved', 'rejected', 'cancelled', 'active', 'completed'].includes(status)) {
       query.status = status;
     }
@@ -92,9 +95,9 @@ const getAllOfflineRequests = async (req, res) => {
         .limit(parseInt(limit, 10))
         .lean(),
       VendorOfflineRequest.countDocuments(query),
-      VendorOfflineRequest.countDocuments({ status: 'pending' }),
-      VendorOfflineRequest.countDocuments({ status: 'approved' }),
-      VendorOfflineRequest.countDocuments({ status: 'active' })
+      VendorOfflineRequest.countDocuments({ ...scope, status: 'pending' }),
+      VendorOfflineRequest.countDocuments({ ...scope, status: 'approved' }),
+      VendorOfflineRequest.countDocuments({ ...scope, status: 'active' })
     ]);
 
     const zoneMap = await buildZoneMap(requests);
@@ -122,7 +125,7 @@ const getAllOfflineRequests = async (req, res) => {
 
 const getPendingCount = async (req, res) => {
   try {
-    const pendingCount = await VendorOfflineRequest.countDocuments({ status: 'pending' });
+    const pendingCount = await VendorOfflineRequest.countDocuments({ ...(await getVendorIdScope(req.user)), status: 'pending' });
     res.status(200).json({ success: true, pendingCount });
   } catch (error) {
     console.error('Offline pending count error:', error);
@@ -139,6 +142,11 @@ const updateOfflineRequest = async (req, res) => {
     const { action, adminNote } = req.body;
     if (!['approve', 'reject', 'cancel'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Action must be approve, reject, or cancel.' });
+    }
+
+    const target = await VendorOfflineRequest.findById(req.params.id).select('vendorId').lean();
+    if (target && !(await isVendorInScope(req.user, target.vendorId))) {
+      return res.status(403).json({ success: false, message: 'This request is outside your assigned zone.' });
     }
 
     const result = await adminReview({

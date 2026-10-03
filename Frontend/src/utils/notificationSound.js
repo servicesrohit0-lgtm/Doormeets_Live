@@ -53,6 +53,28 @@ const createNotificationSound = (type = 'chime') => {
   return primaryGain;
 };
 
+// WebAudio only makes sound once the AudioContext is "running", which browsers refuse until a
+// user gesture — and can re-suspend later (background tab, device sleep). Every beep built on
+// the context then fails silently. This resumes it and reports whether it is really running, so
+// callers can fall back to a plain <audio> file instead of playing nothing.
+const ensureContextRunning = async () => {
+  initAudio();
+  if (audioContext.state !== 'running') {
+    try { await audioContext.resume(); } catch (e) { /* ignore */ }
+  }
+  return audioContext.state === 'running';
+};
+
+const playFallbackFile = (src = '/notification.mp3') => {
+  try {
+    const a = new Audio(src);
+    a.play().catch(() => {});
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+
 // Play notification sound (Premium Chime)
 // Play notification sound (Premium Alert)
 export const playNotificationSound = async () => {
@@ -60,12 +82,8 @@ export const playNotificationSound = async () => {
     initAudio();
 
     // Ensure AudioContext is running (fix for 'suspended' state restriction)
-    if (audioContext.state === 'suspended') {
-      try {
-        await audioContext.resume();
-      } catch (e) {
-        console.warn('Could not resume audio context:', e);
-      }
+    if (!(await ensureContextRunning())) {
+      return playFallbackFile('/notification.mp3');
     }
 
     // Play a sequence of tones for a more distinct alert
@@ -118,18 +136,58 @@ export const playSingleBeep = () => {
 };
 
 // Play urgent ring for booking alerts
+//
+// booking-alert.mp3 is only ~15s long, but the alert popup stays up for the whole search window
+// (60s, or 5 min for an admin zone broadcast). Native `audio.loop` alone is not reliable on
+// mobile browsers / WebViews — the element can end, get paused by the OS (audio focus, screen
+// lock, another sound) or have loop ignored, and nothing restarted it, so the ring died after
+// the first pass. A watchdog now keeps it ringing until stopAlertRing() is called.
 let currentAudio = null; // Global variable to track current playing audio
+let ringWatchdog = null;
+let ringWanted = false;
+
+const startRingElement = () => {
+  const audio = new Audio('/booking-alert.mp3');
+  audio.loop = true;
+  audio.preload = 'auto';
+  currentAudio = audio;
+
+  // Fallback for engines that ignore `loop`: restart as soon as the clip ends.
+  audio.onended = () => {
+    if (ringWanted && currentAudio === audio) {
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+    }
+  };
+
+  const playPromise = audio.play();
+  if (playPromise !== undefined) {
+    playPromise.catch(e => {
+      if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
+        console.error('Error playing alert file:', e);
+      }
+    });
+  }
+  return audio;
+};
+
+const clearRingWatchdog = () => {
+  if (ringWatchdog) {
+    clearInterval(ringWatchdog);
+    ringWatchdog = null;
+  }
+};
 
 export const playAlertRing = (loop = true) => {
   try {
-    // If audio is already playing and set to loop, keep it playing smoothly without interruption
-    if (currentAudio && !currentAudio.paused) {
-      if (loop) {
-        currentAudio.loop = true;
-        return true;
-      }
+    // Already ringing (and looping) — keep it going without interruption.
+    if (currentAudio && !currentAudio.paused && !currentAudio.ended && loop) {
+      currentAudio.loop = true;
+      ringWanted = true;
+      return true;
     }
 
+    clearRingWatchdog();
     if (currentAudio) {
       currentAudio.pause();
       currentAudio.currentTime = 0;
@@ -137,37 +195,34 @@ export const playAlertRing = (loop = true) => {
       currentAudio = null;
     }
 
-    const audio = new Audio('/booking-alert.mp3');
-    audio.loop = !!loop;
-    currentAudio = audio; // Track the new audio instance
-
-    // Both native HTML5 loop and onended fallback for guaranteed continuous looping across all browsers
-    audio.onended = () => {
-      if (currentAudio === audio) {
-        if (loop) {
-          audio.currentTime = 0;
-          const playPromise = audio.play();
-          if (playPromise !== undefined) {
-            playPromise.catch(e => {
-              if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
-                console.warn('Audio loop replay failed:', e);
-              }
-            });
-          }
-        } else {
-          currentAudio = null;
-        }
-      }
-    };
-
-    const playPromise = audio.play();
-    if (playPromise !== undefined) {
-      playPromise.catch(e => {
-        if (e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
-          console.error('Error playing alert file:', e);
-        }
-      });
+    if (!loop) {
+      ringWanted = false;
+      const audio = new Audio('/booking-alert.mp3');
+      currentAudio = audio;
+      audio.onended = () => { if (currentAudio === audio) currentAudio = null; };
+      audio.play().catch(() => {});
+      return true;
     }
+
+    ringWanted = true;
+    startRingElement();
+
+    // Watchdog: if the browser/OS paused or ended the clip while an alert is still active,
+    // bring it back (same element first, a fresh one if that is rejected).
+    ringWatchdog = setInterval(() => {
+      if (!ringWanted) { clearRingWatchdog(); return; }
+      if (!currentAudio) { startRingElement(); return; }
+      if (currentAudio.paused || currentAudio.ended) {
+        const stale = currentAudio;
+        stale.currentTime = 0;
+        stale.play().catch(() => {
+          if (currentAudio === stale) {
+            stale.onended = null;
+            startRingElement();
+          }
+        });
+      }
+    }, 1000);
 
     return true;
   } catch (error) {
@@ -177,6 +232,8 @@ export const playAlertRing = (loop = true) => {
 };
 
 export const stopAlertRing = () => {
+  ringWanted = false;
+  clearRingWatchdog();
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -197,9 +254,8 @@ export const stopAlertRing = () => {
  */
 export const playAdminBookingAlarm = async () => {
   try {
-    initAudio();
-    if (audioContext.state === 'suspended') {
-      try { await audioContext.resume(); } catch (e) { /* ignore */ }
+    if (!(await ensureContextRunning())) {
+      return playFallbackFile('/booking-alert.mp3');
     }
 
     const playBeepSet = (delayMs) => {

@@ -1,4 +1,5 @@
 const VendorCategoryRequest = require('../../models/VendorCategoryRequest');
+const { getVendorIdScope, isVendorInScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all vendor category requests (Admin view)
@@ -10,7 +11,9 @@ const getAllRequests = async (req, res) => {
     const { status, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const query = {};
+    // Zone/City admins only see requests from vendors inside their own scope.
+    const scope = await getVendorIdScope(req.user);
+    const query = { ...scope };
     if (status && ['pending', 'approved', 'rejected'].includes(status)) {
       query.status = status;
     }
@@ -23,10 +26,10 @@ const getAllRequests = async (req, res) => {
         .skip(skip)
         .limit(parseInt(limit))
         .lean(),
-      VendorCategoryRequest.countDocuments({}),
-      VendorCategoryRequest.countDocuments({ status: 'pending' }),
-      VendorCategoryRequest.countDocuments({ status: 'approved' }),
-      VendorCategoryRequest.countDocuments({ status: 'rejected' })
+      VendorCategoryRequest.countDocuments(scope),
+      VendorCategoryRequest.countDocuments({ ...scope, status: 'pending' }),
+      VendorCategoryRequest.countDocuments({ ...scope, status: 'approved' }),
+      VendorCategoryRequest.countDocuments({ ...scope, status: 'rejected' })
     ]);
 
     res.status(200).json({
@@ -70,7 +73,7 @@ const getAllRequests = async (req, res) => {
  */
 const getPendingCount = async (req, res) => {
   try {
-    const pendingCount = await VendorCategoryRequest.countDocuments({ status: 'pending' });
+    const pendingCount = await VendorCategoryRequest.countDocuments({ ...(await getVendorIdScope(req.user)), status: 'pending' });
     res.status(200).json({ success: true, pendingCount });
   } catch (error) {
     console.error('Get pending count error:', error);
@@ -95,6 +98,9 @@ const updateRequestStatus = async (req, res) => {
     const request = await VendorCategoryRequest.findById(id);
     if (!request) {
       return res.status(404).json({ success: false, message: 'Request not found.' });
+    }
+    if (!(await isVendorInScope(req.user, request.vendorId))) {
+      return res.status(403).json({ success: false, message: 'This request is outside your assigned zone.' });
     }
 
     if (request.status !== 'pending') {

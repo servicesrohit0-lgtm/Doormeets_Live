@@ -20,6 +20,7 @@ const ManualAssignment = () => {
   const [vendorsLoading, setVendorsLoading] = useState(false);
   const [vendorSearch, setVendorSearch] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const [broadcastingId, setBroadcastingId] = useState(null);
 
   const loadBookings = async () => {
     try {
@@ -118,6 +119,24 @@ const ManualAssignment = () => {
       toast.error(err.message || 'Error assigning vendor');
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const handleBroadcast = async (booking) => {
+    if (!window.confirm(`Send booking #${booking.bookingNumber} to ALL eligible vendors in ${booking.zoneId?.name || 'this zone'}? The first vendor to accept gets the job.`)) return;
+    try {
+      setBroadcastingId(booking._id);
+      const res = await adminBookingService.broadcastToZone(booking._id);
+      if (res.success) {
+        toast.success(res.message || 'Broadcast sent to zone vendors.');
+        loadBookings();
+      } else {
+        toast.error(res.message || 'Failed to broadcast');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Error broadcasting booking');
+    } finally {
+      setBroadcastingId(null);
     }
   };
 
@@ -286,6 +305,15 @@ const ManualAssignment = () => {
                         {booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected')
                           ? 'Reassign Vendor' 
                           : 'Assign Vendor'}
+                      </button>
+                    )}
+                    {canEdit && booking.status === 'pending_admin' && (
+                      <button
+                        onClick={() => handleBroadcast(booking)}
+                        disabled={broadcastingId === booking._id}
+                        className="px-4 py-2 text-xs font-bold text-white rounded-lg transition-colors shadow-sm bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60"
+                      >
+                        {broadcastingId === booking._id ? 'Broadcasting...' : 'Broadcast to Zone'}
                       </button>
                     )}
                     <a 

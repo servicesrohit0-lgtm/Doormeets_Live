@@ -15,6 +15,9 @@ const TrainingQuestion = require('../../models/TrainingQuestion');
 const TrainingAttempt = require('../../models/TrainingAttempt');
 const Vendor = require('../../models/Vendor');
 const { createNotification } = require('../notificationControllers/notificationController');
+const { getVendorQueryFilter, getVendorIdScope, isVendorInScope } = require('../../utils/adminFilterHelper');
+
+const VENDOR_OUT_OF_SCOPE = { success: false, message: 'This vendor is outside your assigned zone.' };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // VIDEO MANAGEMENT
@@ -286,8 +289,11 @@ const deleteQuestion = async (req, res) => {
 const listAttempts = async (req, res) => {
   try {
     const { vendorId, levelAssigned, page = 1, limit = 20 } = req.query;
-    const query = { completedAt: { $ne: null } };
-    if (vendorId) query.vendorId = vendorId;
+    const query = { completedAt: { $ne: null }, ...(await getVendorIdScope(req.user)) };
+    if (vendorId) {
+      if (!(await isVendorInScope(req.user, vendorId))) return res.status(403).json(VENDOR_OUT_OF_SCOPE);
+      query.vendorId = vendorId;
+    }
     if (levelAssigned) query.levelAssigned = levelAssigned;
 
     const attempts = await TrainingAttempt.find(query)
@@ -316,6 +322,7 @@ const listAttempts = async (req, res) => {
  */
 const getVendorAttempts = async (req, res) => {
   try {
+    if (!(await isVendorInScope(req.user, req.params.vendorId))) return res.status(403).json(VENDOR_OUT_OF_SCOPE);
     const attempts = await TrainingAttempt.find({
       vendorId: req.params.vendorId,
       completedAt: { $ne: null }
@@ -341,6 +348,7 @@ const getVendorAttempts = async (req, res) => {
 const assignRetraining = async (req, res) => {
   try {
     const { vendorId } = req.params;
+    if (!(await isVendorInScope(req.user, vendorId))) return res.status(403).json(VENDOR_OUT_OF_SCOPE);
     const { reason } = req.body;
 
     const vendor = await Vendor.findById(vendorId);
@@ -398,6 +406,9 @@ const assignRetrainingToZone = async (req, res) => {
 
     if (!zoneId) {
       return res.status(400).json({ success: false, message: 'zoneId is required' });
+    }
+    if (req.zoneScope && !req.zoneScope.isSuperAdmin && !req.zoneScope.zoneIds.includes(String(zoneId))) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this zone.' });
     }
 
     const vendors = await Vendor.find({
@@ -458,6 +469,7 @@ const assignRetrainingToZone = async (req, res) => {
 const freezeVendor = async (req, res) => {
   try {
     const { vendorId } = req.params;
+    if (!(await isVendorInScope(req.user, vendorId))) return res.status(403).json(VENDOR_OUT_OF_SCOPE);
     const { reason } = req.body;
 
     if (!reason) {
@@ -501,6 +513,7 @@ const freezeVendor = async (req, res) => {
 const unfreezeVendor = async (req, res) => {
   try {
     const { vendorId } = req.params;
+    if (!(await isVendorInScope(req.user, vendorId))) return res.status(403).json(VENDOR_OUT_OF_SCOPE);
 
     const vendor = await Vendor.findByIdAndUpdate(
       vendorId,
@@ -536,17 +549,21 @@ const unfreezeVendor = async (req, res) => {
  */
 const getTrainingStats = async (req, res) => {
   try {
+    // Aggregation does not cast ids like find() does, so resolve the scope to real ObjectIds.
+    const vendorFilter = await getVendorQueryFilter(req.user);
+    const scopedVendorIds = Object.keys(vendorFilter).length ? await Vendor.distinct('_id', vendorFilter) : null;
+    const attemptScope = await getVendorIdScope(req.user);
     const [levelStats, totalAttempts, passRate] = await Promise.all([
       // Level distribution of all vendors
       Vendor.aggregate([
-        { $match: { currentLevel: { $ne: null } } },
+        { $match: { currentLevel: { $ne: null }, ...(scopedVendorIds ? { _id: { $in: scopedVendorIds } } : {}) } },
         { $group: { _id: '$currentLevel', count: { $sum: 1 } } }
       ]),
       // Total completed attempts
-      TrainingAttempt.countDocuments({ completedAt: { $ne: null } }),
+      TrainingAttempt.countDocuments({ completedAt: { $ne: null }, ...attemptScope }),
       // Overall pass rate
       TrainingAttempt.aggregate([
-        { $match: { completedAt: { $ne: null } } },
+        { $match: { completedAt: { $ne: null }, ...attemptScope } },
         {
           $group: {
             _id: null,

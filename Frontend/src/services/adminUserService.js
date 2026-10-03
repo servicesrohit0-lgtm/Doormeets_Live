@@ -11,6 +11,16 @@ export const adminUserService = {
     }
   },
 
+  // Add a customer account from Admin > All Users
+  createUser: async (payload) => {
+    try {
+      const response = await api.post('/admin/users', payload);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to add user' };
+    }
+  },
+
   // Get all user bookings
   getAllUserBookings: async (params) => {
     try {

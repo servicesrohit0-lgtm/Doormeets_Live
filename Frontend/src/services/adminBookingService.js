@@ -41,6 +41,36 @@ export const adminBookingService = {
     }
   },
 
+  // Slot grid for the admin reschedule dialog (current slot flagged, vendor-busy slots flagged)
+  getRescheduleSlots: async (id, date) => {
+    try {
+      const response = await api.get(`/admin/bookings/${id}/reschedule-slots`, { params: { date } });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to load slots' };
+    }
+  },
+
+  // Admin changes a booking's date/time directly (customer + vendor are notified)
+  rescheduleBooking: async (id, payload) => {
+    try {
+      const response = await api.post(`/admin/bookings/${id}/reschedule`, payload);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to reschedule booking' };
+    }
+  },
+
+  // Broadcast a pending_admin booking to every eligible vendor in its zone
+  broadcastToZone: async (id) => {
+    try {
+      const response = await api.post(`/admin/bookings/${id}/broadcast`);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to broadcast booking' };
+    }
+  },
+
   // Assign vendor to booking
   assignVendor: async (id, vendorId) => {
     try {

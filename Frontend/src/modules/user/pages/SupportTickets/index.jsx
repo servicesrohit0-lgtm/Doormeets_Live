@@ -47,13 +47,12 @@ const SupportTickets = () => {
   const storedUser = getStoredUserData();
   const [formData, setFormData] = useState({
     name: storedUser.name || '',
-    email: storedUser.email || '',
     category: '',
     subject: '',
     message: ''
   });
 
-  // Fetch latest user profile to ensure name & email are always up-to-date
+  // Fetch latest user profile to ensure name is always up-to-date
   useEffect(() => {
     const loadProfile = async () => {
       try {
@@ -62,8 +61,7 @@ const SupportTickets = () => {
         if (user) {
           setFormData((prev) => ({
             ...prev,
-            name: prev.name || user.name || '',
-            email: prev.email || user.email || ''
+            name: prev.name || user.name || ''
           }));
         }
       } catch (err) {
@@ -77,8 +75,7 @@ const SupportTickets = () => {
     const user = getStoredUserData();
     setFormData((prev) => ({
       ...prev,
-      name: prev.name || user.name || '',
-      email: prev.email || user.email || ''
+      name: prev.name || user.name || ''
     }));
     setShowContactForm(true);
   };
@@ -176,7 +173,6 @@ const SupportTickets = () => {
         const user = getStoredUserData();
         setFormData({
           name: user.name || '',
-          email: user.email || '',
           category: '',
           subject: '',
           message: ''
@@ -373,16 +369,6 @@ const SupportTickets = () => {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs sm:text-sm font-semibold text-dark-text mb-1 sm:mb-2">Email</label>
-                <input
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full px-3 sm:px-4 py-2 sm:py-3 rounded-xl border border-border-color bg-card-bg text-dark-text text-xs sm:text-sm focus:border-[#B33A35] focus:ring-2 focus:ring-[#B33A35]/15 outline-none transition-all"
-                  placeholder="your.email@example.com"
-                />
-              </div>
 
               <div id="ticket-category-dropdown" className="relative">
                 <label className="block text-xs sm:text-sm font-semibold text-dark-text mb-1 sm:mb-2">Category</label>

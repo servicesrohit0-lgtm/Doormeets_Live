@@ -591,6 +591,7 @@ const BookingDetails = () => {
   const [vendorSearch, setVendorSearch] = useState('');
   const [selectedZoneFilter, setSelectedZoneFilter] = useState('booking_zone');
   const [assigning, setAssigning] = useState(false);
+  const [broadcasting, setBroadcasting] = useState(false);
 
   const fetchVendors = async (categoryId) => {
     try {
@@ -620,6 +621,94 @@ const BookingDetails = () => {
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
     fetchVendors(categoryId);
     setShowAssignModal(true);
+  };
+
+  // Admin reschedule (date / time change, no approval step)
+  const [showRescheduleModal, setShowRescheduleModal] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [reschedForm, setReschedForm] = useState({ date: '', slot: null, reason: '' });
+  const [reschedSlots, setReschedSlots] = useState([]);
+  const [reschedSlotsLoading, setReschedSlotsLoading] = useState(false);
+
+  // Local calendar date as YYYY-MM-DD (toISOString would shift it by the UTC offset).
+  const toLocalDateInput = (d) => {
+    const x = new Date(d);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  };
+
+  const loadReschedSlots = async (date) => {
+    if (!date) return;
+    try {
+      setReschedSlotsLoading(true);
+      const res = await adminBookingService.getRescheduleSlots(id, date);
+      setReschedSlots(res.success ? (res.data?.slots || []) : []);
+    } catch (err) {
+      setReschedSlots([]);
+      toast.error(err.message || 'Failed to load time slots');
+    } finally {
+      setReschedSlotsLoading(false);
+    }
+  };
+
+  const handleOpenReschedule = () => {
+    const date = toLocalDateInput(booking?.scheduledDate || new Date());
+    setReschedForm({ date, slot: null, reason: '' });
+    setReschedSlots([]);
+    setShowRescheduleModal(true);
+    loadReschedSlots(date);
+  };
+
+  const submitReschedule = async (force = false) => {
+    if (!reschedForm.date || !reschedForm.slot) {
+      toast.error('Please choose a new date and a time slot');
+      return;
+    }
+    try {
+      setRescheduling(true);
+      const res = await adminBookingService.rescheduleBooking(id, {
+        scheduledDate: reschedForm.date,
+        scheduledTime: reschedForm.slot.display,
+        timeSlot: { start: reschedForm.slot.start, end: reschedForm.slot.end },
+        reason: reschedForm.reason,
+        force
+      });
+      if (res.success) {
+        toast.success(res.message || 'Booking rescheduled');
+        setShowRescheduleModal(false);
+        fetchBookingDetails();
+      } else {
+        toast.error(res.message || 'Failed to reschedule');
+      }
+    } catch (err) {
+      if (err.code === 'VENDOR_SLOT_CONFLICT') {
+        if (window.confirm(`${err.message}\n\nReschedule anyway?`)) {
+          setRescheduling(false);
+          return submitReschedule(true);
+        }
+      } else {
+        toast.error(err.message || 'Error rescheduling booking');
+      }
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
+  const handleBroadcastToZone = async () => {
+    if (!window.confirm('Send this booking to ALL eligible vendors in its zone? The first vendor to accept gets the job.')) return;
+    try {
+      setBroadcasting(true);
+      const res = await adminBookingService.broadcastToZone(id);
+      if (res.success) {
+        toast.success(res.message || 'Broadcast sent to zone vendors.');
+        fetchBookingDetails();
+      } else {
+        toast.error(res.message || 'Failed to broadcast');
+      }
+    } catch (err) {
+      toast.error(err.message || 'Error broadcasting booking');
+    } finally {
+      setBroadcasting(false);
+    }
   };
 
   const handleAssignVendor = async (vendorId) => {
@@ -988,6 +1077,25 @@ const BookingDetails = () => {
               {booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
                 ? 'Reassign Vendor'
                 : 'Assign Vendor'}
+            </button>
+          )}
+          {['pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin', 'accepted', 'assigned', 'confirmed'].includes(booking.status) && !booking.visitSummary?.isMultiVisit && (
+            <button
+              onClick={handleOpenReschedule}
+              className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiClock className="w-3.5 h-3.5" />
+              Reschedule
+            </button>
+          )}
+          {booking.status === 'pending_admin' && (
+            <button
+              onClick={handleBroadcastToZone}
+              disabled={broadcasting}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiUser className="w-3.5 h-3.5" />
+              {broadcasting ? 'Broadcasting...' : 'Broadcast to Zone'}
             </button>
           )}
           {/* no_vendors already means this pending_admin booking was cancelled by admin — all
@@ -1723,6 +1831,109 @@ const BookingDetails = () => {
                 disabled={cancelling}
               >
                 {cancelling ? 'Cancelling...' : 'Yes, Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule Modal */}
+      {showRescheduleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-gray-800">Reschedule Booking</h3>
+              <button onClick={() => setShowRescheduleModal(false)} className="text-gray-400 hover:text-gray-600">
+                <FiX />
+              </button>
+            </div>
+            <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Currently booked</p>
+              <p className="text-sm font-bold text-gray-800">
+                {booking.scheduledDate ? new Date(booking.scheduledDate).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                {' · '}
+                {booking.scheduledTime || (booking.timeSlot?.start ? `${booking.timeSlot.start} - ${booking.timeSlot.end}` : '—')}
+              </p>
+            </div>
+            <p className="text-xs text-gray-500 mb-3">
+              The customer{booking.vendorId ? ' and the vendor' : ''} will be notified, and the vendor&apos;s Start Journey will unlock 1 hour before the new time.
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">New date</label>
+                <input
+                  type="date"
+                  value={reschedForm.date}
+                  min={toLocalDateInput(new Date())}
+                  onChange={(e) => {
+                    const date = e.target.value;
+                    setReschedForm(f => ({ ...f, date, slot: null }));
+                    loadReschedSlots(date);
+                  }}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Time slot</label>
+                {reschedSlotsLoading ? (
+                  <p className="text-xs text-gray-400 py-4 text-center">Loading slots…</p>
+                ) : reschedSlots.length === 0 ? (
+                  <p className="text-xs text-gray-400 py-4 text-center border border-dashed border-gray-300 rounded-lg">
+                    No slots available on this date. Pick another date.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
+                    {reschedSlots.map((slot) => {
+                      const selected = reschedForm.slot?.start === slot.start;
+                      const base = 'relative py-2.5 px-2 rounded-lg border-2 text-xs font-bold text-center transition-all';
+                      const tone = slot.isCurrent
+                        ? 'border-amber-400 bg-amber-50 text-amber-700 cursor-not-allowed'
+                        : selected
+                          ? 'border-sky-500 bg-sky-50 text-sky-700'
+                          : slot.vendorBusy
+                            ? 'border-orange-200 bg-orange-50 text-orange-700 hover:border-orange-300'
+                            : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50';
+                      return (
+                        <button
+                          key={slot.start}
+                          type="button"
+                          disabled={slot.isCurrent}
+                          onClick={() => setReschedForm(f => ({ ...f, slot }))}
+                          className={`${base} ${tone}`}
+                        >
+                          {slot.display}
+                          {slot.isCurrent && <span className="block text-[9px] font-bold uppercase">Currently booked</span>}
+                          {!slot.isCurrent && slot.vendorBusy && <span className="block text-[9px] font-bold uppercase">Vendor busy</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">Reason (shown to customer)</label>
+                <textarea
+                  rows={2}
+                  value={reschedForm.reason}
+                  onChange={(e) => setReschedForm(f => ({ ...f, reason: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  placeholder="e.g. Vendor unavailable at original time"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-5">
+              <button
+                onClick={() => setShowRescheduleModal(false)}
+                className="px-4 py-2 text-xs font-bold text-gray-600 bg-gray-100 rounded-lg"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => submitReschedule(false)}
+                disabled={rescheduling}
+                className="px-4 py-2 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 rounded-lg"
+              >
+                {rescheduling ? 'Saving...' : 'Reschedule'}
               </button>
             </div>
           </div>

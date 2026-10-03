@@ -4,6 +4,7 @@ const Worker = require('../../models/Worker');
 const ShopOwner = require('../../models/ShopOwner');
 const Booking = require('../../models/Booking');
 const Transaction = require('../../models/Transaction');
+const { getCityOnlyFilter, getVendorQueryFilter, getWorkerQueryFilter } = require('../../utils/adminFilterHelper');
 
 /**
  * GET /api/admin/deleted-accounts
@@ -11,10 +12,18 @@ const Transaction = require('../../models/Transaction');
  */
 exports.getDeletedAccounts = async (req, res, next) => {
   try {
-    const users = await User.find({ isDeleted: true }).sort({ deletedAt: -1 }).lean();
-    const vendors = await Vendor.find({ isDeleted: true }).sort({ deletedAt: -1 }).lean();
-    const workers = await Worker.find({ isDeleted: true }).sort({ deletedAt: -1 }).lean();
-    const shopOwners = await ShopOwner.find({ isDeleted: true }).sort({ deletedAt: -1 }).lean();
+    // Zone/City admins only see deleted accounts inside their own scope. Shop owners have no
+    // zone of their own, so they stay Super-Admin-only.
+    const [userScope, vendorScope, workerScope] = await Promise.all([
+      getCityOnlyFilter(req.user),
+      getVendorQueryFilter(req.user),
+      getWorkerQueryFilter(req.user)
+    ]);
+    const isScoped = Object.keys(vendorScope).length > 0;
+    const users = await User.find({ $and: [{ isDeleted: true }, userScope] }).sort({ deletedAt: -1 }).lean();
+    const vendors = await Vendor.find({ $and: [{ isDeleted: true }, vendorScope] }).sort({ deletedAt: -1 }).lean();
+    const workers = await Worker.find({ $and: [{ isDeleted: true }, workerScope] }).sort({ deletedAt: -1 }).lean();
+    const shopOwners = isScoped ? [] : await ShopOwner.find({ isDeleted: true }).sort({ deletedAt: -1 }).lean();
 
     res.status(200).json({
       success: true,
@@ -82,6 +91,21 @@ exports.getDeletedAccountHistory = async (req, res, next) => {
 
     if (!details) {
       return res.status(404).json({ success: false, message: 'Deleted account not found.' });
+    }
+
+    // Same scope as the list above.
+    const scopeByRole = {
+      user: [User, await getCityOnlyFilter(req.user)],
+      vendor: [Vendor, await getVendorQueryFilter(req.user)],
+      worker: [Worker, await getWorkerQueryFilter(req.user)]
+    };
+    const isScopedAdmin = Object.keys(await getVendorQueryFilter(req.user)).length > 0;
+    const entry = scopeByRole[role];
+    const allowed = entry
+      ? Object.keys(entry[1]).length === 0 || !!(await entry[0].exists({ $and: [{ _id: id }, entry[1]] }))
+      : !isScopedAdmin;
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: 'This account is outside your assigned zone.' });
     }
 
     res.status(200).json({

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
-const { isAdmin } = require('../../middleware/roleMiddleware');
+const { isAdmin, isSuperAdmin } = require('../../middleware/roleMiddleware');
 const {
   createZone,
   getZones,
@@ -13,13 +13,14 @@ const {
 // Protect all routes to only Admin users
 router.use(authenticate, isAdmin);
 
+// Reading is zone-scoped in the controller; defining/changing/removing zones is Super Admin only.
 router.route('/')
-  .post(createZone)
+  .post(isSuperAdmin, createZone)
   .get(getZones);
 
 router.route('/:id')
   .get(getZoneById)
-  .put(updateZone)
-  .delete(deleteZone);
+  .put(isSuperAdmin, updateZone)
+  .delete(isSuperAdmin, deleteZone);
 
 module.exports = router;

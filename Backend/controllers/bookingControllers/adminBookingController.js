@@ -668,6 +668,476 @@ const getBookingAnalytics = async (req, res) => {
   }
 };
 
+// An admin zone broadcast stays open for the same window as a normal auto-dispatch search
+// (Settings.waveDuration, default 60s) before it falls back to the manual queue.
+const getBroadcastWindowMs = async () => {
+  try {
+    const Settings = require('../../models/Settings');
+    const g = await Settings.findOne({ type: 'global' }).select('waveDuration').lean();
+    return ((g && g.waveDuration) || 60) * 1000;
+  } catch (e) {
+    return 60 * 1000;
+  }
+};
+
+/**
+ * Broadcast a pending_admin booking to EVERY eligible vendor in its zone (admin).
+ * Eligibility is the same zone + category + all-sub-category rule auto-dispatch uses, but with
+ * no radius / online / slot filtering: the point is to reach the whole zone. First vendor to
+ * accept wins through acceptBooking's atomic claim.
+ */
+const broadcastToZone = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const Vendor = require('../../models/Vendor');
+    const BookingRequest = require('../../models/BookingRequest');
+    const Category = require('../../models/Category');
+    const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
+
+    const booking = await Booking.findById(id).populate('serviceId');
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+    if (booking.status !== 'pending_admin') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only bookings awaiting manual assignment can be broadcast to the zone.'
+      });
+    }
+
+    // Resolve the zone (same fallback getBookingById uses for older bookings).
+    let zone = null;
+    if (booking.zoneId) {
+      zone = await Zone.findById(booking.zoneId).select('name city').lean();
+    } else if (booking.address?.lat && booking.address?.lng) {
+      const { findZoneByLocation } = require('../../services/zoneService');
+      zone = await findZoneByLocation(parseFloat(booking.address.lat), parseFloat(booking.address.lng));
+    }
+    if (!zone) {
+      return res.status(400).json({
+        success: false,
+        message: 'This booking has no service zone, so it cannot be broadcast. Assign a vendor manually.'
+      });
+    }
+
+    const zoneScope = req.zoneScope;
+    if (zoneScope && !zoneScope.isSuperAdmin && !zoneScope.zoneIds.includes(zone._id.toString())) {
+      return res.status(403).json({ success: false, message: 'This booking does not belong to your assigned zone.' });
+    }
+
+    const service = booking.serviceId;
+    if (!service) {
+      return res.status(400).json({ success: false, message: 'Service for this booking no longer exists.' });
+    }
+    const categoryId = booking.categoryId || service.categoryId;
+    const category = categoryId ? await Category.findById(categoryId).select('title minWalletBalance').lean() : null;
+
+    const qualifiedIds = await findQualifiedVendorIds({
+      service,
+      category,
+      categoryTitle: category ? category.title : booking.serviceCategory,
+      zone,
+      brandName: booking.brandName,
+      requiredSubCategoryIds: booking.requiredSubCategoryIds,
+      isConsultation: booking.isConsultation
+    });
+
+    const vendors = qualifiedIds.length
+      ? await Vendor.find({ _id: { $in: qualifiedIds }, isActive: true }).select('_id').lean()
+      : [];
+
+    if (vendors.length === 0) {
+      return res.status(404).json({
+        success: false,
+        code: 'NO_VENDORS_IN_ZONE',
+        message: `No eligible vendors found in ${zone.name || 'this zone'} for this service. Assign a vendor manually.`
+      });
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + (await getBroadcastWindowMs()));
+    const vendorIds = vendors.map(v => v._id);
+
+    // Atomic pending_admin -> searching so a double-click can't broadcast twice.
+    const claimed = await Booking.findOneAndUpdate(
+      { _id: booking._id, status: 'pending_admin' },
+      {
+        $set: {
+          status: 'searching',
+          vendorId: null,
+          assignedByAdmin: false,
+          zoneId: zone._id,
+          notifiedVendors: vendorIds,
+          potentialVendors: vendorIds.map(v => ({ vendorId: v, distance: 0, wave: 1 })),
+          currentWave: 1,
+          waveStartedAt: now,
+          expiresAt,
+          adminBroadcastAt: now,
+          cancellationReason: null
+        },
+        $inc: { adminBroadcastCount: 1 }
+      },
+      { new: true }
+    );
+    if (!claimed) {
+      return res.status(409).json({ success: false, message: 'Booking is no longer awaiting assignment.' });
+    }
+
+    const BookingRequestModel = BookingRequest;
+    await BookingRequestModel.deleteMany({ bookingId: booking._id });
+    await BookingRequestModel.insertMany(
+      vendorIds.map(vendorId => ({
+        bookingId: booking._id,
+        vendorId,
+        status: 'PENDING',
+        wave: 1,
+        sentAt: now,
+        expiresAt
+      })),
+      { ordered: false }
+    );
+
+    // Socket + DB notification + FCM push per vendor (same path as auto-dispatch).
+    try {
+      const { getScheduler } = require('../../services/bookingScheduler');
+      const scheduler = getScheduler();
+      if (scheduler) {
+        await scheduler.notifyVendors(claimed, claimed.potentialVendors);
+      }
+    } catch (notifyErr) {
+      console.error('[BroadcastToZone] Vendor notification error:', notifyErr);
+    }
+
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        const payload = {
+          bookingId: booking._id.toString(),
+          bookingNumber: booking.bookingNumber,
+          status: 'searching',
+          message: 'Your request has been sent to all service providers in your area.'
+        };
+        io.to(`user_${booking.userId.toString()}`).emit('booking_updated', payload);
+        io.to(`booking_${booking._id.toString()}`).emit('booking_updated', payload);
+      }
+    } catch (socketErr) {
+      console.error('[BroadcastToZone] Socket error:', socketErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Request broadcast to ${vendorIds.length} vendor(s) in ${zone.name || 'the zone'}.`,
+      data: { bookingId: booking._id, vendorCount: vendorIds.length, expiresAt }
+    });
+  } catch (error) {
+    console.error('[BroadcastToZone] Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to broadcast booking', error: error.message });
+  }
+};
+
+// "17:30" (from <input type="time">) -> "5:30 PM". Anything already carrying AM/PM, or that is
+// not a clock time at all, is returned untouched so it matches the format users' bookings use.
+const to12Hour = (t) => {
+  const str = String(t || '').trim();
+  const m = str.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return str;
+  let h = parseInt(m[1], 10);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${m[2]} ${ampm}`;
+};
+
+// Statuses where the visit has not begun, so moving the date/time is still meaningful.
+const ADMIN_RESCHEDULABLE_STATUSES = [
+  'pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin',
+  'accepted', 'assigned', 'confirmed'
+];
+
+// Booking numbers of the OTHER active jobs of this booking's vendor that overlap the window.
+const findVendorClashes = async (booking, newDate, win) => {
+  const { resolveWindow, ACTIVE_STATUSES } = require('../../services/slotAvailabilityService');
+  const others = await Booking.find({
+    _id: { $ne: booking._id },
+    vendorId: booking.vendorId,
+    status: { $in: ACTIVE_STATUSES },
+    scheduledDate: {
+      $gte: new Date(newDate.getTime() - 48 * 3600 * 1000),
+      $lte: new Date(newDate.getTime() + 48 * 3600 * 1000)
+    }
+  }).select('bookingNumber scheduledDate timeSlot scheduledTime').lean();
+  return others
+    .filter(o => {
+      const w = resolveWindow(o.scheduledDate, o.timeSlot, o.scheduledTime);
+      return win.start < w.end && w.start < win.end;
+    })
+    .map(o => o.bookingNumber);
+};
+
+/**
+ * GET /admin/bookings/:id/reschedule-slots?date=YYYY-MM-DD
+ * The same slot grid the customer picks from (admin's configured window + interval), for the
+ * admin's reschedule dialog: past slots dropped, the slot this booking currently holds flagged,
+ * and — when a vendor is assigned — slots where that vendor is already busy flagged.
+ */
+const getRescheduleSlots = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+    const day = req.query.date ? new Date(req.query.date) : new Date(booking.scheduledDate);
+    if (isNaN(day.getTime())) {
+      return res.status(400).json({ success: false, message: 'Invalid date.' });
+    }
+
+    const Settings = require('../../models/Settings');
+    const { generateSlots } = require('../../utils/slotUtils');
+    const { resolveWindow } = require('../../services/slotAvailabilityService');
+    const settings = await Settings.findOne({ type: 'global' }).lean();
+    const allSlots = generateSlots(
+      settings?.slotsStartTime || '09:00 AM',
+      settings?.slotsEndTime || '09:00 PM',
+      settings?.slotIntervalGap || 60
+    );
+
+    const sameDay = !!booking.scheduledDate
+      && new Date(booking.scheduledDate).toDateString() === day.toDateString();
+    const currentStartMs = sameDay
+      ? resolveWindow(day, booking.timeSlot, booking.scheduledTime).start.getTime()
+      : null;
+    const now = Date.now();
+
+    const slots = [];
+    for (const slot of allSlots) {
+      const win = resolveWindow(day, { start: slot.start, end: slot.end }, slot.start);
+      const isCurrent = currentStartMs !== null && currentStartMs === win.start.getTime();
+      // Past slots are dropped, but the slot the booking already holds stays visible.
+      if (win.start.getTime() < now && !isCurrent) continue;
+      const vendorBusy = booking.vendorId
+        ? (await findVendorClashes(booking, day, win)).length > 0
+        : false;
+      slots.push({ ...slot, isCurrent, vendorBusy, isPast: win.start.getTime() < now });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        slots,
+        current: {
+          date: booking.scheduledDate,
+          scheduledTime: booking.scheduledTime,
+          timeSlot: booking.timeSlot
+        }
+      }
+    });
+  } catch (error) {
+    console.error('[AdminRescheduleSlots] Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load slots', error: error.message });
+  }
+};
+
+/**
+ * Admin changes a booking's date and time directly (no user/vendor approval step).
+ * Body: { scheduledDate, timeSlot: { start, end }, reason?, force? }
+ *
+ * The vendor app unlocks "Start Journey" one hour before booking.scheduledDate + scheduledTime,
+ * and computes that from the booking itself — so moving those two fields is what moves the unlock.
+ * Both sides are told over socket (live refresh) and as a saved notification + push.
+ */
+const rescheduleByAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { scheduledDate, scheduledTime, timeSlot, reason, force } = req.body;
+
+    if (!scheduledDate || !timeSlot || !timeSlot.start) {
+      return res.status(400).json({ success: false, message: 'New date and start time are required.' });
+    }
+
+    const booking = await Booking.findById(id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    if (!ADMIN_RESCHEDULABLE_STATUSES.includes(booking.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `A booking that is "${booking.status}" can no longer be rescheduled.`
+      });
+    }
+    if (booking.visitSummary?.isMultiVisit) {
+      return res.status(400).json({
+        success: false,
+        message: 'Multi-visit bookings keep a separate date per visit and cannot be rescheduled here.'
+      });
+    }
+
+    const zoneScope = req.zoneScope;
+    if (zoneScope && !zoneScope.isSuperAdmin) {
+      if (!booking.zoneId || !zoneScope.zoneIds.includes(booking.zoneId.toString())) {
+        return res.status(403).json({ success: false, message: 'This booking does not belong to your assigned zone.' });
+      }
+    }
+
+    // Same shape the customer's own reschedule stores (booking-slot grid): timeSlot holds the raw
+    // slot values (24h "15:30"), scheduledTime the human range ("3:30 PM - 4:00 PM"). Keeping the
+    // two identical means every consumer (vendor Start Journey gate, reminders, slot-conflict
+    // checks) reads an admin-moved booking exactly like a customer-moved one.
+    const slotStart = String(timeSlot.start).trim();
+    const slotEnd = timeSlot.end ? String(timeSlot.end).trim() : undefined;
+    const start = to12Hour(slotStart);
+    const end = slotEnd ? to12Hour(slotEnd) : undefined;
+    const displayTime = (typeof scheduledTime === 'string' && scheduledTime.trim())
+      ? scheduledTime.trim()
+      : (end ? `${start} - ${end}` : start);
+    const newDate = new Date(scheduledDate);
+    if (isNaN(newDate.getTime())) {
+      return res.status(400).json({ success: false, message: 'Invalid date.' });
+    }
+
+    const { resolveWindow } = require('../../services/slotAvailabilityService');
+    const win = resolveWindow(newDate, { start: slotStart, end: slotEnd }, slotStart);
+    if (win.start.getTime() < Date.now() - 60 * 1000) {
+      return res.status(400).json({ success: false, message: 'The new date and time must be in the future.' });
+    }
+
+    // If a vendor already holds this job, make sure the new time doesn't collide with another
+    // of their active jobs. The admin can still override with force:true.
+    if (booking.vendorId && !force) {
+      const clashes = await findVendorClashes(booking, newDate, win);
+      if (clashes.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: 'VENDOR_SLOT_CONFLICT',
+          message: `The assigned vendor already has booking ${clashes.map(c => '#' + c).join(', ')} at that time. Pick another time, or confirm to override.`,
+          conflicts: clashes
+        });
+      }
+    }
+
+    // Remember what it was, then apply.
+    booking.adminReschedule = {
+      at: new Date(),
+      by: req.user.id,
+      reason: reason || '',
+      previousDate: booking.scheduledDate,
+      previousTime: booking.scheduledTime,
+      previousTimeSlot: booking.timeSlot ? { start: booking.timeSlot.start, end: booking.timeSlot.end } : undefined
+    };
+    booking.scheduledDate = newDate;
+    booking.scheduledTime = displayTime;
+    booking.timeSlot = { start: slotStart, end: slotEnd };
+    booking.hasBeenRescheduled = true;
+    booking.reminderSent = false; // vendor's "booking at X" reminder must fire for the NEW time
+    // An older user-requested reschedule is superseded by the admin's decision.
+    if (booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending') {
+      booking.rescheduleRequest.status = 'rejected';
+    }
+    await booking.save();
+
+    const prettyDate = newDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const prettyTime = displayTime;
+
+    // Free/busy status of the vendor depends on the job's time.
+    if (booking.vendorId) {
+      try {
+        const Vendor = require('../../models/Vendor');
+        await Vendor.updateWorkStatus(booking.vendorId);
+      } catch (e) {
+        console.error('[AdminReschedule] updateWorkStatus failed:', e.message);
+      }
+    }
+
+    // Offers still out with vendors carry the old time; re-send them with the new one.
+    if (booking.status === 'searching') {
+      try {
+        const { getScheduler } = require('../../services/bookingScheduler');
+        const scheduler = getScheduler();
+        if (scheduler) scheduler.broadcastBookingSearch(booking._id).catch(() => {});
+      } catch (e) { /* non-fatal */ }
+    }
+
+    const { createNotification } = require('../notificationControllers/notificationController');
+
+    // Customer
+    try {
+      await createNotification({
+        userId: booking.userId,
+        type: 'booking_rescheduled',
+        title: 'Booking Time Changed by Admin',
+        message: `Admin has rescheduled your booking #${booking.bookingNumber} to ${prettyDate}, ${prettyTime}.${reason ? ` Reason: ${reason}` : ''}`,
+        relatedId: booking._id,
+        relatedType: 'booking',
+        pushData: { type: 'booking_rescheduled', bookingId: booking._id.toString(), link: `/user/booking/${booking._id}` }
+      });
+    } catch (e) { console.error('[AdminReschedule] user notification failed:', e.message); }
+
+    // Vendor (and worker, if one is on the job)
+    const crewMsg = `Admin has changed booking #${booking.bookingNumber} to ${prettyDate}, ${prettyTime}. Start Journey will unlock 1 hour before the new time.`;
+    if (booking.vendorId) {
+      try {
+        await createNotification({
+          vendorId: booking.vendorId,
+          type: 'booking_rescheduled',
+          title: 'Booking Time Changed by Admin',
+          message: crewMsg,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: { type: 'booking_rescheduled', bookingId: booking._id.toString(), link: `/vendor/booking/${booking._id}` }
+        });
+      } catch (e) { console.error('[AdminReschedule] vendor notification failed:', e.message); }
+    }
+    if (booking.workerId) {
+      try {
+        await createNotification({
+          workerId: booking.workerId,
+          type: 'booking_rescheduled',
+          title: 'Booking Time Changed by Admin',
+          message: crewMsg,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: { type: 'booking_rescheduled', bookingId: booking._id.toString(), link: `/worker/booking/${booking._id}` }
+        });
+      } catch (e) { console.error('[AdminReschedule] worker notification failed:', e.message); }
+    }
+
+    // Live refresh for anyone with the booking open (their pages refetch on booking_updated)
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        const payload = {
+          bookingId: booking._id.toString(),
+          bookingNumber: booking.bookingNumber,
+          status: booking.status,
+          scheduledDate: newDate,
+          scheduledTime: displayTime,
+          timeSlot: { start: slotStart, end: slotEnd },
+          rescheduledByAdmin: true,
+          message: `Admin rescheduled booking #${booking.bookingNumber} to ${prettyDate}, ${prettyTime}.`
+        };
+        io.to(`user_${booking.userId.toString()}`).emit('booking_updated', payload);
+        io.to(`booking_${booking._id.toString()}`).emit('booking_updated', payload);
+        if (booking.vendorId) {
+          io.to(`vendor_${booking.vendorId.toString()}`).emit('booking_updated', payload);
+        }
+        if (booking.workerId) {
+          io.to(`worker_${booking.workerId.toString()}`).emit('booking_updated', payload);
+        }
+      }
+    } catch (socketErr) {
+      console.error('[AdminReschedule] socket error:', socketErr.message);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Booking rescheduled to ${prettyDate}, ${prettyTime}. Customer${booking.vendorId ? ' and vendor have' : ' has'} been notified.`,
+      data: booking
+    });
+  } catch (error) {
+    console.error('[AdminReschedule] Error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to reschedule booking', error: error.message });
+  }
+};
+
 /**
  * Assign vendor to booking (admin)
  */
@@ -1126,6 +1596,9 @@ module.exports = {
   cancelBooking,
   getBookingAnalytics,
   assignVendor,
+  broadcastToZone,
+  rescheduleByAdmin,
+  getRescheduleSlots,
   approveCancelBooking,
   rejectCancelBooking
 };

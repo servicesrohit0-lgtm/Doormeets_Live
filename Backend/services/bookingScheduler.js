@@ -219,7 +219,7 @@ class BookingScheduler {
           waveStartedAt: { $ne: null },
           potentialVendors: { $exists: true, $not: { $size: 0 } }
         },
-        '_id currentWave waveStartedAt potentialVendors notifiedVendors bookingNumber createdAt userId expiresAt loyaltyPointsRedeemed' // Added createdAt, userId, expiresAt, loyaltyPointsRedeemed
+        '_id currentWave waveStartedAt potentialVendors notifiedVendors bookingNumber createdAt userId expiresAt loyaltyPointsRedeemed zoneId adminBroadcastAt' // Added createdAt, userId, expiresAt, loyaltyPointsRedeemed
       ).lean();
 
       if (activeBookings.length === 0) {
@@ -244,14 +244,28 @@ class BookingScheduler {
             }
 
             // --- EXPIRY CHECK ---
-            if (totalElapsed > MAX_SEARCH_TIME_MS) {
+            // An admin zone broadcast carries its own (longer) deadline in expiresAt; counting
+            // from createdAt would expire it instantly for any booking older than the wave.
+            const isAdminBroadcast = !!booking.adminBroadcastAt;
+            // The deadline the vendor popup counts down to IS booking.expiresAt (stamped at
+            // dispatch). Measuring from createdAt instead closed the search — and sent
+            // removeVendorBooking, killing the popup and ring — several seconds BEFORE the
+            // vendor's own countdown reached 0, because creation precedes dispatch by however
+            // long vendor matching took. createdAt is only the fallback when expiresAt is missing.
+            const searchExpired = booking.expiresAt
+              ? now > new Date(booking.expiresAt).getTime()
+              : totalElapsed > MAX_SEARCH_TIME_MS;
+            if (searchExpired) {
               // Try atomic update to pending_admin
               const updateResult = await Booking.updateOne(
                 { _id: booking._id, status: BOOKING_STATUS.SEARCHING },
                 {
                   $set: {
                     status: 'pending_admin',
-                    cancellationReason: 'No vendor accepted within time limit. Awaiting admin review.'
+                    adminBroadcastAt: null,
+                    cancellationReason: isAdminBroadcast
+                      ? 'No vendor in the zone accepted the admin broadcast. Awaiting admin review.'
+                      : 'No vendor accepted within time limit. Awaiting admin review.'
                   }
                 }
               );
@@ -300,14 +314,17 @@ class BookingScheduler {
             });
 
             // Only escalate if no active pending requests
-            if (activeRequestsCount === 0) {
+            if (activeRequestsCount === 0 && !isAdminBroadcast) {
               console.log(`[BookingScheduler] Booking ${booking.bookingNumber}: Wave expired with no acceptance. Routing to admin.`);
               const updateResult = await Booking.updateOne(
                 { _id: booking._id, status: BOOKING_STATUS.SEARCHING },
                 {
                   $set: {
                     status: 'pending_admin',
-                    cancellationReason: 'No vendor accepted within time limit. Awaiting admin review.'
+                    adminBroadcastAt: null,
+                    cancellationReason: isAdminBroadcast
+                      ? 'No vendor in the zone accepted the admin broadcast. Awaiting admin review.'
+                      : 'No vendor accepted within time limit. Awaiting admin review.'
                   }
                 }
               );
@@ -386,7 +403,9 @@ class BookingScheduler {
       serviceType: populatedBooking.serviceType || 'service',
       requiredCredits,
       playSound: true,
-      message: `New booking request within ${vendorMeta?.distance?.toFixed?.(1) || vendorMeta?.distance || '?'}km!`
+      message: populatedBooking.adminBroadcastAt
+        ? 'Admin has sent this booking request to all vendors in your zone. First to accept gets it!'
+        : `New booking request within ${vendorMeta?.distance?.toFixed?.(1) || vendorMeta?.distance || '?'}km!`
     };
   }
 

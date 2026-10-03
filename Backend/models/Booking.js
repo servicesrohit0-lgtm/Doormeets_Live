@@ -68,6 +68,17 @@ const bookingSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // Admin zone broadcast: set when an admin pushes a pending_admin booking to EVERY eligible
+  // vendor in its zone. While set, the scheduler's search deadline is `expiresAt` (a longer
+  // window than the normal 60s auto-dispatch) instead of createdAt + wave duration.
+  adminBroadcastAt: {
+    type: Date,
+    default: null
+  },
+  adminBroadcastCount: {
+    type: Number,
+    default: 0
+  },
   expiresAt: {
     type: Date,
     default: null
@@ -571,6 +582,19 @@ const bookingSchema = new mongoose.Schema({
   hasBeenRescheduled: {
     type: Boolean,
     default: false
+  },
+  // Set when an ADMIN changed the date/time (no vendor/user approval step). Keeps what it was
+  // before so the change is auditable. Latest change only; full trail lives in notifications.
+  adminReschedule: {
+    at: { type: Date, default: null },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    reason: { type: String, default: '' },
+    previousDate: { type: Date, default: null },
+    previousTime: { type: String, default: null },
+    previousTimeSlot: {
+      start: { type: String },
+      end: { type: String }
+    }
   },
   // Guards against duplicate "you have a booking scheduled at X" reminder sends.
   reminderSent: {

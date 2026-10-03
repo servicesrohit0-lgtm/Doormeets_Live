@@ -1,24 +1,62 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiTrash2, FiChevronUp, FiChevronDown, FiEye, FiEyeOff, FiSave, FiUpload, FiX, FiEdit3, FiSmartphone } from 'react-icons/fi';
+import { 
+  FiPlus, 
+  FiTrash2, 
+  FiChevronUp, 
+  FiChevronDown, 
+  FiEye, 
+  FiEyeOff, 
+  FiSave, 
+  FiUpload, 
+  FiX, 
+  FiEdit3, 
+  FiLayers,
+  FiTv,
+  FiSun,
+  FiTool,
+  FiGrid,
+  FiCheck,
+  FiPackage,
+  FiFileText
+} from 'react-icons/fi';
 import api from '../../../../../services/api';
 import { uploadToCloudinary } from '../../../../../utils/cloudinaryUpload';
-import ConsultantPageRenderer from '../../../../../components/consultant/ConsultantPageRenderer';
 import { BLOCK_TYPES, blockMeta, newBlock } from '../../../../../components/consultant/consultantBlocks';
 
-const emptyPage = { setTitle: '', setPrice: '', setMrp: '', setDescription: '', setIncludes: [], setImages: [], blocks: [] };
+const emptyPage = {
+  conceptBadge: '',
+  setTitle: '',
+  dimensionNote: '',
+  extraCostNote: '',
+  setPrice: '',
+  setMrp: '',
+  priceBreakdown: [],
+  estimatedTotalNote: '',
+  showMaterialSampleBanner: false,
+  materialSampleText: '',
+  consultationFee: '',
+  consultationNote: '',
+  setDescription: '',
+  setIncludes: [],
+  setImages: [],
+  blocks: []
+};
 
-const inputCls = 'w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-indigo-500 bg-white';
-const labelCls = 'block text-[11px] font-semibold text-gray-500 mb-1';
+const inputCls = 'w-full px-3 py-2 text-xs border border-gray-200 rounded-xl outline-none focus:border-[#0F2444] focus:ring-1 focus:ring-[#0F2444] bg-white transition-all';
+const labelCls = 'block text-[11px] font-bold text-gray-700 mb-1';
 
-const Field = ({ label, children }) => (
+const Field = ({ label, children, hint }) => (
   <div>
-    <label className={labelCls}>{label}</label>
+    <div className="flex items-center justify-between mb-1">
+      <label className={labelCls}>{label}</label>
+      {hint && <span className="text-[10px] text-gray-400 font-normal">{hint}</span>}
+    </div>
     {children}
   </div>
 );
 
-// Uploads to Cloudinary (same helper the other admin image fields use) and returns plain URLs.
+// Uploads to Cloudinary
 const ImageListField = ({ label, value = [], onChange, max = 10 }) => {
   const [uploading, setUploading] = useState(false);
 
@@ -47,22 +85,28 @@ const ImageListField = ({ label, value = [], onChange, max = 10 }) => {
     <Field label={label}>
       <div className="flex flex-wrap gap-2">
         {value.map((u, i) => (
-          <div key={u + i} className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200">
+          <div key={u + i} className="relative w-20 h-20 rounded-xl overflow-hidden border border-gray-200 shadow-2xs group">
             <img src={u} alt="" className="w-full h-full object-cover" />
             <button
               type="button"
               onClick={() => onChange(value.filter((_, n) => n !== i))}
-              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/60 text-white flex items-center justify-center"
+              className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black transition-all cursor-pointer"
             >
               <FiX className="w-3 h-3" />
             </button>
+            <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[9px] px-1 rounded font-mono">
+              #{i + 1}
+            </span>
           </div>
         ))}
         {value.length < max && (
-          <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center cursor-pointer hover:border-indigo-400">
+          <label className="w-20 h-20 rounded-xl border-2 border-dashed border-gray-300 flex flex-col items-center justify-center cursor-pointer hover:border-[#0F2444] hover:bg-gray-50 transition-all text-gray-400 hover:text-[#0F2444]">
             {uploading
-              ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-500" />
-              : <FiUpload className="w-4 h-4 text-gray-400" />}
+              ? <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-[#0F2444]" />
+              : <>
+                  <FiUpload className="w-5 h-5" />
+                  <span className="text-[9px] mt-1 font-semibold">Add Photo</span>
+                </>}
             <input type="file" accept="image/*" multiple onChange={handleFiles} className="hidden" disabled={uploading} />
           </label>
         )}
@@ -71,40 +115,101 @@ const ImageListField = ({ label, value = [], onChange, max = 10 }) => {
   );
 };
 
-// One line per item; kept as raw text while typing so Enter/spaces aren't eaten by trimming.
-const LinesField = ({ label, value = [], onChange, placeholder }) => {
-  const [text, setText] = useState(value.join('\n'));
-  useEffect(() => {
-    // Re-sync only when the list changes from outside (e.g. switching category), not on every keystroke.
-    if (value.join('\n') !== text.split('\n').map((l) => l.trim()).filter(Boolean).join('\n')) setText(value.join('\n'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
+const BreakdownIconField = ({ item, onChange }) => {
+  const [uploading, setUploading] = useState(false);
+
+  const handleUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select an image file (PNG, JPG, SVG, WebP)');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Icon file size must be under 2MB');
+      return;
+    }
+    setUploading(true);
+    try {
+      const url = await uploadToCloudinary(file, 'consultant_icons');
+      onChange({ iconUrl: url });
+      toast.success('Icon uploaded successfully');
+    } catch (err) {
+      console.error('Icon upload error:', err);
+      toast.error('Failed to upload icon');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   return (
-    <Field label={label}>
-      <textarea
-        rows={4}
-        value={text}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setText(e.target.value);
-          onChange(e.target.value.split('\n').map((l) => l.trim()).filter(Boolean));
-        }}
-        className={`${inputCls} resize-y`}
-      />
-    </Field>
+    <div>
+      <div className="flex items-center justify-between mb-1">
+        <label className={labelCls}>Icon Style / Upload</label>
+        {item.iconUrl ? (
+          <span className="text-[10px] text-emerald-600 font-bold bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+            Custom Icon Active
+          </span>
+        ) : (
+          <span className="text-[10px] text-gray-400 font-normal">Preset or Upload</span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        {item.iconUrl ? (
+          <div className="relative w-9 h-9 rounded-xl bg-white border border-emerald-300 shadow-2xs flex items-center justify-center p-1 shrink-0">
+            <img src={item.iconUrl} alt="Uploaded Icon" className="w-full h-full object-contain" />
+            <button
+              type="button"
+              onClick={() => onChange({ iconUrl: '' })}
+              title="Remove custom icon"
+              className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-600 transition-all cursor-pointer shadow-xs"
+            >
+              <FiX className="w-2.5 h-2.5" />
+            </button>
+          </div>
+        ) : (
+          <label className="h-9 px-3 rounded-xl border border-dashed border-gray-300 bg-white hover:border-[#0F2444] hover:bg-gray-50 flex items-center gap-1.5 cursor-pointer text-gray-600 hover:text-[#0F2444] transition-all text-xs font-bold shrink-0">
+            {uploading ? (
+              <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-[#0F2444]" />
+            ) : (
+              <>
+                <FiUpload className="w-3.5 h-3.5 text-indigo-600" />
+                <span className="text-[11px]">Upload</span>
+              </>
+            )}
+            <input type="file" accept="image/*" onChange={handleUpload} className="hidden" disabled={uploading} />
+          </label>
+        )}
+
+        <select
+          className={inputCls}
+          value={item.icon || 'base'}
+          onChange={(e) => onChange({ icon: e.target.value })}
+        >
+          <option value="base">🪟 Base Wall / Panel</option>
+          <option value="tv">📺 TV Unit / Screen</option>
+          <option value="led">💡 Warm LED / Lighting</option>
+          <option value="install">🔧 Installation / Finishing</option>
+          <option value="sofa">🛋️ Seating / Sofa</option>
+          <option value="custom">⭐ Custom Component</option>
+        </select>
+      </div>
+    </div>
   );
 };
 
 const FaqField = ({ value = [], onChange }) => (
   <div className="space-y-2">
     {value.map((it, i) => (
-      <div key={i} className="border border-gray-200 rounded-lg p-2 space-y-1.5 bg-gray-50">
-        <input className={inputCls} placeholder="Question" value={it.q} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, q: e.target.value } : x)))} />
-        <textarea className={`${inputCls} resize-y`} rows={2} placeholder="Answer" value={it.a} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, a: e.target.value } : x)))} />
-        <button type="button" onClick={() => onChange(value.filter((_, n) => n !== i))} className="text-[11px] text-red-600 font-semibold">Remove</button>
+      <div key={i} className="border border-gray-200 rounded-xl p-3 space-y-2 bg-gray-50/60">
+        <input className={inputCls} placeholder="Question (e.g. How long does installation take?)" value={it.q} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, q: e.target.value } : x)))} />
+        <textarea className={`${inputCls} resize-y`} rows={2} placeholder="Answer details..." value={it.a} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, a: e.target.value } : x)))} />
+        <button type="button" onClick={() => onChange(value.filter((_, n) => n !== i))} className="text-[11px] text-red-600 font-bold hover:underline">Remove FAQ</button>
       </div>
     ))}
-    <button type="button" onClick={() => onChange([...value, { q: '', a: '' }])} className="text-xs font-semibold text-indigo-600 flex items-center gap-1">
+    <button type="button" onClick={() => onChange([...value, { q: '', a: '' }])} className="text-xs font-bold text-[#0F2444] hover:underline flex items-center gap-1">
       <FiPlus /> Add question
     </button>
   </div>
@@ -130,14 +235,14 @@ const BlockEditor = ({ block, onData }) => {
             <div className="flex gap-2">
               {['left', 'center'].map((a) => (
                 <button key={a} type="button" onClick={() => set({ align: a })}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize ${d.align === a ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200'}`}>{a}</button>
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize ${d.align === a ? 'bg-[#0F2444] text-white border-[#0F2444]' : 'bg-white text-gray-600 border-gray-200'}`}>{a}</button>
               ))}
             </div>
           </Field>
         </div>
       );
     case 'text':
-      return <Field label="Paragraph"><textarea className={`${inputCls} resize-y`} rows={5} value={d.text || ''} onChange={(e) => set({ text: e.target.value })} /></Field>;
+      return <Field label="Paragraph"><textarea className={`${inputCls} resize-y`} rows={4} value={d.text || ''} onChange={(e) => set({ text: e.target.value })} /></Field>;
     case 'image':
       return (
         <div className="space-y-3">
@@ -145,54 +250,25 @@ const BlockEditor = ({ block, onData }) => {
           <Field label="Caption"><input className={inputCls} value={d.caption || ''} onChange={(e) => set({ caption: e.target.value })} /></Field>
         </div>
       );
-    case 'gallery':
-      return (
-        <div className="space-y-3">
-          <Field label="Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
-          <ImageListField label="Images" value={d.images} onChange={(images) => set({ images })} max={20} />
-        </div>
-      );
-    case 'video':
-      return (
-        <div className="space-y-3">
-          <Field label="Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
-          <Field label="YouTube or direct video URL (https://…)"><input className={inputCls} value={d.url || ''} onChange={(e) => set({ url: e.target.value })} /></Field>
-        </div>
-      );
-    case 'set_price':
-      return (
-        <div className="space-y-2">
-          <Field label="Button label"><input className={inputCls} value={d.ctaLabel || ''} onChange={(e) => set({ ctaLabel: e.target.value })} /></Field>
-          <p className="text-[11px] text-gray-400">Price, images and details come from the “Complete Set Pricing” panel above.</p>
-        </div>
-      );
-    case 'products':
-      return (
-        <div className="space-y-3">
-          <Field label="Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
-          <Field label="Subtitle"><input className={inputCls} value={d.subtitle || ''} onChange={(e) => set({ subtitle: e.target.value })} /></Field>
-          <Field label="Columns (wide screens)">
-            <div className="flex gap-2">
-              {[2, 3].map((n) => (
-                <button key={n} type="button" onClick={() => set({ columns: n })}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${Number(d.columns) === n ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-200'}`}>{n}</button>
-              ))}
-            </div>
-          </Field>
-          <p className="text-[11px] text-gray-400">Shows this category’s active products (add them in the Products tab).</p>
-        </div>
-      );
     case 'features':
       return (
         <div className="space-y-3">
           <Field label="Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
-          <LinesField label="Points (one per line)" value={d.items} onChange={(items) => set({ items })} />
+          <Field label="Key Highlights (one per line)">
+            <textarea
+              rows={4}
+              className={`${inputCls} resize-y`}
+              value={(d.items || []).join('\n')}
+              onChange={(e) => set({ items: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })}
+              placeholder={'10-Year Warranty\nPremium HDHMR Material\nZero-mess Installation'}
+            />
+          </Field>
         </div>
       );
     case 'faq':
       return (
         <div className="space-y-3">
-          <Field label="Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
+          <Field label="Section Title"><input className={inputCls} value={d.title || ''} onChange={(e) => set({ title: e.target.value })} /></Field>
           <FaqField value={d.items} onChange={(items) => set({ items })} />
         </div>
       );
@@ -212,8 +288,7 @@ const blockSummary = (b) => {
   return d.title || d.text || d.caption || d.ctaLabel || '';
 };
 
-// Admin "Page Builder" for an IMAGE_CONSULTANT category: the complete-set price + a free-form list
-// of blocks, with a live phone-width preview rendered by the very component customers see.
+// ── MAIN CONSULTANT PAGE BUILDER ──────────────────────────────────────────────
 const ConsultantPageBuilder = ({ filterTemplateId }) => {
   const [categories, setCategories] = useState([]);
   const [categoryId, setCategoryId] = useState('');
@@ -225,11 +300,11 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
   const [openId, setOpenId] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
 
+  // Fetch categories
   useEffect(() => {
     (async () => {
       try {
         const res = await api.get('/admin/categories');
-        // /admin/categories returns `id` (not `_id`); normalise so the category id is never undefined.
         const all = (res.data.categories || res.data.data || []).map((c) => ({ ...c, _id: c._id || c.id }));
         const scoped = filterTemplateId
           ? all.filter((c) => String(c.templateId || c.template || '') === String(filterTemplateId))
@@ -242,6 +317,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     })();
   }, [filterTemplateId]);
 
+  // Load page and products data for selected category
   const load = useCallback(async () => {
     if (!categoryId) return;
     setLoading(true);
@@ -251,13 +327,44 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
         api.get('/admin/consultant-products', { params: { categoryId, isActive: true, limit: 100 } })
       ]);
       const p = pageRes.data.data || {};
+      const activeCat = categories.find((c) => c._id === categoryId);
+
+      const rawConceptBadge = p.conceptBadge || '';
+      const conceptBadge = rawConceptBadge === 'COMPLETE WALL CONCEPT' ? '' : rawConceptBadge;
+      const rawDimension = p.dimensionNote || '';
+      const dimensionNote = (rawDimension.includes('8 × 10') || rawDimension.includes('8 x 10')) ? '' : rawDimension;
+      const rawExtra = p.extraCostNote || '';
+      const extraCostNote = (rawExtra.includes('TV unit & LED') || rawExtra.includes('TV unit')) ? '' : rawExtra;
+      const rawSampleText = p.materialSampleText || '';
+      const materialSampleText = rawSampleText === 'Touch & feel material samples at home' ? '' : rawSampleText;
+      const rawEst = p.estimatedTotalNote || '';
+      const estimatedTotalNote = rawEst === 'Final quotation after site measurement and material selection.' ? '' : rawEst;
+      const rawNote = p.consultationNote || '';
+      const consultationNote = rawNote === 'Adjusted in final bill' ? '' : rawNote;
+      let priceBreakdown = Array.isArray(p.priceBreakdown) ? p.priceBreakdown : [];
+      priceBreakdown = priceBreakdown.filter(it => 
+        it.title !== 'Base wall design' && 
+        it.title !== 'Floating TV unit' && 
+        it.title !== 'Warm LED lighting' && 
+        it.title !== 'Installation & finishing'
+      );
+
       setPage({
-        setTitle: p.setTitle || '',
-        setPrice: p.setPrice || '',
-        setMrp: p.setMrp || '',
+        conceptBadge,
+        setTitle: p.setTitle || activeCat?.title || activeCat?.name || '',
+        dimensionNote,
+        extraCostNote,
+        setPrice: (p.setPrice !== undefined && p.setPrice !== null && p.setPrice !== 0) ? p.setPrice : '',
+        setMrp: (p.setMrp !== undefined && p.setMrp !== null && p.setMrp !== 0) ? p.setMrp : '',
+        priceBreakdown,
+        estimatedTotalNote,
+        showMaterialSampleBanner: !!p.showMaterialSampleBanner,
+        materialSampleText,
+        consultationFee: (p.consultationFee !== undefined && p.consultationFee !== null && p.consultationFee !== 0) ? p.consultationFee : '',
+        consultationNote,
         setDescription: p.setDescription || '',
         setIncludes: p.setIncludes || [],
-        setImages: p.setImages || [],
+        setImages: (p.setImages && p.setImages.length > 0) ? p.setImages : (activeCat?.image || activeCat?.icon ? [activeCat.image || activeCat.icon] : []),
         blocks: p.blocks || []
       });
       setProducts(prodRes.data.data || []);
@@ -269,7 +376,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     } finally {
       setLoading(false);
     }
-  }, [categoryId]);
+  }, [categoryId, categories]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -289,12 +396,44 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     setAddOpen(false);
   };
 
+  // Price Breakdown item helpers
+  const addBreakdownItem = () => {
+    const newItem = { title: '', subtitle: '', icon: 'base', iconUrl: '', price: 0, isIncluded: false };
+    update({ priceBreakdown: [...(page.priceBreakdown || []), newItem] });
+  };
+  const updateBreakdownItem = (index, patch) => {
+    const list = [...(page.priceBreakdown || [])];
+    list[index] = { ...list[index], ...patch };
+    update({ priceBreakdown: list });
+  };
+  const removeBreakdownItem = (index) => {
+    const list = (page.priceBreakdown || []).filter((_, i) => i !== index);
+    update({ priceBreakdown: list });
+  };
+
   const save = async () => {
     try {
       setSaving(true);
-      const res = await api.put(`/admin/consultant-pages/${categoryId}`, { setTitle: page.setTitle, setDescription: page.setDescription, setIncludes: page.setIncludes, setImages: page.setImages, blocks: page.blocks });
+      const res = await api.put(`/admin/consultant-pages/${categoryId}`, {
+        conceptBadge: page.conceptBadge || '',
+        setTitle: page.setTitle || '',
+        dimensionNote: page.dimensionNote || '',
+        extraCostNote: page.extraCostNote || '',
+        setPrice: Number(page.setPrice) || 0,
+        setMrp: Number(page.setMrp) || 0,
+        priceBreakdown: page.priceBreakdown || [],
+        estimatedTotalNote: page.estimatedTotalNote || '',
+        showMaterialSampleBanner: !!page.showMaterialSampleBanner,
+        materialSampleText: page.materialSampleText || '',
+        consultationFee: Number(page.consultationFee) || 0,
+        consultationNote: page.consultationNote || '',
+        setDescription: page.setDescription || '',
+        setIncludes: page.setIncludes || [],
+        setImages: page.setImages || [],
+        blocks: page.blocks || []
+      });
       if (res.data.success) {
-        toast.success('Page saved');
+        toast.success('Page builder configuration saved successfully!');
         setDirty(false);
       }
     } catch (e) {
@@ -305,137 +444,409 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     }
   };
 
-  // Preview reads the same shape the public endpoint returns (numbers, not the form's '' strings).
-  const previewPage = useMemo(() => ({
-    ...page,
-    setPrice: Number(page.setPrice) || 0,
-    setMrp: Number(page.setMrp) || 0
-  }), [page]);
-
   if (categories.length === 0) {
     return <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-sm text-gray-500">Create a category for this template first.</div>;
   }
 
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-[220px]">
-          <label className={labelCls}>Category</label>
-          <select
-            value={categoryId}
-            onChange={(e) => {
-              if (dirty && !window.confirm('You have unsaved changes. Switch category and discard them?')) return;
-              setCategoryId(e.target.value);
-            }}
-            className={inputCls}
-          >
-            {categories.map((c) => <option key={c._id} value={c._id}>{c.title || c.name}</option>)}
-          </select>
+    <div className="space-y-6">
+      {/* Top Action Bar */}
+      <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-[280px]">
+          <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-black">
+            <FiLayers className="w-5 h-5" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-black uppercase tracking-wider text-gray-400">
+              Select Category To Design
+            </label>
+            <select
+              value={categoryId}
+              onChange={(e) => {
+                if (dirty && !window.confirm('You have unsaved changes. Switch category and discard them?')) return;
+                setCategoryId(e.target.value);
+              }}
+              className="font-bold text-gray-900 bg-transparent text-sm outline-none cursor-pointer hover:text-indigo-600 transition-colors"
+            >
+              {categories.map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.title || c.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
         <div className="flex items-center gap-3">
-          {dirty && <span className="text-[11px] font-semibold text-amber-600">Unsaved changes</span>}
+          {dirty && (
+            <span className="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full animate-pulse">
+              ● Unsaved Changes
+            </span>
+          )}
           <button
             type="button"
             onClick={save}
-            disabled={saving || !dirty}
-            className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold flex items-center gap-2 disabled:opacity-50"
+            disabled={saving}
+            className="px-6 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
           >
-            <FiSave /> {saving ? 'Saving…' : 'Save Page'}
+            <FiSave className="w-4 h-4" />
+            <span>{saving ? 'Saving...' : 'Publish / Save Changes'}</span>
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-16"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600" /></div>
+        <div className="flex justify-center py-20">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#0F2444]" />
+        </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-6 items-start">
-          {/* ───────── Editor ───────── */}
-          <div className="space-y-4 min-w-0">
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
-              <div>
-                <h3 className="text-sm font-bold text-gray-900">Complete Set Details</h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">Name, description and pictures of the whole set. Shown for reference only — customers pay just the consultation booking.</p>
-              </div>
-              <Field label="Set name"><input className={inputCls} placeholder="e.g. 3+2 Sofa Set" value={page.setTitle} onChange={(e) => update({ setTitle: e.target.value })} /></Field>
-              <p className="text-[11px] text-gray-500 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2">
-                Set price: <strong>{Number(page.setPrice) > 0 ? `₹${Number(page.setPrice).toLocaleString('en-IN')} (default)` : 'not set'}</strong> — prices (zone-wise) are managed in the <strong>Pricing</strong> tab.
-              </p>
-              <Field label="Description"><textarea rows={3} className={`${inputCls} resize-y`} value={page.setDescription} onChange={(e) => update({ setDescription: e.target.value })} /></Field>
-              <LinesField label="What's included (one per line)" value={page.setIncludes} onChange={(setIncludes) => update({ setIncludes })} placeholder={'1 × 3-seater sofa\n1 × 2-seater sofa'} />
-              <ImageListField label="Set images" value={page.setImages} onChange={(setImages) => update({ setImages })} max={10} />
+        <div className="space-y-5">
+          
+          {/* ───────── Editor Panels ───────── */}
+
+          {/* 1. Header & Concept Branding */}
+          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                1. Hero Concept & Banner Images
+              </h3>
+              <span className="text-[11px] text-gray-400">Top Carousel & Title</span>
             </div>
 
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900">Page Blocks</h3>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
-                    {page.blocks.length === 0
-                      ? 'Empty — customers see the default layout (set offer + products). Add blocks to design your own page.'
-                      : 'Shown to customers top to bottom.'}
-                  </p>
+            <ImageListField
+              label="Carousel Slides (Upload up to 5 high-res photos)"
+              value={page.setImages}
+              onChange={(setImages) => update({ setImages })}
+              max={5}
+            />
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+              <Field label="Concept Tag / Badge" hint="e.g. COMPLETE WALL CONCEPT">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. COMPLETE WALL CONCEPT"
+                  value={page.conceptBadge}
+                  onChange={(e) => update({ conceptBadge: e.target.value })}
+                />
+              </Field>
+
+              <Field label="Main Concept Title" hint="e.g. Fluted Oak TV Wall">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. Fluted Oak TV Wall"
+                  value={page.setTitle}
+                  onChange={(e) => update({ setTitle: e.target.value })}
+                />
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <Field label="Starting Price (₹)" hint="Base package price">
+                <input
+                  type="number"
+                  className={inputCls}
+                  placeholder="0"
+                  value={page.setPrice}
+                  onChange={(e) => update({ setPrice: e.target.value })}
+                />
+              </Field>
+
+              <Field label="Dimension / Scope Note" hint="e.g. for up to 8 × 10 ft wall">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. for up to 8 × 10 ft wall"
+                  value={page.dimensionNote}
+                  onChange={(e) => update({ dimensionNote: e.target.value })}
+                />
+              </Field>
+
+              <Field label="Extra Costs Note" hint="e.g. TV unit & LED extra">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. TV unit & LED lighting cost extra"
+                  value={page.extraCostNote}
+                  onChange={(e) => update({ extraCostNote: e.target.value })}
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* 2. Price Details Breakdown Editor */}
+          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+                  2. Price Details Breakdown
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Configure the itemized components list shown on the detail page.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={addBreakdownItem}
+                className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <FiPlus /> Add Component
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {(!page.priceBreakdown || page.priceBreakdown.length === 0) ? (
+                <div className="p-5 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-1">
+                  <p className="text-xs font-bold text-gray-700">No price breakdown components added</p>
+                  <p className="text-[11px] text-gray-400">Click <strong>"+ Add Component"</strong> above if you want to display an itemized breakdown.</p>
                 </div>
-                <div className="relative">
-                  <button type="button" onClick={() => setAddOpen((v) => !v)} className="px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg text-xs font-bold flex items-center gap-1.5">
-                    <FiPlus /> Add block
-                  </button>
-                  {addOpen && (
-                    <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-xl shadow-lg z-20 p-1.5 max-h-80 overflow-y-auto">
-                      {BLOCK_TYPES.map((t) => (
-                        <button key={t.type} type="button" onClick={() => addBlock(t.type)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">
-                          <p className="text-xs font-bold text-gray-800">{t.label}</p>
-                          <p className="text-[10px] text-gray-400">{t.hint}</p>
-                        </button>
-                      ))}
+              ) : (
+                page.priceBreakdown.map((item, idx) => (
+                <div key={idx} className="p-3.5 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-gray-600 uppercase tracking-wider">
+                      Component #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeBreakdownItem(idx)}
+                      className="text-red-500 hover:text-red-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <FiTrash2 className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={labelCls}>Item Title</label>
+                      <input
+                        className={inputCls}
+                        placeholder="e.g. 2-Seater Sofa"
+                        value={item.title}
+                        onChange={(e) => updateBreakdownItem(idx, { title: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Subtitle / Specs</label>
+                      <input
+                        className={inputCls}
+                        placeholder="e.g. Premium velvet finish"
+                        value={item.subtitle}
+                        onChange={(e) => updateBreakdownItem(idx, { subtitle: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-6">
+                      <BreakdownIconField
+                        item={item}
+                        onChange={(patch) => updateBreakdownItem(idx, patch)}
+                      />
+                    </div>
+
+                    <div className="md:col-span-3">
+                      <label className={labelCls}>Price (₹)</label>
+                      <input
+                        type="number"
+                        disabled={item.isIncluded}
+                        className={`${inputCls} ${item.isIncluded ? 'opacity-40 bg-gray-100' : ''}`}
+                        placeholder="0"
+                        value={item.price}
+                        onChange={(e) => updateBreakdownItem(idx, { price: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="md:col-span-3 pb-2.5">
+                      <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={!!item.isIncluded}
+                          onChange={(e) => updateBreakdownItem(idx, { isIncluded: e.target.checked, price: e.target.checked ? 0 : item.price })}
+                          className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
+                        <span>Mark as "Included"</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+            <Field label="Estimated Total Disclaimer / Note">
+              <input
+                className={inputCls}
+                placeholder="e.g. Final quotation after site measurement and material selection."
+                value={page.estimatedTotalNote}
+                onChange={(e) => update({ estimatedTotalNote: e.target.value })}
+              />
+            </Field>
+          </div>
+
+          {/* 3. Explore Element Products (Dynamic Products from Products Tab) */}
+          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-purple-600" />
+                  3. Explore Element Products ({products.length})
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Individual elements (e.g. 2-Seater Sofa, 3-Seater Sofa, Fluted Panel) dynamically pulled from the Products tab.
+                </p>
+              </div>
+            </div>
+
+            {products.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-gray-50 border border-dashed border-gray-300 text-center space-y-2">
+                <FiPackage className="w-8 h-8 text-gray-400 mx-auto" />
+                <p className="text-xs font-bold text-gray-700">No dynamic products added yet</p>
+                <p className="text-[11px] text-gray-400">
+                  Switch to the <strong>"Products"</strong> tab above to add items like 2-Seater Sofa, 3-Seater Sofa, etc.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {products.map((p) => (
+                  <div key={p._id} className="rounded-2xl border border-gray-200 overflow-hidden bg-white shadow-2xs">
+                    <div className="aspect-[16/10] bg-gray-100 overflow-hidden">
+                      <img src={p.images?.[0]?.url || 'https://via.placeholder.com/150'} alt={p.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <p className="text-xs font-bold text-[#0F2444] truncate">{p.name}</p>
+                      <p className="text-[10px] font-bold text-gray-500">
+                        {p.price > 0 ? `+ ₹${p.price.toLocaleString('en-IN')}` : 'Included'}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Consultation Booking Bar & Material Samples */}
+          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+                4. Material Samples & Consultation Fee
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="Consultation Fee (₹)">
+                <input
+                  type="number"
+                  className={inputCls}
+                  placeholder="0"
+                  value={page.consultationFee}
+                  onChange={(e) => update({ consultationFee: e.target.value })}
+                />
+              </Field>
+              <Field label="Consultation Note / Badge">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. Adjusted in final bill"
+                  value={page.consultationNote}
+                  onChange={(e) => update({ consultationNote: e.target.value })}
+                />
+              </Field>
+            </div>
+
+            <div className="pt-2 flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-gray-50 border border-gray-200">
+              <div>
+                <p className="text-xs font-bold text-gray-800">Show "Touch & feel material samples" card</p>
+                <p className="text-[10px] text-gray-400">Displays samples assurance badge before checkout</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={page.showMaterialSampleBanner}
+                onChange={(e) => update({ showMaterialSampleBanner: e.target.checked })}
+                className="w-5 h-5 rounded text-[#0F2444] focus:ring-[#0F2444] cursor-pointer"
+              />
+            </div>
+
+            {page.showMaterialSampleBanner && (
+              <Field label="Material Sample Banner Text">
+                <input
+                  className={inputCls}
+                  placeholder="e.g. Touch & feel material samples at home"
+                  value={page.materialSampleText}
+                  onChange={(e) => update({ materialSampleText: e.target.value })}
+                />
+              </Field>
+            )}
+          </div>
+
+          {/* 5. Additional Blocks (FAQ, Features) */}
+          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-pink-600" />
+                  5. Additional Content Blocks (FAQ / Highlights)
+                </h3>
+              </div>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAddOpen((v) => !v)}
+                  className="px-3.5 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FiPlus /> Add Block
+                </button>
+                {addOpen && (
+                  <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 p-2 max-h-80 overflow-y-auto">
+                    {BLOCK_TYPES.filter(t => t.type === 'faq' || t.type === 'features' || t.type === 'text').map((t) => (
+                      <button
+                        key={t.type}
+                        type="button"
+                        onClick={() => addBlock(t.type)}
+                        className="w-full text-left px-3 py-2 rounded-xl hover:bg-gray-50 cursor-pointer"
+                      >
+                        <p className="text-xs font-bold text-gray-800">{t.label}</p>
+                        <p className="text-[10px] text-gray-400">{t.hint}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {page.blocks.map((b, i) => {
+              const open = openId === b.id;
+              return (
+                <div key={b.id} className={`border rounded-2xl ${b.enabled ? 'border-gray-200 bg-white' : 'border-dashed border-gray-300 opacity-70 bg-gray-50'}`}>
+                  <div className="flex items-center gap-2 px-4 py-3">
+                    <button type="button" onClick={() => setOpenId(open ? null : b.id)} className="flex-1 min-w-0 text-left cursor-pointer">
+                      <p className="text-xs font-bold text-gray-800">{i + 1}. {blockMeta(b.type)?.label || b.type}</p>
+                      {blockSummary(b) && <p className="text-[11px] text-gray-400 truncate">{blockSummary(b)}</p>}
+                    </button>
+                    <button type="button" title="Edit" onClick={() => setOpenId(open ? null : b.id)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 cursor-pointer"><FiEdit3 className="w-4 h-4" /></button>
+                    <button type="button" title={b.enabled ? 'Hide' : 'Show'} onClick={() => updateBlock(b.id, { enabled: !b.enabled })} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 cursor-pointer">
+                      {b.enabled ? <FiEye className="w-4 h-4" /> : <FiEyeOff className="w-4 h-4" />}
+                    </button>
+                    <button type="button" disabled={i === 0} onClick={() => moveBlock(i, -1)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 disabled:opacity-30 cursor-pointer"><FiChevronUp className="w-4 h-4" /></button>
+                    <button type="button" disabled={i === page.blocks.length - 1} onClick={() => moveBlock(i, 1)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 disabled:opacity-30 cursor-pointer"><FiChevronDown className="w-4 h-4" /></button>
+                    <button
+                      type="button"
+                      title="Delete"
+                      onClick={() => { if (window.confirm('Delete this block?')) update({ blocks: page.blocks.filter((x) => x.id !== b.id) }); }}
+                      className="p-1.5 rounded hover:bg-red-50 text-red-500 cursor-pointer"
+                    ><FiTrash2 className="w-4 h-4" /></button>
+                  </div>
+                  {open && (
+                    <div className="border-t border-gray-100 p-4 bg-gray-50/60 rounded-b-2xl">
+                      <BlockEditor block={b} onData={(data) => updateBlock(b.id, { data })} />
                     </div>
                   )}
                 </div>
-              </div>
-
-              {page.blocks.map((b, i) => {
-                const open = openId === b.id;
-                return (
-                  <div key={b.id} className={`border rounded-xl ${b.enabled ? 'border-gray-200' : 'border-dashed border-gray-300 opacity-70'}`}>
-                    <div className="flex items-center gap-2 px-3 py-2.5">
-                      <button type="button" onClick={() => setOpenId(open ? null : b.id)} className="flex-1 min-w-0 text-left">
-                        <p className="text-xs font-bold text-gray-800">{i + 1}. {blockMeta(b.type)?.label || b.type}</p>
-                        {blockSummary(b) && <p className="text-[11px] text-gray-400 truncate">{blockSummary(b)}</p>}
-                      </button>
-                      <button type="button" title="Edit" onClick={() => setOpenId(open ? null : b.id)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500"><FiEdit3 className="w-4 h-4" /></button>
-                      <button type="button" title={b.enabled ? 'Hide' : 'Show'} onClick={() => updateBlock(b.id, { enabled: !b.enabled })} className="p-1.5 rounded hover:bg-gray-100 text-gray-500">
-                        {b.enabled ? <FiEye className="w-4 h-4" /> : <FiEyeOff className="w-4 h-4" />}
-                      </button>
-                      <button type="button" disabled={i === 0} onClick={() => moveBlock(i, -1)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 disabled:opacity-30"><FiChevronUp className="w-4 h-4" /></button>
-                      <button type="button" disabled={i === page.blocks.length - 1} onClick={() => moveBlock(i, 1)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 disabled:opacity-30"><FiChevronDown className="w-4 h-4" /></button>
-                      <button
-                        type="button"
-                        title="Delete"
-                        onClick={() => { if (window.confirm('Delete this block?')) update({ blocks: page.blocks.filter((x) => x.id !== b.id) }); }}
-                        className="p-1.5 rounded hover:bg-red-50 text-red-500"
-                      ><FiTrash2 className="w-4 h-4" /></button>
-                    </div>
-                    {open && (
-                      <div className="border-t border-gray-100 p-4 bg-gray-50/60 rounded-b-xl">
-                        <BlockEditor block={b} onData={(data) => updateBlock(b.id, { data })} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+              );
+            })}
           </div>
 
-          {/* ───────── Live preview ───────── */}
-          <div className="xl:sticky xl:top-4">
-            <div className="flex items-center gap-2 text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">
-              <FiSmartphone /> Live customer preview
-            </div>
-            <div className="mx-auto w-full max-w-[400px] bg-gray-50 border border-gray-200 rounded-[28px] p-3 shadow-sm">
-              <div className="bg-white rounded-2xl p-3 max-h-[80vh] overflow-y-auto">
-                <ConsultantPageRenderer page={previewPage} products={products} standalone />
-              </div>
-            </div>
-          </div>
         </div>
       )}
     </div>

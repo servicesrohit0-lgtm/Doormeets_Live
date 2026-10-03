@@ -68,6 +68,19 @@ const sanitizeBlock = (b) => {
 
 exports.sanitizeBlock = sanitizeBlock;
 
+const sanitizePriceBreakdown = (items) =>
+  (Array.isArray(items) ? items : [])
+    .map((it) => ({
+      title: str(it?.title, 150),
+      subtitle: str(it?.subtitle, 200),
+      icon: str(it?.icon, 50) || 'base',
+      iconUrl: url(it?.iconUrl) || str(it?.iconUrl, 1000),
+      price: num(it?.price),
+      isIncluded: !!it?.isIncluded
+    }))
+    .filter((it) => it.title)
+    .slice(0, 20);
+
 exports.getPage = async (req, res) => {
   try {
     const { categoryId } = req.params;
@@ -75,9 +88,47 @@ exports.getPage = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid category' });
     }
     const page = await ConsultantPage.findOne({ categoryId }).populate('consultantVendorId', 'name businessName phone').lean();
+    
+    // Clean any legacy fallback mockup strings if stored in DB
+    if (page) {
+      if (page.conceptBadge === 'COMPLETE WALL CONCEPT') page.conceptBadge = '';
+      if (page.dimensionNote && (page.dimensionNote.includes('8 × 10') || page.dimensionNote.includes('8 x 10'))) page.dimensionNote = '';
+      if (page.extraCostNote && (page.extraCostNote.includes('TV unit & LED') || page.extraCostNote.includes('TV unit'))) page.extraCostNote = '';
+      if (page.materialSampleText === 'Touch & feel material samples at home') page.materialSampleText = '';
+      if (page.estimatedTotalNote === 'Final quotation after site measurement and material selection.') page.estimatedTotalNote = '';
+      if (page.consultationNote === 'Adjusted in final bill') page.consultationNote = '';
+      if (Array.isArray(page.priceBreakdown)) {
+        page.priceBreakdown = page.priceBreakdown.filter(it => 
+          it.title !== 'Base wall design' && 
+          it.title !== 'Floating TV unit' && 
+          it.title !== 'Warm LED lighting' && 
+          it.title !== 'Installation & finishing'
+        );
+      }
+    }
+
     res.status(200).json({
       success: true,
-      data: page || { categoryId, setTitle: '', setPrice: 0, setMrp: 0, setDescription: '', setIncludes: [], setImages: [], blocks: [], consultantVendorId: null }
+      data: page || {
+        categoryId,
+        conceptBadge: '',
+        setTitle: '',
+        dimensionNote: '',
+        extraCostNote: '',
+        setPrice: 0,
+        setMrp: 0,
+        priceBreakdown: [],
+        estimatedTotalNote: '',
+        showMaterialSampleBanner: false,
+        materialSampleText: '',
+        consultationFee: 0,
+        consultationNote: '',
+        setDescription: '',
+        setIncludes: [],
+        setImages: [],
+        blocks: [],
+        consultantVendorId: null
+      }
     });
   } catch (error) {
     console.error('Error fetching consultant page:', error);
@@ -105,18 +156,30 @@ exports.savePage = async (req, res) => {
       .filter(Boolean)
       .filter((b) => (seen.has(b.id) ? false : seen.add(b.id)));
 
+    const updateFields = {
+      conceptBadge: str(body.conceptBadge, 100),
+      setTitle: str(body.setTitle, 150),
+      dimensionNote: str(body.dimensionNote, 150),
+      extraCostNote: str(body.extraCostNote, 200),
+      priceBreakdown: sanitizePriceBreakdown(body.priceBreakdown),
+      estimatedTotalNote: str(body.estimatedTotalNote, 300),
+      showMaterialSampleBanner: !!body.showMaterialSampleBanner,
+      materialSampleText: str(body.materialSampleText, 200),
+      consultationFee: num(body.consultationFee),
+      consultationNote: str(body.consultationNote, 150),
+      setDescription: str(body.setDescription, 2000),
+      setIncludes: strList(body.setIncludes, 30, 200),
+      setImages: urlList(body.setImages, 10),
+      blocks,
+      updatedBy: req.user?._id || null
+    };
+
+    if (body.setPrice !== undefined) updateFields.setPrice = num(body.setPrice);
+    if (body.setMrp !== undefined) updateFields.setMrp = num(body.setMrp);
+
     const page = await ConsultantPage.findOneAndUpdate(
       { categoryId },
-      {
-        $set: {
-          setTitle: str(body.setTitle, 150),
-          setDescription: str(body.setDescription, 2000),
-          setIncludes: strList(body.setIncludes, 30, 200),
-          setImages: urlList(body.setImages, 10),
-          blocks,
-          updatedBy: req.user?._id || null
-        }
-      },
+      { $set: updateFields },
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
 

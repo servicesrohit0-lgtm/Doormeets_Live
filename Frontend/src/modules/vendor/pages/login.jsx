@@ -457,26 +457,23 @@ const VendorLogin = () => {
   }
 
   return (
-    <div className="flex justify-center items-center min-h-screen bg-gray-50/50 p-0 sm:p-4">
-      <div className="w-full max-w-sm sm:max-w-md bg-white rounded-none sm:rounded-3xl shadow-xl overflow-hidden border border-gray-100 min-h-screen sm:min-h-0 flex flex-col justify-between">
+    <div className="min-h-[100dvh] flex flex-col justify-start md:justify-center md:py-12 md:px-6 lg:px-8 relative overflow-x-hidden font-['Montserrat'] bg-[#F4F5F8] md:bg-gray-100 text-gray-900">
+      <div className="w-full max-w-md mx-auto md:rounded-3xl md:shadow-2xl overflow-hidden flex flex-col min-h-[100dvh] md:min-h-0 relative animate-fade-in bg-white border-0 md:border md:border-gray-100">
         
-        {/* Top Section: Graphic & Branding */}
-        <div className="relative bg-gradient-to-b from-orange-50/80 to-white px-7 pt-7 pb-4 flex flex-col items-center text-center">
-          <div className="w-full flex justify-center mb-3">
-            <Logo size="lg" />
-          </div>
-
-          <div className="w-40 h-40 relative flex items-center justify-center my-1">
-            <img 
-              src={loginIllustration} 
-              alt="Vendor Portal" 
-              className="w-full h-full object-contain filter drop-shadow-sm" 
-            />
-          </div>
+        {/* Top Section: Header Banner with Illustration */}
+        <div className="w-full h-[220px] relative flex items-center justify-center select-none border-b border-gray-100 overflow-hidden bg-[#F4F5F8]">
+          <img 
+            src={loginIllustration} 
+            alt="Vendor Sign In" 
+            loading="eager"
+            fetchPriority="high"
+            className="w-full h-full object-cover scale-105 transition-all duration-300" 
+            style={{ transform: 'scale(1.05)' }}
+          />
         </div>
 
         {/* Bottom Section: Form Fields */}
-        <div className="flex-1 bg-white px-7 py-4 flex flex-col justify-between">
+        <div className="flex-1 bg-white px-7 py-6 flex flex-col justify-between">
           <div>
             <h2 className="text-xl font-bold text-gray-900 tracking-tight">
               {step === 'phone'

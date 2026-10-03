@@ -87,24 +87,17 @@ const AllInteriorCategories = () => {
       </div>
 
       {/* PAGE TITLE */}
-      <div className="px-4 pt-5 pb-4 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold font-serif text-[#0F2444] tracking-tight leading-tight">
-            Service Categories
-          </h1>
-          <p className="text-[11px] text-gray-500 mt-1 font-normal">
-            Explore wall solutions for every space in your home.
-          </p>
-        </div>
-        <div className="text-right shrink-0 ml-4">
-          <p className="text-[10px] font-bold text-[#B33A35] leading-tight italic">
-            Spaces<br />That Feel<br />Like You
-          </p>
-        </div>
+      <div className="px-4 pt-5 pb-4">
+        <h1 className="text-2xl font-extrabold font-serif text-[#0F2444] tracking-tight leading-tight">
+          Service Categories
+        </h1>
+        <p className="text-[11px] text-gray-500 mt-1 font-normal">
+          Explore wall solutions for every space in your home.
+        </p>
       </div>
 
       {/* CATEGORIES 2-COLUMN GRID */}
-      <div className="px-3 grid grid-cols-2 gap-3">
+      <div className="px-3 sm:px-4 grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 gap-3">
         {categories.map((category, idx) => {
           const img =
             toAssetUrl(category.image || category.homeIconUrl || category.bannerImage) ||
@@ -113,29 +106,35 @@ const AllInteriorCategories = () => {
           return (
             <motion.div
               key={category.id || category._id || idx}
-              whileTap={{ scale: 0.97 }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
               onClick={() => handleCategoryClick(category)}
-              className="group rounded-2xl overflow-hidden bg-gray-100 relative cursor-pointer shadow-sm hover:shadow-md transition-all duration-200"
-              style={{ aspectRatio: "4 / 3.2" }}
+              className="group bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col"
             >
-              <img
-                src={img}
-                alt={category.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                onError={(e) => { e.target.src = fallbackCategories[0].image; }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent" />
-              <div className="absolute bottom-0 left-0 right-0 p-3 flex items-end justify-between">
-                <div className="min-w-0">
-                  <p className="text-white font-bold text-[12px] leading-tight">{category.title}</p>
+              {/* Image */}
+              <div className="aspect-[4/3] w-full overflow-hidden bg-gray-100 relative">
+                <img
+                  src={img}
+                  alt={category.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  onError={(e) => { e.target.src = fallbackCategories[0].image; }}
+                />
+              </div>
+
+              {/* Card Details */}
+              <div className="p-2.5 sm:p-3 flex items-center justify-between gap-1.5 bg-white flex-1">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold text-[#0F2444] text-[11px] sm:text-xs md:text-sm leading-tight truncate sm:whitespace-normal">
+                    {category.title}
+                  </h3>
                   {category.description && (
-                    <p className="text-white/75 text-[9px] mt-0.5 leading-tight line-clamp-2">
+                    <p className="text-[9.5px] sm:text-[10.5px] text-gray-500 mt-0.5 line-clamp-2 leading-tight">
                       {category.description}
                     </p>
                   )}
                 </div>
-                <div className="w-6 h-6 rounded-full bg-white/20 border border-white/40 flex items-center justify-center shrink-0 ml-2">
-                  <FiChevronRight className="w-3 h-3 text-white" />
+                <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#F0F4F8] flex items-center justify-center shrink-0 ml-1 text-[#0F2444]">
+                  <FiChevronRight className="w-3.5 h-3.5" />
                 </div>
               </div>
             </motion.div>

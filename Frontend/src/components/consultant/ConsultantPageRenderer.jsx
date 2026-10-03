@@ -1,353 +1,494 @@
 import React, { useState } from 'react';
-import { FiCheck, FiImage, FiChevronDown } from 'react-icons/fi';
-import { defaultBlocks } from './consultantBlocks';
-
-// Renders an IMAGE_CONSULTANT category page (Backend/models/ConsultantPage.js) — used by the
-// customer app (interactive: pick the complete set / individual products) and by the admin Page
-// Builder's live preview (read-only), so what the admin sees is exactly what customers get.
-//
-// Colours come from the app's CSS variables (--text-primary, --border, --primary ...). The admin
-// panel doesn't define them, so `standalone` supplies neutral fallbacks there.
-
-const STANDALONE_VARS = {
-  '--text-primary': '#111827',
-  '--text-secondary': '#4b5563',
-  '--text-muted': '#6b7280',
-  '--border': '#e5e7eb',
-  '--primary': '#4f46e5',
-  '--card-bg': '#ffffff'
-};
+import { 
+  FiCheck, 
+  FiChevronDown, 
+  FiChevronRight, 
+  FiArrowLeft, 
+  FiShare2, 
+  FiHeart
+} from 'react-icons/fi';
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
-// youtube.com/watch?v=, youtu.be/, /embed/ → embeddable URL; anything else is treated as a file.
-const toEmbed = (url) => {
-  const m = String(url || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/);
-  return m ? `https://www.youtube.com/embed/${m[1]}` : null;
-};
-
-const Img = ({ src, alt = '', className = '' }) =>
-  src ? <img src={src} alt={alt} loading="lazy" className={className} /> : (
-    <div className={`flex items-center justify-center bg-gray-50 ${className}`}>
-      <FiImage className="w-6 h-6 text-gray-300" />
-    </div>
-  );
-
-const Slides = ({ images, className = 'aspect-[16/9]' }) => {
-  const [i, setI] = useState(0);
-  if (!images?.length) return null;
-  const idx = Math.min(i, images.length - 1);
-  return (
-    <div className={`relative w-full overflow-hidden ${className}`}>
-      <Img src={images[idx]} className="w-full h-full object-cover" />
-      {images.length > 1 && (
-        <div className="absolute bottom-2 left-0 right-0 flex justify-center gap-1.5">
-          {images.map((_, n) => (
-            <button
-              key={n}
-              type="button"
-              aria-label={`Image ${n + 1}`}
-              onClick={() => setI(n)}
-              className={`h-1.5 rounded-full transition-all ${n === idx ? 'w-4 bg-white' : 'w-1.5 bg-white/60'}`}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-const Card = ({ children, className = '' }) => (
-  <div className={`rounded-2xl border ${className}`} style={{ borderColor: 'var(--border)', background: 'var(--card-bg, #fff)' }}>
-    {children}
-  </div>
+// SVGs matching clean line-art icons in standard color
+const SlatsIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="M7 3v18" />
+    <path d="M11 3v18" />
+    <path d="M15 3v18" />
+  </svg>
 );
 
-// Large main image with a thumbnail strip underneath (Amazon-style). `active` is lifted to the page
-// so tapping a product tile below also brings that product's picture up here.
-const Gallery = ({ images, active, onActive }) => {
-  if (!images?.length) return null;
-  const current = images.includes(active) ? active : images[0];
-  return (
-    <div>
-      <div className="w-full aspect-[4/3] bg-gray-50 overflow-hidden rounded-t-2xl">
-        <Img src={current} className="w-full h-full object-contain" />
-      </div>
-      {images.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto px-3 pt-3 pb-1">
-          {images.map((u, n) => (
-            <button
-              key={u + n}
-              type="button"
-              onClick={() => onActive(u)}
-              className="shrink-0 w-14 h-14 rounded-lg overflow-hidden border-2 bg-gray-50"
-              style={{ borderColor: u === current ? 'var(--primary)' : 'var(--border)' }}
-              aria-label={`Image ${n + 1}`}
-            >
-              <img src={u} alt="" loading="lazy" className="w-full h-full object-cover" />
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
+const TvUnitIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="4" width="20" height="12" rx="2" />
+    <line x1="6" y1="20" x2="18" y2="20" />
+    <line x1="9" y1="16" x2="9" y2="20" />
+    <line x1="15" y1="16" x2="15" y2="20" />
+  </svg>
+);
 
-const SetPriceBlock = ({ block, page, interactive, setSelected, onToggleSet, gallery, activeImage, onActiveImage }) => {
-  const hasPrice = page?.setPrice > 0;
-  if (!hasPrice && !gallery.length) {
-    return interactive ? null : (
-      <Card className="p-4 text-xs text-center">
-        <span style={{ color: 'var(--text-muted)' }}>Set a "Complete set price" in the Pricing tab to show this offer.</span>
-      </Card>
-    );
+const LightBulbIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 18h6" />
+    <path d="M10 22h4" />
+    <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A6 6 0 0 0 12 2a6 6 0 0 0-4.5 9.5c.76.76 1.23 1.52 1.41 2.5" />
+  </svg>
+);
+
+const WrenchIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+  </svg>
+);
+
+const SofaIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 11V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v4" />
+    <path d="M2 11h20v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z" />
+    <path d="M4 18v3" />
+    <path d="M20 18v3" />
+    <path d="M9 11v4" />
+    <path d="M15 11v4" />
+  </svg>
+);
+
+const MaterialSampleIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <path d="M9 7h6" />
+    <path d="M9 11h6" />
+    <path d="M9 15h4" />
+  </svg>
+);
+
+const StarIcon = () => (
+  <svg className="w-5 h-5 text-gray-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </svg>
+);
+
+const getPresetIcon = (type) => {
+  switch ((type || '').toLowerCase()) {
+    case 'tv':
+    case 'screen':
+      return <TvUnitIcon />;
+    case 'led':
+    case 'light':
+    case 'lighting':
+      return <LightBulbIcon />;
+    case 'install':
+    case 'installation':
+    case 'service':
+    case 'finishing':
+      return <WrenchIcon />;
+    case 'sofa':
+    case 'furniture':
+    case 'seating':
+      return <SofaIcon />;
+    case 'custom':
+      return <StarIcon />;
+    case 'base':
+    case 'wall':
+    case 'panel':
+    default:
+      return <SlatsIcon />;
   }
-  const off = page.setMrp > page.setPrice ? Math.round(((page.setMrp - page.setPrice) / page.setMrp) * 100) : 0;
-  return (
-    <Card className="overflow-hidden">
-      <Gallery images={gallery} active={activeImage} onActive={onActiveImage} />
-      <div className="p-4 space-y-2.5">
-        {page?.setTitle && <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{page.setTitle}</h3>}
-        {hasPrice && (
-          <div className="flex items-baseline gap-2 flex-wrap">
-            {off > 0 && <span className="text-sm font-semibold text-red-600">-{off}%</span>}
-            <span className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>{inr(page.setPrice)}</span>
-            {off > 0 && <span className="text-xs line-through" style={{ color: 'var(--text-muted)' }}>M.R.P. {inr(page.setMrp)}</span>}
-          </div>
-        )}
-        {page?.setDescription && (
-          <p className="text-xs whitespace-pre-line leading-relaxed" style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>
-            {page.setDescription}
-          </p>
-        )}
-        {page?.setIncludes?.length > 0 && (
-          <ul className="space-y-1">
-            {page.setIncludes.map((it, n) => (
-              <li key={n} className="flex items-start gap-2 text-xs" style={{ color: 'var(--text-primary)' }}>
-                <FiCheck className="w-3.5 h-3.5 mt-0.5 shrink-0 text-green-600" />
-                <span style={{ overflowWrap: 'anywhere' }}>{it}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {interactive && hasPrice && (
-          <button
-            type="button"
-            onClick={onToggleSet}
-            className="w-full mt-1 py-2.5 rounded-xl text-sm font-semibold transition-all border"
-            style={setSelected
-              ? { background: 'transparent', color: 'var(--primary)', borderColor: 'var(--primary)' }
-              : { background: 'var(--primary)', color: '#fff', borderColor: 'var(--primary)' }}
-          >
-            {setSelected ? '✓ Complete set selected' : (block.data.ctaLabel || 'Select complete set')}
-          </button>
-        )}
-        {hasPrice && (
-          <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-            Indicative price for reference. You only pay the consultation booking now.
-          </p>
-        )}
-      </div>
-    </Card>
-  );
 };
 
-// Products as option tiles under the main image: picture, name, price (+ M.R.P./% off). Tapping a
-// tile selects it and shows its picture in the gallery above.
-const ProductsBlock = ({ block, products, interactive, selectedProducts, onToggleProduct, onActiveImage }) => {
-  const { title, subtitle } = block.data;
-  const isSelected = (p) => selectedProducts.some((s) => String(s.productId) === String(p._id));
-  return (
-    <div className="space-y-3">
-      {title && <h2 className="text-base font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>{title}</h2>}
-      {subtitle && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{subtitle}</p>}
-      {products.length === 0 ? (
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No products added for this category yet.</p>
-      ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {products.map((p) => {
-            const selected = isSelected(p);
-            const img = p.images?.[0]?.url;
-            const off = p.mrp > p.price && p.price > 0 ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0;
-            const Tag = interactive ? 'button' : 'div';
-            return (
-              <Tag
-                key={p._id}
-                {...(interactive ? { type: 'button', onClick: () => { onToggleProduct(p); if (img) onActiveImage(img); } } : {})}
-                className="relative text-left rounded-lg overflow-hidden border-2 transition-all min-w-0 flex flex-col"
-                style={{
-                  borderColor: selected ? 'var(--primary)' : 'var(--border)',
-                  background: selected ? 'rgba(79,70,229,0.06)' : 'var(--card-bg, #fff)'
-                }}
-              >
-                <div className="px-2.5 pt-2 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
-                  <p className="text-xs font-bold line-clamp-2" style={{ color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{p.name}</p>
-                </div>
-                {img && (
-                  <div className="aspect-[4/3] bg-gray-50 overflow-hidden">
-                    <img src={img} alt={p.name} loading="lazy" className="w-full h-full object-cover" />
-                  </div>
-                )}
-                <div className="px-2.5 py-2 space-y-0.5">
-                  {p.price > 0 ? (
-                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                      <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{inr(p.price)}</p>
-                      {off > 0 && (
-                        <>
-                          <span className="text-[10px] line-through" style={{ color: 'var(--text-muted)' }}>{inr(p.mrp)}</span>
-                          <span className="text-[10px] font-semibold text-red-600">-{off}%</span>
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>—</p>
-                  )}
-                </div>
-                {selected && (
-                  <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center text-white" style={{ background: 'var(--primary)' }}>
-                    <FiCheck className="w-3 h-3" />
-                  </div>
-                )}
-              </Tag>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
+const getPriceDetailIcon = (itemOrType) => {
+  if (!itemOrType) return <SlatsIcon />;
+  if (typeof itemOrType === 'object') {
+    if (itemOrType.iconUrl) {
+      return <img src={itemOrType.iconUrl} alt="" className="w-5 h-5 object-contain" />;
+    }
+    if (typeof itemOrType.icon === 'string' && itemOrType.icon.startsWith('http')) {
+      return <img src={itemOrType.icon} alt="" className="w-5 h-5 object-contain" />;
+    }
+    return getPresetIcon(itemOrType.icon);
+  }
+  if (typeof itemOrType === 'string' && itemOrType.startsWith('http')) {
+    return <img src={itemOrType} alt="" className="w-5 h-5 object-contain" />;
+  }
+  return getPresetIcon(itemOrType);
 };
 
 const Faq = ({ items }) => {
   const [open, setOpen] = useState(null);
+  if (!items?.length) return null;
   return (
-    <Card className="divide-y" >
+    <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 overflow-hidden bg-white">
       {items.map((it, n) => (
-        <div key={n} style={{ borderColor: 'var(--border)' }}>
-          <button type="button" onClick={() => setOpen(open === n ? null : n)} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left">
-            <span className="text-xs font-semibold" style={{ color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{it.q}</span>
-            <FiChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open === n ? 'rotate-180' : ''}`} style={{ color: 'var(--text-muted)' }} />
+        <div key={n}>
+          <button
+            type="button"
+            onClick={() => setOpen(open === n ? null : n)}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50/80 transition-colors"
+          >
+            <span className="text-xs font-semibold text-gray-900">{it.q}</span>
+            <FiChevronDown className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${open === n ? 'rotate-180' : ''}`} />
           </button>
           {open === n && (
-            <p className="px-4 pb-3 text-xs whitespace-pre-line leading-relaxed" style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{it.a}</p>
+            <p className="px-4 pb-3 text-xs text-gray-600 whitespace-pre-line leading-relaxed">
+              {it.a}
+            </p>
           )}
         </div>
       ))}
-    </Card>
+    </div>
   );
-};
-
-const renderBlock = (block, ctx) => {
-  const d = block.data || {};
-  switch (block.type) {
-    case 'banner':
-      if (!d.images?.length) return null;
-      return (
-        <div className="relative rounded-2xl overflow-hidden">
-          <Slides images={d.images} className="aspect-[16/9]" />
-          {(d.title || d.subtitle) && (
-            <div className="absolute inset-x-0 bottom-0 p-4 pb-6 bg-gradient-to-t from-black/70 to-transparent text-white">
-              {d.title && <p className="text-lg font-bold leading-tight" style={{ overflowWrap: 'anywhere' }}>{d.title}</p>}
-              {d.subtitle && <p className="text-xs opacity-90 mt-0.5" style={{ overflowWrap: 'anywhere' }}>{d.subtitle}</p>}
-            </div>
-          )}
-        </div>
-      );
-    case 'heading':
-      return d.text ? (
-        <h2 className={`text-lg font-bold tracking-tight ${d.align === 'center' ? 'text-center' : ''}`} style={{ color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{d.text}</h2>
-      ) : null;
-    case 'text':
-      return d.text ? (
-        <p className="text-sm whitespace-pre-line leading-relaxed" style={{ color: 'var(--text-secondary)', overflowWrap: 'anywhere' }}>{d.text}</p>
-      ) : null;
-    case 'image':
-      return d.url ? (
-        <figure className="space-y-1.5">
-          <Img src={d.url} alt={d.caption} className="w-full rounded-2xl object-cover" />
-          {d.caption && <figcaption className="text-[11px] text-center" style={{ color: 'var(--text-muted)' }}>{d.caption}</figcaption>}
-        </figure>
-      ) : null;
-    case 'gallery':
-      return d.images?.length ? (
-        <div className="space-y-2">
-          {d.title && <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{d.title}</h2>}
-          <div className="grid grid-cols-3 gap-2">
-            {d.images.map((u, n) => <Img key={n} src={u} className="w-full aspect-square object-cover rounded-xl" />)}
-          </div>
-        </div>
-      ) : null;
-    case 'video': {
-      if (!d.url) return null;
-      const embed = toEmbed(d.url);
-      return (
-        <div className="space-y-2">
-          {d.title && <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{d.title}</h2>}
-          <div className="aspect-video rounded-2xl overflow-hidden bg-black">
-            {embed ? (
-              <iframe src={embed} title={d.title || 'Video'} className="w-full h-full" allowFullScreen loading="lazy" />
-            ) : (
-              <video src={d.url} controls preload="metadata" className="w-full h-full" />
-            )}
-          </div>
-        </div>
-      );
-    }
-    case 'set_price':
-      return <SetPriceBlock block={block} {...ctx} />;
-    case 'products':
-      return <ProductsBlock block={block} {...ctx} />;
-    case 'features':
-      return d.items?.length ? (
-        <div className="space-y-2">
-          {d.title && <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{d.title}</h2>}
-          <ul className="space-y-1.5">
-            {d.items.map((it, n) => (
-              <li key={n} className="flex items-start gap-2 text-sm" style={{ color: 'var(--text-secondary)' }}>
-                <FiCheck className="w-4 h-4 mt-0.5 shrink-0 text-green-600" />
-                <span style={{ overflowWrap: 'anywhere' }}>{it}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null;
-    case 'faq':
-      return d.items?.length ? (
-        <div className="space-y-2">
-          {d.title && <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>{d.title}</h2>}
-          <Faq items={d.items} />
-        </div>
-      ) : null;
-    case 'spacer':
-      return <div style={{ height: d.height || 16 }} />;
-    default:
-      return null;
-  }
 };
 
 const ConsultantPageRenderer = ({
   page,
   products = [],
   interactive = false,
-  standalone = false,
   selectedProducts = [],
   onToggleProduct = () => {},
-  setSelected = false,
-  onToggleSet = () => {}
+  onBookConsultation = () => {},
+  onBack = () => {},
+  onShare = () => {},
+  onToggleLike = () => {},
+  isLiked = false
 }) => {
-  const [activeImage, setActiveImage] = useState(null);
-  const blocks = (page?.blocks?.length ? page.blocks : defaultBlocks(page)).filter((b) => b.enabled !== false);
-  // Main-image gallery: the set's pictures first, then each product's cover picture.
-  const gallery = Array.from(new Set([
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  // Collect all images for the top carousel
+  const images = Array.from(new Set([
     ...(page?.setImages || []),
     ...products.map((p) => p.images?.[0]?.url).filter(Boolean)
   ]));
-  const ctx = { page, products, interactive, selectedProducts, onToggleProduct, setSelected, onToggleSet, gallery, activeImage, onActiveImage: setActiveImage };
+
+  const currentImages = images.length > 0 ? images : [
+    'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&auto=format&fit=crop&q=80'
+  ];
+
+  const displaySlide = Math.min(activeSlide, currentImages.length - 1);
+
+  // Breakdown items
+  const breakdownItems = Array.isArray(page?.priceBreakdown) ? page.priceBreakdown : [];
+
+  // Calculate estimated total
+  const basePrice = Number(page?.setPrice) || 0;
+  const breakdownExtra = breakdownItems
+    .filter((it) => !it.isIncluded && Number(it.price) > 0)
+    .reduce((sum, it) => sum + Number(it.price), 0);
+  const estimatedTotal = breakdownExtra > 0 ? breakdownExtra : basePrice;
+
+  const consultationFee = Number(page?.consultationFee) || 0;
+  const consultationNote = page?.consultationNote || '';
+
+  const isSelected = (p) => selectedProducts.some((s) => String(s.productId) === String(p._id));
+
   return (
-    <div className="space-y-4 min-w-0" style={standalone ? STANDALONE_VARS : undefined}>
-      {blocks.map((b) => {
-        const el = renderBlock(b, ctx);
-        return el ? <div key={b.id} className="min-w-0">{el}</div> : null;
-      })}
+    <div 
+      className="w-full bg-white text-gray-900 select-none flex flex-col relative pb-24 font-body"
+      style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
+    >
+      {/* ── 1. TOP HERO IMAGE CAROUSEL ────────────────────────────────────────── */}
+      <div className="relative w-full aspect-[4/3] bg-gray-100 overflow-hidden">
+        <img
+          src={currentImages[displaySlide]}
+          alt={page?.setTitle || 'Concept'}
+          className="w-full h-full object-cover transition-all duration-300"
+        />
+
+        {/* Top Controls Overlay */}
+        <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-xs"
+            title="Back"
+          >
+            <FiArrowLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onShare}
+              className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-xs"
+              title="Share"
+            >
+              <FiShare2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleLike}
+              className={`w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-xs ${
+                isLiked ? 'text-red-500' : 'text-white'
+              }`}
+              title="Favorite"
+            >
+              <FiHeart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Slide Counter Indicator (1 / 5) */}
+        {currentImages.length > 1 && (
+          <div className="absolute bottom-7 right-3.5 bg-black/55 backdrop-blur-xs text-white px-2.5 py-0.5 rounded-full text-[11px] font-medium tracking-wider z-10">
+            {displaySlide + 1} / {currentImages.length}
+          </div>
+        )}
+
+        {/* Carousel Dots */}
+        {currentImages.length > 1 && (
+          <div className="absolute bottom-7 left-0 right-0 flex justify-center items-center gap-1.5 z-10">
+            {currentImages.map((_, n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`Slide ${n + 1}`}
+                onClick={() => setActiveSlide(n)}
+                className={`transition-all ${
+                  n === displaySlide 
+                    ? 'w-2 h-2 rounded-full bg-white' 
+                    : 'w-1.5 h-1.5 rounded-full bg-white/40 border border-white/80'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── 2. CARD CONTENT CONTAINER (Rounded Sheet Overlap) ───────────────── */}
+      <div className="relative -mt-5 z-10 bg-white rounded-t-[28px] px-4 pt-4 pb-6 space-y-4">
+        
+        {/* Concept Header */}
+        <div className="space-y-1">
+          {page?.conceptBadge && (
+            <p className="text-[10px] font-semibold tracking-[0.15em] text-gray-500 uppercase">
+              {page.conceptBadge}
+            </p>
+          )}
+          <div className="text-xl font-bold text-gray-900 leading-tight">
+            {page?.setTitle || 'Concept Design'}
+          </div>
+          
+          {(Number(page?.setPrice) > 0 || page?.dimensionNote) && (
+            <div className="flex items-baseline gap-1.5 flex-wrap pt-0.5">
+              {Number(page?.setPrice) > 0 && (
+                <span className="text-base font-bold text-gray-900">
+                  Starts at {inr(page.setPrice)}
+                </span>
+              )}
+              {page?.dimensionNote && (
+                <span className="text-xs text-gray-500 font-normal">
+                  {page.dimensionNote}
+                </span>
+              )}
+            </div>
+          )}
+
+          {page?.extraCostNote && (
+            <p className="text-xs text-gray-500 underline underline-offset-2 decoration-gray-300 pt-0.5">
+              {page.extraCostNote}
+            </p>
+          )}
+        </div>
+
+        {/* ── 3. PRICE DETAILS BREAKDOWN ────────────────────────────────────── */}
+        {breakdownItems.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="text-sm font-bold text-gray-900">
+              Price details
+            </div>
+
+            <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 bg-white shadow-2xs overflow-hidden">
+              {breakdownItems.map((item, idx) => (
+                <div key={idx} className="px-3.5 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-6 h-6 flex items-center justify-center shrink-0 text-gray-700">
+                      {getPriceDetailIcon(item)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-gray-900 leading-tight truncate">
+                        {item.title}
+                      </p>
+                      {item.subtitle && (
+                        <p className="text-[11px] text-gray-500 mt-0.5 leading-tight truncate">
+                          {item.subtitle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    {item.isIncluded ? (
+                      <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Included
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-gray-900">
+                        {Number(item.price) > 0 ? (idx === 0 ? inr(item.price) : `+ ${inr(item.price)}`) : 'Included'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── 4. ESTIMATED TOTAL HIGHLIGHT ──────────────────────────────────── */}
+        {(estimatedTotal > 0 || page?.estimatedTotalNote) && (
+          <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] px-4 py-3 flex flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-gray-900">
+                Estimated total
+              </span>
+              {estimatedTotal > 0 && (
+                <span className="text-sm font-bold text-gray-900">
+                  {inr(estimatedTotal)}*
+                </span>
+              )}
+            </div>
+            {page?.estimatedTotalNote && (
+              <p className="text-[11px] text-gray-500 leading-tight">
+                {page.estimatedTotalNote}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* ── 5. EXPLORE ELEMENT IMAGES (DYNAMIC PRODUCTS) ────────────────── */}
+        {products.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="text-sm font-bold text-gray-900">
+              Explore Element Images
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              {products.map((p, idx) => {
+                const selected = isSelected(p);
+                const img = p.images?.[0]?.url || currentImages[0];
+                const Tag = interactive ? 'button' : 'div';
+                return (
+                  <Tag
+                    key={p._id || idx}
+                    {...(interactive ? {
+                      type: 'button',
+                      onClick: () => {
+                        onToggleProduct(p);
+                        const foundIdx = currentImages.indexOf(img);
+                        if (foundIdx >= 0) setActiveSlide(foundIdx);
+                      }
+                    } : {})}
+                    className={`text-left rounded-2xl overflow-hidden border transition-all cursor-pointer flex flex-col bg-white shadow-2xs ${
+                      selected ? 'border-[#0F2444] ring-1.5 ring-[#0F2444]' : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <div className="aspect-[4/3] bg-gray-100 overflow-hidden relative">
+                      <img src={img} alt={p.name} className="w-full h-full object-cover" />
+                      {selected && (
+                        <div className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#0F2444] text-white flex items-center justify-center">
+                          <FiCheck className="w-2.5 h-2.5 stroke-[3]" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-2 space-y-1">
+                      <p className="text-[11px] font-semibold text-gray-900 truncate leading-tight">{p.name}</p>
+                      <div>
+                        {p.price > 0 ? (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-blue-50 text-blue-700">
+                            + {inr(p.price)}
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-50 text-emerald-700">
+                            Included
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </Tag>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── 6. MATERIAL SAMPLES AT HOME BANNER ────────────────────────────── */}
+        {!!page?.showMaterialSampleBanner && (page?.materialSampleText || 'Touch & feel material samples at home') && (
+          <div className="rounded-2xl border border-gray-200 bg-white px-3.5 py-3 flex items-center justify-between gap-3 shadow-2xs hover:border-gray-300 transition-all cursor-pointer">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-5 h-5 flex items-center justify-center shrink-0 text-gray-700">
+                <MaterialSampleIcon />
+              </div>
+              <p className="text-xs font-semibold text-gray-900 leading-tight truncate">
+                {page.materialSampleText || 'Touch & feel material samples at home'}
+              </p>
+            </div>
+            <FiChevronRight className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+          </div>
+        )}
+
+        {/* ── 7. OPTIONAL BLOCKS (FAQ / HIGHLIGHTS) ─────────────────────────── */}
+        {page?.blocks?.length > 0 && (
+          <div className="space-y-4 pt-2">
+            {page.blocks.filter((b) => b.enabled !== false).map((b) => {
+              if (b.type === 'faq' && b.data?.items?.length > 0) {
+                return (
+                  <div key={b.id} className="space-y-2">
+                    <div className="text-sm font-bold text-gray-900">{b.data.title || 'FAQ'}</div>
+                    <Faq items={b.data.items} />
+                  </div>
+                );
+              }
+              if (b.type === 'features' && b.data?.items?.length > 0) {
+                return (
+                  <div key={b.id} className="space-y-2">
+                    <div className="text-sm font-bold text-gray-900">{b.data.title || 'Highlights'}</div>
+                    <ul className="space-y-1.5 rounded-2xl border border-gray-200 p-4 bg-white shadow-2xs">
+                      {b.data.items.map((it, n) => (
+                        <li key={n} className="flex items-start gap-2 text-xs text-gray-700">
+                          <FiCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <span>{it}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              }
+              return null;
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── 8. STICKY BOTTOM CONSULTATION BOOKING BAR ──────────────────────── */}
+      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-gray-200 px-4 py-2.5 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
+        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center">
+            <div>
+              <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider leading-none">
+                Consultation
+              </p>
+              <p className="text-lg font-bold text-gray-900 leading-tight mt-0.5">
+                {inr(consultationFee)}
+              </p>
+            </div>
+            {consultationNote && (
+              <div className="flex items-center pl-2.5 ml-2.5 border-l border-gray-200">
+                <span className="text-[10px] text-gray-500 font-normal leading-tight max-w-[80px]">
+                  {consultationNote}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onBookConsultation}
+            className="px-4 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+          >
+            <span>Book at-home Consultation</span>
+            <FiChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

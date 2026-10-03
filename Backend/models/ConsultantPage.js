@@ -18,14 +18,41 @@ const blockSchema = new mongoose.Schema({
   data: { type: mongoose.Schema.Types.Mixed, default: {} }
 }, { _id: false });
 
+const priceBreakdownItemSchema = new mongoose.Schema({
+  title: { type: String, default: '', trim: true },
+  subtitle: { type: String, default: '', trim: true },
+  icon: { type: String, default: 'base', trim: true },
+  iconUrl: { type: String, default: '', trim: true },
+  price: { type: Number, default: 0, min: 0 },
+  isIncluded: { type: Boolean, default: false }
+}, { _id: false });
+
 const consultantPageSchema = new mongoose.Schema({
   categoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true, unique: true, index: true },
 
-  // Complete-set offer (e.g. "3+2 Sofa Set — ₹20,000")
+  // Concept Tag & Titles
+  conceptBadge: { type: String, default: '', trim: true },
   setTitle: { type: String, default: '', trim: true },
+  dimensionNote: { type: String, default: '', trim: true }, // e.g. "for up to 8 × 10 ft wall"
+  extraCostNote: { type: String, default: '', trim: true }, // e.g. "TV unit & LED lighting cost extra"
+
+  // Complete-set offer (e.g. "3+2 Sofa Set — ₹20,000")
   setPrice: { type: Number, default: 0, min: 0 },
   setMrp: { type: Number, default: 0, min: 0 }, // struck-through original price; 0 = don't show
   setZonePrices: { type: [zonePriceSchema], default: [] }, // per-zone override of the two above
+
+  // Price Breakdown
+  priceBreakdown: { type: [priceBreakdownItemSchema], default: [] },
+  estimatedTotalNote: { type: String, default: '', trim: true },
+
+  // Material Samples & Extras
+  showMaterialSampleBanner: { type: Boolean, default: false },
+  materialSampleText: { type: String, default: '', trim: true },
+
+  // Consultation booking bottom bar config
+  consultationFee: { type: Number, default: 0, min: 0 },
+  consultationNote: { type: String, default: '', trim: true },
+
   // The ONE vendor consultation requests are sent to. With none assigned the booking falls back to
   // the normal zone/category vendor matching. (The consultation FEE itself lives in the service's
   // Price Matrix — see utils/consultantFee.js.)

@@ -10,6 +10,7 @@ import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
 import ConsultantProductsPage from "./ConsultantProductsPage";
+import ConsultantPageBuilder from "./ConsultantPageBuilder";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -149,12 +150,13 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   }
 
   if (template.code === "IMAGE_CONSULTANT") {
-    // Catalog order: Category → Products → Service (pricing lives in the service wizard).
+    // Catalog order: Category → Products → Page Builder → Service
     const byId = Object.fromEntries(tabItems.map(t => [t.id, t]));
     tabItems.length = 0;
     tabItems.push(
       byId.categories,
       { id: "products", label: "Products", icon: FiCamera },
+      { id: "page_builder", label: "Page Builder", icon: FiLayout },
       byId.services
     );
   }
@@ -262,6 +264,9 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
         )}
         {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
           <ConsultantProductsPage filterTemplateId={template._id} zones={zones} />
+        )}
+        {activeTab === "page_builder" && template.code === "IMAGE_CONSULTANT" && (
+          <ConsultantPageBuilder filterTemplateId={template._id} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

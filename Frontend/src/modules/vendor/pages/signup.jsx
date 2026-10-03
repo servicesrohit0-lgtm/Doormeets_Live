@@ -295,18 +295,21 @@ const VendorSignup = () => {
       <div className="w-full max-w-md mx-auto bg-white md:rounded-3xl md:shadow-2xl md:border md:border-gray-100 flex flex-col min-h-[100dvh] md:min-h-0 relative animate-fade-in">
 
         {/* Top Section: Header Banner with Illustration */}
-        <div className="w-full bg-[#F4F5F8] py-4 px-6 relative flex items-center justify-center select-none border-b border-gray-100 md:rounded-t-3xl">
+        <div className="w-full h-[220px] relative flex items-center justify-center select-none border-b border-gray-100 overflow-hidden bg-[#F4F5F8]">
 
           {/* Illustration */}
           <img
             src={loginIllustration}
             alt="Signup Illustration"
-            className="mx-auto mt-2 h-[140px] w-auto object-contain"
+            loading="eager"
+            fetchPriority="high"
+            className="w-full h-full object-cover scale-105 transition-all duration-300"
+            style={{ transform: 'scale(1.05)' }}
           />
         </div>
 
         {/* Bottom Section: Form Fields */}
-        <div className="flex-1 bg-white px-7 py-4 flex flex-col justify-between md:rounded-b-3xl">
+        <div className="flex-1 bg-white px-7 py-6 flex flex-col justify-between md:rounded-b-3xl">
           <div>
             <h2 className="text-xl font-bold text-gray-900 tracking-tight">
               Vendor Registration

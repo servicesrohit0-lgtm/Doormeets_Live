@@ -16,6 +16,7 @@ import { useTheme } from '../../../../context/ThemeContext';
 import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
+import ConsultantPageRenderer from '../../../../components/consultant/ConsultantPageRenderer';
 
 const getServiceDummyImage = (title) => {
   const t = (title || '').toLowerCase();
@@ -147,6 +148,12 @@ const PremiumCategoryPage = () => {
   const [activeSubId, setActiveSubId] = useState(null);
   const [titleHeight, setTitleHeight] = useState(150);
   const [boxHeight, setBoxHeight] = useState(200);
+
+  // Consultant dynamic page states
+  const [consultantPageData, setConsultantPageData] = useState(null);
+  const [consultantProducts, setConsultantProducts] = useState([]);
+  const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
+  const [consultantConsultation, setConsultantConsultation] = useState(null);
 
   // Measure title section height dynamically
   const titleRef = useCallback((node) => {
@@ -374,6 +381,37 @@ const PremiumCategoryPage = () => {
       socket.off('notification', handleSocketUpdate);
     };
   }, [socket, activeCategoryId, cityId, loadCategoryData]);
+
+  const isImageConsultant = useMemo(() => {
+    if (location.state?.isImageConsultant) return true;
+    const tmpl = activeCategory?.templateId?.code || activeCategory?.template || activeCategory?.templateCode || '';
+    return tmpl === 'IMAGE_CONSULTANT' || String(tmpl).toLowerCase().includes('consultant');
+  }, [location.state, activeCategory]);
+
+  // Fetch dynamic consultant page data for IMAGE_CONSULTANT template categories
+  useEffect(() => {
+    if (!activeCategoryId) return;
+    let isMounted = true;
+    const fetchConsultantData = async () => {
+      try {
+        const zoneId = localStorage.getItem('user_zone_id');
+        const params = { categoryId: activeCategoryId };
+        if (zoneId) params.zoneId = zoneId;
+        const res = await api.get('/public/consultant-page', { params });
+        if (isMounted && res.data?.success && res.data.data) {
+          if (res.data.data.page || (res.data.data.products && res.data.data.products.length > 0)) {
+            setConsultantPageData(res.data.data.page || null);
+            setConsultantProducts(res.data.data.products || []);
+            if (res.data.data.consultation) setConsultantConsultation(res.data.data.consultation);
+          }
+        }
+      } catch (err) {
+        // Silently continue for standard service categories
+      }
+    };
+    fetchConsultantData();
+    return () => { isMounted = false; };
+  }, [activeCategoryId]);
 
   // Continuously record scroll position into sessionStorage
   useEffect(() => {
@@ -783,6 +821,89 @@ const PremiumCategoryPage = () => {
       return sum + (item.price || 0);
     }, 0);
   }, [cartItems]);
+
+  // ── DYNAMIC IMAGE CONSULTANT CONCEPT PAGE BRANCH ─────────────────────────
+  if ((isImageConsultant || consultantPageData) && !loading) {
+    const handleToggleConsultantProduct = (product) => {
+      if (consultantSelectedProducts.some((p) => String(p.productId) === String(product._id))) {
+        setConsultantSelectedProducts(consultantSelectedProducts.filter((p) => String(p.productId) !== String(product._id)));
+      } else {
+        setConsultantSelectedProducts([
+          ...consultantSelectedProducts,
+          {
+            productId: product._id,
+            name: product.name,
+            price: product.price || 0,
+            image: product.images?.[0]?.url || ''
+          }
+        ]);
+      }
+    };
+
+    const handleBookConsultation = async () => {
+      const catId = activeCategory?.id || activeCategory?._id;
+      const pageTitle = consultantPageData?.setTitle || activeCategory?.title || 'Concept';
+      const fee = Number(consultantConsultation?.fee || consultantPageData?.consultationFee || 0);
+
+      const directItem = {
+        serviceId: catId,
+        title: `${pageTitle} Consultation`,
+        price: fee,
+        unitPrice: fee,
+        originalPrice: fee,
+        image: consultantPageData?.setImages?.[0] || activeCategory?.bannerImage || activeCategory?.icon || '',
+        quantity: 1,
+        serviceType: 'image_base',
+        selectedConsultantProducts: consultantSelectedProducts,
+        card: {
+          title: `${pageTitle} Consultation`,
+          price: fee,
+          originalPrice: fee
+        },
+        dynamicFields: consultantSelectedProducts.length > 0 ? [
+          {
+            name: 'Selected Elements',
+            label: 'Selected Elements',
+            value: consultantSelectedProducts.map(p => p.name).join(', ')
+          }
+        ] : []
+      };
+
+      try {
+        await addToCart(directItem);
+        navigate('/user/checkout');
+      } catch (err) {
+        navigate('/user/checkout', { state: { directItem } });
+      }
+    };
+
+    return (
+      <div className="min-h-screen bg-gray-50 flex justify-center">
+        <div className="w-full max-w-md bg-white min-h-screen shadow-xl relative">
+          <ConsultantPageRenderer
+            page={consultantPageData || {
+              setTitle: activeCategory?.title,
+              setDescription: activeCategory?.description,
+              setImages: activeCategory?.bannerImage ? [activeCategory.bannerImage] : []
+            }}
+            products={consultantProducts}
+            interactive={true}
+            selectedProducts={consultantSelectedProducts}
+            onToggleProduct={handleToggleConsultantProduct}
+            onBookConsultation={handleBookConsultation}
+            onBack={() => navigate(-1)}
+            onShare={() => {
+              if (navigator.share) {
+                navigator.share({ title: activeCategory?.title, url: window.location.href });
+              } else {
+                toast.success('Link copied to clipboard!');
+              }
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen pb-40 w-full bg-[var(--background)] text-[var(--text-primary)] transition-colors duration-300">

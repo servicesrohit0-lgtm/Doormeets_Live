@@ -670,7 +670,11 @@ const createOrUpdateBill = async (req, res) => {
       + (Number(booking.voucherDiscountAmount) || 0)
       + (Number(booking.loyaltyDiscountAmount) || 0)
       + (Number(booking.walletAmountApplied) || 0);
-    const customerPayable = Math.max(0, parseFloat((grandTotal - priorReductions).toFixed(2)));
+    // The admin-imposed penalty (Booking.penalty) is owed on top of the service bill — grandTotal
+    // is the service/parts total only and never contained it, so add it back or the customer
+    // would silently stop being asked for it the moment the bill is generated.
+    const penaltyOwed = Number(booking.penalty) || 0;
+    const customerPayable = Math.max(0, parseFloat((grandTotal + penaltyOwed - priorReductions).toFixed(2)));
 
     booking.finalAmount = customerPayable;
     booking.userPayableAmount = customerPayable;

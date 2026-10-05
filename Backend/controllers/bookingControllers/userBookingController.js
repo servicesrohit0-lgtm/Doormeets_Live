@@ -181,8 +181,18 @@ const createBooking = async (req, res) => {
       totalServiceValue = service.basePrice || 500;
     }
 
-    // Check for Pending Penalty (Disabled)
-    const pendingPenalty = 0;
+    // Pending admin-imposed penalty (User.wallet.penalty, set from Admin -> Users). It is added to
+    // THIS booking's payable amount and belongs 100% to the platform: the amount entered is the
+    // GST-inclusive figure the customer pays, split into pre-tax (net) and GST with the usual
+    // inclusive formula  net = gross * 100 / (100 + rate)  (100 at 18% -> 84.75 + 15.25 GST).
+    // commissionService.js reads these from the booking and credits all of it to admin revenue,
+    // never to the vendor.
+    const r2p = (n) => parseFloat(Number(n).toFixed(2));
+    const pendingPenalty = r2p(Math.max(0, Number(user?.wallet?.penalty) || 0));
+    // Pre-tax / GST split of the penalty is computed just before the booking is saved, once the
+    // zone is known, at the SAME GST % the admin's income on this booking is taxed at.
+    let penaltyNet = 0;
+    let penaltyGst = 0;
 
     // --- VENDOR SEARCH LOGIC ---
     const { findNearbyVendors, geocodeAddress } = require('../../services/locationService');
@@ -335,6 +345,41 @@ const createBooking = async (req, res) => {
 
       if (!targetVendor) {
         return res.status(404).json({ success: false, message: 'The selected vendor was not found.' });
+      }
+
+      // Admin handing the job to one specific vendor: the vendor must be approved, active and
+      // actually qualify for this booking (zone + category + every sub-category) — the same
+      // rule the broadcast applies. Customer-picked direct bookings keep their old behaviour.
+      if (req.body._adminDirectAssign) {
+        const { VENDOR_STATUS } = require('../../utils/constants');
+        if (targetVendor.approvalStatus !== VENDOR_STATUS.APPROVED || targetVendor.isActive === false) {
+          return res.status(400).json({
+            success: false,
+            message: `${targetVendor.businessName || targetVendor.name} is not an approved, active vendor.`
+          });
+        }
+        const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
+        let adminBrandName = reqBrandName;
+        if (!adminBrandName && bookedItems && bookedItems.length > 0) {
+          const brands = [...new Set(bookedItems.map(item => item.brandName || item.sectionTitle || item.brand).filter(Boolean))];
+          if (brands.length > 0) adminBrandName = brands.join(', ');
+        }
+        const qualifiedForAdmin = await findQualifiedVendorIds({
+          service,
+          category,
+          categoryTitle: category ? category.title : (reqServiceCategory || service.category),
+          zone: resolvedBookingZone,
+          brandName: adminBrandName,
+          requiredSubCategoryIds,
+          isConsultation
+        });
+        if (!qualifiedForAdmin.map(String).includes(String(targetVendor._id))) {
+          return res.status(400).json({
+            success: false,
+            code: 'VENDOR_NOT_ELIGIBLE',
+            message: `${targetVendor.businessName || targetVendor.name} does not cover every service in this booking for this zone. Choose another vendor or broadcast it.`
+          });
+        }
       }
 
       // Check if vendor is online/available
@@ -847,7 +892,8 @@ const createBooking = async (req, res) => {
       const maxWalletUsagePercentage = globalSettings?.maxWalletUsagePercentage !== undefined ? globalSettings.maxWalletUsagePercentage : 30;
 
       if (maxWalletUsagePercentage > 0) {
-        const maxWalletUse = finalAmount * (maxWalletUsagePercentage / 100);
+        // The penalty is not discountable: the wallet limit is a share of the service amount only.
+        const maxWalletUse = Math.max(0, finalAmount - pendingPenalty) * (maxWalletUsagePercentage / 100);
         let allowedMax = Math.min(user.wallet.balance, maxWalletUse);
         allowedMax = parseFloat(allowedMax.toFixed(2));
 
@@ -870,11 +916,10 @@ const createBooking = async (req, res) => {
     // This prevents inconsistency between Booking and VendorBill.
     console.log(`[CreateBooking] Payment=${paymentMethod}, FinalAmount=${finalAmount}, Penalty=${pendingPenalty}, pointsToRedeem=${pointsToRedeem}, walletAmountUsed=${walletAmountUsed}`);
 
-    // Save user if we modified penalty, points, or wallet balance
-    if (pendingPenalty > 0 || pointsToRedeem > 0 || walletAmountUsed > 0) {
-      if (pendingPenalty > 0) {
-        user.wallet.penalty = 0;
-      }
+    // Save user if we modified points or wallet balance. The penalty is NOT cleared here: it is
+    // cleared only once the booking that carries it has actually been created (below), so a
+    // failed booking never wipes a customer's pending penalty.
+    if (pointsToRedeem > 0 || walletAmountUsed > 0) {
       await user.save();
     }
 
@@ -1032,6 +1077,13 @@ const createBooking = async (req, res) => {
       ? reqCustomerUploadedImages.filter(url => typeof url === 'string' && url).slice(0, 20)
       : [];
 
+    if (pendingPenalty > 0) {
+      const { resolveAdminGstPct } = require('../../utils/adminGstRate');
+      const penaltyGstPct = await resolveAdminGstPct({ serviceId, zoneId: resolvedBookingZone?._id });
+      penaltyNet = r2p((pendingPenalty * 100) / (100 + penaltyGstPct));
+      penaltyGst = r2p(pendingPenalty - penaltyNet);
+    }
+
     const booking = await Booking.create({
       bookingNumber: shortReference,
       shortReference,
@@ -1091,6 +1143,10 @@ const createBooking = async (req, res) => {
       voucherDiscountAmount,
       voucherApplied,
       originalAmount,
+      // Admin-imposed penalty carried by this booking (gross, pre-tax and GST) — 100% platform revenue.
+      penalty: pendingPenalty,
+      penaltyNet,
+      penaltyGst,
       address: {
         type: address.type || 'home',
         addressLine1: address.addressLine1,
@@ -1123,6 +1179,20 @@ const createBooking = async (req, res) => {
     if (req.body.adminNoOtp) {
       booking.adminNoOtp = true;
       await booking.save();
+    }
+
+    // The booking now carries the penalty, so take it off the customer's pending balance. Atomic
+    // and guarded: it only deducts when that much is still pending (a second booking placed at
+    // the same moment cannot push it below zero).
+    if (pendingPenalty > 0) {
+      try {
+        await User.updateOne(
+          { _id: userId, 'wallet.penalty': { $gte: pendingPenalty } },
+          { $inc: { 'wallet.penalty': -pendingPenalty } }
+        );
+      } catch (penaltyClearErr) {
+        console.error('[CreateBooking] Failed to clear pending penalty after booking:', penaltyClearErr);
+      }
     }
 
     // Create Wallet debit transaction log

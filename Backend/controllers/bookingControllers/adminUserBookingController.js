@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../../models/User');
 const { createBooking } = require('./userBookingController');
 const { createBookingGroup } = require('./bookingGroupController');
@@ -57,7 +58,7 @@ const addressFingerprint = (address) => [
  * lookup, the COD/no-OTP rules and the "never pin a vendor from admin checkout" rule must be
  * identical for both, and duplicating them is how they would drift apart.
  */
-const prepareAdminSelfBooking = async (req, res) => {
+const prepareAdminSelfBooking = async (req, res, { allowDirectVendor = false } = {}) => {
   const rawPhone = String(req.body.userPhone || '').replace(/\D/g, '');
   const userPhone = rawPhone.slice(-10);
   if (!userPhone || userPhone.length !== 10) {
@@ -157,8 +158,30 @@ const prepareAdminSelfBooking = async (req, res) => {
   req.user.id = user._id;
   req.user._id = user._id;
 
-  // Same vendor-search path as the user app — never pin a vendor from admin checkout.
+  // Dispatch mode. Default is the same vendor-search path as the user app (broadcast to every
+  // eligible vendor in the zone). The admin can instead hand the job to ONE vendor
+  // (assignVendorId) — only for a single-category booking, since one vendor has to cover the
+  // whole booking. createBooking then validates that vendor (approved, active, serves this zone
+  // and these services) before sending the request to them alone.
+  const assignVendorId = String(req.body.assignVendorId || '').trim();
   delete req.body.vendorId;
+  delete req.body.assignVendorId;
+  delete req.body._adminDirectAssign;
+  if (assignVendorId) {
+    if (!allowDirectVendor) {
+      res.status(400).json({
+        success: false,
+        message: 'Assigning one vendor works for single-category bookings only. Broadcast this multi-category booking instead.'
+      });
+      return false;
+    }
+    if (!mongoose.Types.ObjectId.isValid(assignVendorId)) {
+      res.status(400).json({ success: false, message: 'Invalid vendor selected.' });
+      return false;
+    }
+    req.body.vendorId = assignVendorId;
+    req.body._adminDirectAssign = true;
+  }
 
   // Admin self-booking rules.
   req.body.adminNoOtp = true;
@@ -194,7 +217,7 @@ exports.lookupCustomerByPhone = async (req, res) => {
     const user = await User.findOne({
       phone: { $in: [userPhone, `+91${userPhone}`, `91${userPhone}`] },
       isDeleted: { $ne: true }
-    }).select('name phone email isActive addresses');
+    }).select('name phone email isActive addresses wallet.penalty');
 
     if (!user) {
       return res.status(200).json({ success: true, found: false });
@@ -223,6 +246,8 @@ exports.lookupCustomerByPhone = async (req, res) => {
         phone: user.phone,
         email: user.email || '',
         isActive: user.isActive !== false,
+        // Pending admin-imposed penalty: it is added to this customer's next booking.
+        penalty: Math.max(0, Number(user.wallet?.penalty) || 0),
         addresses
       }
     });
@@ -234,7 +259,7 @@ exports.lookupCustomerByPhone = async (req, res) => {
 
 exports.adminCreateSelfBookingForUser = async (req, res, next) => {
   try {
-    if (!(await prepareAdminSelfBooking(req, res))) return;
+    if (!(await prepareAdminSelfBooking(req, res, { allowDirectVendor: true }))) return;
     // Call the existing user booking creation controller.
     return createBooking(req, res, next);
   } catch (err) {
@@ -255,5 +280,105 @@ exports.adminCreateSelfBookingGroupForUser = async (req, res, next) => {
   } catch (err) {
     console.error('adminCreateSelfBookingGroupForUser error:', err);
     return res.status(500).json({ success: false, message: 'Failed to create admin self bookings' });
+  }
+};
+
+/**
+ * GET /admin/bookings/eligible-vendors?serviceId=&lat=&lng=&brandName=&isConsultation=
+ *
+ * Vendors the admin can hand ONE booking to: the same zone + category + sub-category rules the
+ * broadcast uses (vendorMatchService), approved and active. Online/offline is reported rather
+ * than filtered, and so is "already on a job with nobody free to take another" — the vendor app
+ * refuses to accept a second job in that state, so the admin should see it before choosing them.
+ */
+exports.listEligibleVendorsForBooking = async (req, res) => {
+  try {
+    const { serviceId, brandName } = req.query;
+    const lat = toCoord(req.query.lat);
+    const lng = toCoord(req.query.lng);
+    if (!serviceId || !mongoose.Types.ObjectId.isValid(serviceId)) {
+      return res.status(400).json({ success: false, message: 'serviceId is required' });
+    }
+    if (lat == null || lng == null) {
+      return res.status(400).json({ success: false, message: 'Address map location (lat/lng) is required' });
+    }
+
+    const Service = require('../../models/Service');
+    const Category = require('../../models/Category');
+    const Vendor = require('../../models/Vendor');
+    const Booking = require('../../models/Booking');
+    const Worker = require('../../models/Worker');
+    const { findZoneByLocation } = require('../../services/zoneService');
+    const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
+    const { VENDOR_STATUS } = require('../../utils/constants');
+
+    const service = await Service.findById(serviceId).select('categoryId subCategoryId category serviceType').lean();
+    if (!service) return res.status(404).json({ success: false, message: 'Service not found' });
+
+    const zone = await findZoneByLocation(lat, lng);
+    if (!zone) {
+      return res.status(200).json({ success: true, zone: null, vendors: [], message: 'This address is outside every service zone.' });
+    }
+
+    const category = service.categoryId
+      ? await Category.findById(service.categoryId).select('title minWalletBalance').lean()
+      : null;
+
+    const ids = await findQualifiedVendorIds({
+      service,
+      category,
+      categoryTitle: category ? category.title : service.category,
+      zone,
+      brandName: brandName || undefined,
+      isConsultation: req.query.isConsultation === 'true'
+    });
+    if (ids.length === 0) {
+      return res.status(200).json({ success: true, zone: { _id: zone._id, name: zone.name }, vendors: [] });
+    }
+
+    const vendors = await Vendor.find({
+      _id: { $in: ids },
+      isActive: true,
+      isDeleted: { $ne: true },
+      approvalStatus: VENDOR_STATUS.APPROVED
+    }).select('name businessName phone isOnline availability currentLevel profilePhoto isFrozen').lean();
+
+    const vendorIds = vendors.map((v) => v._id);
+    const activeStatuses = ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'journey_started'];
+    const [busySelf, onlineWorkers] = await Promise.all([
+      Booking.aggregate([
+        { $match: { vendorId: { $in: vendorIds }, isSelfJob: true, status: { $in: activeStatuses } } },
+        { $group: { _id: '$vendorId', n: { $sum: 1 } } }
+      ]),
+      Worker.aggregate([
+        { $match: { vendorId: { $in: vendorIds }, status: 'ONLINE' } },
+        { $group: { _id: '$vendorId', n: { $sum: 1 } } }
+      ])
+    ]);
+    const busyMap = new Map(busySelf.map((r) => [String(r._id), r.n]));
+    const workerMap = new Map(onlineWorkers.map((r) => [String(r._id), r.n]));
+
+    const rows = vendors.map((v) => {
+      const onActiveJob = (busyMap.get(String(v._id)) || 0) > 0;
+      const hasFreeHelp = (workerMap.get(String(v._id)) || 0) > 0;
+      let warning = null;
+      if (v.isFrozen) warning = 'Account frozen';
+      else if (!v.isOnline || v.availability === 'OFFLINE') warning = 'Offline';
+      else if (onActiveJob && !hasFreeHelp) warning = 'On an active job — cannot accept another';
+      return {
+        _id: v._id,
+        name: v.name,
+        businessName: v.businessName || '',
+        phone: v.phone || '',
+        level: v.currentLevel || null,
+        isOnline: !!v.isOnline,
+        warning
+      };
+    }).sort((a, b) => Number(!!a.warning) - Number(!!b.warning) || String(a.name).localeCompare(String(b.name)));
+
+    return res.status(200).json({ success: true, zone: { _id: zone._id, name: zone.name }, vendors: rows });
+  } catch (err) {
+    console.error('listEligibleVendorsForBooking error:', err);
+    return res.status(500).json({ success: false, message: 'Failed to load vendors' });
   }
 };

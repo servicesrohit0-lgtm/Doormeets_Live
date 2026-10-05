@@ -137,6 +137,8 @@ const Checkout = () => {
   const [useLoyaltyPoints, setUseLoyaltyPoints] = useState(false);
   const [loyaltyRedemptionRate, setLoyaltyRedemptionRate] = useState(1);
   const [walletBalance, setWalletBalance] = useState(0);
+  // Penalty the admin put on this account earlier: added to this booking's payable, not discountable.
+  const [pendingPenalty, setPendingPenalty] = useState(0);
   const [useWallet, setUseWallet] = useState(false);
   const [walletInputVal, setWalletInputVal] = useState('');
   const [maxWalletUsagePercentage, setMaxWalletUsagePercentage] = useState(30);
@@ -354,6 +356,7 @@ const Checkout = () => {
             setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
+            setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
             const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
@@ -419,6 +422,7 @@ const Checkout = () => {
             setCommissionPercentage(response.settings?.commissionPercentage || 20);
             setLoyaltyPoints(response.user?.loyaltyPoints || 0);
             setWalletBalance(response.user?.wallet?.balance || 0);
+            setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
             const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
@@ -2013,7 +2017,8 @@ const Checkout = () => {
   const parsedWalletInput = parseFloat(walletInputVal) || 0;
   const walletDiscount = useWallet ? Math.max(0, Math.min(parsedWalletInput, maxWalletRedeemable)) : 0;
   
-  const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount);
+  // The penalty is added after every discount (promo/loyalty/wallet cannot reduce it).
+  const totalAmount = Math.max(0, netAfterLoyalty - walletDiscount) + pendingPenalty;
 
   // Calculate total COD advance amount from cart items if set
   const customCodAdvanceSum = cartItems.reduce((sum, item) => {
@@ -2071,7 +2076,7 @@ const Checkout = () => {
     }
   }, [isCodAvailable, paymentMethod]);
 
-  const baseTotalAmount = netAfterLoyalty;
+  const baseTotalAmount = netAfterLoyalty + pendingPenalty;
   const baseAdvanceAmount = customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
 
@@ -3094,6 +3099,14 @@ const Checkout = () => {
               <div className="flex justify-between items-center text-green-600">
                 <span className="text-sm font-medium">Plan Credit</span>
                 <span className="text-sm font-bold">-₹{upgradePreview.credit.toLocaleString('en-IN')}</span>
+              </div>
+            )}
+
+            {/* Previous penalty (set by admin) — payable with this booking */}
+            {pendingPenalty > 0 && (
+              <div className="flex justify-between items-center text-red-600">
+                <span className="text-sm font-medium">Previous Penalty</span>
+                <span className="text-sm font-bold">+₹{pendingPenalty.toLocaleString('en-IN')}</span>
               </div>
             )}
 

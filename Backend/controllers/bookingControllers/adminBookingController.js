@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Booking = require('../../models/Booking');
 const Zone = require('../../models/Zone');
 const { validationResult } = require('express-validator');
@@ -87,6 +88,13 @@ const getAllBookings = async (req, res) => {
     const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
     if (Object.keys(zoneFilter).length > 0) {
       query.$and = (query.$and || []).concat([zoneFilter]);
+    }
+
+    // Optional zone filter chosen in the UI. It narrows within what the admin may already see
+    // (the scope filter above still applies), so a zone admin can never widen it by passing
+    // another zone's id — that simply returns nothing.
+    if (req.query.zoneId && mongoose.Types.ObjectId.isValid(req.query.zoneId)) {
+      query.$and = (query.$and || []).concat([{ zoneId: new mongoose.Types.ObjectId(req.query.zoneId) }]);
     }
 
     // Pagination

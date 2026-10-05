@@ -180,6 +180,22 @@ const getEffectiveBreakdown = (booking) => {
  *     totals shown above them, even though the bill has no per-line vendor-payout field to read
  *     for the original service directly.
  */
+// Admin-imposed penalty carried by the booking (Booking.penalty). GST-inclusive; the pre-tax and
+// GST parts are stored at booking time, and re-derived with the inclusive formula
+// net = gross * 100 / (100 + rate) for older rows (18% default).
+const getPenaltySplit = (booking) => {
+  const gross = round2(Number(booking?.penalty) || 0);
+  if (gross <= 0) return null;
+  let net = round2(Number(booking?.penaltyNet) || 0);
+  let gst = round2(Number(booking?.penaltyGst) || 0);
+  if (net + gst <= 0) {
+    net = round2((gross * 100) / 118);
+    gst = round2(gross - net);
+  }
+  const ratePct = net > 0 ? Math.round((gst / net) * 100) : 18;
+  return { gross, net, gst, ratePct };
+};
+
 const deriveRevenueSources = (booking) => {
   const bill = booking?.vendorBill;
   if (!bill) return null;
@@ -281,13 +297,18 @@ const deriveRevenueSources = (booking) => {
   if (instantTotal > 0) {
     rows.push({ label: 'Instant Booking Fee', total: instantTotal, vendor: instantVendor, admin: instantAdmin });
   }
+  // Penalty is 100% platform revenue — nothing goes to the vendor.
+  const penaltySplit = getPenaltySplit(booking);
+  if (penaltySplit) {
+    rows.push({ label: 'Previous Penalty', total: penaltySplit.gross, vendor: 0, admin: penaltySplit.gross });
+  }
 
   return {
     rows,
     totals: {
       total: round2(rows.reduce((s, r) => s + r.total, 0)),
       vendor: vendorGrossTotal,
-      admin: adminMarginTotal // = admin's gross margin across all sources, matching deriveBreakdownFromBill's marginGross
+      admin: round2(adminMarginTotal + (penaltySplit ? penaltySplit.gross : 0)) // = admin's gross margin across all sources, matching deriveBreakdownFromBill's marginGross
     }
   };
 };
@@ -1556,6 +1577,23 @@ const BookingDetails = () => {
                   <span className="font-semibold">{formatCurrency(booking.instantMarkupCharged || 0)}</span>
                 </div>
               )}
+              {/* Penalty the admin put on this customer earlier — added to this booking, 100% platform
+                  revenue, GST-inclusive (pre-tax = amount x 100 / (100 + GST%)). */}
+              {(() => {
+                const pen = getPenaltySplit(booking);
+                if (!pen) return null;
+                return (
+                  <>
+                    <div className="flex justify-between text-xs text-red-600 font-medium">
+                      <span>Previous Penalty (Admin):</span>
+                      <span className="font-semibold">{formatCurrency(pen.gross)}</span>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-gray-400 pl-3 -mt-1">
+                      <span>↳ Pre-tax: {formatCurrency(pen.net)} + GST ({pen.ratePct}%): {formatCurrency(pen.gst)} — 100% platform</span>
+                    </div>
+                  </>
+                );
+              })()}
               {/* Vendor-added extras/add-ons — see addonChargeTotal above for why the bill wins. */}
               {addonChargeTotal > 0 && (
                 <div className="flex justify-between text-xs text-indigo-700 font-medium">
@@ -1635,7 +1673,7 @@ const BookingDetails = () => {
                   </div>
                   <div className="flex justify-between text-xs text-green-700 font-medium">
                     <span>Platform Revenue:</span>
-                    <span className="font-bold">{formatCurrency(booking.vendorBill?.companyRevenue !== undefined ? booking.vendorBill.companyRevenue : (booking.adminCommission || 0))}</span>
+                    <span className="font-bold">{formatCurrency(booking.vendorBill?.companyRevenue !== undefined ? (booking.vendorBill.companyRevenue + (getPenaltySplit(booking)?.gross || 0)) : (booking.adminCommission || 0))}</span>
                   </div>
                 </div>
               )}
@@ -1792,6 +1830,28 @@ const BookingDetails = () => {
                 breakdown from the VendorBill (see deriveBreakdownFromBill above) for bookings
                 completed before that snapshot was wired into the self-job path — otherwise this
                 panel silently showed nothing at all for most real completed bookings. */}
+            {(() => {
+              const pen = getPenaltySplit(booking);
+              if (!pen) return null;
+              return (
+                <div className="rounded-xl border border-red-100 bg-red-50/50 p-3 space-y-1.5 text-xs">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-red-500">Penalty income (100% platform)</p>
+                  <div className="flex justify-between text-gray-600">
+                    <span>Penalty collected (GST incl.):</span>
+                    <span className="font-bold text-gray-900">{formatCurrency(pen.gross)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600">
+                    <span>Pre-tax (Net) = {formatCurrency(pen.gross)} × 100 ÷ (100 + {pen.ratePct}):</span>
+                    <span className="font-bold text-gray-900">{formatCurrency(pen.net)}</span>
+                  </div>
+                  <div className="flex justify-between text-gray-600">
+                    <span>GST ({pen.ratePct}%) payable:</span>
+                    <span className="font-bold text-gray-900">{formatCurrency(pen.gst)}</span>
+                  </div>
+                </div>
+              );
+            })()}
+
             <TaxBreakdownPanel
               breakdown={getEffectiveBreakdown(booking)}
               promoVendorShare={round2(booking.promoVendorShare || 0)}

@@ -20,7 +20,21 @@ export const adminSelfBookingService = {
     return response.data;
   },
 
-  getSlotAvailability: async ({ serviceId, date, lat, lng, brandName, isConsultation }) => {
+  // Vendors the admin can hand this one booking to (zone + category eligible, approved, active).
+  getEligibleVendors: async ({ serviceId, lat, lng, brandName, isConsultation }) => {
+    const response = await api.get('/admin/bookings/eligible-vendors', {
+      params: {
+        serviceId,
+        lat: toCoord(lat),
+        lng: toCoord(lng),
+        brandName: brandName || undefined,
+        isConsultation: isConsultation ? 'true' : undefined
+      }
+    });
+    return response.data;
+  },
+
+  getSlotAvailability: async({ serviceId, date, lat, lng, brandName, isConsultation }) => {
     const response = await api.post('/admin/bookings/slot-availability', {
       serviceId,
       date,

@@ -1607,6 +1607,14 @@ const BookingDetails = () => {
                         <span className="font-semibold text-dark-text">₹{(booking.basePrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                       </div>
 
+                      {/* Penalty the admin put on this account earlier, charged with this booking */}
+                      {Number(booking.penalty) > 0 && (
+                        <div className="flex justify-between text-red-600">
+                          <span>Previous Penalty</span>
+                          <span className="font-semibold">₹{Number(booking.penalty).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                        </div>
+                      )}
+
                       {/* Instant Booking Fee Markup */}
                       {(booking.instantMarkupCharged || booking.instantMarkup || booking.instantBookingMarkup) > 0 && (
                         <div className="flex justify-between text-secondary-text">

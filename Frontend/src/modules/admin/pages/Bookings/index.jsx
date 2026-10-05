@@ -8,6 +8,7 @@ import {
 import { toast } from 'react-hot-toast';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import { getDashboardStats } from '../../../../services/adminDashboardService';
+import { zoneService } from '../../../../services/catalogService';
 import useAdminRole from '../../hooks/useAdminRole';
 import { SERVICE_TYPE_OPTIONS, serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 
@@ -72,6 +73,8 @@ const Bookings = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [typeFilter, setTypeFilter] = useState(''); // '' = every service type
+  const [zoneFilter, setZoneFilter] = useState(''); // '' = every zone the admin may see
+  const [zones, setZones] = useState([]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -110,6 +113,7 @@ const Bookings = () => {
         endDate
       };
       if (typeFilter) params.serviceType = typeFilter;
+      if (zoneFilter) params.zoneId = zoneFilter;
       if (statusFilter !== 'All Status') {
         // Booking status is lowercase snake_case everywhere (BOOKING_STATUS in the API's
         // utils/constants.js). Send it in that one format.
@@ -148,7 +152,16 @@ const Bookings = () => {
 
   useEffect(() => {
     fetchData();
-  }, [page, debouncedSearch, statusFilter, typeFilter, startDate, endDate]);
+  }, [page, debouncedSearch, statusFilter, typeFilter, zoneFilter, startDate, endDate]);
+
+  // Zones for the filter. The API already limits this list to the admin's own assigned zones.
+  useEffect(() => {
+    let cancelled = false;
+    zoneService.getAll()
+      .then((res) => { if (!cancelled) setZones(res?.zones || res?.data || []); })
+      .catch(() => { if (!cancelled) setZones([]); });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleExport = () => {
     if (!bookings || bookings.length === 0) {
@@ -226,6 +239,16 @@ const Bookings = () => {
           >
             <option value="">All Service Types</option>
             {SERVICE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+
+          <select
+            value={zoneFilter}
+            onChange={(e) => { setZoneFilter(e.target.value); setPage(1); }}
+            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer max-w-[180px]"
+            title="Filter by zone"
+          >
+            <option value="">All Zones</option>
+            {zones.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
           </select>
 
           <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">

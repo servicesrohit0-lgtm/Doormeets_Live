@@ -323,6 +323,16 @@ async function processBookingCompletion(bookingId) {
     // compatible.
     let amount = Number(booking.originalAmount || booking.finalAmount || booking.basePrice || 0);
 
+    // Admin-imposed penalty carried by this booking (Booking.penalty, GST-inclusive). It is
+    // already inside originalAmount/finalAmount, but it is not part of the SERVICE value the
+    // vendor share and commission percentages are cut from — so take it out here and credit it
+    // to the platform separately below. (A VendorBill's grandTotal, used further down when a
+    // bill exists, never contained it, so nothing is subtracted in that case.)
+    const penaltyCharged = r2(Math.max(0, Number(booking.penalty) || 0));
+    if (penaltyCharged > 0) {
+      amount = r2(Math.max(0, amount - penaltyCharged));
+    }
+
     // 3. Compute Splits (Use custom Price Matrix if configured, otherwise fallback to percentage split)
     let adminCommission = 0;
     let vendorShare = 0;
@@ -751,7 +761,32 @@ async function processBookingCompletion(bookingId) {
       }
     }
 
-    booking.totalAmount = amount;
+    // Penalty: 100% platform revenue, with its GST taken out the same inclusive way as the rest of
+    // the admin margin (net = gross * 100 / (100 + rate); 100 @18% -> 84.75 + 15.25). The vendor
+    // gets none of it, but — for a cash job — the vendor is the one holding the cash, so it is
+    // included in what they collected (actualCollected below) and therefore in what they owe admin.
+    if (penaltyCharged > 0) {
+      // Same GST % the admin's income on this booking is taxed at (Price Matrix row), applied to the
+      // GST-inclusive penalty:  net = gross * 100 / (100 + rate).
+      const { resolveAdminGstPct } = require('../utils/adminGstRate');
+      const penaltyGstPct = await resolveAdminGstPct({ serviceId: booking.serviceId, zoneId: booking.zoneId });
+      const penaltyNet = r2((penaltyCharged * 100) / (100 + penaltyGstPct));
+      const penaltyGst = r2(penaltyCharged - penaltyNet);
+      booking.penaltyNet = penaltyNet;
+      booking.penaltyGst = penaltyGst;
+      adminCommission = r2(adminCommission + penaltyCharged);
+      adminMarginGross = r2(adminMarginGross + penaltyCharged);
+      adminMarginGst = r2(adminMarginGst + penaltyGst);
+      adminMarginNet = r2(adminMarginNet + penaltyNet);
+      const penaltyBreakdown = { gross: penaltyCharged, net: penaltyNet, gst: penaltyGst, gstPct: penaltyGstPct };
+      if (taxBreakdown) {
+        taxBreakdown.penalty = penaltyBreakdown;
+      } else {
+        taxBreakdown = { penalty: penaltyBreakdown };
+      }
+    }
+
+    booking.totalAmount = r2(amount + penaltyCharged);
     booking.adminCommission = adminCommission;
     booking.adminMarginGross = adminMarginGross;
     booking.adminMarginGst = adminMarginGst;
@@ -830,7 +865,7 @@ async function processBookingCompletion(bookingId) {
     // collected" in the vendor's own wallet history, and overstated admin's due back from the
     // vendor, by the exact size of the discount, on every discounted cash booking.
     const actualCollected = Math.max(0, parseFloat(
-      (amount - (Number(booking.promoDiscountAmount) || 0) - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
+      (amount + penaltyCharged - (Number(booking.promoDiscountAmount) || 0) - voucherDiscountAmount - loyaltyDiscountAmount).toFixed(2)
     ));
 
     // 4. Map paymentMethod and set status values

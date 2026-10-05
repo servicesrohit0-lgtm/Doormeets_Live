@@ -7,6 +7,7 @@ import { toast } from 'react-hot-toast';
 import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBookingDraft';
 import { adminSelfBookingService } from '../../../../services/adminSelfBookingService';
 import { adminBookingService } from '../../../../services/adminBookingService';
+import { adminUserService } from '../../../../services/adminUserService';
 import { categoryService } from '../../../../services/catalogService';
 import { getSettings } from '../../services/settingsService';
 import api from '../../../../services/api';
@@ -95,6 +96,63 @@ export default function AdminCreateSelfCheckout() {
   // together and the server turns it into one booking per category.
   const isGroupMode = !selectedCategoryName;
 
+  // One vendor can only take a booking that is entirely their own category. "Book All" mode with
+  // a cart that holds a single category is still such a booking, so it must be assignable too.
+  const distinctCategoryCount = useMemo(
+    () => new Set(cartItems.map((item) => (item.categoryTitle || item.category || 'Other').toLowerCase().trim())).size,
+    [cartItems]
+  );
+  const canAssignOne = distinctCategoryCount <= 1;
+
+  // Who gets the request: every eligible vendor nearby ('broadcast', the default) or one vendor
+  // the admin picks ('single'). Single only applies to a one-category booking.
+  const [dispatchMode, setDispatchMode] = useState('broadcast');
+  const [eligibleVendors, setEligibleVendors] = useState([]);
+  const [eligibleVendorsLoading, setEligibleVendorsLoading] = useState(false);
+  const [eligibleVendorsNote, setEligibleVendorsNote] = useState('');
+  const [assignVendorId, setAssignVendorId] = useState('');
+  const dispatchLat = draft.addressDetails?.lat;
+  const dispatchLng = draft.addressDetails?.lng;
+
+  useEffect(() => {
+    if (dispatchMode !== 'single' || !canAssignOne || !serviceId) return undefined;
+    if (coerceCoord(dispatchLat) == null || coerceCoord(dispatchLng) == null) {
+      setEligibleVendors([]);
+      setEligibleVendorsNote('Pin the exact address on the map first, then the matching vendors will load here.');
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        setEligibleVendorsLoading(true);
+        const res = await adminSelfBookingService.getEligibleVendors({
+          serviceId,
+          lat: dispatchLat,
+          lng: dispatchLng,
+          brandName: primaryCartItem?.sectionTitle || '',
+          isConsultation: !!primaryCartItem?.isConsultation
+        });
+        if (cancelled) return;
+        const list = res?.vendors || [];
+        setEligibleVendors(list);
+        setEligibleVendorsNote(
+          list.length === 0
+            ? (res?.message || `No approved vendor covers this service${res?.zone?.name ? ` in ${res.zone.name}` : ' at this address'}.`)
+            : ''
+        );
+        setAssignVendorId((prev) => (list.some((v) => String(v._id) === String(prev)) ? prev : ''));
+      } catch (err) {
+        if (!cancelled) {
+          setEligibleVendors([]);
+          setEligibleVendorsNote(err?.response?.data?.message || 'Could not load vendors. Try again.');
+        }
+      } finally {
+        if (!cancelled) setEligibleVendorsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [dispatchMode, canAssignOne, serviceId, dispatchLat, dispatchLng, primaryCartItem?.sectionTitle, primaryCartItem?.isConsultation]);
+
   // One bucket per category — this is the same split the server performs, so the preview below
   // shows the customer's real per-booking numbers instead of one blended figure.
   const categoryBuckets = useMemo(() => {
@@ -128,7 +186,24 @@ export default function AdminCreateSelfCheckout() {
   const minCartTotalCharge = parseFloat(
     minCartRows.reduce((sum, r) => sum + r.totalCharge, 0).toFixed(2)
   );
-  const payableTotal = total + instantSurcharge + minCartTotalCharge;
+  // Penalty already on this customer's account (set in Users). createBooking adds it to the booking
+  // for whoever places it — admin included — so the admin must see it in the payable too.
+  const [customerPenalty, setCustomerPenalty] = useState(0);
+  useEffect(() => {
+    if (!isValidIndianPhone(draft.userPhone)) { setCustomerPenalty(0); return undefined; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const res = await adminUserService.lookupCustomerByPhone(sanitizeIndianPhone(draft.userPhone));
+        if (!cancelled) setCustomerPenalty(res?.found ? Math.max(0, Number(res.customer?.penalty) || 0) : 0);
+      } catch {
+        if (!cancelled) setCustomerPenalty(0);
+      }
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [draft.userPhone]);
+
+  const payableTotal = total + instantSurcharge + minCartTotalCharge + customerPenalty;
 
   useEffect(() => {
     let mounted = true;
@@ -507,6 +582,10 @@ export default function AdminCreateSelfCheckout() {
       toast.error('Please fill all required fields');
       return;
     }
+    if (dispatchMode === 'single' && canAssignOne && !assignVendorId) {
+      toast.error('Choose the vendor to assign, or switch back to Broadcast');
+      return;
+    }
 
     try {
       setShowVendorModal(true);
@@ -609,12 +688,17 @@ export default function AdminCreateSelfCheckout() {
         brandName: primaryCartItem?.sectionTitle || '',
         brandIcon: primaryCartItem?.sectionIcon || null,
         bookedItems,
-        dynamicFields: mergedDynamicFields
+        dynamicFields: mergedDynamicFields,
+        // Only sent for "assign to one vendor"; omitted = broadcast to all eligible vendors.
+        ...(dispatchMode === 'single' && canAssignOne && assignVendorId ? { assignVendorId } : {})
       };
 
       // Group mode splits the cart into one booking per category server-side; single-category
       // checkout keeps using the original endpoint and response shape.
-      const res = isGroupMode
+      // A one-vendor assignment is always a single booking, so it uses the single endpoint even
+      // when the page was opened in "Book All" mode with a one-category cart.
+      const assigningOne = dispatchMode === 'single' && canAssignOne && !!assignVendorId;
+      const res = (isGroupMode && !assigningOne)
         ? await adminSelfBookingService.createSelfBookingGroupForUser(payload)
         : await adminSelfBookingService.createSelfBookingForUser(payload);
 
@@ -993,6 +1077,17 @@ export default function AdminCreateSelfCheckout() {
                 <span>+₹{instantSurcharge}</span>
               </div>
             )}
+            {customerPenalty > 0 && (
+              <div>
+                <div className="flex justify-between text-red-600 font-semibold">
+                  <span>Previous penalty (customer)</span>
+                  <span>+₹{customerPenalty}</span>
+                </div>
+                <p className="text-xs text-gray-500">
+                  This customer has a pending penalty. It is added to this booking and goes 100% to the platform.
+                </p>
+              </div>
+            )}
             {minCartRows.filter((r) => r.applied).map((row) => (
               <div key={row.key}>
                 <div className="flex justify-between text-gray-700">
@@ -1012,6 +1107,91 @@ export default function AdminCreateSelfCheckout() {
               </span>
             </div>
           </div>
+        </div>
+
+        {/* Dispatch — who receives the request */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-5 shadow-sm">
+          <h2 className="text-sm font-bold text-gray-800 mb-1">Send request to</h2>
+          <p className="text-xs text-gray-500 mb-3">
+            Choose whether every matching vendor nearby gets this request, or only one vendor you pick.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {[
+              { id: 'broadcast', title: 'Broadcast to all vendors', desc: 'Every eligible vendor in the zone gets the request. First to accept wins.' },
+              { id: 'single', title: 'Assign to one vendor', desc: 'Only the vendor you choose gets the request.' }
+            ].map((opt) => {
+              const disabled = opt.id === 'single' && !canAssignOne;
+              const active = dispatchMode === opt.id && !disabled;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setDispatchMode(opt.id)}
+                  className={`text-left rounded-xl border p-3 transition-all ${
+                    active ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500' : 'border-gray-200 bg-white hover:border-gray-300'
+                  } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+                >
+                  <span className="block text-sm font-bold text-gray-800">{opt.title}</span>
+                  <span className="block text-[11px] text-gray-500 mt-0.5">{opt.desc}</span>
+                </button>
+              );
+            })}
+          </div>
+          {!canAssignOne && (
+            <p className="text-[11px] text-amber-600 mt-2">
+              Assigning one vendor is available when the booking has a single category. This multi-category booking will be broadcast.
+            </p>
+          )}
+
+          {dispatchMode === 'single' && canAssignOne && (
+            <div className="mt-3 space-y-2">
+              {eligibleVendorsLoading ? (
+                <p className="text-xs text-gray-400 py-3 text-center">Finding vendors for this service and address…</p>
+              ) : eligibleVendors.length === 0 ? (
+                <p className="text-xs text-gray-500 py-3 text-center border border-dashed border-gray-300 rounded-xl">
+                  {eligibleVendorsNote || 'No vendors found.'}
+                </p>
+              ) : (
+                <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                  {eligibleVendors.map((v) => {
+                    const selected = String(assignVendorId) === String(v._id);
+                    return (
+                      <button
+                        key={v._id}
+                        type="button"
+                        onClick={() => setAssignVendorId(String(v._id))}
+                        className={`w-full text-left rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                          selected ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 bg-white hover:bg-gray-50'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-sm font-bold text-gray-800 truncate">{v.businessName || v.name}</span>
+                          <span className="block text-[11px] text-gray-500 truncate">
+                            {v.businessName ? `${v.name} · ` : ''}{v.phone}{v.level ? ` · ${v.level}` : ''}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right">
+                          {v.warning ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              {v.warning}
+                            </span>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Available
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-400">
+                The request goes only to the selected vendor. If they do not accept in time, it falls back to the manual-assignment queue.
+              </p>
+            </div>
+          )}
         </div>
 
         {/* COD — same as user pay-at-home */}

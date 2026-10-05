@@ -301,11 +301,19 @@ const bookingSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  // Admin-imposed penalty (User.wallet.penalty) carried by THIS booking. `penalty` is the GST-
+  // inclusive amount the customer pays on top of the service; penaltyNet/penaltyGst are its
+  // pre-tax and GST parts (net = penalty * 100 / (100 + gst%)). All of it is platform revenue —
+  // see services/commissionService.js. Kept apart from finalAmount's service components.
   penalty: {
     type: Number,
     default: 0,
     min: 0
   },
+  penaltyNet: { type: Number, default: 0, min: 0 },
+  penaltyGst: { type: Number, default: 0, min: 0 },
+  // Guards giving the penalty back to the customer when this booking is cancelled unpaid.
+  penaltyRestored: { type: Boolean, default: false },
   extraCharges: [{
     name: { type: String, required: true },
     quantity: { type: Number, default: 1 },
@@ -1099,6 +1107,25 @@ bookingSchema.pre('save', async function (next) {
       this.loyaltyPenaltyApplied = true;
     } catch (err) {
       console.error('[LoyaltyPoints] Error deducting cancellation penalty points in pre-save hook:', err);
+    }
+  }
+
+  // An admin penalty that rode on this booking was never collected if the booking is cancelled
+  // before any payment — give it back to the customer's pending penalty so it is charged on their
+  // next booking instead of silently disappearing. Paid bookings are left to the refund flow.
+  if (
+    this.isModified('status') && this.status === 'cancelled' &&
+    Number(this.penalty) > 0 && !this.penaltyRestored &&
+    ['pending', 'failed', undefined, null, ''].includes(this.paymentStatus)
+  ) {
+    try {
+      this.penaltyRestored = true;
+      mongoose.model('User').updateOne(
+        { _id: this.userId },
+        { $inc: { 'wallet.penalty': Number(this.penalty) } }
+      ).catch((e) => console.error('[Penalty] Failed to restore penalty on cancel:', e.message));
+    } catch (err) {
+      console.error('[Penalty] Error restoring penalty on cancel:', err);
     }
   }
   next();

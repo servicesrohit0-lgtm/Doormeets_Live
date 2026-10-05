@@ -451,7 +451,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
   return (
     <div className="space-y-6">
       {/* Top Action Bar */}
-      <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="sticky top-2 z-30 bg-white/95 backdrop-blur rounded-3xl border border-gray-200 shadow-md p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-[280px]">
           <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-black">
             <FiLayers className="w-5 h-5" />
@@ -502,16 +502,46 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
       ) : (
         <div className="space-y-5">
           
+          {/* ───────── How this page is built ───────── */}
+          <div className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-white p-5">
+            <p className="text-sm font-black text-gray-900">How this page works</p>
+            <p className="text-xs text-gray-500 mt-1">
+              Fill the five sections below from top to bottom — they appear on the customer&apos;s phone in the same order. Press
+              <span className="font-bold text-gray-700"> Publish / Save Changes</span> when done; customers see nothing new until you save.
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mt-3">
+              {[
+                ['1', 'Hero & title', 'Photos, name, starting price', 'bg-indigo-600'],
+                ['2', 'Price details', 'Itemised list and total note', 'bg-emerald-600'],
+                ['3', 'Products', 'Pulled from the Products step', 'bg-purple-600'],
+                ['4', 'Fee & samples', 'Consultation fee, sample badge', 'bg-blue-600'],
+                ['5', 'FAQ / Highlights', 'Extra information blocks', 'bg-pink-600']
+              ].map(([n, t, d, c]) => (
+                <div key={n} className="rounded-2xl bg-white border border-gray-200 p-2.5 flex items-start gap-2">
+                  <span className={`w-5 h-5 shrink-0 rounded-full ${c} text-white text-[10px] font-black flex items-center justify-center`}>{n}</span>
+                  <span className="min-w-0">
+                    <span className="block text-[11px] font-bold text-gray-800 leading-tight">{t}</span>
+                    <span className="block text-[10px] text-gray-400 leading-tight mt-0.5">{d}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* ───────── Editor Panels ───────── */}
 
           {/* 1. Header & Concept Branding */}
           <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
-                1. Hero Concept & Banner Images
-              </h3>
-              <span className="text-[11px] text-gray-400">Top Carousel & Title</span>
+              <div>
+                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                  1. Hero Concept & Banner Images
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  The first thing customers see: a photo carousel, the concept name and its starting price.
+                </p>
+              </div>
             </div>
 
             <ImageListField
@@ -522,7 +552,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-              <Field label="Concept Tag / Badge" hint="e.g. COMPLETE WALL CONCEPT">
+              <Field label="Concept Tag / Badge" hint="Small label above the title (optional)">
                 <input
                   className={inputCls}
                   placeholder="e.g. COMPLETE WALL CONCEPT"
@@ -531,7 +561,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                 />
               </Field>
 
-              <Field label="Main Concept Title" hint="e.g. Fluted Oak TV Wall">
+              <Field label="Main Concept Title" hint="Large heading">
                 <input
                   className={inputCls}
                   placeholder="e.g. Fluted Oak TV Wall"
@@ -542,7 +572,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <Field label="Starting Price (₹)" hint="Base package price">
+              <Field label="Starting Price (₹)" hint="Shown as Starts at; 0 hides it">
                 <input
                   type="number"
                   className={inputCls}
@@ -552,7 +582,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                 />
               </Field>
 
-              <Field label="Dimension / Scope Note" hint="e.g. for up to 8 × 10 ft wall">
+              <Field label="Dimension / Scope Note" hint="Shown next to the price">
                 <input
                   className={inputCls}
                   placeholder="e.g. for up to 8 × 10 ft wall"
@@ -561,7 +591,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                 />
               </Field>
 
-              <Field label="Extra Costs Note" hint="e.g. TV unit & LED extra">
+              <Field label="Extra Costs Note" hint="Shown under the price">
                 <input
                   className={inputCls}
                   placeholder="e.g. TV unit & LED lighting cost extra"
@@ -677,7 +707,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             <Field label="Estimated Total Disclaimer / Note">
               <input
                 className={inputCls}
-                placeholder="e.g. Final quotation after site measurement and material selection."
+                placeholder="e.g. Final price confirmed after the site visit"
                 value={page.estimatedTotalNote}
                 onChange={(e) => update({ estimatedTotalNote: e.target.value })}
               />
@@ -728,14 +758,19 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           {/* 4. Consultation Booking Bar & Material Samples */}
           <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                4. Material Samples & Consultation Fee
-              </h3>
+              <div>
+                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+                  4. Material Samples & Consultation Fee
+                </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  The sticky &quot;Book at-home Consultation&quot; bar at the bottom of the customer page.
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Consultation Fee (₹)">
+              <Field label="Consultation Fee (₹)" hint="Shown on the Book bar">
                 <input
                   type="number"
                   className={inputCls}
@@ -743,11 +778,14 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                   value={page.consultationFee}
                   onChange={(e) => update({ consultationFee: e.target.value })}
                 />
+                <p className="text-[10px] text-amber-600 mt-1">
+                  Keep this equal to the fee set in Services → Pricing — that is the amount actually charged at booking.
+                </p>
               </Field>
-              <Field label="Consultation Note / Badge">
+              <Field label="Consultation Note / Badge" hint="Short text beside the fee (optional)">
                 <input
                   className={inputCls}
-                  placeholder="e.g. Adjusted in final bill"
+                  placeholder="e.g. One-time visit charge"
                   value={page.consultationNote}
                   onChange={(e) => update({ consultationNote: e.target.value })}
                 />
@@ -787,6 +825,9 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                   <span className="w-2.5 h-2.5 rounded-full bg-pink-600" />
                   5. Additional Content Blocks (FAQ / Highlights)
                 </h3>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Extra information at the bottom of the page. Customers currently see <span className="font-semibold text-gray-600">FAQ</span> and <span className="font-semibold text-gray-600">Highlights</span> blocks. Use the arrows to reorder and the eye to hide a block.
+                </p>
               </div>
 
               <div className="relative">
@@ -814,6 +855,13 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                 )}
               </div>
             </div>
+
+            {page.blocks.length === 0 && (
+              <div className="p-5 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-1">
+                <p className="text-xs font-bold text-gray-700">No extra blocks yet</p>
+                <p className="text-[11px] text-gray-400">Click <strong>&quot;+ Add Block&quot;</strong> to add a FAQ or a Highlights list.</p>
+              </div>
+            )}
 
             {page.blocks.map((b, i) => {
               const open = openId === b.id;

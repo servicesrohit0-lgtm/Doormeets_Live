@@ -8,7 +8,15 @@ const toCoord = (value) => {
   return Number.isFinite(n) ? n : null;
 };
 
-const sanitizeUserName = (value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const generateUniqueReferralCode = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    const code = `DM-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    if (!(await User.exists({ referralCode: code }))) return code;
+  }
+  return undefined; // sparse unique index: leaving it unset is safe, never a duplicate
+};
+
+const sanitizeUserName =(value) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
 const toSavedAddress = (address, isDefault = false) => ({
   type: address.type || 'home',
@@ -81,7 +89,7 @@ const prepareAdminSelfBooking = async (req, res) => {
   let user = await User.findOne({
     phone: { $in: phones },
     isDeleted: { $ne: true }
-  }).select('_id name phone addresses');
+  }).select('_id name phone addresses referralCode');
 
   let userWasCreated = false;
   if (!user) {
@@ -92,6 +100,9 @@ const prepareAdminSelfBooking = async (req, res) => {
         isPhoneVerified: true,
         isActive: true,
         role: 'user',
+        // Same DM-XXXXXX referral code a self-registered customer gets, so their Refer & Earn
+        // screen works the first time they log in with this number.
+        referralCode: await generateUniqueReferralCode(),
         addresses: req.body.address ? [toSavedAddress(req.body.address, true)] : []
       });
       userWasCreated = true;
@@ -100,7 +111,7 @@ const prepareAdminSelfBooking = async (req, res) => {
         user = await User.findOne({
           phone: { $in: phones },
           isDeleted: { $ne: true }
-        }).select('_id name phone addresses');
+        }).select('_id name phone addresses referralCode');
       }
       if (!user) {
         console.error('adminCreateSelfBooking create user error:', createErr);
@@ -115,8 +126,15 @@ const prepareAdminSelfBooking = async (req, res) => {
   // Do not add another copy when the same normalized address is booked again.
   if (!userWasCreated) {
     let userChanged = false;
-    if (user.name !== userName) {
+    // Only fill a missing name. An existing customer's own registered name must not be
+    // overwritten because the admin typed it differently while taking a phone order.
+    if (!String(user.name || '').trim()) {
       user.name = userName;
+      userChanged = true;
+    }
+    // Customers who were created by an earlier admin booking have no referral code yet.
+    if (!user.referralCode) {
+      user.referralCode = await generateUniqueReferralCode();
       userChanged = true;
     }
 

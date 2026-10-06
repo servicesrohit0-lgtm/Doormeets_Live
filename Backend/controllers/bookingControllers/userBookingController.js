@@ -1070,7 +1070,8 @@ const createBooking = async (req, res) => {
             productId: p.isSet === true ? undefined : p.productId,
             name: typeof p.name === 'string' ? p.name.slice(0, 200) : '',
             price: Number(p.price) || 0,
-            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : ''
+            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : '',
+            quantity: Math.min(Math.max(parseInt(p.quantity, 10) || 1, 1), 99)
           }))
       : [];
     const sanitizedCustomerUploadedImages = isImageConsultantBooking && Array.isArray(reqCustomerUploadedImages)
@@ -1105,7 +1106,7 @@ const createBooking = async (req, res) => {
       brandName: reqBrandName || brandName,
       brandIcon: reqBrandIcon || brandIcon,
       bookingType: bookingType || 'scheduled',
-      isConsultation: isConsultation || service.isConsultation || false,
+      isConsultation: isConsultation || service.isConsultation || isImageConsultantBooking,
       selectedConsultantProducts: sanitizedSelectedConsultantProducts,
       customerUploadedImages: sanitizedCustomerUploadedImages,
       instantMarkupCharged,

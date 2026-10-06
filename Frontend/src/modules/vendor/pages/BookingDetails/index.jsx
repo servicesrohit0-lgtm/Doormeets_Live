@@ -133,12 +133,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     const vendorId = b.vendorId?._id || b.vendorId;
     if (!vendorId) return false;
     const status = b?.status?.toLowerCase();
-    const blockedAfterJourney = [
-      'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-      'completed', 'payment_collected', 'cancelled', 'rejected'
-    ];
-    if (!status || blockedAfterJourney.includes(status)) return false;
-    if (b.journeyStartedAt) return false;
+    // Allowed even after the journey started, but closed once the vendor marks the work done
+    // (the bill is final from there and the customer is asked to pay).
+    const closedStatuses = ['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected', 'cancelled', 'rejected'];
+    if (!status || closedStatuses.includes(status)) return false;
     return true;
   };
 
@@ -148,12 +146,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     if (status === 'cancelled' || status === 'rejected') return '';
     const vendorId = b.vendorId?._id || b.vendorId;
     if (!vendorId) return 'Assign a vendor to this booking before adding services.';
-    const blockedAfterJourney = [
-      'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-      'completed', 'payment_collected'
-    ];
-    if (blockedAfterJourney.includes(status) || b.journeyStartedAt) {
-      return 'Services can only be added before the vendor starts the journey.';
+    if (['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected'].includes(status)) {
+      return 'Services cannot be added after the vendor has marked the work done.';
     }
     return '';
   };
@@ -472,7 +466,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
   const handleSaveAddons = async () => {
     if (restrictAdminToServicesOnly && !canAdminAddServices(booking)) {
-      toast.error('Services can only be added before journey starts.');
+      toast.error('Services cannot be added after the vendor has marked the work done.');
       return;
     }
     try {
@@ -1787,7 +1781,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // One-off vendor override requested for this booking. Use the route itself
     // instead of the cached role because an old worker role can remain in localStorage.
     const isVendorRoute = window.location.pathname.startsWith('/vendor/');
-    if (isVendorRoute && (String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
+    if (isVendorRoute && (String(id) === '6ac4a9a91676c0d7efd2834b' || String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
 
     // Multi-visit bookings: gate against the CURRENT visit's own scheduledDate, not
     // booking.scheduledDate — that field only ever describes the FIRST visit, so once visit 1
@@ -2124,9 +2118,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     },
     {
       id: 6,
-      title: 'Work Done',
+      // An image-based (consultant) booking is a visit + advice, not on-site work.
+      title: booking?.serviceId?.serviceType === 'image_base' ? 'Consultation Done' : 'Work Done',
       icon: FiTool,
-      description: 'Service work completed',
+      description: booking?.serviceId?.serviceType === 'image_base' ? 'Consultation completed' : 'Service work completed',
       timestamp: booking?.workDoneAt
     },
     {
@@ -2168,11 +2163,6 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       )}
 
       <main className="px-4 py-6">
-        {/* IMAGE_CONSULTANT: after the visit, the consultant confirms products and runs the order. */}
-        {!adminMode && !isWorker && (
-          <ConsultantProductRecommendation booking={booking} onChanged={() => loadBooking(false)} />
-        )}
-
         {/* Reschedule Request Banner */}
         {booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending' && (
           <div className="bg-gradient-to-br from-amber-500/10 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5 mb-6 shadow-sm flex flex-col gap-4">
@@ -2975,7 +2965,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned' || booking.status === 'awaiting_next_visit') && (() => {
                               // Keep this override at the actual button as well as in the helper so
                               // stale role/booking state cannot disable this specific vendor job.
-                              const forceEnabled = window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
+                              const forceEnabled = window.location.pathname.includes('/vendor/booking/6ac4a9a91676c0d7efd2834b') || window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
                               const disabled = forceEnabled ? false : isStartJourneyDisabled();
                               return (
                                 <div className="mt-2.5">
@@ -3020,6 +3010,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {/* STAGE 6: Work Done → Work Instructions & Action Buttons */}
                             {stage.id === 6 && (
                               <div className="mt-2 space-y-2">
+                                {/* IMAGE_BASED only: finalise products after the site visit. */}
+                                {!adminMode && !isWorker && (
+                                  <ConsultantProductRecommendation booking={booking} onChanged={() => loadBooking(false)} />
+                                )}
+
                                 {(booking.notes || booking.specialInstructions || booking.workInstructions) && (
                                   <div className="rounded-lg border border-gray-100 overflow-hidden">
                                     <button onClick={() => toggleDropdown('work_notes')} className="w-full flex items-center justify-between px-3 py-2 bg-gray-50 hover:bg-gray-100 transition-colors">
@@ -3101,7 +3096,21 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
                                 {/* Action Buttons inside Stage 6 */}
                                 {canRunBookingActions && isSelfJobBooking(booking) && (booking.status === 'visited' || booking.status === 'in_progress') && (adminMode || !booking.isMinuteBased || booking.minuteTimer?.endedAt) && (
-                                  (!adminMode && booking.isConsultation) ? (
+                                  booking.serviceId?.serviceType === 'image_base' ? (
+                                    // Consultant visit: no add-on services, just finish the consultation (the product
+                                    // recommendation card above is where the consultant confirms products).
+                                    <button
+                                      onClick={() => setIsWorkDoneModalOpen(true)}
+                                      className="w-full py-2 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-white flex items-center justify-center gap-1 transition-all active:scale-95"
+                                      style={{
+                                        background: 'linear-gradient(135deg, #10B981, #059669)',
+                                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
+                                      }}
+                                    >
+                                      <FiCheckCircle className="w-3 h-3 shrink-0" />
+                                      <span>Consultation Done</span>
+                                    </button>
+                                  ) : (!adminMode && booking.isConsultation) ? (
                                     <button
                                       onClick={() => {
                                         if (booking.consultationId) {

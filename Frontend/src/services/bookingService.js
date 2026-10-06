@@ -126,8 +126,13 @@ export const bookingService = {
   },
 
   // IMAGE_CONSULTANT: order exactly the products the consultant confirmed after the visit
-  orderRecommendedProducts: async (id) => {
-    const response = await api.post(`/users/bookings/${id}/order-recommended-products`);
+  orderRecommendedProducts: async (id, decision = {}) => {
+    const response = await api.post(`/users/bookings/${id}/order-recommended-products`, decision);
+    return response.data;
+  },
+
+  verifyRecommendedProductsPayment: async (id, paymentData) => {
+    const response = await api.post(`/users/bookings/${id}/order-recommended-products/verify`, paymentData);
     return response.data;
   },
 

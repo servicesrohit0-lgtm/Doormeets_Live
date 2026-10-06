@@ -47,6 +47,7 @@ export const buildCartItemData = ({ service, category = null, brand = null }) =>
     vendorId: service?.vendorId || brand?.vendorId || null,
     isPriceDisclosed: service?.isPriceDisclosed !== false,
     serviceType: service?.serviceType || 'package_base',
+    isConsultation: service?.serviceType === 'image_base' || service?.isConsultation === true,
     workflow: service?.workflow || null,
     card: {
       title: service?.title || '',

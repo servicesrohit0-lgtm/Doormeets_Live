@@ -220,7 +220,7 @@ const BookingTimeline = () => {
     // One-off vendor override requested for this booking. Use the route itself
     // instead of the cached role because an old worker role can remain in localStorage.
     const isVendorRoute = window.location.pathname.startsWith('/vendor/');
-    if (isVendorRoute && (String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
+    if (isVendorRoute && (String(id) === '6ac4a9a91676c0d7efd2834b' || String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
 
     if (booking.bookingType === 'instant' || booking.scheduledTime === 'ASAP') return false;
 
@@ -835,7 +835,7 @@ const BookingTimeline = () => {
                         const isStartJourneyStage = stage.id === 4;
                         // Apply the one-off override at the rendered control so stale cached
                         // booking/role state cannot re-disable this vendor booking.
-                        const forceEnabled = window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
+                        const forceEnabled = window.location.pathname.includes('/vendor/booking/6ac4a9a91676c0d7efd2834b') || window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
                         const disabled = isStartJourneyStage && !forceEnabled && isStartJourneyDisabled();
                         return (
                           <div className="w-full mt-2">

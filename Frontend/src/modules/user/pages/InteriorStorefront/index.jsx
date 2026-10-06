@@ -96,6 +96,32 @@ const fallbackInspirations = [
   }
 ];
 
+// Highlights strip: icon name (chosen in Admin -> Interior Storefront) -> picture.
+const HighlightIcon = ({ name }) => {
+  const cls = 'w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5';
+  const svg = (children) => (
+    <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+  );
+  switch (name) {
+    case 'drop': return svg(<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />);
+    case 'diamond': return svg(<><path d="M6 3h12l4 6-10 12L2 9z" /><path d="M11 3 L8 9 L12 21 L16 9 L13 3" /><path d="M2 9h20" /></>);
+    case 'home': return svg(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>);
+    case 'shield': return <FiShield className={cls} />;
+    case 'truck': return <FiTruck className={cls} />;
+    case 'tool': return <FiTool className={cls} />;
+    case 'clock': return <FiCalendar className={cls} />;
+    case 'star': return <FiStar className={cls} />;
+    case 'leaf':
+    default: return svg(<><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" /><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" /></>);
+  }
+};
+
+// Two-word titles break onto two lines like the hero badges do.
+const twoLines = (title = '') => {
+  const words = String(title).trim().split(' ');
+  return words.length === 2 ? <>{words[0]}<br />{words[1]}</> : title;
+};
+
 const InteriorStorefront = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -127,6 +153,14 @@ const InteriorStorefront = () => {
   }, []);
 
   const categories = data?.categories || [];
+
+  // Texts managed by the admin (Admin -> Interior Storefront). Defaults match the original page.
+  const highlights = Array.isArray(data?.highlights) ? data.highlights : [];
+  const offer = {
+    title: data?.consultationOffer?.title ?? 'Not sure what will look best?',
+    subtitle: data?.consultationOffer?.subtitle ?? 'Talk to our design expert for personalised recommendations.',
+    ctaText: data?.consultationOffer?.ctaText || 'Book at Home Consultation'
+  };
 
   const inspirations = data?.inspirations || [];
 
@@ -360,7 +394,7 @@ const InteriorStorefront = () => {
         <section className="px-3.5 py-4 sm:px-6 md:px-8 max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base sm:text-xl md:text-2xl font-bold font-serif text-gray-900 tracking-tight">
-              Explore by Room
+              {data?.roomsTitle || 'Explore by Room'}
             </h2>
             <button
               onClick={() => navigate('/user/interior-categories')}
@@ -416,59 +450,26 @@ const InteriorStorefront = () => {
       )}
 
       {/* ── HIGHLIGHTS & QUALITY GRID (LUXURY OUTLINE STYLE) ────────────────── */}
+      {highlights.length > 0 && (
       <section className="px-3.5 py-3 sm:px-6 md:px-8 max-w-7xl mx-auto">
-        <div className="bg-[#F1F4F8] rounded-xl sm:rounded-2xl py-3.5 px-2 sm:py-4.5 sm:px-4 grid grid-cols-4 divide-x divide-gray-300/70 border border-gray-200/60 shadow-2xs">
-          {/* 1. Premium Materials */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
-              <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Premium<br />Materials
-            </span>
-          </div>
-
-          {/* 2. Waterproof & Termite Proof */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Waterproof &<br />Termite Proof
-            </span>
-          </div>
-
-          {/* 3. Real Textures */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 3h12l4 6-10 12L2 9z"/>
-              <path d="M11 3 L8 9 L12 21 L16 9 L13 3"/>
-              <path d="M2 9h20"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Real<br />Textures
-            </span>
-          </div>
-
-          {/* 4. Transform in Just 8 Hours */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              <polyline points="9 22 9 12 15 12 15 22"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Transform in<br />Just 8 Hours
-            </span>
-          </div>
+        <div style={{ gridTemplateColumns: `repeat(${highlights.length}, minmax(0, 1fr))` }} className="bg-[#F1F4F8] rounded-xl sm:rounded-2xl py-3.5 px-2 sm:py-4.5 sm:px-4 grid divide-x divide-gray-300/70 border border-gray-200/60 shadow-2xs">
+          {highlights.map((h, i) => (
+            <div key={i} className="flex flex-col items-center text-center px-1">
+              <HighlightIcon name={h.icon} />
+              <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
+                {twoLines(h.title)}
+              </span>
+            </div>
+          ))}
         </div>
       </section>
+      )}
 
       {/* ── INSPIRED SPACES (COMPACT STRIP) ──────────────────────────────────── */}
       <section className="px-4 py-4 md:px-8 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-base sm:text-xl font-bold font-serif text-gray-900 tracking-tight">
-            Inspired Spaces
+            {data?.inspiredTitle || 'Inspired Spaces'}
           </h2>
           <button
             onClick={() => navigate('/user/categories')}
@@ -535,10 +536,10 @@ const InteriorStorefront = () => {
             {/* Text */}
             <div className="min-w-0">
               <p className="text-[10.5px] font-bold leading-tight text-white">
-                Not sure what will look best?
+                {offer.title}
               </p>
               <p className="text-[9px] text-gray-300 mt-0.5 leading-tight font-normal">
-                Talk to our design expert for personalised recommendations.
+                {offer.subtitle}
               </p>
             </div>
           </div>
@@ -548,7 +549,7 @@ const InteriorStorefront = () => {
             onClick={handleBookConsultation}
             className="shrink-0 flex items-center gap-1 bg-white text-[#0F2444] font-bold text-[9px] px-2.5 py-2 rounded-xl hover:bg-gray-50 active:scale-95 transition-all duration-200 shadow-sm text-center leading-tight max-w-[90px]"
           >
-            <span>Book at Home Consultation</span>
+            <span>{offer.ctaText}</span>
             <FiChevronRight className="w-3 h-3 shrink-0" />
           </button>
 

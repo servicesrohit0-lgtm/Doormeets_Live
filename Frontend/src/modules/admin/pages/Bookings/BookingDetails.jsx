@@ -1244,6 +1244,67 @@ const BookingDetails = () => {
             );
           })()}
 
+          {(booking.serviceId?.serviceType === 'image_base' || booking.consultantRecommendation?.submittedAt) && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-indigo-100 space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-800">Image Consultation Product Order</h3>
+                  <p className="text-[10px] text-gray-400 mt-0.5">Separate from the consultation fee</p>
+                </div>
+                <span className="text-[10px] font-bold uppercase rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1">
+                  {booking.consultantRecommendation?.order?.status === 'declined' || booking.consultantRecommendation?.order?.status === 'cancelled'
+                    ? 'Consultation only'
+                    : (booking.consultantRecommendation?.order?.status || 'Awaiting vendor')}
+                </span>
+              </div>
+
+              <div>
+                <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Customer initial selection</p>
+                {booking.selectedConsultantProducts?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {booking.selectedConsultantProducts.map((item, index) => (
+                      <div key={item.productId?._id || item.productId || `set-${index}`} className="flex justify-between gap-3 text-xs bg-gray-50 rounded-lg px-3 py-2">
+                        <span className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</span>
+                        <span className="text-gray-500">Qty {item.quantity || 1}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="text-xs text-gray-500">No initial products selected.</p>}
+              </div>
+
+              <div>
+                <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Vendor final bill</p>
+                {booking.consultantRecommendation?.items?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {booking.consultantRecommendation.items.map((item, index) => (
+                      <div key={item.productId?._id || item.productId || `final-set-${index}`} className="flex justify-between gap-3 text-xs border border-gray-100 rounded-lg px-3 py-2">
+                        <div>
+                          <p className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</p>
+                          <p className="text-[10px] text-gray-400">{money(item.price)} x {item.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{money(Number(item.price || 0) * Number(item.quantity || 1))}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between pt-2 text-sm font-bold text-gray-900">
+                      <span>Product total</span>
+                      <span>{money(booking.consultantRecommendation.itemsTotal)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment method</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentMethod || 'Pending'}</strong></div>
+                      <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment status</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentStatus || 'Pending'}</strong></div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    {['declined', 'cancelled'].includes(booking.consultantRecommendation?.order?.status)
+                      ? 'No items booked - only the consultation visit was completed.'
+                      : 'Vendor has not sent a final product bill yet.'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Booked Items (If any) */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Booked Items</h3>

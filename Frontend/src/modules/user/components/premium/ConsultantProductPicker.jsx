@@ -49,7 +49,7 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
     } else {
       onChangeSelectedProducts([
         ...selectedProducts,
-        { productId: product._id, name: product.name, price: product.price || 0, image: product.images?.[0]?.url || '' }
+        { productId: product._id, name: product.name, price: product.price || 0, image: product.images?.[0]?.url || '', quantity: 1 }
       ]);
     }
   };
@@ -62,9 +62,21 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
     } else {
       onChangeSelectedProducts([
         ...selectedProducts,
-        { isSet: true, name: page?.setTitle || 'Complete set', price: page?.setPrice || 0, image: page?.setImages?.[0] || '' }
+        { isSet: true, name: page?.setTitle || 'Complete set', price: page?.setPrice || 0, image: page?.setImages?.[0] || '', quantity: 1 }
       ]);
     }
+  };
+
+  const updateProductQuantity = (productId, delta) => {
+    onChangeSelectedProducts(selectedProducts
+      .map((p) => String(p.productId) === String(productId) ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+      .filter((p) => p.isSet || (p.quantity || 0) > 0));
+  };
+
+  const updateSetQuantity = (delta) => {
+    onChangeSelectedProducts(selectedProducts
+      .map((p) => p.isSet ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+      .filter((p) => !p.isSet || (p.quantity || 0) > 0));
   };
 
   if (loading) return null;
@@ -74,11 +86,13 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
       <ConsultantPageRenderer
         page={page}
         products={products}
-        interactive={false}
+        interactive={true}
         selectedProducts={selectedProducts}
         onToggleProduct={toggleProduct}
+        onUpdateProductQuantity={updateProductQuantity}
         setSelected={setSelected}
         onToggleSet={toggleSet}
+        onUpdateSetQuantity={updateSetQuantity}
       />
     </div>
   );

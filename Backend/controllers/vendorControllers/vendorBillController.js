@@ -45,14 +45,13 @@ const createOrUpdateBill = async (req, res) => {
 
     if (isAdminRole(req)) {
       const status = booking.status?.toLowerCase();
-      const blockedAfterJourney = [
-        'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-        'completed', 'payment_collected', 'cancelled', 'rejected'
-      ];
-      if (!status || blockedAfterJourney.includes(status) || booking.journeyStartedAt) {
+      // Admin may add services while the vendor is on the way or on site, but NOT once the vendor
+      // has marked the work done: from there the bill is final and the customer is being asked to pay.
+      const closedStatuses = ['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected', 'cancelled', 'rejected'];
+      if (!status || closedStatuses.includes(status)) {
         return res.status(400).json({
           success: false,
-          message: 'Services can only be added before the vendor starts the journey.'
+          message: 'Services cannot be added after the vendor has marked the work done.'
         });
       }
     }

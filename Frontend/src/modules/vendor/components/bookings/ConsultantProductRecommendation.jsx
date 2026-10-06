@@ -11,17 +11,20 @@ const VISITED_STATUSES = ['visited', 'in_progress', 'work_done', 'work_done_subm
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 const ORDER_LABEL = {
-  placed: 'Customer placed the order',
-  confirmed: 'Order confirmed - deliver the products',
-  delivered: 'Delivered',
-  cancelled: 'Order cancelled'
+  awaiting_customer: 'Final bill sent - waiting for customer',
+  awaiting_payment: 'Customer selected online payment',
+  cash_pending: 'Customer confirmed - collect cash now',
+  paid: 'Paid online - products booked',
+  cash_collected: 'Cash collected - products booked',
+  declined: 'No items booked - consultation only',
+  cancelled: 'No items booked - consultation only'
 };
 
 export default function ConsultantProductRecommendation({ booking, onChanged }) {
   const rec = booking?.consultantRecommendation;
   const orderStatus = rec?.order?.status || 'none';
   const hasSent = !!(rec && rec.items && rec.items.length > 0);
-  const locked = hasSent && !['none', 'cancelled'].includes(orderStatus);
+  const locked = hasSent && ['awaiting_payment', 'cash_pending', 'paid', 'cash_collected'].includes(orderStatus);
 
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -32,9 +35,11 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
   const [updating, setUpdating] = useState(false);
 
   const visited = VISITED_STATUSES.includes(booking?.status);
+  const isImageBased = booking?.serviceId?.serviceType === 'image_base' || booking?.serviceType === 'image_base';
   const categoryId = booking?.categoryId?._id || booking?.categoryId;
   const zoneId = booking?.zoneId?._id || booking?.zoneId;
-  const showPicker = visited && !locked && (!hasSent || editing);
+  const consultationOnly = ['declined', 'cancelled'].includes(orderStatus) && !!rec?.submittedAt;
+  const showPicker = visited && !locked && !consultationOnly && (!hasSent || editing);
 
   useEffect(() => {
     if (!showPicker || !categoryId) return undefined;
@@ -43,7 +48,17 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
       try {
         setLoading(true);
         const res = await api.get('/public/consultant-page', { params: { categoryId, zoneId: zoneId || undefined } });
-        if (!cancelled) setCatalog(res.data?.data?.products || []);
+        if (!cancelled) {
+          const data = res.data?.data || {};
+          const setLine = Number(data.page?.setPrice) > 0 ? [{
+            _id: '__complete_set__',
+            isSet: true,
+            name: data.page?.setTitle || 'Complete set',
+            price: Number(data.page.setPrice) || 0,
+            images: data.page?.setImages?.[0] ? [{ url: data.page.setImages[0] }] : []
+          }] : [];
+          setCatalog([...setLine, ...(data.products || [])]);
+        }
       } catch {
         if (!cancelled) toast.error('Could not load the product catalog');
       } finally {
@@ -53,11 +68,37 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
     return () => { cancelled = true; };
   }, [showPicker, categoryId, zoneId]);
 
+  // Start from the products the customer picked while booking. The consultant may remove these,
+  // change quantities, or add other products before sending the final list back to the customer.
+  useEffect(() => {
+    if (!showPicker || hasSent || catalog.length === 0) return;
+    setQty((current) => {
+      if (Object.keys(current).length > 0) return current;
+      const customerChoices = Array.isArray(booking?.selectedConsultantProducts)
+        ? booking.selectedConsultantProducts
+        : [];
+      const choseCompleteSet = customerChoices.some((p) => p?.isSet === true);
+      if (choseCompleteSet) {
+        const original = customerChoices.find((p) => p?.isSet === true);
+        return { __complete_set__: original?.quantity || 1 };
+      }
+      return Object.fromEntries(
+        customerChoices
+          .map((p) => p?.isSet ? '__complete_set__' : String(p?.productId?._id || p?.productId || ''))
+          .filter(Boolean)
+          .map((id) => {
+            const original = customerChoices.find((p) => p?.isSet ? id === '__complete_set__' : String(p?.productId?._id || p?.productId) === id);
+            return [id, original?.quantity || 1];
+          })
+      );
+    });
+  }, [showPicker, hasSent, catalog, booking?.selectedConsultantProducts]);
+
   // Start the picker from what was already sent, so editing is not starting from zero.
   useEffect(() => {
     if (editing && hasSent) {
       const next = {};
-      rec.items.forEach((i) => { next[String(i.productId)] = i.quantity || 1; });
+      rec.items.forEach((i) => { next[i.isSet ? '__complete_set__' : String(i.productId)] = i.quantity || 1; });
       setQty(next);
       setNote(rec.note || '');
     }
@@ -76,7 +117,7 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
     try {
       setSending(true);
       const res = await api.post(`/vendors/bookings/${booking._id || booking.id}/consultant-products`, {
-        items: chosen.map((p) => ({ productId: p._id, quantity: p.quantity })),
+        items: chosen.map((p) => ({ isSet: p.isSet === true, productId: p.isSet ? undefined : p._id, quantity: p.quantity })),
         note
       });
       toast.success(res.data?.message || 'Sent to the customer');
@@ -84,6 +125,24 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
       onChanged?.();
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not send the recommendation');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const completeWithoutProducts = async () => {
+    if (!window.confirm('Complete this consultation without booking any products?')) return;
+    try {
+      setSending(true);
+      const res = await api.post(`/vendors/bookings/${booking._id || booking.id}/consultant-products`, {
+        items: [],
+        note,
+        completeWithoutProducts: true
+      });
+      toast.success(res.data?.message || 'Consultation completed');
+      onChanged?.();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not complete the consultation');
     } finally {
       setSending(false);
     }
@@ -102,8 +161,8 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
     }
   };
 
-  // Only consultation bookings, and only once there is something to show or do.
-  if (!booking?.isConsultation) return null;
+  // This product-finalisation workflow belongs exclusively to IMAGE_BASED services.
+  if (!isImageBased) return null;
   if (!visited && !hasSent) return null;
 
   return (
@@ -114,6 +173,21 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
           After checking the home, choose the products that suit it. The customer sees this list and can order it.
         </p>
       </div>
+
+      {!hasSent && booking?.selectedConsultantProducts?.length > 0 && (
+        <div className="rounded-xl border border-blue-100 bg-blue-50 p-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">Customer&apos;s initial selection</p>
+          <p className="mt-1 text-xs text-blue-900">
+            {booking.selectedConsultantProducts.map((p) => p.name).filter(Boolean).join(', ')}
+          </p>
+        </div>
+      )}
+
+      {consultationOnly && (
+        <p className="text-xs font-semibold text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+          No items booked - consultation only
+        </p>
+      )}
 
       {hasSent && !showPicker && (
         <div className="space-y-2">
@@ -138,21 +212,15 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
             {orderStatus === 'none' ? 'Sent - waiting for the customer to order' : (ORDER_LABEL[orderStatus] || orderStatus)}
           </p>
 
-          {orderStatus === 'placed' && (
+          {orderStatus === 'cash_pending' && (
             <div className="flex gap-2">
-              <button type="button" disabled={updating} onClick={() => setOrder('confirmed')} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60">Confirm order</button>
-              <button type="button" disabled={updating} onClick={() => setOrder('cancelled')} className="px-4 py-2.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold disabled:opacity-60">Cancel</button>
-            </div>
-          )}
-          {orderStatus === 'confirmed' && (
-            <div className="flex gap-2">
-              <button type="button" disabled={updating} onClick={() => setOrder('delivered')} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60">
-                Mark delivered - cash collected {inr(rec.order?.total)}
+              <button type="button" disabled={updating} onClick={() => setOrder('cash_collected')} className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60">
+                Cash received {inr(rec.order?.total)} & complete
               </button>
               <button type="button" disabled={updating} onClick={() => setOrder('cancelled')} className="px-4 py-2.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold disabled:opacity-60">Cancel</button>
             </div>
           )}
-          {!locked && (
+          {!locked && !consultationOnly && (
             <button type="button" onClick={() => setEditing(true)} className="text-xs font-bold text-purple-700 underline">Change the list</button>
           )}
         </div>
@@ -203,10 +271,18 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
                 <button type="button" onClick={() => setEditing(false)} className="px-3 py-2 rounded-xl bg-gray-100 text-xs font-bold text-gray-600">Cancel</button>
               )}
               <button type="button" onClick={send} disabled={sending || chosen.length === 0} className="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold disabled:opacity-50">
-                {sending ? 'Sending…' : 'Send to customer'}
+                {sending ? 'Sending…' : 'Send Final Bill'}
               </button>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={completeWithoutProducts}
+            disabled={sending}
+            className="w-full py-2 rounded-xl border border-gray-300 text-gray-600 text-xs font-bold disabled:opacity-50"
+          >
+            No suitable products - complete consultation only
+          </button>
         </div>
       )}
     </div>

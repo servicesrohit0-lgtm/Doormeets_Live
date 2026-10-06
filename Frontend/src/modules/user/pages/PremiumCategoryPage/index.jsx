@@ -856,10 +856,40 @@ const PremiumCategoryPage = () => {
             productId: product._id,
             name: product.name,
             price: product.price || 0,
-            image: product.images?.[0]?.url || ''
+            image: product.images?.[0]?.url || '',
+            quantity: 1
           }
         ]);
       }
+    };
+
+    const handleConsultantProductQuantity = (productId, delta) => {
+      setConsultantSelectedProducts((current) => current
+        .map((p) => String(p.productId) === String(productId)
+          ? { ...p, quantity: (p.quantity || 1) + delta }
+          : p)
+        .filter((p) => p.isSet || (p.quantity || 0) > 0));
+    };
+
+    const setSelected = consultantSelectedProducts.some((p) => p.isSet);
+    const handleToggleSet = () => {
+      if (setSelected) {
+        setConsultantSelectedProducts((current) => current.filter((p) => !p.isSet));
+      } else {
+        setConsultantSelectedProducts((current) => [...current, {
+          isSet: true,
+          name: consultantPageData?.setTitle || 'Complete set',
+          price: Number(consultantPageData?.setPrice) || 0,
+          image: consultantPageData?.setImages?.[0] || '',
+          quantity: 1
+        }]);
+      }
+    };
+
+    const handleSetQuantity = (delta) => {
+      setConsultantSelectedProducts((current) => current
+        .map((p) => p.isSet ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+        .filter((p) => !p.isSet || (p.quantity || 0) > 0));
     };
 
     const handleBookConsultation = async () => {
@@ -889,6 +919,7 @@ const PremiumCategoryPage = () => {
         image: consultantPageData?.setImages?.[0] || activeCategory?.bannerImage || activeCategory?.icon || '',
         quantity: 1,
         serviceType: 'image_base',
+        isConsultation: true,
         selectedConsultantProducts: consultantSelectedProducts,
         card: {
           title: `${pageTitle} Consultation`,
@@ -922,9 +953,13 @@ const PremiumCategoryPage = () => {
               setImages: activeCategory?.bannerImage ? [activeCategory.bannerImage] : []
             }}
             products={consultantProducts}
-            interactive={false}
+            interactive={true}
             selectedProducts={consultantSelectedProducts}
             onToggleProduct={handleToggleConsultantProduct}
+            onUpdateProductQuantity={handleConsultantProductQuantity}
+            setSelected={setSelected}
+            onToggleSet={handleToggleSet}
+            onUpdateSetQuantity={handleSetQuantity}
             onBookConsultation={handleBookConsultation}
             onBack={() => navigate(-1)}
             onShare={() => {

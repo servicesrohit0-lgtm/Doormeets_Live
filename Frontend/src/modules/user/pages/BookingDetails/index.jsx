@@ -261,11 +261,44 @@ const BookingDetails = () => {
   // which is what was unmounting and remounting the whole page (the visible "blink") and
   // resetting scroll to the top every few seconds.
   const [orderingProducts, setOrderingProducts] = useState(false);
-  const handleOrderRecommendedProducts = async () => {
+  const handleOrderRecommendedProducts = async (paymentMethod = 'cash') => {
     try {
       setOrderingProducts(true);
-      const res = await bookingService.orderRecommendedProducts(id);
+      const res = await bookingService.orderRecommendedProducts(id, { action: 'confirm', paymentMethod });
       if (res.success) {
+        if (paymentMethod === 'online') {
+          if (!window.Razorpay) {
+            toast.error('Online payment is not available right now. Please choose cash.');
+            return;
+          }
+          const payment = res.data;
+          const razorpay = new window.Razorpay({
+            key: payment.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
+            amount: Math.round(Number(payment.amount || 0) * 100),
+            currency: payment.currency || 'INR',
+            order_id: payment.orderId,
+            name: 'DoorMeets',
+            description: 'Image consultation products',
+            handler: async (response) => {
+              try {
+                const verified = await bookingService.verifyRecommendedProductsPayment(id, {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature
+                });
+                if (verified.success) {
+                  toast.success(verified.message || 'Payment successful');
+                  loadBooking(true);
+                }
+              } catch (error) {
+                toast.error(error?.response?.data?.message || 'Payment verification failed');
+              }
+            },
+            theme: { color: '#0F2444' }
+          });
+          razorpay.open();
+          return;
+        }
         toast.success(res.message || 'Order placed');
         loadBooking(true);
       } else {
@@ -273,6 +306,22 @@ const BookingDetails = () => {
       }
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not place the order');
+    } finally {
+      setOrderingProducts(false);
+    }
+  };
+
+  const handleDeclineRecommendedProducts = async () => {
+    if (!window.confirm('Continue with consultation only and book no products?')) return;
+    try {
+      setOrderingProducts(true);
+      const res = await bookingService.orderRecommendedProducts(id, { action: 'decline' });
+      if (res.success) {
+        toast.success(res.message || 'Consultation completed without products');
+        loadBooking(true);
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update the booking');
     } finally {
       setOrderingProducts(false);
     }
@@ -1576,15 +1625,27 @@ const BookingDetails = () => {
                     {/* 3a. IMAGE_CONSULTANT — products the consultant confirmed after the home visit.
                         The customer books only the consultation; this list appears once the consultant
                         has seen the home, and can then be ordered as it is. */}
+                    {booking.consultantRecommendation?.submittedAt && booking.consultantRecommendation?.items?.length === 0 && (
+                      <div className="pt-3 border-t border-dashed border-border-color">
+                        <p className="text-xs font-semibold text-gray-700 bg-light-bg border border-border-color rounded-lg px-3 py-2">
+                          No items booked - only the consultation visit was completed.
+                        </p>
+                      </div>
+                    )}
                     {booking.consultantRecommendation?.items?.length > 0 && (() => {
                       const rec = booking.consultantRecommendation;
                       const orderStatus = rec.order?.status || 'none';
-                      const canOrder = orderStatus === 'none' || orderStatus === 'cancelled';
+                      // Keep confirmation controls available when an online payment window was
+                      // closed, so the customer can retry or switch to cash during the visit.
+                      const canOrder = ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
                       const statusLabel = {
-                        placed: 'Order placed - waiting for the consultant to confirm',
-                        confirmed: 'Order confirmed by your consultant',
-                        delivered: 'Delivered',
-                        cancelled: 'Order cancelled'
+                        awaiting_customer: 'Final bill ready - confirm or continue with consultation only',
+                        awaiting_payment: 'Online payment pending',
+                        cash_pending: 'Cash selected - pay your consultant during this visit',
+                        paid: 'Paid online - products booked',
+                        cash_collected: 'Cash paid - products booked',
+                        declined: 'No items booked - consultation only',
+                        cancelled: 'No items booked - consultation only'
                       }[orderStatus];
                       return (
                         <div className="pt-3 border-t border-dashed border-border-color space-y-2">
@@ -1614,15 +1675,33 @@ const BookingDetails = () => {
                           )}
                           {canOrder && (
                             <>
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('online')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-[#0F2444] text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay online
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('cash')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay cash now
+                                </button>
+                              </div>
                               <button
                                 type="button"
-                                onClick={handleOrderRecommendedProducts}
+                                onClick={handleDeclineRecommendedProducts}
                                 disabled={orderingProducts}
-                                className="w-full py-3 rounded-xl bg-[#0F2444] text-white text-sm font-bold disabled:opacity-60"
+                                className="w-full py-2.5 rounded-xl border border-border-color text-secondary-text text-xs font-bold disabled:opacity-60"
                               >
-                                {orderingProducts ? 'Placing order...' : `Order these products · ₹${Number(rec.itemsTotal || 0).toLocaleString('en-IN')}`}
+                                No products required - consultation only
                               </button>
-                              <p className="text-[11px] text-secondary-text text-center">Pay in cash to your consultant on delivery.</p>
+                              <p className="text-[11px] text-secondary-text text-center">Payment is completed during the current consultant visit.</p>
                             </>
                           )}
                         </div>

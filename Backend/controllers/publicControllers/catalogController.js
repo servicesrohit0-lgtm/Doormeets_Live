@@ -2704,6 +2704,8 @@ const getPublicInteriorStorefront = async (req, res) => {
         });
     }
 
+    const pageConfig = await require('../../models/InteriorStorefrontConfig').getEffectiveConfig();
+
     res.status(200).json({
       success: true,
       data: {
@@ -2722,17 +2724,14 @@ const getPublicInteriorStorefront = async (req, res) => {
             { icon: 'wrench', label: 'Professional Installation' }
           ]
         },
-        highlights: [
-          { icon: 'leaf', title: 'Premium Materials', desc: 'Crafted with top-grade eco-friendly materials' },
-          { icon: 'water', title: 'Waterproof & Termite Proof', desc: '100% moisture resistant and durable' },
-          { icon: 'diamond', title: 'Real Textures', desc: 'Authentic touch and premium finish' },
-          { icon: 'clock', title: 'Transform in Just 8 Hours', desc: 'Quick and dust-free installation' }
-        ],
+        // Admin-managed (Admin -> Interior Storefront). Falls back to the original texts until saved.
+        highlights: pageConfig.highlights,
+        roomsTitle: pageConfig.roomsTitle,
+        inspiredTitle: pageConfig.inspiredTitle,
         consultationOffer: {
-          title: 'Not sure what will look best?',
-          subtitle: 'Talk to our design expert for personalised recommendations.',
-          fee: 49,
-          ctaText: 'Book at Home Consultation'
+          title: pageConfig.offerTitle,
+          subtitle: pageConfig.offerSubtitle,
+          ctaText: pageConfig.offerCta
         }
       }
     });

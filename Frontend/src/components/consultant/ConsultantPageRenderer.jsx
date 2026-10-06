@@ -147,6 +147,10 @@ const ConsultantPageRenderer = ({
   interactive = false,
   selectedProducts = [],
   onToggleProduct = () => {},
+  onUpdateProductQuantity = () => {},
+  setSelected = false,
+  onToggleSet = () => {},
+  onUpdateSetQuantity = () => {},
   onBookConsultation = () => {},
   onBack = () => {},
   onShare = () => {},
@@ -309,6 +313,25 @@ const ConsultantPageRenderer = ({
           )}
         </div>
 
+        {interactive && Number(page?.setPrice) > 0 && (
+          <div className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${setSelected ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 bg-white'}`}>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-gray-900 truncate">{page?.setTitle || 'Complete set'}</p>
+              <p className="text-[11px] text-gray-500">Complete set · {inr(page.setPrice)}</p>
+            </div>
+            {setSelected ? (
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={() => onUpdateSetQuantity(-1)} className="w-7 h-7 rounded-full border border-gray-300 font-bold">−</button>
+                <span className="w-5 text-center text-sm font-bold">{selectedProducts.find((p) => p.isSet)?.quantity || 1}</span>
+                <button type="button" onClick={() => onUpdateSetQuantity(1)} className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold">+</button>
+                <button type="button" onClick={onToggleSet} className="text-[10px] font-bold text-red-600 ml-1">Remove</button>
+              </div>
+            ) : (
+              <button type="button" onClick={onToggleSet} className="px-3 py-2 rounded-xl bg-[#0F2444] text-white text-xs font-bold shrink-0">Select set</button>
+            )}
+          </div>
+        )}
+
         {/* Price details / Estimated total sections were removed: prices are shown only as the starting price and per product. */}
 
         {/* ── 5. EXPLORE ELEMENT IMAGES (DYNAMIC PRODUCTS) ────────────────── */}
@@ -366,6 +389,21 @@ const ConsultantPageRenderer = ({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {interactive && selectedProducts.some((p) => !p.isSet) && (
+          <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="text-xs font-bold text-indigo-900">Selected products & quantities</p>
+            {selectedProducts.filter((p) => !p.isSet).map((selected) => (
+              <div key={selected.productId} className="flex items-center gap-2 rounded-xl bg-white border border-indigo-100 p-2">
+                {selected.image && <img src={selected.image} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />}
+                <span className="min-w-0 flex-1 text-xs font-semibold text-gray-800 truncate">{selected.name}</span>
+                <button type="button" onClick={() => onUpdateProductQuantity(selected.productId, -1)} className="w-7 h-7 rounded-full border border-gray-300 font-bold">−</button>
+                <span className="w-5 text-center text-sm font-bold">{selected.quantity || 1}</span>
+                <button type="button" onClick={() => onUpdateProductQuantity(selected.productId, 1)} className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold">+</button>
+              </div>
+            ))}
           </div>
         )}
 

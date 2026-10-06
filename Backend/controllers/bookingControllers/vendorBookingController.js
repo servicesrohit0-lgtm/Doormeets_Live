@@ -250,7 +250,7 @@ const getBookingById = async (req, res) => {
       Booking.findOne(query)
         .populate('userId', 'name phone email profilePhoto')
         .populate('vendorId', 'name businessName phone email gstin')
-        .populate('serviceId', 'title description iconUrl images')
+        .populate('serviceId', 'title description iconUrl images serviceType')
         .populate('categoryId', 'title slug')
         .populate('workerId', 'name phone rating totalJobs completedJobs')
         .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } }),

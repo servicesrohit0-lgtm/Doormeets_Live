@@ -2,20 +2,21 @@ const mongoose = require('mongoose');
 const Booking = require('../../models/Booking');
 const Service = require('../../models/Service');
 const ConsultantProduct = require('../../models/ConsultantProduct');
+const ConsultantPage = require('../../models/ConsultantPage');
+const Transaction = require('../../models/Transaction');
+const { createOrder, verifyPayment } = require('../../services/razorpayService');
 const { createNotification } = require('../notificationControllers/notificationController');
 
 /**
  * IMAGE_CONSULTANT product flow
  * -----------------------------
- *  1. The customer books ONLY the consultation (fee). Catalog products are shown to them as
- *     price references - nothing is selected or charged at this point.
- *  2. The consultant visits the home and, once there, confirms which products actually suit it
- *     (recommendProducts). Prices are the zone prices from the catalog at that moment.
- *  3. The customer sees that list on the booking and can order exactly it (orderRecommendedProducts).
- *  4. The consultant confirms and delivers the order (updateProductOrderStatus).
- *
- * Payment for the products is collected in cash by the consultant on delivery; it is NOT run through
- * the platform wallet / commission engine.
+ *  1. The customer chooses reference products/quantities and books ONLY the consultation fee.
+ *  2. After reaching the home, the consultant can add/remove products and change quantities.
+ *     Every price is recalculated from admin-managed zone pricing on the server.
+ *  3. The consultant sends a final bill. During the same visit the customer either pays online,
+ *     chooses cash, or completes the booking as consultation-only.
+ *  4. Online payment verification or vendor cash confirmation completes the booking. Any later
+ *     fulfilment is recorded manually by admin and is outside the normal service Work Done flow.
  */
 
 const RECOMMEND_STATUSES = ['visited', 'in_progress', 'work_done', 'work_done_submitted', 'final_settlement', 'completed'];
@@ -31,6 +32,27 @@ const zonePriceFor = (product, zoneId) => {
   const row = zoneId ? (product.zonePrices || []).find((r) => String(r.zoneId) === String(zoneId)) : null;
   if (row && row.isActive === false) return null; // hidden in this zone
   return row ? Number(row.price) || 0 : Number(product.price) || 0;
+};
+
+const setPriceFor = (page, zoneId) => {
+  const row = zoneId ? (page?.setZonePrices || []).find((r) => String(r.zoneId) === String(zoneId)) : null;
+  if (row?.isActive === false) return null;
+  return row ? Number(row.price) || 0 : Number(page?.setPrice) || 0;
+};
+
+const completeImageConsultation = async (booking) => {
+  booking.status = 'completed';
+  booking.completedAt = booking.completedAt || new Date();
+  await booking.save();
+  if (booking.vendorId) {
+    try {
+      const Vendor = require('../../models/Vendor');
+      await Vendor.findByIdAndUpdate(booking.vendorId, { availability: 'AVAILABLE' });
+      await Vendor.updateWorkStatus(booking.vendorId);
+    } catch (error) {
+      console.error('[ConsultantProducts] vendor availability update failed:', error.message);
+    }
+  }
 };
 
 const emitBookingUpdated = (req, booking, message) => {
@@ -50,7 +72,7 @@ const emitBookingUpdated = (req, booking, message) => {
 exports.recommendProducts = async (req, res) => {
   try {
     const vendorId = req.user.id;
-    const { items, note } = req.body;
+    const { items, note, completeWithoutProducts } = req.body;
 
     const booking = await Booking.findOne({ _id: req.params.id, vendorId });
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
@@ -61,26 +83,66 @@ exports.recommendProducts = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Mark that you have reached the customer home before recommending products.' });
     }
     const existingOrder = booking.consultantRecommendation?.order?.status;
-    if (existingOrder && !['none', 'cancelled'].includes(existingOrder)) {
+    if (existingOrder && !['none', 'cancelled', 'declined', 'awaiting_customer'].includes(existingOrder)) {
       return res.status(400).json({ success: false, message: 'The customer has already ordered products. The list can no longer be changed.' });
     }
 
-    const wanted = (Array.isArray(items) ? items : [])
+    if (completeWithoutProducts === true) {
+      booking.consultantRecommendation = {
+        items: [],
+        itemsTotal: 0,
+        note: String(note || '').trim().slice(0, 500),
+        submittedAt: new Date(),
+        order: {
+          status: 'declined',
+          declinedAt: new Date(),
+          paymentMethod: '',
+          paymentStatus: 'not_applicable',
+          total: 0
+        }
+      };
+      await completeImageConsultation(booking);
+      emitBookingUpdated(req, booking, 'Consultation completed without a product order.');
+      return res.status(200).json({
+        success: true,
+        message: 'Consultation completed. No products were booked.',
+        data: booking.consultantRecommendation
+      });
+    }
+
+    const rawItems = Array.isArray(items) ? items : [];
+    const wantsSet = rawItems.find((i) => i?.isSet === true);
+    const wanted = rawItems
       .filter((i) => i && mongoose.Types.ObjectId.isValid(i.productId))
       .map((i) => ({ productId: String(i.productId), quantity: Math.min(Math.max(parseInt(i.quantity, 10) || 1, 1), 99) }));
-    if (wanted.length === 0) {
+    if (wanted.length === 0 && !wantsSet) {
       return res.status(400).json({ success: false, message: 'Choose at least one product.' });
     }
 
-    const products = await ConsultantProduct.find({
-      _id: { $in: wanted.map((w) => w.productId) },
-      categoryId: booking.categoryId,
-      isActive: true,
-      isDeleted: false
-    }).lean();
+    const [products, page] = await Promise.all([
+      ConsultantProduct.find({
+        _id: { $in: wanted.map((w) => w.productId) },
+        categoryId: booking.categoryId,
+        isActive: true,
+        isDeleted: false
+      }).lean(),
+      wantsSet ? ConsultantPage.findOne({ categoryId: booking.categoryId }).lean() : null
+    ]);
     const byId = new Map(products.map((p) => [String(p._id), p]));
 
     const lines = [];
+    if (wantsSet && page) {
+      const price = setPriceFor(page, booking.zoneId);
+      if (price !== null) {
+        lines.push({
+          isSet: true,
+          name: page.setTitle || 'Complete set',
+          image: page.setImages?.[0] || '',
+          price,
+          quantity: Math.min(Math.max(parseInt(wantsSet.quantity, 10) || 1, 1), 99)
+        });
+      }
+    }
     for (const w of wanted) {
       const p = byId.get(w.productId);
       if (!p) continue;
@@ -98,7 +160,7 @@ exports.recommendProducts = async (req, res) => {
       itemsTotal,
       note: String(note || '').trim().slice(0, 500),
       submittedAt: new Date(),
-      order: { status: 'none', paymentMethod: 'cod', total: itemsTotal }
+      order: { status: 'awaiting_customer', paymentMethod: '', paymentStatus: 'pending', total: itemsTotal }
     };
     await booking.save();
 
@@ -125,98 +187,220 @@ exports.recommendProducts = async (req, res) => {
 };
 
 // POST /api/users/bookings/:id/order-recommended-products
+// body: { action: 'confirm' | 'decline', paymentMethod: 'cash' | 'online' }
 exports.orderRecommendedProducts = async (req, res) => {
   try {
     const booking = await Booking.findOne({ _id: req.params.id, userId: req.user.id });
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    if (!(await isConsultationBooking(booking))) {
+      return res.status(400).json({ success: false, message: 'This action is only available for image-based consultations.' });
+    }
 
     const rec = booking.consultantRecommendation;
-    if (!rec || !rec.items || rec.items.length === 0) {
-      return res.status(400).json({ success: false, message: 'Your consultant has not recommended any products yet.' });
-    }
-    const current = rec.order && rec.order.status;
-    if (current && !['none', 'cancelled'].includes(current)) {
-      return res.status(400).json({ success: false, message: 'You have already ordered these products.' });
+    const action = req.body.action || 'confirm';
+    const paymentMethod = req.body.paymentMethod || 'cash';
+    if (!rec || !rec.submittedAt) {
+      return res.status(400).json({ success: false, message: 'Your consultant has not sent a final bill yet.' });
     }
 
-    booking.consultantRecommendation.order = {
-      status: 'placed',
-      placedAt: new Date(),
-      paymentMethod: 'cod',
-      total: rec.itemsTotal
-    };
-    await booking.save();
-
-    if (booking.vendorId) {
-      try {
-        await createNotification({
-          vendorId: booking.vendorId,
-          type: 'product_order_update',
-          title: 'Customer ordered the recommended products',
-          message: `Booking #${booking.bookingNumber}: the customer ordered ${rec.items.length} product${rec.items.length > 1 ? 's' : ''} (Rs ${rec.itemsTotal}). Please confirm the order.`,
-          relatedId: booking._id,
-          relatedType: 'booking',
-          pushData: { type: 'product_order_update', bookingId: booking._id.toString(), link: `/vendor/booking/${booking._id}` }
-        });
-      } catch (e) {
-        console.error('[ConsultantProducts] vendor notification failed:', e.message);
+    if (action === 'decline') {
+      if (!['awaiting_customer', 'awaiting_payment'].includes(rec.order?.status)) {
+        return res.status(400).json({ success: false, message: 'This final bill can no longer be declined.' });
       }
-    }
-    emitBookingUpdated(req, booking, 'Product order placed.');
-
-    return res.status(200).json({ success: true, message: 'Order placed. Your consultant will confirm it shortly.', data: booking.consultantRecommendation });
-  } catch (error) {
-    console.error('[ConsultantProducts] orderRecommendedProducts error:', error);
-    return res.status(500).json({ success: false, message: 'Failed to place order' });
-  }
-};
-
-// PUT /api/vendors/bookings/:id/product-order/status   body: { status: 'confirmed' | 'delivered' | 'cancelled' }
-exports.updateProductOrderStatus = async (req, res) => {
-  try {
-    const { status } = req.body;
-    if (!['confirmed', 'delivered', 'cancelled'].includes(status)) {
-      return res.status(400).json({ success: false, message: 'Status must be confirmed, delivered or cancelled.' });
-    }
-    const booking = await Booking.findOne({ _id: req.params.id, vendorId: req.user.id });
-    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
-
-    const order = booking.consultantRecommendation && booking.consultantRecommendation.order;
-    const flow = { placed: ['confirmed', 'cancelled'], confirmed: ['delivered', 'cancelled'] };
-    if (!order || !(flow[order.status] || []).includes(status)) {
-      return res.status(400).json({ success: false, message: `An order that is "${(order && order.status) || 'not placed'}" cannot be marked ${status}.` });
+      rec.order.status = 'declined';
+      rec.order.declinedAt = new Date();
+      rec.order.paymentMethod = '';
+      rec.order.paymentStatus = 'not_applicable';
+      booking.markModified('consultantRecommendation');
+      await completeImageConsultation(booking);
+      emitBookingUpdated(req, booking, 'Customer completed the consultation without booking products.');
+      return res.status(200).json({ success: true, message: 'No products booked. Consultation completed.', data: rec });
     }
 
-    order.status = status;
-    if (status === 'confirmed') order.confirmedAt = new Date();
-    if (status === 'delivered') order.deliveredAt = new Date();
-    if (status === 'cancelled') order.cancelledAt = new Date();
+    if (!rec.items?.length) {
+      return res.status(400).json({ success: false, message: 'The final bill has no products.' });
+    }
+    if (!['cash', 'online'].includes(paymentMethod)) {
+      return res.status(400).json({ success: false, message: 'Choose cash or online payment.' });
+    }
+    if (!['awaiting_customer', 'awaiting_payment'].includes(rec.order?.status)) {
+      return res.status(400).json({ success: false, message: 'This product bill has already been confirmed.' });
+    }
+
+    if (paymentMethod === 'cash') {
+      rec.order.status = 'cash_pending';
+      rec.order.placedAt = rec.order.placedAt || new Date();
+      rec.order.confirmedAt = new Date();
+      rec.order.paymentMethod = 'cash';
+      rec.order.paymentStatus = 'cash_pending';
+      rec.order.total = rec.itemsTotal;
+      rec.order.razorpayOrderId = null;
+      booking.markModified('consultantRecommendation');
+      await booking.save();
+      emitBookingUpdated(req, booking, 'Customer confirmed the products and selected cash payment.');
+      return res.status(200).json({
+        success: true,
+        message: 'Products confirmed. Please pay the consultant in cash during this visit.',
+        data: rec
+      });
+    }
+
+    if (rec.order.status === 'awaiting_payment' && rec.order.razorpayOrderId) {
+      return res.status(200).json({
+        success: true,
+        message: 'Payment order ready.',
+        data: {
+          orderId: rec.order.razorpayOrderId,
+          amount: rec.itemsTotal,
+          currency: 'INR',
+          key: process.env.RAZORPAY_KEY_ID
+        }
+      });
+    }
+
+    const orderResult = await createOrder(
+      rec.itemsTotal,
+      'INR',
+      `IMG-${booking.bookingNumber}`,
+      { bookingId: booking._id.toString(), type: 'image_consultant_products', userId: booking.userId.toString() }
+    );
+    if (!orderResult.success) {
+      return res.status(500).json({ success: false, message: orderResult.error || 'Failed to create payment order.' });
+    }
+
+    rec.order.status = 'awaiting_payment';
+    rec.order.placedAt = rec.order.placedAt || new Date();
+    rec.order.paymentMethod = 'online';
+    rec.order.paymentStatus = 'pending';
+    rec.order.total = rec.itemsTotal;
+    rec.order.razorpayOrderId = orderResult.orderId;
     booking.markModified('consultantRecommendation');
     await booking.save();
 
-    const text = {
-      confirmed: 'Your product order is confirmed.',
-      delivered: 'Your products have been delivered.',
-      cancelled: 'Your product order was cancelled by the consultant.'
-    }[status];
-    try {
-      await createNotification({
-        userId: booking.userId,
-        type: 'product_order_update',
-        title: 'Product order update',
-        message: `Booking #${booking.bookingNumber}: ${text}`,
-        relatedId: booking._id,
-        relatedType: 'booking',
-        pushData: { type: 'product_order_update', bookingId: booking._id.toString(), link: `/user/booking/${booking._id}` }
-      });
-    } catch (e) {
-      console.error('[ConsultantProducts] user notification failed:', e.message);
-    }
-    emitBookingUpdated(req, booking, text);
+    return res.status(200).json({
+      success: true,
+      message: 'Payment order created.',
+      data: {
+        orderId: orderResult.orderId,
+        amount: orderResult.amount / 100,
+        currency: orderResult.currency,
+        key: process.env.RAZORPAY_KEY_ID
+      }
+    });
+  } catch (error) {
+    console.error('[ConsultantProducts] orderRecommendedProducts error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to confirm the product bill.' });
+  }
+};
 
+// POST /api/users/bookings/:id/order-recommended-products/verify
+exports.verifyRecommendedProductsPayment = async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const booking = await Booking.findOne({ _id: req.params.id, userId: req.user.id });
+    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    const rec = booking.consultantRecommendation;
+    if (!rec?.order || rec.order.razorpayOrderId !== razorpay_order_id || rec.order.status !== 'awaiting_payment') {
+      return res.status(400).json({ success: false, message: 'Payment order does not match this product bill.' });
+    }
+    if (!verifyPayment(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
+      return res.status(400).json({ success: false, message: 'Invalid payment signature.' });
+    }
+
+    rec.order.status = 'paid';
+    rec.order.paymentStatus = 'paid';
+    rec.order.confirmedAt = new Date();
+    rec.order.razorpayPaymentId = razorpay_payment_id;
+    booking.markModified('consultantRecommendation');
+    await completeImageConsultation(booking);
+
+    try {
+      await Transaction.findOneAndUpdate(
+        { bookingId: booking._id, referenceId: razorpay_payment_id, referenceType: 'image_consultant_products' },
+        {
+          userId: booking.userId,
+          vendorId: booking.vendorId || null,
+          bookingId: booking._id,
+          zoneId: booking.zoneId || null,
+          amount: rec.itemsTotal,
+          type: 'payment',
+          paymentMethod: 'razorpay',
+          status: 'completed',
+          description: `Image consultation product payment for booking ${booking.bookingNumber}`,
+          referenceId: razorpay_payment_id,
+          referenceType: 'image_consultant_products',
+          metadata: { razorpayOrderId: razorpay_order_id }
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    } catch (transactionError) {
+      // Payment is already verified and the booking is completed; do not report it as failed
+      // merely because the auxiliary finance ledger write needs manual reconciliation.
+      console.error('[ConsultantProducts] online transaction ledger failed:', transactionError.message);
+    }
+    emitBookingUpdated(req, booking, 'Product bill paid online.');
+    return res.status(200).json({ success: true, message: 'Payment successful. Products booked.', data: rec });
+  } catch (error) {
+    console.error('[ConsultantProducts] verify payment error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to verify product payment.' });
+  }
+};
+
+// PUT /api/vendors/bookings/:id/product-order/status body: { status: 'cash_collected' | 'cancelled' }
+exports.updateProductOrderStatus = async (req, res) => {
+  try {
+    const { status } = req.body;
+    if (!['cash_collected', 'cancelled'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status must be cash_collected or cancelled.' });
+    }
+    const booking = await Booking.findOne({ _id: req.params.id, vendorId: req.user.id });
+    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    const order = booking.consultantRecommendation?.order;
+    if (!order) return res.status(400).json({ success: false, message: 'No product bill exists.' });
+
+    if (status === 'cash_collected') {
+      if (order.status !== 'cash_pending') {
+        return res.status(400).json({ success: false, message: 'Customer has not selected cash payment.' });
+      }
+      order.status = 'cash_collected';
+      order.paymentStatus = 'cash_collected';
+      order.cashCollectedAt = new Date();
+      booking.markModified('consultantRecommendation');
+      await completeImageConsultation(booking);
+      try {
+        await Transaction.create({
+          userId: booking.userId,
+          vendorId: booking.vendorId,
+          bookingId: booking._id,
+          zoneId: booking.zoneId || null,
+          amount: order.total,
+          type: 'cash_collection',
+          paymentMethod: 'cash',
+          status: 'completed',
+          description: `Image consultation product cash payment for booking ${booking.bookingNumber}`,
+          referenceType: 'image_consultant_products'
+        });
+      } catch (transactionError) {
+        console.error('[ConsultantProducts] cash transaction ledger failed:', transactionError.message);
+      }
+    } else {
+      if (!['awaiting_customer', 'awaiting_payment', 'cash_pending'].includes(order.status)) {
+        return res.status(400).json({ success: false, message: 'This product order can no longer be cancelled.' });
+      }
+      order.status = 'cancelled';
+      order.cancelledAt = new Date();
+      order.paymentStatus = 'not_applicable';
+      booking.markModified('consultantRecommendation');
+      await completeImageConsultation(booking);
+    }
+
+    const text = status === 'cash_collected'
+      ? 'Cash received. Product booking completed.'
+      : 'Product order cancelled. Consultation completed without products.';
+    emitBookingUpdated(req, booking, text);
     return res.status(200).json({ success: true, message: text, data: booking.consultantRecommendation });
   } catch (error) {
     console.error('[ConsultantProducts] updateProductOrderStatus error:', error);
-    return res.status(500).json({ success: false, message: 'Failed to update order' });
+    return res.status(500).json({ success: false, message: 'Failed to update the product order.' });
   }
 };

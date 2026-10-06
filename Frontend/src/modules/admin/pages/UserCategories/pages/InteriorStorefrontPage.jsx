@@ -7,6 +7,7 @@ import {
 import api from '../../../../../services/api';
 import { categoryService, categoryTemplateService, zoneService } from '../../../../../services/catalogService';
 import { adminInteriorBannerService } from '../../../../../services/imageBoxService';
+import InteriorBannerManager from './InteriorBannerManager';
 
 // One simple place to run the customer-facing Interior pages:
 //   /user/interior            - hero banners, room category tiles, "Inspired Spaces" products
@@ -18,6 +19,18 @@ const STATUS_OPTIONS = [
   { value: 'active', label: 'Visible' },
   { value: 'coming_soon', label: 'Coming soon' },
   { value: 'inactive', label: 'Hidden' }
+];
+
+const HIGHLIGHT_ICONS = [
+  { value: 'leaf', label: 'Leaf' },
+  { value: 'drop', label: 'Water drop' },
+  { value: 'diamond', label: 'Diamond' },
+  { value: 'home', label: 'Home' },
+  { value: 'shield', label: 'Shield' },
+  { value: 'truck', label: 'Delivery' },
+  { value: 'tool', label: 'Tool' },
+  { value: 'clock', label: 'Calendar' },
+  { value: 'star', label: 'Star' }
 ];
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -33,6 +46,36 @@ const InteriorStorefrontPage = () => {
   // Phone preview of a customer page (an iframe of the real customer app). '' = hidden.
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewKey, setPreviewKey] = useState(0);
+
+  // Texts of the customer Interior page that are not part of a hero banner.
+  const [cfg, setCfg] = useState(null);
+  const [cfgSaving, setCfgSaving] = useState(false);
+  const loadCfg = useCallback(async () => {
+    try {
+      const res = await api.get('/admin/interior-storefront-config');
+      setCfg(res.data?.data || null);
+    } catch {
+      toast.error('Could not load the page texts');
+    }
+  }, []);
+  useEffect(() => { loadCfg(); }, [loadCfg]);
+
+  const setCfgField = (patch) => setCfg((c) => ({ ...c, ...patch }));
+  const setHighlight = (i, patch) =>
+    setCfg((c) => ({ ...c, highlights: c.highlights.map((h, idx) => (idx === i ? { ...h, ...patch } : h)) }));
+  const saveCfg = async () => {
+    try {
+      setCfgSaving(true);
+      await api.put('/admin/interior-storefront-config', cfg);
+      toast.success('Page texts saved');
+      setPreviewKey((k) => k + 1);
+      loadCfg();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not save');
+    } finally {
+      setCfgSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -149,35 +192,74 @@ const InteriorStorefrontPage = () => {
         </div>
       </div>
 
-      {/* 1. Hero banners */}
-      <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-            <FiImage className="w-5 h-5" />
-          </div>
+      {/* 1. Top banner */}
+      <InteriorBannerManager onChanged={() => setPreviewKey((k) => k + 1)} />
+
+      {/* 2. Page texts: highlights strip, headings and the consultation card */}
+      <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-5 space-y-5">
+        <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-4">
           <div>
-            <h2 className="text-sm font-black text-gray-900">1. Hero banners</h2>
-            <p className="text-xs text-gray-500 mt-0.5 max-w-xl">
-              The big sliding banners at the top of the Interior page.{' '}
-              {bannerCount > 0
-                ? `${bannerCount} banner${bannerCount > 1 ? 's' : ''} added.`
-                : 'None added yet — the page falls back to room photos until you add one.'}
+            <h2 className="text-sm font-black text-gray-900">2. Highlights &amp; page texts</h2>
+            <p className="text-xs text-gray-500 mt-0.5 max-w-2xl">
+              The strip under the banner (up to 4 items), the two section headings and the consultation card at the bottom of the Interior page.
+              The banner text, button and badges are set per banner in Manage banners.
             </p>
           </div>
+          <button type="button" onClick={saveCfg} disabled={!cfg || cfgSaving} className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 disabled:opacity-50">
+            {cfgSaving ? 'Saving…' : 'Save texts'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('/admin/user-categories/image-boxes')}
-          className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
-        >
-          Manage banners
-        </button>
+
+        {!cfg ? (
+          <p className="text-xs text-gray-400 py-4 text-center">Loading…</p>
+        ) : (
+          <div className="space-y-5">
+            <div>
+              <p className="text-xs font-semibold text-gray-700 mb-2">Highlights strip</p>
+              <div className="space-y-2">
+                {cfg.highlights.map((h, i) => (
+                  <div key={i} className="grid grid-cols-12 gap-2 items-center">
+                    <select value={h.icon} onChange={(e) => setHighlight(i, { icon: e.target.value })} className="col-span-4 sm:col-span-3 px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-white">
+                      {HIGHLIGHT_ICONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                    <input value={h.title} maxLength={40} onChange={(e) => setHighlight(i, { title: e.target.value })} placeholder="e.g. Premium Materials" className="col-span-6 sm:col-span-8 px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl" />
+                    <button type="button" onClick={() => setCfgField({ highlights: cfg.highlights.filter((_, idx) => idx !== i) })} className="col-span-2 sm:col-span-1 py-2.5 rounded-xl bg-red-50 text-red-600 text-sm font-bold">✕</button>
+                  </div>
+                ))}
+              </div>
+              {cfg.highlights.length < 4 && (
+                <button type="button" onClick={() => setCfgField({ highlights: [...cfg.highlights, { icon: 'leaf', title: '' }] })} className="mt-2 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold">
+                  + Add item
+                </button>
+              )}
+              <p className="text-[11px] text-gray-500 mt-2">Leave the list empty to hide the strip.</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Rooms heading</label>
+                <input value={cfg.roomsTitle} maxLength={60} onChange={(e) => setCfgField({ roomsTitle: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1.5">Inspired spaces heading</label>
+                <input value={cfg.inspiredTitle} maxLength={60} onChange={(e) => setCfgField({ inspiredTitle: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl" />
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-4 space-y-3">
+              <p className="text-xs font-semibold text-gray-700">Consultation card (bottom of the page)</p>
+              <input value={cfg.offerTitle} maxLength={80} onChange={(e) => setCfgField({ offerTitle: e.target.value })} placeholder="Title" className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-white" />
+              <input value={cfg.offerSubtitle} maxLength={160} onChange={(e) => setCfgField({ offerSubtitle: e.target.value })} placeholder="Short text" className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-white" />
+              <input value={cfg.offerCta} maxLength={40} onChange={(e) => setCfgField({ offerCta: e.target.value })} placeholder="Button text" className="w-full px-3.5 py-2.5 text-sm border border-gray-200 rounded-xl bg-white" />
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 2. Rooms */}
+      {/* 3. Rooms */}
       <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-5 space-y-4">
         <div className="border-b border-gray-100 pb-3">
-          <h2 className="text-sm font-black text-gray-900">2. Rooms on the storefront</h2>
+          <h2 className="text-sm font-black text-gray-900">3. Rooms on the storefront</h2>
           <p className="text-xs text-gray-500 mt-0.5">
             Each room is one tile on the Interior page and opens its own room page. Use the arrows to reorder, the dropdown to show or hide a room,
             and see the starting price customers get (prices are set in Services → Pricing).

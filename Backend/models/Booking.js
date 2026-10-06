@@ -160,6 +160,7 @@ const bookingSchema = new mongoose.Schema({
   consultantRecommendation: {
     items: [{
       productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+      isSet: { type: Boolean, default: false },
       name: { type: String },
       image: { type: String, default: '' },
       price: { type: Number, default: 0 },
@@ -169,14 +170,23 @@ const bookingSchema = new mongoose.Schema({
     note: { type: String, default: '' },
     submittedAt: { type: Date, default: null },
     order: {
-      status: { type: String, enum: ['none', 'placed', 'confirmed', 'delivered', 'cancelled'], default: 'none' },
+      status: {
+        type: String,
+        enum: ['none', 'awaiting_customer', 'awaiting_payment', 'cash_pending', 'paid', 'cash_collected', 'declined', 'cancelled', 'placed', 'confirmed', 'delivered'],
+        default: 'none'
+      },
       placedAt: { type: Date, default: null },
       confirmedAt: { type: Date, default: null },
       deliveredAt: { type: Date, default: null },
       cancelledAt: { type: Date, default: null },
+      declinedAt: { type: Date, default: null },
+      cashCollectedAt: { type: Date, default: null },
       // Collected in cash by the consultant on delivery — not routed through the platform wallet.
-      paymentMethod: { type: String, default: 'cod' },
-      total: { type: Number, default: 0 }
+      paymentMethod: { type: String, enum: ['', 'cash', 'online'], default: '' },
+      paymentStatus: { type: String, enum: ['pending', 'paid', 'cash_pending', 'cash_collected', 'not_applicable'], default: 'pending' },
+      total: { type: Number, default: 0 },
+      razorpayOrderId: { type: String, default: null },
+      razorpayPaymentId: { type: String, default: null }
     }
   },
   selectedConsultantProducts: [{
@@ -184,6 +194,7 @@ const bookingSchema = new mongoose.Schema({
     name: { type: String, default: '' },
     price: { type: Number, default: 0 },
     image: { type: String, default: '' },
+    quantity: { type: Number, default: 1, min: 1, max: 99 },
     // true = the customer picked the category's complete set (ConsultantPage.setPrice); no productId
     isSet: { type: Boolean, default: false }
   }],

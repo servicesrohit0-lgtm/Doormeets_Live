@@ -78,6 +78,8 @@ router.post('/group', authenticate, isUser, createBookingGroupValidation, create
 router.get('/', authenticate, isUser, getUserBookings);
 router.get('/:id', authenticate, isUser, getBookingById);
 router.post('/:id/cancel', authenticate, isUser, cancelBookingValidation, cancelBooking);
+// IMAGE_CONSULTANT: order exactly the products the consultant confirmed after the visit.
+router.post('/:id/order-recommended-products', authenticate, isUser, require('../../controllers/bookingControllers/consultantProductFlowController').orderRecommendedProducts);
 router.put('/:id/reschedule', authenticate, isUser, rescheduleBookingValidation, rescheduleBooking);
 router.post('/:id/review', authenticate, isUser, addReviewValidation, addReview);
 

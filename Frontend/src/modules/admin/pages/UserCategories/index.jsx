@@ -23,6 +23,7 @@ import LoyaltyPointsConfig from "./pages/LoyaltyPointsConfig";
 import { zoneService } from "../../../../services/catalogService";
 import { cityService } from "../../services/cityService";
 import PaintingRatesSettings from "./pages/PaintingRatesSettings";
+import InteriorStorefrontPage from "./pages/InteriorStorefrontPage";
 
 const UserCategories = () => {
   const [catalog, setCatalog] = useState(() => ensureIds(loadCatalog()));
@@ -88,6 +89,7 @@ const UserCategories = () => {
           <Route path="vendor-services" element={<VendorServicesPage selectedZone={selectedZone} />} />
           <Route path="vendor-parts" element={<VendorPartsPage selectedZone={selectedZone} />} />
           <Route path="featured-sections" element={<FeaturedSectionsManager zoneId={selectedZone} />} />
+          <Route path="interior-storefront" element={<InteriorStorefrontPage />} />
           <Route path="loyalty-points" element={<LoyaltyPointsConfig />} />
           <Route path="*" element={<Navigate to="/admin/user-categories/home" replace />} />
         </Routes>

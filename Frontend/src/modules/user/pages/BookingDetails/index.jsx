@@ -260,6 +260,24 @@ const BookingDetails = () => {
   // customer is actively reading must never flip the page back into its loading/skeleton state,
   // which is what was unmounting and remounting the whole page (the visible "blink") and
   // resetting scroll to the top every few seconds.
+  const [orderingProducts, setOrderingProducts] = useState(false);
+  const handleOrderRecommendedProducts = async () => {
+    try {
+      setOrderingProducts(true);
+      const res = await bookingService.orderRecommendedProducts(id);
+      if (res.success) {
+        toast.success(res.message || 'Order placed');
+        loadBooking(true);
+      } else {
+        toast.error(res.message || 'Could not place the order');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not place the order');
+    } finally {
+      setOrderingProducts(false);
+    }
+  };
+
   const loadBooking = async (silent = false) => {
     try {
       const cacheKey = `user:booking:${id}`;
@@ -1554,6 +1572,62 @@ const BookingDetails = () => {
                         })}
                       </div>
                     )}
+
+                    {/* 3a. IMAGE_CONSULTANT — products the consultant confirmed after the home visit.
+                        The customer books only the consultation; this list appears once the consultant
+                        has seen the home, and can then be ordered as it is. */}
+                    {booking.consultantRecommendation?.items?.length > 0 && (() => {
+                      const rec = booking.consultantRecommendation;
+                      const orderStatus = rec.order?.status || 'none';
+                      const canOrder = orderStatus === 'none' || orderStatus === 'cancelled';
+                      const statusLabel = {
+                        placed: 'Order placed - waiting for the consultant to confirm',
+                        confirmed: 'Order confirmed by your consultant',
+                        delivered: 'Delivered',
+                        cancelled: 'Order cancelled'
+                      }[orderStatus];
+                      return (
+                        <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                          <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest">Recommended for your home</p>
+                          <p className="text-xs text-secondary-text">
+                            Your consultant checked your home and confirmed these products. Order them below, or skip if you do not need them.
+                          </p>
+                          <div className="space-y-1.5">
+                            {rec.items.map((p, idx) => (
+                              <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
+                                {p.image ? <img src={p.image} alt="" className="w-9 h-9 rounded-lg object-cover border border-border-color shrink-0" /> : null}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-semibold text-dark-text truncate">{p.name}</p>
+                                  <p className="text-[11px] text-secondary-text">Qty {p.quantity || 1} x ₹{Number(p.price || 0).toLocaleString('en-IN')}</p>
+                                </div>
+                                <span className="text-sm font-bold text-dark-text shrink-0">₹{(Number(p.price || 0) * (p.quantity || 1)).toLocaleString('en-IN')}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {rec.note ? <p className="text-xs text-secondary-text italic">Consultant note: {rec.note}</p> : null}
+                          <div className="flex justify-between items-center text-sm font-bold text-dark-text pt-1">
+                            <span>Total</span>
+                            <span>₹{Number(rec.itemsTotal || 0).toLocaleString('en-IN')}</span>
+                          </div>
+                          {statusLabel && (
+                            <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{statusLabel}</p>
+                          )}
+                          {canOrder && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleOrderRecommendedProducts}
+                                disabled={orderingProducts}
+                                className="w-full py-3 rounded-xl bg-[#0F2444] text-white text-sm font-bold disabled:opacity-60"
+                              >
+                                {orderingProducts ? 'Placing order...' : `Order these products · ₹${Number(rec.itemsTotal || 0).toLocaleString('en-IN')}`}
+                              </button>
+                              <p className="text-[11px] text-secondary-text text-center">Pay in cash to your consultant on delivery.</p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
                         uploaded, shown back so it's clear what the vendor will see (see

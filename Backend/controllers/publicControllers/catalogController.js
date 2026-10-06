@@ -2521,7 +2521,7 @@ const getPublicConsultantPage = async (req, res) => {
     // put the CATEGORY id in the cart as the serviceId, which no Service has — the cart and
     // createBooking both answered "Service not found".
     const consultation = {
-      ...(await resolveConsultationFee(consultantService?._id, zoneId)),
+      ...(await resolveConsultationFee(consultantService?._id, zoneId, page?.consultationFee)),
       serviceId: consultantService?._id || null,
       hasConsultant: !!page?.consultantVendorId
     };

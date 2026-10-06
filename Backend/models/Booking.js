@@ -153,6 +153,32 @@ const bookingSchema = new mongoose.Schema({
   // own space/item — both purely informational for the vendor doing the consultation, not billed
   // line items. Snapshotting name/price alongside the id (like bookedItems below) so this still
   // renders correctly if the product is later edited or deleted from the catalog.
+  // IMAGE_CONSULTANT flow, step 2: after the consultation visit the consultant confirms which catalog
+  // products suit the customer's home. Prices are snapshotted from the catalog (zone price) at that
+  // moment. The customer can then order exactly this list; `order` tracks that order. See
+  // controllers/bookingControllers/consultantProductFlowController.js.
+  consultantRecommendation: {
+    items: [{
+      productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+      name: { type: String },
+      image: { type: String, default: '' },
+      price: { type: Number, default: 0 },
+      quantity: { type: Number, default: 1, min: 1 }
+    }],
+    itemsTotal: { type: Number, default: 0 },
+    note: { type: String, default: '' },
+    submittedAt: { type: Date, default: null },
+    order: {
+      status: { type: String, enum: ['none', 'placed', 'confirmed', 'delivered', 'cancelled'], default: 'none' },
+      placedAt: { type: Date, default: null },
+      confirmedAt: { type: Date, default: null },
+      deliveredAt: { type: Date, default: null },
+      cancelledAt: { type: Date, default: null },
+      // Collected in cash by the consultant on delivery — not routed through the platform wallet.
+      paymentMethod: { type: String, default: 'cod' },
+      total: { type: Number, default: 0 }
+    }
+  },
   selectedConsultantProducts: [{
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
     name: { type: String, default: '' },

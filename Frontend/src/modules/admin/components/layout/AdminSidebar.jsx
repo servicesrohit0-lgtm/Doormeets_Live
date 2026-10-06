@@ -140,6 +140,7 @@ const getChildRoute = (parentRoute, childName) => {
       "Normal service": "/admin/user-categories/templates/NORMAL_SERVICE/manage",
       "Subscription based": "/admin/user-categories/templates/SUBSCRIPTION_BASED/manage",
       "Image based": "/admin/user-categories/templates/IMAGE_CONSULTANT/manage",
+      "Interior Storefront": "/admin/user-categories/interior-storefront",
       "Multi Visit": "/admin/user-categories/templates/MULTI_VISIT/manage"
     },
     "/admin/payments": {

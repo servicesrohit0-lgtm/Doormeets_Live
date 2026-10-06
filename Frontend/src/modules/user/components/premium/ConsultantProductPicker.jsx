@@ -74,7 +74,7 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
       <ConsultantPageRenderer
         page={page}
         products={products}
-        interactive
+        interactive={false}
         selectedProducts={selectedProducts}
         onToggleProduct={toggleProduct}
         setSelected={setSelected}

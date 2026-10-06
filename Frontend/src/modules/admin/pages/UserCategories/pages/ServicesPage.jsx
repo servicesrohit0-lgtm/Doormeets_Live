@@ -1759,7 +1759,9 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     const baseSteps = [
       { title: 'Basic Info', key: 'basic' },
       ...(serviceType === 'image_base' ? [] : [{ title: 'Configuration', key: 'type' }]),
-      { title: 'Page Builder', key: 'page' }
+      // Image-based services have no service page to design here: the customer page is built per
+      // room in the template's own Page Builder step, so this wizard step is skipped for them.
+      ...(serviceType === 'image_base' ? [] : [{ title: 'Page Builder', key: 'page' }])
     ];
 
     // Minute-based, Package-based & Image-based services don't need scheduling workflow

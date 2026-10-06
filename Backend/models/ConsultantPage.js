@@ -53,6 +53,10 @@ const consultantPageSchema = new mongoose.Schema({
   consultationFee: { type: Number, default: 0, min: 0 },
   consultationNote: { type: String, default: '', trim: true },
 
+  // Heading and short paragraph above the product grid on the customer's room page.
+  productsTitle: { type: String, default: '', trim: true },
+  productsDescription: { type: String, default: '', trim: true },
+
   // The ONE vendor consultation requests are sent to. With none assigned the booking falls back to
   // the normal zone/category vendor matching. (The consultation FEE itself lives in the service's
   // Price Matrix — see utils/consultantFee.js.)

@@ -43,6 +43,7 @@ import vendorWalletService from '../../../../services/vendorWalletService';
 import { vendorCatalogService, publicCatalogService } from '../../../../services/catalogService';
 import adminCatalogService from '../../../../services/adminCatalogService';
 import { toast } from 'react-hot-toast';
+import ConsultantProductRecommendation from '../../components/bookings/ConsultantProductRecommendation';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
@@ -2167,6 +2168,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       )}
 
       <main className="px-4 py-6">
+        {/* IMAGE_CONSULTANT: after the visit, the consultant confirms products and runs the order. */}
+        {!adminMode && !isWorker && (
+          <ConsultantProductRecommendation booking={booking} onChanged={() => loadBooking(false)} />
+        )}
+
         {/* Reschedule Request Banner */}
         {booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending' && (
           <div className="bg-gradient-to-br from-amber-500/10 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5 mb-6 shadow-sm flex flex-col gap-4">

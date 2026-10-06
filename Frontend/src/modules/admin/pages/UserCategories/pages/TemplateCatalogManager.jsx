@@ -50,7 +50,8 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   // block below), which made a real production issue (expired token, backend down, CORS, a
   // route missing on an older deployed build) indistinguishable from actual missing data.
   const [fetchError, setFetchError] = useState(null);
-  const [activeTab, setActiveTab] = useState("categories"); // categories, subcategories, brands, services, pricing, layout
+  // ?tab=products|page_builder|services opens that step directly (used by the Interior Storefront page).
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get("tab") || "categories"); // categories, subcategories, brands, services, pricing, layout
   const [saving, setSaving] = useState(false);
 
   const handleSaveLayout = async () => {
@@ -348,7 +349,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
           <ConsultantProductsPage filterTemplateId={template._id} zones={zones} />
         )}
         {activeTab === "page_builder" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantPageBuilder filterTemplateId={template._id} />
+          <ConsultantPageBuilder filterTemplateId={template._id} zones={zones} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

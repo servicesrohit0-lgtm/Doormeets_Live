@@ -17,6 +17,7 @@ import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import ConsultantPageRenderer from '../../../../components/consultant/ConsultantPageRenderer';
+import LogoLoader from '../../../../components/common/LogoLoader';
 
 const getServiceDummyImage = (title) => {
   const t = (title || '').toLowerCase();
@@ -151,6 +152,10 @@ const PremiumCategoryPage = () => {
 
   // Consultant dynamic page states
   const [consultantPageData, setConsultantPageData] = useState(null);
+  // True once the consultant-page lookup for the CURRENT category has finished (success or not). Until
+  // then we cannot tell a regular category from an image-based one, and rendering the regular layout
+  // meanwhile flashed the wrong page for a moment before swapping.
+  const [consultantChecked, setConsultantChecked] = useState(false);
   const [consultantProducts, setConsultantProducts] = useState([]);
   const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
   const [consultantConsultation, setConsultantConsultation] = useState(null);
@@ -392,6 +397,7 @@ const PremiumCategoryPage = () => {
   useEffect(() => {
     if (!activeCategoryId) return;
     let isMounted = true;
+    setConsultantChecked(false);
     const fetchConsultantData = async () => {
       try {
         const zoneId = localStorage.getItem('user_zone_id');
@@ -407,6 +413,8 @@ const PremiumCategoryPage = () => {
         }
       } catch (err) {
         // Silently continue for standard service categories
+      } finally {
+        if (isMounted) setConsultantChecked(true);
       }
     };
     fetchConsultantData();
@@ -822,6 +830,20 @@ const PremiumCategoryPage = () => {
     }, 0);
   }, [cartItems]);
 
+  // Hold on a plain loader until we know which layout this category uses, so a regular category
+  // page never flashes before the image-based one. A category whose template is already known to
+  // be a regular one skips the wait entirely.
+  const templateLabel = String(activeCategory?.templateId?.code || activeCategory?.template || activeCategory?.templateCode || '');
+  const knownRegularCategory = !!templateLabel && !isImageConsultant;
+  const waitingForLayout = !knownRegularCategory && (loading || (!!activeCategoryId && !consultantChecked));
+  if (waitingForLayout) {
+    return (
+      <div className="min-h-screen bg-[var(--background)] flex items-center justify-center">
+        <LogoLoader />
+      </div>
+    );
+  }
+
   // ── DYNAMIC IMAGE CONSULTANT CONCEPT PAGE BRANCH ─────────────────────────
   if ((isImageConsultant || consultantPageData) && !loading) {
     const handleToggleConsultantProduct = (product) => {
@@ -900,7 +922,7 @@ const PremiumCategoryPage = () => {
               setImages: activeCategory?.bannerImage ? [activeCategory.bannerImage] : []
             }}
             products={consultantProducts}
-            interactive={true}
+            interactive={false}
             selectedProducts={consultantSelectedProducts}
             onToggleProduct={handleToggleConsultantProduct}
             onBookConsultation={handleBookConsultation}

@@ -132,44 +132,14 @@ const ConsultantElementDetailRenderer = ({
   const breadcrumbText = product.breadcrumb || `${categoryName}  >  Element`;
   const badgeText = product.badge || (Number(product.price) === 0 ? 'Included in this design' : '');
 
-  // Default specs if none configured in builder
-  const specifications = (product.specifications && product.specifications.length > 0)
-    ? product.specifications
-    : [
-        { label: 'Material', value: 'WPC', icon: 'material' },
-        { label: 'Panel Size', value: '2900 × 160 × 12 mm', icon: 'size' },
-        { label: 'Colour', value: 'Natural Oak', icon: 'palette' },
-        { label: 'Profile', value: 'Vertical Fluted', icon: 'profile' },
-        { label: 'Surface', value: 'Wood Texture', icon: 'surface' },
-        { label: 'Application', value: 'Indoor Wall', icon: 'home' }
-      ];
-
-  // Default included items if none configured
-  const includedItems = (product.includedItems && product.includedItems.length > 0)
+  // Only what the admin configured is shown - no placeholder specs / care text. A section with
+  // nothing configured simply does not appear.
+  const specifications = Array.isArray(product.specifications) ? product.specifications.filter((s) => s && (s.label || s.value)) : [];
+  const includedItems = (Array.isArray(product.includedItems) && product.includedItems.length > 0)
     ? product.includedItems
-    : (product.features && product.features.length > 0)
-      ? product.features
-      : [
-          'Product delivery',
-          'Cutting and edge finishing',
-          'Installation in selected wall area'
-        ];
-
-  // Default accordions if none configured
-  const accordions = (product.accordions && product.accordions.length > 0)
-    ? product.accordions
-    : [
-        {
-          title: 'Product & care details',
-          content: 'Clean with a soft, dry or slightly damp microfibre cloth. Avoid harsh chemical cleaners or abrasive scouring pads. Resistant to moisture and indoor humidity.'
-        },
-        {
-          title: 'Installation requirements',
-          content: 'Requires a flat, structurally sound wall surface. Fastened using high-grade adhesive and concealed interlocking clips for a seamless fastener-free finish.'
-        }
-      ];
-
-  const disclaimer = product.disclaimer || 'Actual product colour may vary slightly from screen and physical samples.';
+    : (Array.isArray(product.features) ? product.features : []);
+  const accordions = Array.isArray(product.accordions) ? product.accordions.filter((a) => a && (a.title || a.content)) : [];
+  const disclaimer = product.disclaimer || '';
 
   return (
     <div 

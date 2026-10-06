@@ -22,7 +22,8 @@ import {
 import api from '../../../../../services/api';
 import { uploadToCloudinary } from '../../../../../utils/cloudinaryUpload';
 import { BLOCK_TYPES, blockMeta, newBlock } from '../../../../../components/consultant/consultantBlocks';
-import ConsultantElementPageBuilderModal from './ConsultantElementPageBuilderModal';
+import ConsultantElementDesigner from './ConsultantElementDesigner';
+import ConsultantPreviewPanel from './ConsultantPreviewPanel';
 
 const emptyPage = {
   conceptBadge: '',
@@ -35,6 +36,8 @@ const emptyPage = {
   estimatedTotalNote: '',
   showMaterialSampleBanner: false,
   materialSampleText: '',
+  productsTitle: '',
+  productsDescription: '',
   consultationFee: '',
   consultationNote: '',
   setDescription: '',
@@ -43,14 +46,14 @@ const emptyPage = {
   blocks: []
 };
 
-const inputCls = 'w-full px-3 py-2 text-xs border border-gray-200 rounded-xl outline-none focus:border-[#0F2444] focus:ring-1 focus:ring-[#0F2444] bg-white transition-all';
-const labelCls = 'block text-[11px] font-bold text-gray-700 mb-1';
+const inputCls = 'w-full px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 border border-gray-200 rounded-xl outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 bg-white transition-all';
+const labelCls = 'block text-xs font-semibold text-gray-700 mb-1.5';
 
 const Field = ({ label, children, hint }) => (
   <div>
     <div className="flex items-center justify-between mb-1">
       <label className={labelCls}>{label}</label>
-      {hint && <span className="text-[10px] text-gray-400 font-normal">{hint}</span>}
+      {hint && <span className="text-[11px] text-gray-500 font-normal">{hint}</span>}
     </div>
     {children}
   </div>
@@ -152,7 +155,7 @@ const BreakdownIconField = ({ item, onChange }) => {
             Custom Icon Active
           </span>
         ) : (
-          <span className="text-[10px] text-gray-400 font-normal">Preset or Upload</span>
+          <span className="text-[11px] text-gray-500 font-normal">Preset or Upload</span>
         )}
       </div>
 
@@ -289,7 +292,7 @@ const blockSummary = (b) => {
 };
 
 // ── MAIN CONSULTANT PAGE BUILDER ──────────────────────────────────────────────
-const ConsultantPageBuilder = ({ filterTemplateId }) => {
+const ConsultantPageBuilder = ({ filterTemplateId, zones = [] }) => {
   const [categories, setCategories] = useState([]);
   const [categoryId, setCategoryId] = useState('');
   const [page, setPage] = useState(emptyPage);
@@ -299,7 +302,15 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [selectedElementForBuilder, setSelectedElementForBuilder] = useState(null);
+
+  // What is being designed: the room page, or one product's page (picked in the second dropdown).
+  const [designTarget, setDesignTarget] = useState('page'); // 'page' | productId
+  const [elementDraft, setElementDraft] = useState(null);
+  const [elementDirty, setElementDirty] = useState(false);
+  const [elementSaving, setElementSaving] = useState(false);
+  // Zone-resolved prices from the customer API, so the preview shows what customers actually see.
+  const [previewZoneId, setPreviewZoneId] = useState('');
+  const [pricePreview, setPricePreview] = useState(null);
 
   // Fetch categories
   useEffect(() => {
@@ -311,7 +322,9 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           ? all.filter((c) => String(c.templateId || c.template || '') === String(filterTemplateId))
           : all;
         setCategories(scoped);
-        setCategoryId((prev) => prev || scoped[0]?._id || '');
+        // ?category=<id> (from the Interior Storefront page) opens straight on that category.
+        const wanted = new URLSearchParams(window.location.search).get('category');
+        setCategoryId((prev) => prev || (scoped.find((c) => String(c._id) === wanted)?._id) || scoped[0]?._id || '');
       } catch (e) {
         console.error('Error fetching categories:', e);
       }
@@ -349,6 +362,8 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
         estimatedTotalNote,
         showMaterialSampleBanner: !!p.showMaterialSampleBanner,
         materialSampleText,
+        productsTitle: p.productsTitle || '',
+        productsDescription: p.productsDescription || '',
         consultationFee: (p.consultationFee !== undefined && p.consultationFee !== null && p.consultationFee !== 0) ? p.consultationFee : '',
         consultationNote,
         setDescription: p.setDescription || '',
@@ -400,21 +415,112 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     update({ priceBreakdown: list });
   };
 
+  // Changing the category always goes back to designing that category's room page.
+  useEffect(() => { setDesignTarget('page'); setElementDraft(null); setElementDirty(false); }, [categoryId]);
+
+  const loadPricePreview = useCallback(async () => {
+    if (!categoryId) return;
+    try {
+      const res = await api.get('/public/consultant-page', { params: { categoryId, zoneId: previewZoneId || undefined } });
+      setPricePreview(res.data?.data || null);
+    } catch {
+      setPricePreview(null);
+    }
+  }, [categoryId, previewZoneId]);
+  useEffect(() => { loadPricePreview(); }, [loadPricePreview]);
+
+  const categoryZones = (() => {
+    const cat = categories.find((c) => c._id === categoryId);
+    const ids = (cat?.zoneIds || []).map(String);
+    return (ids.length ? zones.filter((z) => ids.includes(String(z._id || z.id))) : zones).map((z) => ({ _id: z._id || z.id, name: z.name }));
+  })();
+
+  const chooseTarget = (value) => {
+    const unsaved = designTarget === 'page' ? dirty : elementDirty;
+    if (unsaved && !window.confirm('You have unsaved changes. Switch and discard them?')) return;
+    if (value === 'page') {
+      setDesignTarget('page');
+      setElementDraft(null);
+      setElementDirty(false);
+      return;
+    }
+    const prod = products.find((p) => String(p._id) === String(value));
+    if (!prod) return;
+    setDesignTarget(String(prod._id));
+    setElementDraft({
+      _id: prod._id,
+      name: prod.name || '',
+      subtitle: prod.subtitle || '',
+      breadcrumb: prod.breadcrumb || '',
+      badge: prod.badge || '',
+      priceUnit: prod.priceUnit || 'piece',
+      deliveryNote: prod.deliveryNote || '',
+      images: prod.images || [],
+      specifications: prod.specifications || [],
+      includedItems: prod.includedItems || [],
+      accordions: prod.accordions || [],
+      disclaimer: prod.disclaimer || '',
+      price: prod.price || 0
+    });
+    setElementDirty(false);
+  };
+
+  const updateElement = (patch) => {
+    setElementDraft((d) => ({ ...d, ...patch }));
+    setElementDirty(true);
+  };
+
+  const saveElement = async () => {
+    if (!elementDraft?.name?.trim()) { toast.error('Product title is required'); return; }
+    try {
+      setElementSaving(true);
+      // Only design fields are sent; price, flags and anything not sent are kept as stored by the API.
+      const res = await api.put(`/admin/consultant-products/${elementDraft._id}`, {
+        categoryId,
+        name: elementDraft.name.trim(),
+        subtitle: elementDraft.subtitle || '',
+        breadcrumb: elementDraft.breadcrumb || '',
+        badge: elementDraft.badge || '',
+        priceUnit: elementDraft.priceUnit || 'piece',
+        deliveryNote: elementDraft.deliveryNote || '',
+        images: elementDraft.images || [],
+        specifications: elementDraft.specifications || [],
+        includedItems: (elementDraft.includedItems || []).filter((i) => String(i).trim()),
+        accordions: (elementDraft.accordions || []).filter((a) => a.title || a.content),
+        disclaimer: elementDraft.disclaimer || ''
+      });
+      if (res.data.success) {
+        toast.success('Product page saved');
+        setElementDirty(false);
+        const prodRes = await api.get('/admin/consultant-products', { params: { categoryId, isActive: true, limit: 100 } });
+        setProducts(prodRes.data.data || []);
+        loadPricePreview();
+      }
+    } catch (e) {
+      console.error('Save element error:', e);
+      toast.error(e.response?.data?.message || 'Failed to save the product page');
+    } finally {
+      setElementSaving(false);
+    }
+  };
+
   const save = async () => {
     try {
       setSaving(true);
+      // setPrice / setMrp / consultationFee are deliberately NOT sent: prices are owned by Services ->
+      // Pricing configuration, and re-sending the values loaded earlier would overwrite a price saved
+      // there after this page was opened. The server leaves fields that are not sent untouched.
       const res = await api.put(`/admin/consultant-pages/${categoryId}`, {
         conceptBadge: page.conceptBadge || '',
         setTitle: page.setTitle || '',
         dimensionNote: page.dimensionNote || '',
         extraCostNote: page.extraCostNote || '',
-        setPrice: Number(page.setPrice) || 0,
-        setMrp: Number(page.setMrp) || 0,
         priceBreakdown: page.priceBreakdown || [],
         estimatedTotalNote: page.estimatedTotalNote || '',
         showMaterialSampleBanner: !!page.showMaterialSampleBanner,
         materialSampleText: page.materialSampleText || '',
-        consultationFee: Number(page.consultationFee) || 0,
+        productsTitle: page.productsTitle || '',
+        productsDescription: page.productsDescription || '',
         consultationNote: page.consultationNote || '',
         setDescription: page.setDescription || '',
         setIncludes: page.setIncludes || [],
@@ -433,23 +539,6 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
     }
   };
 
-  const handleSaveElementFromBuilder = async (data) => {
-    if (!categoryId) throw new Error('Category is required');
-    const payload = {
-      ...data,
-      categoryId
-    };
-    const res = data._id
-      ? await api.put(`/admin/consultant-products/${data._id}`, payload)
-      : await api.post('/admin/consultant-products', payload);
-    if (res.data.success) {
-      // Reload products
-      const prodRes = await api.get('/admin/consultant-products', { params: { categoryId, isActive: true, limit: 100 } });
-      setProducts(prodRes.data.data || []);
-    } else {
-      throw new Error(res.data.message || 'Failed to save element');
-    }
-  };
 
   if (categories.length === 0) {
     return <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-sm text-gray-500">Create a category for this template first.</div>;
@@ -482,22 +571,39 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
               ))}
             </select>
           </div>
+          <div className="pl-4 ml-1 border-l border-gray-200">
+            <label className="block text-[10px] font-black uppercase tracking-wider text-gray-400">
+              Design
+            </label>
+            <select
+              value={designTarget}
+              onChange={(e) => chooseTarget(e.target.value)}
+              className="font-bold text-gray-900 bg-transparent text-sm outline-none cursor-pointer hover:text-indigo-600 transition-colors max-w-[220px]"
+            >
+              <option value="page">Room page</option>
+              {products.length > 0 && (
+                <optgroup label="Products">
+                  {products.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                </optgroup>
+              )}
+            </select>
+          </div>
         </div>
 
         <div className="flex items-center gap-3">
-          {dirty && (
+          {(designTarget === 'page' ? dirty : elementDirty) && (
             <span className="text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full animate-pulse">
               ● Unsaved Changes
             </span>
           )}
           <button
             type="button"
-            onClick={save}
-            disabled={saving}
+            onClick={designTarget === 'page' ? save : saveElement}
+            disabled={designTarget === 'page' ? saving : elementSaving}
             className="px-6 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-50"
           >
             <FiSave className="w-4 h-4" />
-            <span>{saving ? 'Saving...' : 'Publish / Save Changes'}</span>
+            <span>{(designTarget === 'page' ? saving : elementSaving) ? 'Saving...' : (designTarget === 'page' ? 'Publish / Save Changes' : 'Save product page')}</span>
           </button>
         </div>
       </div>
@@ -507,28 +613,35 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#0F2444]" />
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_390px] gap-6 items-start">
+        <div className="space-y-5 min-w-0">
+          {designTarget !== 'page' && elementDraft ? (
+            <ConsultantElementDesigner draft={elementDraft} onChange={updateElement} />
+          ) : (
+          <>
           
           {/* ───────── How this page is built ───────── */}
           <div className="rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-white p-5">
             <p className="text-sm font-black text-gray-900">How this page works</p>
             <p className="text-xs text-gray-500 mt-1">
-              Fill the five sections below from top to bottom — they appear on the customer&apos;s phone in the same order. Press
+              Fill the sections below from top to bottom — they appear on the customer&apos;s phone in the same order. Press
               <span className="font-bold text-gray-700"> Publish / Save Changes</span> when done; customers see nothing new until you save.
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mt-3">
+            <p className="mt-3 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+              Starting price, consultation fee and product prices are not set here. Set them in one place: Services → Pricing configuration.
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
               {[
                 ['1', 'Hero & title', 'Photos, name, starting price', 'bg-indigo-600'],
-                ['2', 'Price details', 'Itemised list and total note', 'bg-emerald-600'],
-                ['3', 'Products', 'Pulled from the Products step', 'bg-purple-600'],
-                ['4', 'Fee & samples', 'Consultation fee, sample badge', 'bg-blue-600'],
-                ['5', 'FAQ / Highlights', 'Extra information blocks', 'bg-pink-600']
+                                ['2', 'Products', 'Pulled from the Products step', 'bg-purple-600'],
+                ['3', 'Samples & note', 'Consultation note, sample badge', 'bg-blue-600'],
+                ['4', 'FAQ / Highlights', 'Extra information blocks', 'bg-pink-600']
               ].map(([n, t, d, c]) => (
                 <div key={n} className="rounded-2xl bg-white border border-gray-200 p-2.5 flex items-start gap-2">
                   <span className={`w-5 h-5 shrink-0 rounded-full ${c} text-white text-[10px] font-black flex items-center justify-center`}>{n}</span>
                   <span className="min-w-0">
                     <span className="block text-[11px] font-bold text-gray-800 leading-tight">{t}</span>
-                    <span className="block text-[10px] text-gray-400 leading-tight mt-0.5">{d}</span>
+                    <span className="block text-[11px] text-gray-500 leading-tight mt-0.5">{d}</span>
                   </span>
                 </div>
               ))}
@@ -538,15 +651,15 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           {/* ───────── Editor Panels ───────── */}
 
           {/* 1. Header & Concept Branding */}
-          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
               <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
-                  1. Hero Concept & Banner Images
+                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                  Hero Concept & Banner Images
                 </h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">
-                  The first thing customers see: a photo carousel, the concept name and its starting price.
+                <p className="text-xs text-gray-500 mt-1">
+                  The first thing customers see: a photo carousel and the concept name. The starting price comes from Services → Pricing.
                 </p>
               </div>
             </div>
@@ -578,17 +691,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
               </Field>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <Field label="Starting Price (₹)" hint="Shown as Starts at; 0 hides it">
-                <input
-                  type="number"
-                  className={inputCls}
-                  placeholder="0"
-                  value={page.setPrice}
-                  onChange={(e) => update({ setPrice: e.target.value })}
-                />
-              </Field>
-
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <Field label="Dimension / Scope Note" hint="Shown next to the price">
                 <input
                   className={inputCls}
@@ -609,137 +712,45 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             </div>
           </div>
 
-          {/* 2. Price Details Breakdown Editor */}
-          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-                  2. Price Details Breakdown
-                </h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">
-                  Configure the itemized components list shown on the detail page.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={addBreakdownItem}
-                className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-              >
-                <FiPlus /> Add Component
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {(!page.priceBreakdown || page.priceBreakdown.length === 0) ? (
-                <div className="p-5 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-1">
-                  <p className="text-xs font-bold text-gray-700">No price breakdown components added</p>
-                  <p className="text-[11px] text-gray-400">Click <strong>"+ Add Component"</strong> above if you want to display an itemized breakdown.</p>
-                </div>
-              ) : (
-                page.priceBreakdown.map((item, idx) => (
-                <div key={idx} className="p-3.5 rounded-2xl border border-gray-200 bg-gray-50/50 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-black text-gray-600 uppercase tracking-wider">
-                      Component #{idx + 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeBreakdownItem(idx)}
-                      className="text-red-500 hover:text-red-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <FiTrash2 className="w-3.5 h-3.5" /> Remove
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className={labelCls}>Item Title</label>
-                      <input
-                        className={inputCls}
-                        placeholder="e.g. 2-Seater Sofa"
-                        value={item.title}
-                        onChange={(e) => updateBreakdownItem(idx, { title: e.target.value })}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Subtitle / Specs</label>
-                      <input
-                        className={inputCls}
-                        placeholder="e.g. Premium velvet finish"
-                        value={item.subtitle}
-                        onChange={(e) => updateBreakdownItem(idx, { subtitle: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                    <div className="md:col-span-6">
-                      <BreakdownIconField
-                        item={item}
-                        onChange={(patch) => updateBreakdownItem(idx, patch)}
-                      />
-                    </div>
-
-                    <div className="md:col-span-3">
-                      <label className={labelCls}>Price (₹)</label>
-                      <input
-                        type="number"
-                        disabled={item.isIncluded}
-                        className={`${inputCls} ${item.isIncluded ? 'opacity-40 bg-gray-100' : ''}`}
-                        placeholder="0"
-                        value={item.price}
-                        onChange={(e) => updateBreakdownItem(idx, { price: e.target.value })}
-                      />
-                    </div>
-
-                    <div className="md:col-span-3 pb-2.5">
-                      <label className="flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={!!item.isIncluded}
-                          onChange={(e) => updateBreakdownItem(idx, { isIncluded: e.target.checked, price: e.target.checked ? 0 : item.price })}
-                          className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                        />
-                        <span>Mark as "Included"</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-            <Field label="Estimated Total Disclaimer / Note">
-              <input
-                className={inputCls}
-                placeholder="e.g. Final price confirmed after the site visit"
-                value={page.estimatedTotalNote}
-                onChange={(e) => update({ estimatedTotalNote: e.target.value })}
-              />
-            </Field>
-          </div>
-
           {/* 3. Explore Element Products (Dynamic Products from Products Tab) */}
-          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
               <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-purple-600" />
-                  3. Explore Element Products ({products.length})
+                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                  Explore Element Products ({products.length})
                 </h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">
+                <p className="text-xs text-gray-500 mt-1">
                   Individual elements (e.g. 2-Seater Sofa, 3-Seater Sofa, Fluted Panel) dynamically pulled from the Products tab.
                 </p>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3">
+              <Field label="Heading" hint="Shown above the products">
+                <input
+                  className={inputCls}
+                  placeholder="Explore Element Images"
+                  value={page.productsTitle}
+                  onChange={(e) => update({ productsTitle: e.target.value })}
+                />
+              </Field>
+              <Field label="Description" hint="Short text under the heading (optional)">
+                <textarea
+                  rows={2}
+                  className={inputCls}
+                  placeholder="e.g. Pick the pieces you like - your consultant will confirm what suits your home."
+                  value={page.productsDescription}
+                  onChange={(e) => update({ productsDescription: e.target.value })}
+                />
+              </Field>
             </div>
 
             {products.length === 0 ? (
               <div className="p-6 rounded-2xl bg-gray-50 border border-dashed border-gray-300 text-center space-y-2">
                 <FiPackage className="w-8 h-8 text-gray-400 mx-auto" />
                 <p className="text-xs font-bold text-gray-700">No dynamic products added yet</p>
-                <p className="text-[11px] text-gray-400">
+                <p className="text-xs text-gray-500">
                   Switch to the <strong>"Products"</strong> tab above to add items like 2-Seater Sofa, 3-Seater Sofa, etc.
                 </p>
               </div>
@@ -758,15 +769,6 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                         </p>
                       </div>
                     </div>
-                    <div className="p-2 pt-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedElementForBuilder(p)}
-                        className="w-full py-1 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
-                      >
-                        <FiLayers className="w-3 h-3" /> 🎨 Element Page Builder
-                      </button>
-                    </div>
                   </div>
                 ))}
               </div>
@@ -774,32 +776,20 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           </div>
 
           {/* 4. Consultation Booking Bar & Material Samples */}
-          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
               <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                  4. Material Samples & Consultation Fee
+                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center shrink-0">3</span>
+                  Material Samples & Consultation Note
                 </h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">
+                <p className="text-xs text-gray-500 mt-1">
                   The sticky &quot;Book at-home Consultation&quot; bar at the bottom of the customer page.
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Consultation Fee (₹)" hint="Shown on the Book bar">
-                <input
-                  type="number"
-                  className={inputCls}
-                  placeholder="0"
-                  value={page.consultationFee}
-                  onChange={(e) => update({ consultationFee: e.target.value })}
-                />
-                <p className="text-[10px] text-amber-600 mt-1">
-                  Keep this equal to the fee set in Services → Pricing — that is the amount actually charged at booking.
-                </p>
-              </Field>
               <Field label="Consultation Note / Badge" hint="Short text beside the fee (optional)">
                 <input
                   className={inputCls}
@@ -810,17 +800,20 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
               </Field>
             </div>
 
-            <div className="pt-2 flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-gray-50 border border-gray-200">
+            <div className="pt-2 flex items-center justify-between gap-4 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
               <div>
                 <p className="text-xs font-bold text-gray-800">Show "Touch & feel material samples" card</p>
-                <p className="text-[10px] text-gray-400">Displays samples assurance badge before checkout</p>
+                <p className="text-[11px] text-gray-500">Displays samples assurance badge before checkout</p>
               </div>
-              <input
-                type="checkbox"
-                checked={page.showMaterialSampleBanner}
-                onChange={(e) => update({ showMaterialSampleBanner: e.target.checked })}
-                className="w-5 h-5 rounded text-[#0F2444] focus:ring-[#0F2444] cursor-pointer"
-              />
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!page.showMaterialSampleBanner}
+                onClick={() => update({ showMaterialSampleBanner: !page.showMaterialSampleBanner })}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${page.showMaterialSampleBanner ? 'bg-indigo-600' : 'bg-gray-300'}`}
+              >
+                <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${page.showMaterialSampleBanner ? 'translate-x-5' : 'translate-x-0.5'}`} />
+              </button>
             </div>
 
             {page.showMaterialSampleBanner && (
@@ -836,14 +829,14 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
           </div>
 
           {/* 5. Additional Blocks (FAQ, Features) */}
-          <div className="bg-white rounded-3xl border border-gray-150 shadow-sm p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
               <div>
-                <h3 className="text-sm font-black text-gray-900 uppercase tracking-wide flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-pink-600" />
-                  5. Additional Content Blocks (FAQ / Highlights)
+                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2.5">
+                  <span className="w-7 h-7 rounded-full bg-pink-600 text-white text-xs font-bold flex items-center justify-center shrink-0">4</span>
+                  Additional Content Blocks (FAQ / Highlights)
                 </h3>
-                <p className="text-[11px] text-gray-400 mt-0.5">
+                <p className="text-xs text-gray-500 mt-1">
                   Extra content at the bottom of the page — banner, heading, text, image, highlights, FAQ or spacing. Everything you add here is shown to customers in this order. Use the arrows to reorder and the eye to hide a block.
                 </p>
               </div>
@@ -866,7 +859,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                         className="w-full text-left px-3 py-2 rounded-xl hover:bg-gray-50 cursor-pointer"
                       >
                         <p className="text-xs font-bold text-gray-800">{t.label}</p>
-                        <p className="text-[10px] text-gray-400">{t.hint}</p>
+                        <p className="text-[11px] text-gray-500">{t.hint}</p>
                       </button>
                     ))}
                   </div>
@@ -877,7 +870,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             {page.blocks.length === 0 && (
               <div className="p-5 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-1">
                 <p className="text-xs font-bold text-gray-700">No extra blocks yet</p>
-                <p className="text-[11px] text-gray-400">Click <strong>&quot;+ Add Block&quot;</strong> to add text, an image, a FAQ or a Highlights list.</p>
+                <p className="text-xs text-gray-500">Click <strong>&quot;+ Add Block&quot;</strong> to add text, an image, a FAQ or a Highlights list.</p>
               </div>
             )}
 
@@ -888,7 +881,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                   <div className="flex items-center gap-2 px-4 py-3">
                     <button type="button" onClick={() => setOpenId(open ? null : b.id)} className="flex-1 min-w-0 text-left cursor-pointer">
                       <p className="text-xs font-bold text-gray-800">{i + 1}. {blockMeta(b.type)?.label || b.type}</p>
-                      {blockSummary(b) && <p className="text-[11px] text-gray-400 truncate">{blockSummary(b)}</p>}
+                      {blockSummary(b) && <p className="text-xs text-gray-500 truncate">{blockSummary(b)}</p>}
                     </button>
                     <button type="button" title="Edit" onClick={() => setOpenId(open ? null : b.id)} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 cursor-pointer"><FiEdit3 className="w-4 h-4" /></button>
                     <button type="button" title={b.enabled ? 'Hide' : 'Show'} onClick={() => updateBlock(b.id, { enabled: !b.enabled })} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 cursor-pointer">
@@ -913,17 +906,41 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             })}
           </div>
 
+          </>
+          )}
+        </div>
+
+        {/* Live preview of the customer screen (same components the app uses) */}
+        <div className="xl:sticky xl:top-28">
+          <ConsultantPreviewPanel
+            mode={designTarget !== 'page' && elementDraft ? 'element' : 'page'}
+            title={designTarget !== 'page' && elementDraft ? 'Product page preview' : 'Room page preview'}
+            page={{
+              ...page,
+              setPrice: Number(pricePreview?.page?.setPrice ?? page.setPrice) || 0,
+              setMrp: Number(pricePreview?.page?.setMrp ?? page.setMrp) || 0,
+              consultationFee: Number(pricePreview?.page?.consultationFee ?? page.consultationFee) || 0
+            }}
+            products={(() => {
+              const live = pricePreview?.products;
+              if (!Array.isArray(live)) return products;
+              const byId = new Map(live.map((p) => [String(p._id), p]));
+              return products
+                .filter((p) => byId.has(String(p._id)))
+                .map((p) => ({ ...p, price: byId.get(String(p._id)).price, mrp: byId.get(String(p._id)).mrp }));
+            })()}
+            element={elementDraft ? {
+              ...elementDraft,
+              price: Number((pricePreview?.products || []).find((p) => String(p._id) === String(elementDraft._id))?.price ?? elementDraft.price) || 0
+            } : null}
+            categoryName={page.setTitle || categories.find((c) => c._id === categoryId)?.title || 'Design'}
+            zones={categoryZones}
+            zoneId={previewZoneId}
+            onZoneChange={setPreviewZoneId}
+          />
+        </div>
         </div>
       )}
-
-      {/* Full Dynamic Element Page Builder Modal */}
-      <ConsultantElementPageBuilderModal
-        isOpen={!!selectedElementForBuilder}
-        onClose={() => setSelectedElementForBuilder(null)}
-        product={selectedElementForBuilder}
-        categoryName={page?.setTitle || categories.find((c) => c._id === categoryId)?.title || 'Design Concept'}
-        onSave={handleSaveElementFromBuilder}
-      />
     </div>
   );
 };

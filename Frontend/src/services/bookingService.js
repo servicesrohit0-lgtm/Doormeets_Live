@@ -125,6 +125,12 @@ export const bookingService = {
     return response.data;
   },
 
+  // IMAGE_CONSULTANT: order exactly the products the consultant confirmed after the visit
+  orderRecommendedProducts: async (id) => {
+    const response = await api.post(`/users/bookings/${id}/order-recommended-products`);
+    return response.data;
+  },
+
   // Add review and rating
   addReview: async (id, reviewData) => {
     const response = await api.post(`/users/bookings/${id}/review`, reviewData);

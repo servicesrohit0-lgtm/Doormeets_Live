@@ -310,8 +310,8 @@ const createBooking = async (req, res) => {
     if (service.serviceType === 'image_base' && categoryId) {
       const ConsultantPage = require('../../models/ConsultantPage');
       const { resolveConsultationFee } = require('../../utils/consultantFee');
-      const consultantPage = await ConsultantPage.findOne({ categoryId }).select('consultantVendorId').lean();
-      const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id);
+      const consultantPage = await ConsultantPage.findOne({ categoryId }).select('consultantVendorId consultationFee').lean();
+      const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id, consultantPage?.consultationFee);
       if (!available) {
         return res.status(400).json({
           success: false,

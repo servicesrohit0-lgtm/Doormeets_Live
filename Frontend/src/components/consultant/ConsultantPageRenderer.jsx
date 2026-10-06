@@ -175,11 +175,9 @@ const ConsultantPageRenderer = ({
     );
   }
 
-  // Collect all images for the top carousel
-  const images = Array.from(new Set([
-    ...(page?.setImages || []),
-    ...products.map((p) => p.images?.[0]?.url).filter(Boolean)
-  ]));
+  // The hero carousel must contain only the slides explicitly configured by the admin.
+  // Product images belong to the products section below and should not become hero slides.
+  const images = Array.from(new Set((page?.setImages || []).filter(Boolean)));
 
   const currentImages = images.length > 0 ? images : [
     'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&auto=format&fit=crop&q=80'
@@ -311,75 +309,20 @@ const ConsultantPageRenderer = ({
           )}
         </div>
 
-        {/* ── 3. PRICE DETAILS BREAKDOWN ────────────────────────────────────── */}
-        {breakdownItems.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <div className="text-sm font-bold text-gray-900">
-              Price details
-            </div>
-
-            <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 bg-white shadow-2xs overflow-hidden">
-              {breakdownItems.map((item, idx) => (
-                <div key={idx} className="px-3.5 py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-6 h-6 flex items-center justify-center shrink-0 text-gray-700">
-                      {getPriceDetailIcon(item)}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-gray-900 leading-tight truncate">
-                        {item.title}
-                      </p>
-                      {item.subtitle && (
-                        <p className="text-[11px] text-gray-500 mt-0.5 leading-tight truncate">
-                          {item.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    {item.isIncluded ? (
-                      <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Included
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold text-gray-900">
-                        {Number(item.price) > 0 ? (idx === 0 ? inr(item.price) : `+ ${inr(item.price)}`) : 'Included'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── 4. ESTIMATED TOTAL HIGHLIGHT ──────────────────────────────────── */}
-        {(estimatedTotal > 0 || page?.estimatedTotalNote) && (
-          <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] px-4 py-3 flex flex-col gap-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-gray-900">
-                Estimated total
-              </span>
-              {estimatedTotal > 0 && (
-                <span className="text-sm font-bold text-gray-900">
-                  {inr(estimatedTotal)}*
-                </span>
-              )}
-            </div>
-            {page?.estimatedTotalNote && (
-              <p className="text-[11px] text-gray-500 leading-tight">
-                {page.estimatedTotalNote}
-              </p>
-            )}
-          </div>
-        )}
+        {/* Price details / Estimated total sections were removed: prices are shown only as the starting price and per product. */}
 
         {/* ── 5. EXPLORE ELEMENT IMAGES (DYNAMIC PRODUCTS) ────────────────── */}
         {products.length > 0 && (
           <div className="space-y-2 pt-1">
-            <div className="text-sm font-bold text-gray-900">
-              Explore Element Images
+            <div>
+              <div className="text-sm font-bold text-gray-900">
+                {page?.productsTitle || 'Explore Element Images'}
+              </div>
+              {page?.productsDescription && (
+                <p className="text-[11px] text-gray-500 mt-0.5 leading-snug whitespace-pre-line">
+                  {page.productsDescription}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -551,9 +494,9 @@ const ConsultantPageRenderer = ({
 
       {/* ── 8. STICKY BOTTOM CONSULTATION BOOKING BAR ──────────────────────── */}
       <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-gray-200 px-4 py-2.5 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center">
-            <div>
+        <div className="max-w-md mx-auto flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center">
+            <div className="shrink-0">
               <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider leading-none">
                 Consultation
               </p>
@@ -562,8 +505,8 @@ const ConsultantPageRenderer = ({
               </p>
             </div>
             {consultationNote && (
-              <div className="flex items-center pl-2.5 ml-2.5 border-l border-gray-200">
-                <span className="text-[10px] text-gray-500 font-normal leading-tight max-w-[80px]">
+              <div className="flex min-w-0 items-center pl-2 ml-2 border-l border-gray-200">
+                <span className="block min-w-0 truncate text-[10px] text-gray-500 font-normal leading-tight">
                   {consultationNote}
                 </span>
               </div>
@@ -573,10 +516,10 @@ const ConsultantPageRenderer = ({
           <button
             type="button"
             onClick={onBookConsultation}
-            className="px-4 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+            className="min-w-0 max-w-[62%] shrink-0 px-3 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
           >
-            <span>Book at-home Consultation</span>
-            <FiChevronRight className="w-3.5 h-3.5" />
+            <span className="truncate">Book at-home Consultation</span>
+            <FiChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
       </div>

@@ -15,7 +15,6 @@ import {
   FiTv,
   FiSun,
   FiTool,
-  FiGrid,
   FiCheck,
   FiPackage,
   FiFileText
@@ -23,6 +22,7 @@ import {
 import api from '../../../../../services/api';
 import { uploadToCloudinary } from '../../../../../utils/cloudinaryUpload';
 import { BLOCK_TYPES, blockMeta, newBlock } from '../../../../../components/consultant/consultantBlocks';
+import ConsultantElementPageBuilderModal from './ConsultantElementPageBuilderModal';
 
 const emptyPage = {
   conceptBadge: '',
@@ -299,6 +299,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
   const [dirty, setDirty] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [selectedElementForBuilder, setSelectedElementForBuilder] = useState(null);
 
   // Fetch categories
   useEffect(() => {
@@ -329,25 +330,13 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
       const p = pageRes.data.data || {};
       const activeCat = categories.find((c) => c._id === categoryId);
 
-      const rawConceptBadge = p.conceptBadge || '';
-      const conceptBadge = rawConceptBadge === 'COMPLETE WALL CONCEPT' ? '' : rawConceptBadge;
-      const rawDimension = p.dimensionNote || '';
-      const dimensionNote = (rawDimension.includes('8 × 10') || rawDimension.includes('8 x 10')) ? '' : rawDimension;
-      const rawExtra = p.extraCostNote || '';
-      const extraCostNote = (rawExtra.includes('TV unit & LED') || rawExtra.includes('TV unit')) ? '' : rawExtra;
-      const rawSampleText = p.materialSampleText || '';
-      const materialSampleText = rawSampleText === 'Touch & feel material samples at home' ? '' : rawSampleText;
-      const rawEst = p.estimatedTotalNote || '';
-      const estimatedTotalNote = rawEst === 'Final quotation after site measurement and material selection.' ? '' : rawEst;
-      const rawNote = p.consultationNote || '';
-      const consultationNote = rawNote === 'Adjusted in final bill' ? '' : rawNote;
-      let priceBreakdown = Array.isArray(p.priceBreakdown) ? p.priceBreakdown : [];
-      priceBreakdown = priceBreakdown.filter(it => 
-        it.title !== 'Base wall design' && 
-        it.title !== 'Floating TV unit' && 
-        it.title !== 'Warm LED lighting' && 
-        it.title !== 'Installation & finishing'
-      );
+      const conceptBadge = p.conceptBadge || '';
+      const dimensionNote = p.dimensionNote || '';
+      const extraCostNote = p.extraCostNote || '';
+      const materialSampleText = p.materialSampleText || '';
+      const estimatedTotalNote = p.estimatedTotalNote || '';
+      const consultationNote = p.consultationNote || '';
+      const priceBreakdown = Array.isArray(p.priceBreakdown) ? p.priceBreakdown : [];
 
       setPage({
         conceptBadge,
@@ -441,6 +430,24 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
       toast.error(e.response?.data?.message || 'Failed to save page');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveElementFromBuilder = async (data) => {
+    if (!categoryId) throw new Error('Category is required');
+    const payload = {
+      ...data,
+      categoryId
+    };
+    const res = data._id
+      ? await api.put(`/admin/consultant-products/${data._id}`, payload)
+      : await api.post('/admin/consultant-products', payload);
+    if (res.data.success) {
+      // Reload products
+      const prodRes = await api.get('/admin/consultant-products', { params: { categoryId, isActive: true, limit: 100 } });
+      setProducts(prodRes.data.data || []);
+    } else {
+      throw new Error(res.data.message || 'Failed to save element');
     }
   };
 
@@ -739,15 +746,26 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {products.map((p) => (
-                  <div key={p._id} className="rounded-2xl border border-gray-200 overflow-hidden bg-white shadow-2xs">
-                    <div className="aspect-[16/10] bg-gray-100 overflow-hidden">
-                      <img src={p.images?.[0]?.url || 'https://via.placeholder.com/150'} alt={p.name} className="w-full h-full object-cover" />
+                  <div key={p._id} className="rounded-2xl border border-gray-200 overflow-hidden bg-white shadow-2xs flex flex-col justify-between">
+                    <div>
+                      <div className="aspect-[16/10] bg-gray-100 overflow-hidden">
+                        <img src={p.images?.[0]?.url || 'https://via.placeholder.com/150'} alt={p.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="p-2.5 space-y-0.5">
+                        <p className="text-xs font-bold text-[#0F2444] truncate">{p.name}</p>
+                        <p className="text-[10px] font-bold text-gray-500">
+                          {p.price > 0 ? `+ ₹${p.price.toLocaleString('en-IN')}` : 'Included'}
+                        </p>
+                      </div>
                     </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <p className="text-xs font-bold text-[#0F2444] truncate">{p.name}</p>
-                      <p className="text-[10px] font-bold text-gray-500">
-                        {p.price > 0 ? `+ ₹${p.price.toLocaleString('en-IN')}` : 'Included'}
-                      </p>
+                    <div className="p-2 pt-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedElementForBuilder(p)}
+                        className="w-full py-1 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <FiLayers className="w-3 h-3" /> 🎨 Element Page Builder
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -897,6 +915,15 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
 
         </div>
       )}
+
+      {/* Full Dynamic Element Page Builder Modal */}
+      <ConsultantElementPageBuilderModal
+        isOpen={!!selectedElementForBuilder}
+        onClose={() => setSelectedElementForBuilder(null)}
+        product={selectedElementForBuilder}
+        categoryName={page?.setTitle || categories.find((c) => c._id === categoryId)?.title || 'Design Concept'}
+        onSave={handleSaveElementFromBuilder}
+      />
     </div>
   );
 };

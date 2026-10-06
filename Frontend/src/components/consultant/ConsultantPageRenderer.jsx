@@ -7,6 +7,7 @@ import {
   FiShare2, 
   FiHeart
 } from 'react-icons/fi';
+import ConsultantElementDetailRenderer from './ConsultantElementDetailRenderer';
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -153,6 +154,26 @@ const ConsultantPageRenderer = ({
   isLiked = false
 }) => {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [activeElementDetail, setActiveElementDetail] = useState(null);
+
+  // If viewing an individual element's detail page
+  if (activeElementDetail) {
+    return (
+      <ConsultantElementDetailRenderer
+        product={activeElementDetail}
+        categoryName={page?.setTitle || 'Design Concept'}
+        consultationFee={Number(page?.consultationFee) || 0}
+        consultationNote={page?.consultationNote || ''}
+        onBack={() => setActiveElementDetail(null)}
+        onShare={onShare}
+        onToggleLike={onToggleLike}
+        isLiked={isLiked}
+        onBookConsultation={onBookConsultation}
+        onSelectProduct={interactive ? () => onToggleProduct(activeElementDetail) : null}
+        isSelected={selectedProducts.some((s) => String(s.productId) === String(activeElementDetail._id))}
+      />
+    );
+  }
 
   // Collect all images for the top carousel
   const images = Array.from(new Set([
@@ -361,49 +382,44 @@ const ConsultantPageRenderer = ({
               Explore Element Images
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {products.map((p, idx) => {
                 const selected = isSelected(p);
                 const img = p.images?.[0]?.url || currentImages[0];
-                const Tag = interactive ? 'button' : 'div';
                 return (
-                  <Tag
+                  <button
                     key={p._id || idx}
-                    {...(interactive ? {
-                      type: 'button',
-                      onClick: () => {
-                        onToggleProduct(p);
-                        const foundIdx = currentImages.indexOf(img);
-                        if (foundIdx >= 0) setActiveSlide(foundIdx);
-                      }
-                    } : {})}
-                    className={`text-left rounded-2xl overflow-hidden border transition-all cursor-pointer flex flex-col bg-white shadow-2xs ${
-                      selected ? 'border-[#0F2444] ring-1.5 ring-[#0F2444]' : 'border-gray-200 hover:border-gray-300'
+                    type="button"
+                    onClick={() => setActiveElementDetail(p)}
+                    className={`text-left rounded-2xl overflow-hidden border transition-all cursor-pointer flex flex-col bg-white shadow-2xs hover:shadow-md hover:border-indigo-200 group ${
+                      selected ? 'border-[#0F2444] ring-1.5 ring-[#0F2444]' : 'border-gray-200'
                     }`}
                   >
                     <div className="aspect-[4/3] bg-gray-100 overflow-hidden relative">
-                      <img src={img} alt={p.name} className="w-full h-full object-cover" />
+                      <img src={img} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                       {selected && (
-                        <div className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#0F2444] text-white flex items-center justify-center">
-                          <FiCheck className="w-2.5 h-2.5 stroke-[3]" />
+                        <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-[#0F2444] text-white flex items-center justify-center shadow-xs">
+                          <FiCheck className="w-3 h-3 stroke-[3]" />
                         </div>
                       )}
                     </div>
-                    <div className="p-2 space-y-1">
-                      <p className="text-[11px] font-semibold text-gray-900 truncate leading-tight">{p.name}</p>
+                    <div className="p-2.5 space-y-1">
+                      <p className="text-xs font-bold text-gray-900 truncate leading-tight group-hover:text-indigo-600 transition-colors">
+                        {p.name}
+                      </p>
                       <div>
-                        {p.price > 0 ? (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-blue-50 text-blue-700">
+                        {Number(p.price) > 0 ? (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
                             + {inr(p.price)}
                           </span>
                         ) : (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-semibold bg-emerald-50 text-emerald-700">
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
                             Included
                           </span>
                         )}
                       </div>
                     </div>
-                  </Tag>
+                  </button>
                 );
               })}
             </div>

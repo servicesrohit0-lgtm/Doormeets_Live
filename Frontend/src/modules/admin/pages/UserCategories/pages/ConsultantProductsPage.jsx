@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSearch } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSearch, FiLayers } from 'react-icons/fi';
 import api from '../../../../../services/api';
 import { uploadToCloudinaryFull } from '../../../../../utils/cloudinaryUpload';
+import ConsultantElementPageBuilderModal from './ConsultantElementPageBuilderModal';
 
 const emptyForm = { name: '', description: '', price: '', images: [] };
 
@@ -20,6 +21,7 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
   const [search, setSearch] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [builderProduct, setBuilderProduct] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
   const [formValues, setFormValues] = useState(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -82,15 +84,18 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
   };
 
   const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     try {
       setUploadingImage(true);
-      const result = await uploadToCloudinaryFull(file, 'consultant_products');
+      const uploadPromises = files.map(file => uploadToCloudinaryFull(file, 'consultant_products'));
+      const results = await Promise.all(uploadPromises);
+      const newImages = results.map(r => ({ url: r.secure_url, publicId: r.public_id }));
       setFormValues(prev => ({
         ...prev,
-        images: [...prev.images, { url: result.secure_url, publicId: result.public_id }]
+        images: [...prev.images, ...newImages]
       }));
+      toast.success(`${files.length} image(s) uploaded successfully`);
     } catch (error) {
       console.error('Image upload error:', error);
       toast.error('Image upload failed');
@@ -140,6 +145,23 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
       toast.error(msg);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handlePageBuilderSave = async (data) => {
+    const categoryId = selectedCategoryId || categories[0]?._id;
+    if (!categoryId) throw new Error('Select a category first');
+    const payload = {
+      ...data,
+      categoryId
+    };
+    const res = data._id
+      ? await api.put(`/admin/consultant-products/${data._id}`, payload)
+      : await api.post('/admin/consultant-products', payload);
+    if (res.data.success) {
+      fetchProducts();
+    } else {
+      throw new Error(res.data.message || 'Save failed');
     }
   };
 
@@ -266,25 +288,44 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
                 ) : (
                   <p className="text-xs text-gray-500 mt-0.5">₹{product.price?.toLocaleString('en-IN') || 0}</p>
                 )}
-                <div className="flex items-center gap-2 mt-2">
+                <div className="flex flex-col gap-1.5 mt-2">
                   <button
-                    onClick={() => openEditModal(product)}
-                    className="flex-1 px-2 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                    type="button"
+                    onClick={() => setBuilderProduct(product)}
+                    className="w-full px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <FiEdit2 className="w-3 h-3" /> Edit
+                    <FiLayers className="w-3.5 h-3.5" /> 🎨 Element Page Builder
                   </button>
-                  <button
-                    onClick={() => handleDelete(product)}
-                    className="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs"
-                  >
-                    <FiTrash2 className="w-3 h-3" />
-                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => openEditModal(product)}
+                      className="flex-1 px-2 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <FiEdit2 className="w-3 h-3" /> Quick Edit
+                    </button>
+                    <button
+                      onClick={() => handleDelete(product)}
+                      className="px-2 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs cursor-pointer"
+                    >
+                      <FiTrash2 className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {/* Full Dynamic Element Page Builder Modal */}
+      <ConsultantElementPageBuilderModal
+        isOpen={!!builderProduct}
+        onClose={() => setBuilderProduct(null)}
+        product={builderProduct}
+        categoryName={categories.find(c => c._id === selectedCategoryId)?.title || 'Design Concept'}
+        onSave={handlePageBuilderSave}
+      />
 
       <AnimatePresence>
         {isModalOpen && (
@@ -369,7 +410,7 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
                       ) : (
                         <FiPlus className="w-5 h-5 text-gray-400" />
                       )}
-                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={uploadingImage} />
+                      <input type="file" accept="image/*" multiple onChange={handleImageUpload} className="hidden" disabled={uploadingImage} />
                     </label>
                   </div>
                 </div>

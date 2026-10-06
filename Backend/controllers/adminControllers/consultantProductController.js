@@ -59,7 +59,27 @@ exports.getProductById = async (req, res) => {
 
 exports.createProduct = async (req, res) => {
   try {
-    let { categoryId, name, description, price, features, images, isActive, displayOrder } = req.body;
+    let {
+      categoryId,
+      name,
+      description,
+      price,
+      mrp,
+      features,
+      images,
+      elementCode,
+      breadcrumb,
+      badge,
+      subtitle,
+      priceUnit,
+      deliveryNote,
+      specifications,
+      includedItems,
+      accordions,
+      disclaimer,
+      isActive,
+      displayOrder
+    } = req.body;
 
     if (!categoryId) return res.status(400).json({ success: false, message: 'Category is required' });
     if (!name || !name.trim()) return res.status(400).json({ success: false, message: 'Product name is required' });
@@ -75,8 +95,27 @@ exports.createProduct = async (req, res) => {
       name: name.trim(),
       description: description ? description.trim() : '',
       price: price !== undefined ? parseFloat(price) : 0,
-      features: Array.isArray(features) ? features.map(f => f.trim()) : [],
+      mrp: mrp !== undefined ? parseFloat(mrp) : 0,
+      features: Array.isArray(features) ? features.map(f => typeof f === 'string' ? f.trim() : f) : [],
       images: Array.isArray(images) ? images : [],
+      elementCode: elementCode ? String(elementCode).trim() : '',
+      breadcrumb: breadcrumb ? String(breadcrumb).trim() : '',
+      badge: badge ? String(badge).trim() : '',
+      subtitle: subtitle ? String(subtitle).trim() : '',
+      priceUnit: priceUnit ? String(priceUnit).trim() : 'piece',
+      deliveryNote: deliveryNote !== undefined ? String(deliveryNote).trim() : 'Delivery & other charges included',
+      specifications: Array.isArray(specifications) ? specifications.map(s => ({
+        icon: s?.icon || 'box',
+        iconUrl: s?.iconUrl || '',
+        label: s?.label || '',
+        value: s?.value || ''
+      })) : [],
+      includedItems: Array.isArray(includedItems) ? includedItems.map(i => String(i).trim()).filter(Boolean) : [],
+      accordions: Array.isArray(accordions) ? accordions.map(a => ({
+        title: a?.title || '',
+        content: a?.content || ''
+      })) : [],
+      disclaimer: disclaimer !== undefined ? String(disclaimer).trim() : 'Actual product colour may vary slightly from screen and physical samples.',
       isActive: isActive !== undefined ? !!isActive : true,
       displayOrder: displayOrder !== undefined ? parseInt(displayOrder) : 0,
       createdBy: req.user?._id || null,
@@ -92,7 +131,27 @@ exports.createProduct = async (req, res) => {
 
 exports.updateProduct = async (req, res) => {
   try {
-    let { categoryId, name, description, price, features, images, isActive, displayOrder } = req.body;
+    let {
+      categoryId,
+      name,
+      description,
+      price,
+      mrp,
+      features,
+      images,
+      elementCode,
+      breadcrumb,
+      badge,
+      subtitle,
+      priceUnit,
+      deliveryNote,
+      specifications,
+      includedItems,
+      accordions,
+      disclaimer,
+      isActive,
+      displayOrder
+    } = req.body;
 
     const existing = await ConsultantProduct.findOne({ _id: req.params.id, isDeleted: false });
     if (!existing) return res.status(404).json({ success: false, message: 'Product not found' });
@@ -113,8 +172,27 @@ exports.updateProduct = async (req, res) => {
       name: name.trim(),
       description: description ? description.trim() : '',
       price: price !== undefined ? parseFloat(price) : 0,
-      features: Array.isArray(features) ? features.map(f => f.trim()) : [],
+      mrp: mrp !== undefined ? parseFloat(mrp) : 0,
+      features: Array.isArray(features) ? features.map(f => typeof f === 'string' ? f.trim() : f) : [],
       images: Array.isArray(images) ? images : [],
+      elementCode: elementCode !== undefined ? String(elementCode).trim() : existing.elementCode,
+      breadcrumb: breadcrumb !== undefined ? String(breadcrumb).trim() : existing.breadcrumb,
+      badge: badge !== undefined ? String(badge).trim() : existing.badge,
+      subtitle: subtitle !== undefined ? String(subtitle).trim() : existing.subtitle,
+      priceUnit: priceUnit !== undefined ? String(priceUnit).trim() : existing.priceUnit || 'piece',
+      deliveryNote: deliveryNote !== undefined ? String(deliveryNote).trim() : existing.deliveryNote,
+      specifications: specifications !== undefined ? (Array.isArray(specifications) ? specifications.map(s => ({
+        icon: s?.icon || 'box',
+        iconUrl: s?.iconUrl || '',
+        label: s?.label || '',
+        value: s?.value || ''
+      })) : []) : existing.specifications,
+      includedItems: includedItems !== undefined ? (Array.isArray(includedItems) ? includedItems.map(i => String(i).trim()).filter(Boolean) : []) : existing.includedItems,
+      accordions: accordions !== undefined ? (Array.isArray(accordions) ? accordions.map(a => ({
+        title: a?.title || '',
+        content: a?.content || ''
+      })) : []) : existing.accordions,
+      disclaimer: disclaimer !== undefined ? String(disclaimer).trim() : existing.disclaimer,
       isActive: isActive !== undefined ? !!isActive : true,
       displayOrder: displayOrder !== undefined ? parseInt(displayOrder) : 0,
       updatedBy: req.user?._id || null

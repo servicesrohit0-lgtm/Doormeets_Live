@@ -31,6 +31,26 @@ const consultantProductSchema = new mongoose.Schema({
 
   features: [{ type: String, trim: true }],
 
+  // Dynamic Element Page Builder fields
+  elementCode: { type: String, default: '', trim: true }, // e.g. "DM-WP-OF-001"
+  breadcrumb: { type: String, default: '', trim: true }, // e.g. "Fluted Oak TV Wall > Element"
+  badge: { type: String, default: '', trim: true }, // e.g. "Included in this design"
+  subtitle: { type: String, default: '', trim: true },
+  priceUnit: { type: String, default: 'piece', trim: true }, // e.g. "piece", "sq ft", "unit", "set"
+  deliveryNote: { type: String, default: 'Delivery & other charges included', trim: true },
+  specifications: [{
+    icon: { type: String, default: 'box', trim: true },
+    iconUrl: { type: String, default: '', trim: true },
+    label: { type: String, default: '', trim: true },
+    value: { type: String, default: '', trim: true }
+  }],
+  includedItems: [{ type: String, trim: true }],
+  accordions: [{
+    title: { type: String, default: '', trim: true },
+    content: { type: String, default: '', trim: true }
+  }],
+  disclaimer: { type: String, default: 'Actual product colour may vary slightly from screen and physical samples.', trim: true },
+
   isActive: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },
   isDeleted: { type: Boolean, default: false },

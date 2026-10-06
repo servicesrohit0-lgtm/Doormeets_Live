@@ -845,8 +845,21 @@ const PremiumCategoryPage = () => {
       const pageTitle = consultantPageData?.setTitle || activeCategory?.title || 'Concept';
       const fee = Number(consultantConsultation?.fee || consultantPageData?.consultationFee || 0);
 
+      // The cart/booking need the real consultation Service (image_base) of this category, not the
+      // category id. No such service = nothing to book yet.
+      const consultationServiceId = consultantConsultation?.serviceId;
+      if (!consultationServiceId) {
+        toast.error('Consultation booking is not available for this category yet.');
+        return;
+      }
+      if (consultantConsultation && consultantConsultation.available === false) {
+        toast.error('Consultation booking is not available in your area yet.');
+        return;
+      }
+
       const directItem = {
-        serviceId: catId,
+        serviceId: consultationServiceId,
+        categoryId: catId,
         title: `${pageTitle} Consultation`,
         price: fee,
         unitPrice: fee,

@@ -2517,7 +2517,14 @@ const getPublicConsultantPage = async (req, res) => {
     // What booking a consultation costs in this zone (same resolver createBooking charges with).
     const { resolveConsultationFee } = require('../../utils/consultantFee');
     const consultantService = await Service.findOne({ categoryId, serviceType: 'image_base', status: 'active' }).select('_id').lean();
-    const consultation = { ...(await resolveConsultationFee(consultantService?._id, zoneId)), hasConsultant: !!page?.consultantVendorId };
+    // serviceId: the consultation Service the customer actually books. The category page used to
+    // put the CATEGORY id in the cart as the serviceId, which no Service has — the cart and
+    // createBooking both answered "Service not found".
+    const consultation = {
+      ...(await resolveConsultationFee(consultantService?._id, zoneId)),
+      serviceId: consultantService?._id || null,
+      hasConsultant: !!page?.consultantVendorId
+    };
 
     let outPage = null;
     if (page) {
@@ -2529,6 +2536,9 @@ const getPublicConsultantPage = async (req, res) => {
         : rest;
 
       if (outPage) {
+        // The fee shown on the Book bar must be the fee actually charged (Price Matrix, resolved above),
+        // never a separately typed number on the page — the two could disagree.
+        if (consultation.available !== false) outPage.consultationFee = consultation.fee;
         if (outPage.conceptBadge === 'COMPLETE WALL CONCEPT') outPage.conceptBadge = '';
         if (outPage.dimensionNote && (outPage.dimensionNote.includes('8 × 10') || outPage.dimensionNote.includes('8 x 10'))) outPage.dimensionNote = '';
         if (outPage.extraCostNote && (outPage.extraCostNote.includes('TV unit & LED') || outPage.extraCostNote.includes('TV unit'))) outPage.extraCostNote = '';

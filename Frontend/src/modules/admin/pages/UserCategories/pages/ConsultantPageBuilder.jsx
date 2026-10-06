@@ -826,7 +826,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                   5. Additional Content Blocks (FAQ / Highlights)
                 </h3>
                 <p className="text-[11px] text-gray-400 mt-0.5">
-                  Extra information at the bottom of the page. Customers currently see <span className="font-semibold text-gray-600">FAQ</span> and <span className="font-semibold text-gray-600">Highlights</span> blocks. Use the arrows to reorder and the eye to hide a block.
+                  Extra content at the bottom of the page — banner, heading, text, image, highlights, FAQ or spacing. Everything you add here is shown to customers in this order. Use the arrows to reorder and the eye to hide a block.
                 </p>
               </div>
 
@@ -840,7 +840,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
                 </button>
                 {addOpen && (
                   <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 p-2 max-h-80 overflow-y-auto">
-                    {BLOCK_TYPES.filter(t => t.type === 'faq' || t.type === 'features' || t.type === 'text').map((t) => (
+                    {BLOCK_TYPES.filter(t => ['banner', 'heading', 'text', 'image', 'features', 'faq', 'spacer'].includes(t.type)).map((t) => (
                       <button
                         key={t.type}
                         type="button"
@@ -859,7 +859,7 @@ const ConsultantPageBuilder = ({ filterTemplateId }) => {
             {page.blocks.length === 0 && (
               <div className="p-5 rounded-2xl bg-gray-50 border border-dashed border-gray-200 text-center space-y-1">
                 <p className="text-xs font-bold text-gray-700">No extra blocks yet</p>
-                <p className="text-[11px] text-gray-400">Click <strong>&quot;+ Add Block&quot;</strong> to add a FAQ or a Highlights list.</p>
+                <p className="text-[11px] text-gray-400">Click <strong>&quot;+ Add Block&quot;</strong> to add text, an image, a FAQ or a Highlights list.</p>
               </div>
             )}
 

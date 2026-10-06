@@ -36,6 +36,7 @@ router.get('/professions', getPublicProfessions);
 router.get('/zones/resolve', resolveZoneByCoordinates);
 router.get('/consultant-products', getPublicConsultantProducts);
 router.get('/consultant-page', getPublicConsultantPage);
+router.get('/painting/survey-target', require('../../controllers/publicControllers/paintingSurveyController').getPaintingSurveyTarget);
 router.get('/interior-storefront', getPublicInteriorStorefront);
 
 // Authenticated user category interest registration

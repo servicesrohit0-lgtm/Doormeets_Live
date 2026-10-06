@@ -452,6 +452,81 @@ const ConsultantPageRenderer = ({
                   </div>
                 );
               }
+              // The remaining block types the admin's Page Builder can save. They used to be saved
+              // but never drawn, so anything added besides FAQ/Highlights silently never reached
+              // the customer. `set_price` and `products` are the built-in sections above.
+              const d = b.data || {};
+              if (b.type === 'heading' && d.text) {
+                return (
+                  <div key={b.id} className={`text-base font-bold text-gray-900 ${d.align === 'center' ? 'text-center' : ''}`}>
+                    {d.text}
+                  </div>
+                );
+              }
+              if (b.type === 'text' && d.text) {
+                return (
+                  <p key={b.id} className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
+                    {d.text}
+                  </p>
+                );
+              }
+              if (b.type === 'image' && d.url) {
+                return (
+                  <figure key={b.id} className="space-y-1.5">
+                    <img src={d.url} alt={d.caption || ''} className="w-full rounded-2xl object-cover border border-gray-200" />
+                    {d.caption && <figcaption className="text-[11px] text-gray-500 text-center">{d.caption}</figcaption>}
+                  </figure>
+                );
+              }
+              if (b.type === 'banner' && Array.isArray(d.images) && d.images.length > 0) {
+                return (
+                  <div key={b.id} className="relative rounded-2xl overflow-hidden border border-gray-200">
+                    <img src={d.images[0]} alt={d.title || ''} className="w-full aspect-[16/9] object-cover" />
+                    {(d.title || d.subtitle) && (
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 text-white">
+                        {d.title && <p className="text-sm font-bold leading-tight">{d.title}</p>}
+                        {d.subtitle && <p className="text-[11px] opacity-90 leading-tight mt-0.5">{d.subtitle}</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              if (b.type === 'gallery' && Array.isArray(d.images) && d.images.length > 0) {
+                return (
+                  <div key={b.id} className="space-y-2">
+                    {d.title && <div className="text-sm font-bold text-gray-900">{d.title}</div>}
+                    <div className="grid grid-cols-2 gap-2">
+                      {d.images.map((src, n) => (
+                        <img key={n} src={src} alt="" className="w-full aspect-[4/3] object-cover rounded-xl border border-gray-200" />
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+              if (b.type === 'video' && d.url) {
+                const yt = String(d.url).match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/);
+                return (
+                  <div key={b.id} className="space-y-2">
+                    {d.title && <div className="text-sm font-bold text-gray-900">{d.title}</div>}
+                    <div className="rounded-2xl overflow-hidden border border-gray-200 aspect-video bg-black">
+                      {yt ? (
+                        <iframe
+                          title={d.title || 'Video'}
+                          src={`https://www.youtube.com/embed/${yt[1]}`}
+                          className="w-full h-full"
+                          allow="accelerometer; encrypted-media; picture-in-picture"
+                          allowFullScreen
+                        />
+                      ) : (
+                        <video src={d.url} controls className="w-full h-full" />
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              if (b.type === 'spacer') {
+                return <div key={b.id} style={{ height: Math.min(Math.max(Number(d.height) || 16, 4), 120) }} />;
+              }
               return null;
             })}
           </div>

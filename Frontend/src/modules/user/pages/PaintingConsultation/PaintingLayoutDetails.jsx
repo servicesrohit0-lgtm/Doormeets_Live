@@ -24,6 +24,7 @@ import {
 } from 'react-icons/lu';
 import { requestConsultation, getPaintingPublicSettings } from '../../services/paintingConsultationService';
 import { cartService } from '../../../../services/cartService';
+import api from '../../../../services/api';
 import { publicCatalogService } from '../../../../services/catalogService';
 
 const ENRICHED_LAYOUTS_DATA = {
@@ -371,13 +372,24 @@ const PaintingLayoutDetails = () => {
         selections.push(`Other: ${otherText.trim()}`);
       }
 
-      // 1. Clear cart
+      // 1. Resolve the Painting category + its survey service from the database. These used to be
+      // two hard-coded ids from one specific environment, which don't exist anywhere else, so
+      // the cart answered "Service not found" and the survey could not be booked.
+      const targetRes = await api.get('/public/painting/survey-target', {
+        params: { zoneId: localStorage.getItem('user_zone_id') || undefined }
+      });
+      const surveyTarget = targetRes.data?.data;
+      if (!surveyTarget?.serviceId) {
+        throw new Error(targetRes.data?.message || 'Painting survey is not available right now');
+      }
+
+      // 2. Clear cart
       await cartService.clearCart();
 
-      // 2. Add consultation item to cart
+      // 3. Add consultation item to cart
       const cartItemData = {
-        serviceId: '6a4de25bc57dcb06a9118efc',
-        categoryId: '6a293e391e686a11ee740000',
+        serviceId: surveyTarget.serviceId,
+        categoryId: surveyTarget.categoryId,
         title: `Painting Site Survey - ${layout.name}`,
         description: 'Free on-site painting inspection and laser measurement survey.',
         icon: layout.imageUrl || '',
@@ -416,7 +428,7 @@ const PaintingLayoutDetails = () => {
       navigate('/user/cart');
     } catch (error) {
       console.error(error);
-      toast.error('Failed to prepare checkout');
+      toast.error(error?.response?.data?.message || error?.message || 'Failed to prepare checkout');
     } finally {
       setLoading(false);
     }

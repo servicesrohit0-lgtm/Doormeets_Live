@@ -422,14 +422,14 @@ const getPublicBookingHierarchy = async (req, res) => {
       if (!hierarchy[cat._id].subCategories[sub._id]) {
         hierarchy[cat._id].subCategories[sub._id] = { id: sub._id, title: sub.title, brands: {} };
       }
-      
+
       // Grouping by Brand first for User Flow: Electrician -> AC Services -> LG -> AC Gas Filling
       if (!hierarchy[cat._id].subCategories[sub._id].brands[brd._id]) {
-        hierarchy[cat._id].subCategories[sub._id].brands[brd._id] = { 
-          id: brd._id, 
+        hierarchy[cat._id].subCategories[sub._id].brands[brd._id] = {
+          id: brd._id,
           title: brd.title,
           iconUrl: brd.iconUrl,
-          services: [] 
+          services: []
         };
       }
 
@@ -466,7 +466,7 @@ const getPublicBrands = async (req, res) => {
 
     // Build query
     const query = { status: 'active' };
-    
+
     // Find all active categories from DB (source of truth for status)
     const activeCategories = await Category.find({ status: { $in: ['active', 'coming_soon'] } }).select('_id title');
     const activeCatIds = activeCategories.map(c => c._id);
@@ -481,9 +481,9 @@ const getPublicBrands = async (req, res) => {
       const category = await Category.findById(categoryId);
       if (category && (category.status === 'active' || category.status === 'coming_soon')) {
         // Find all categories with the same title to show all vendors' brands for this category
-        const relatedCategories = await Category.find({ 
-          title: { $regex: `^${category.title.trim()}$`, $options: 'i' }, 
-          status: { $in: ['active', 'coming_soon'] } 
+        const relatedCategories = await Category.find({
+          title: { $regex: `^${category.title.trim()}$`, $options: 'i' },
+          status: { $in: ['active', 'coming_soon'] }
         }).select('_id');
         const catIds = relatedCategories.map(c => c._id);
         query.categoryIds = { $in: catIds };
@@ -549,11 +549,11 @@ const getPublicBrands = async (req, res) => {
 
     // Deduplicate by title to ensure a clean catalog
     const groupedBrands = new Map();
-    
+
     brands.forEach(brand => {
       const titleKey = brand.title.toLowerCase().trim();
       const existing = groupedBrands.get(titleKey);
-      
+
       // LOGIC: 
       // 1. If brand doesn't exist in map yet, add it.
       // 3. If distances are equal (or no location), pick the CHEAPEST (basePrice).
@@ -562,7 +562,7 @@ const getPublicBrands = async (req, res) => {
       } else {
         const currentPrice = brand.basePrice || 0;
         const existingPrice = existing.basePrice || 0;
-        
+
         if (currentPrice < existingPrice) {
           groupedBrands.set(titleKey, brand);
         }
@@ -585,12 +585,12 @@ const getPublicBrands = async (req, res) => {
       }
 
       if (category) {
-        const relatedCategories = await Category.find({ 
-          title: { $regex: `^${category.title.trim()}$`, $options: 'i' }, 
-          status: 'active' 
+        const relatedCategories = await Category.find({
+          title: { $regex: `^${category.title.trim()}$`, $options: 'i' },
+          status: 'active'
         }).select('_id');
         const catIds = relatedCategories.map(c => c._id.toString());
-        
+
         brands = brands.filter(b =>
           Array.isArray(b.categoryIds) &&
           b.categoryIds.some(id => catIds.includes(id.toString()))
@@ -675,7 +675,7 @@ const getPublicBrandBySlug = async (req, res) => {
 
     const { lat, lng, cityId } = req.query;
     const userLoc = (lat && lng) ? { lat: parseFloat(lat), lng: parseFloat(lng) } : null;
-    
+
     let closestBrand = brand;
     if (userLoc) {
       let minDistance = Infinity;
@@ -707,7 +707,7 @@ const getPublicBrandBySlug = async (req, res) => {
     }
     const initialServices = await Service.find(initialServicesQuery).select('title categoryId');
     const serviceTitles = [...new Set(initialServices.map(s => s.title.toLowerCase().trim()))];
-    
+
     // Fallback to brand title if no services found yet
     if (serviceTitles.length === 0) {
       serviceTitles.push(brand.title.toLowerCase().trim());
@@ -735,7 +735,7 @@ const getPublicBrandBySlug = async (req, res) => {
       let resolvedVariants = [];
       if (Array.isArray(svc.variants)) {
         resolvedVariants = svc.variants.map(v => {
-          const variantPricing = allPricings.find(p => 
+          const variantPricing = allPricings.find(p =>
             p.serviceId.toString() === svc._id.toString() &&
             p.variantId && p.variantId.toString() === v._id.toString()
           );
@@ -833,7 +833,7 @@ const getPublicBrandBySlug = async (req, res) => {
         price: svc.basePrice,
         vendorName: svc.vendorId?.businessName || svc.vendorId?.name,
         vendorId: svc.vendorId?._id?.toString(),
-        rating: "4.8", 
+        rating: "4.8",
         reviews: "1k+",
         image: svc.iconUrl || closestBrand.iconUrl || '', // Changed to 'image' for ServiceWithRatingCard
         features: svc.features && svc.features.length > 0 ? svc.features : (svc.description ? [svc.description] : []),
@@ -1675,7 +1675,7 @@ const getPublicHomeData = async (req, res) => {
     let formattedContent = null;
     if (homeContent) {
       const contentObj = homeContent.toObject();
-      
+
       // Find all active categories
       const activeCats = await Category.find({ status: { $in: ['active', 'coming_soon'] } }).select('_id');
       const activeCatIds = activeCats.map(c => c._id);
@@ -1690,13 +1690,13 @@ const getPublicHomeData = async (req, res) => {
       const findBestItem = (title, items) => {
         if (!title) return null;
         const targetTitle = title.toLowerCase().trim();
-        
+
         let best = null;
         items.forEach(item => {
           // STRICT CHECK: Item's category must be in activeCategoryIds or Titles (meaning at least one online vendor serves it)
           const itemCategoryId = item.categoryId || (item.categoryIds && item.categoryIds[0]);
           let isSupported = false;
-          
+
           if (itemCategoryId) {
             const idStr = itemCategoryId.toString();
             if (activeCategoryIds.has(idStr)) {
@@ -1709,25 +1709,25 @@ const getPublicHomeData = async (req, res) => {
               }
             }
           }
-          
+
           if (!isSupported) return;
-          
+
           if (item.title.toLowerCase().trim().includes(targetTitle) || targetTitle.includes(item.title.toLowerCase().trim())) {
-            
+
             // Without specific vendor matching, we just pick the cheapest item for now
             if (!best) {
               best = item;
             } else {
               const currentPrice = item.basePrice || 0;
               const bestPrice = best.basePrice || 0;
-              
+
               if (currentPrice < bestPrice) {
                 best = item;
               }
             }
           }
         });
-        
+
         return best;
       };
 
@@ -1781,7 +1781,7 @@ const getPublicHomeData = async (req, res) => {
             const bestService = findBestItem(card.title, allActiveServices);
             const bestBrand = findBestItem(card.title, allActiveBrands);
             const best = bestService || bestBrand;
-            
+
             let displayTitle = card.title;
             if (best && best.vendorId) {
               const vendorName = best.vendorId.businessName || best.vendorId.name;
@@ -1883,7 +1883,7 @@ const getPublicHomeData = async (req, res) => {
         popularServices: await (async () => {
           const ServiceBrandPricing = require('../../models/ServiceBrandPricing');
           let popServicesIds = contentObj.popularServices || [];
-          
+
           // Fallback to global popular services if city-specific popular services is empty
           if (popServicesIds.length === 0 && cityId) {
             const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
@@ -1923,15 +1923,15 @@ const getPublicHomeData = async (req, res) => {
             };
           });
         })(),
-        isPopularServicesVisible: contentObj.isPopularServicesVisible !== undefined 
-          ? contentObj.isPopularServicesVisible 
+        isPopularServicesVisible: contentObj.isPopularServicesVisible !== undefined
+          ? contentObj.isPopularServicesVisible
           : await (async () => {
-              if (cityId) {
-                const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
-                return defaultHomeContent ? (defaultHomeContent.isPopularServicesVisible ?? true) : true;
-              }
-              return true;
-            })()
+            if (cityId) {
+              const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
+              return defaultHomeContent ? (defaultHomeContent.isPopularServicesVisible ?? true) : true;
+            }
+            return true;
+          })()
       };
     }
 
@@ -2228,7 +2228,7 @@ const getPublicServiceDynamicDetails = async (req, res) => {
           pricingMap[p.packageTitle] = p;
         }
       });
-      
+
       resolvedService.packages = resolvedService.packages.map(pkg => {
         const pkgPricing = pricingMap[pkg.title];
         if (pkgPricing) {
@@ -2248,7 +2248,7 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         }
         return pkg;
       });
-      
+
       if (resolvedService.packages.length > 0) {
         resolvedService.basePrice = resolvedService.packages[0].price;
       } else {
@@ -2536,9 +2536,6 @@ const getPublicConsultantPage = async (req, res) => {
         : rest;
 
       if (outPage) {
-        // The fee shown on the Book bar must be the fee actually charged (Price Matrix, resolved above),
-        // never a separately typed number on the page — the two could disagree.
-        if (consultation.available !== false) outPage.consultationFee = consultation.fee;
         if (outPage.conceptBadge === 'COMPLETE WALL CONCEPT') outPage.conceptBadge = '';
         if (outPage.dimensionNote && (outPage.dimensionNote.includes('8 × 10') || outPage.dimensionNote.includes('8 x 10'))) outPage.dimensionNote = '';
         if (outPage.extraCostNote && (outPage.extraCostNote.includes('TV unit & LED') || outPage.extraCostNote.includes('TV unit'))) outPage.extraCostNote = '';
@@ -2546,10 +2543,10 @@ const getPublicConsultantPage = async (req, res) => {
         if (outPage.estimatedTotalNote === 'Final quotation after site measurement and material selection.') outPage.estimatedTotalNote = '';
         if (outPage.consultationNote === 'Adjusted in final bill') outPage.consultationNote = '';
         if (Array.isArray(outPage.priceBreakdown)) {
-          outPage.priceBreakdown = outPage.priceBreakdown.filter(it => 
-            it.title !== 'Base wall design' && 
-            it.title !== 'Floating TV unit' && 
-            it.title !== 'Warm LED lighting' && 
+          outPage.priceBreakdown = outPage.priceBreakdown.filter(it =>
+            it.title !== 'Base wall design' &&
+            it.title !== 'Floating TV unit' &&
+            it.title !== 'Warm LED lighting' &&
             it.title !== 'Installation & finishing'
           );
         }
@@ -2574,7 +2571,7 @@ const getPublicInteriorStorefront = async (req, res) => {
     const or = [];
     if (template) or.push({ templateId: template._id });
     or.push({ enableConsultantBooking: true });
-    
+
     // Also include any category that has a ConsultantPage or ConsultantProduct
     const pageCatIds = await ConsultantPage.distinct('categoryId');
     if (pageCatIds.length) or.push({ _id: { $in: pageCatIds } });
@@ -2588,7 +2585,7 @@ const getPublicInteriorStorefront = async (req, res) => {
       const ImageBox = require('../../models/ImageBox');
       const boxCatIds = await ImageBox.distinct('categoryId', { isActive: true });
       if (boxCatIds.length) or.push({ _id: { $in: boxCatIds } });
-    } catch (e) {}
+    } catch (e) { }
 
     let categories = [];
     if (or.length) {
@@ -2596,9 +2593,9 @@ const getPublicInteriorStorefront = async (req, res) => {
         $or: or,
         status: { $in: ['active', 'coming_soon'] }
       })
-      .select('title slug homeIconUrl bannerImage description status homeOrder')
-      .sort({ homeOrder: 1, title: 1 })
-      .lean();
+        .select('title slug homeIconUrl bannerImage description status homeOrder')
+        .sort({ homeOrder: 1, title: 1 })
+        .lean();
     }
 
     const catIds = categories.map(c => c._id);
@@ -2609,10 +2606,10 @@ const getPublicInteriorStorefront = async (req, res) => {
       isActive: true,
       isDeleted: false
     })
-    .populate('categoryId', 'title slug')
-    .sort({ displayOrder: 1, createdAt: -1 })
-    .limit(20)
-    .lean();
+      .populate('categoryId', 'title slug')
+      .sort({ displayOrder: 1, createdAt: -1 })
+      .limit(20)
+      .lean();
 
     // Fetch consultant pages for complete set info/images
     const pages = await ConsultantPage.find({

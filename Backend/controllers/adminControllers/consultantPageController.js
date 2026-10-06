@@ -89,23 +89,7 @@ exports.getPage = async (req, res) => {
     }
     const page = await ConsultantPage.findOne({ categoryId }).populate('consultantVendorId', 'name businessName phone').lean();
     
-    // Clean any legacy fallback mockup strings if stored in DB
-    if (page) {
-      if (page.conceptBadge === 'COMPLETE WALL CONCEPT') page.conceptBadge = '';
-      if (page.dimensionNote && (page.dimensionNote.includes('8 × 10') || page.dimensionNote.includes('8 x 10'))) page.dimensionNote = '';
-      if (page.extraCostNote && (page.extraCostNote.includes('TV unit & LED') || page.extraCostNote.includes('TV unit'))) page.extraCostNote = '';
-      if (page.materialSampleText === 'Touch & feel material samples at home') page.materialSampleText = '';
-      if (page.estimatedTotalNote === 'Final quotation after site measurement and material selection.') page.estimatedTotalNote = '';
-      if (page.consultationNote === 'Adjusted in final bill') page.consultationNote = '';
-      if (Array.isArray(page.priceBreakdown)) {
-        page.priceBreakdown = page.priceBreakdown.filter(it => 
-          it.title !== 'Base wall design' && 
-          it.title !== 'Floating TV unit' && 
-          it.title !== 'Warm LED lighting' && 
-          it.title !== 'Installation & finishing'
-        );
-      }
-    }
+
 
     res.status(200).json({
       success: true,

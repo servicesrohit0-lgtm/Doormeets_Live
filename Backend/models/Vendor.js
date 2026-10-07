@@ -629,7 +629,10 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
   // vendor physically tapped "Start Journey" that day.
   const activeJobs = await Booking.find({
     vendorId: vendorId,
-    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] }
+    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] },
+    // Image-based (consultant) job whose final bill was sent: the vendor's part is done, so it no
+    // longer keeps them busy (collecting cash / customer payment can happen while they take new work).
+    'consultantRecommendation.submittedAt': null
   });
 
   const globalSettings = await Settings.findOne({ type: 'global' }).lean();
@@ -725,7 +728,8 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
         const workerIds = onlineWorkers.map(w => w._id);
         const activeWorkerJobs = await Booking.find({
           workerId: { $in: workerIds },
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+          'consultantRecommendation.submittedAt': null
         }).select('workerId');
 
         const busyWorkerIds = new Set(activeWorkerJobs.map(job => job.workerId?.toString()));

@@ -137,6 +137,8 @@ const loadDayContext = async (vendorIds, scheduledDate) => {
     Booking.find({
       vendorId: { $in: ids },
       status: { $in: ACTIVE_STATUSES },
+      // Image-based job with a final bill sent: vendor is free for new bookings.
+      'consultantRecommendation.submittedAt': null,
       scheduledDate: { $gte: startOfDay, $lte: endOfDay }
     }).select('vendorId workerId scheduledDate scheduledTime timeSlot').lean(),
     // Multi-visit bookings between visits (see resetBookingForNextVisit in

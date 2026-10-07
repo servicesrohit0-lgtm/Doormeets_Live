@@ -1210,6 +1210,27 @@ const BookingDetails = () => {
             )}
           </div>
 
+          {/* Customer in-app OTPs: Reached (visit) and Work Done (completion/payment) */}
+          {!booking.adminNoOtp && (booking.visitOtp || booking.customerConfirmationOTP || booking.paymentOtp) && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-amber-100 space-y-3">
+              <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Customer In-App OTPs</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {booking.visitOtp && (
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-gray-400">Reached OTP</p>
+                    <p className="mt-1 inline-block text-lg font-extrabold tracking-[0.3em] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1">{booking.visitOtp}</p>
+                  </div>
+                )}
+                {(booking.customerConfirmationOTP || booking.paymentOtp) && (
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-gray-400">Work Done OTP</p>
+                    <p className="mt-1 inline-block text-lg font-extrabold tracking-[0.3em] text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-1">{booking.customerConfirmationOTP || booking.paymentOtp}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* MINUTE_BASED: the vendor's live service timer, as recorded (extra time is billed with the work) */}
           {booking.serviceId?.serviceType === 'minute_base' && (() => {
             const t = booking.minuteTimer || {};

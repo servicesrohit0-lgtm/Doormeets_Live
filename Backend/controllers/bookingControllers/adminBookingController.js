@@ -148,6 +148,7 @@ const getBookingById = async (req, res) => {
     const { id } = req.params;
 
     const booking = await Booking.findById(id)
+      .select('+visitOtp +paymentOtp') // customer in-app OTPs (Reached / Work Done) — admin can see them
       .populate('userId', 'name phone email addresses')
       .populate('vendorId', 'name businessName phone email address')
       .populate({

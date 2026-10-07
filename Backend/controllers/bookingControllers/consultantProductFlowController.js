@@ -164,6 +164,14 @@ exports.recommendProducts = async (req, res) => {
     };
     await booking.save();
 
+    // The final bill is the vendor's last step: they are no longer busy with this job.
+    try {
+      const Vendor = require('../../models/Vendor');
+      await Vendor.updateWorkStatus(booking.vendorId);
+    } catch (e) {
+      console.error('[ConsultantProducts] vendor availability refresh failed:', e.message);
+    }
+
     try {
       await createNotification({
         userId: booking.userId,

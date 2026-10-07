@@ -77,26 +77,33 @@ const getVendorBookings = async (req, res) => {
 
     // ── Apply Status Group Filters ──
     if (status && status !== 'all') {
+      const ACTIVE_STATUSES = [
+        BOOKING_STATUS.ACCEPTED,
+        BOOKING_STATUS.ASSIGNED,
+        BOOKING_STATUS.CONFIRMED,
+        BOOKING_STATUS.JOURNEY_STARTED,
+        BOOKING_STATUS.VISITED,
+        BOOKING_STATUS.IN_PROGRESS,
+        BOOKING_STATUS.WORK_DONE,
+        'started', 'reached', 'on_the_way' // Supporting minor variants if they exist
+      ];
+      const DONE_STATUSES = [
+        BOOKING_STATUS.COMPLETED,
+        'worker_paid', 'settlement_pending', 'paid', 'closed'
+      ];
+      // Image-based (consultant) job: once the consultant has sent the final bill the vendor's
+      // part is finished, so it moves from In Progress to Completed (the booking itself closes
+      // later, when the customer pays or skips).
+      const BILL_SENT = { 'consultantRecommendation.submittedAt': { $ne: null } };
       if (status === 'in_progress') {
-        query.status = {
-          $in: [
-            BOOKING_STATUS.ACCEPTED,
-            BOOKING_STATUS.ASSIGNED,
-            BOOKING_STATUS.CONFIRMED,
-            BOOKING_STATUS.JOURNEY_STARTED,
-            BOOKING_STATUS.VISITED,
-            BOOKING_STATUS.IN_PROGRESS,
-            BOOKING_STATUS.WORK_DONE,
-            'started', 'reached', 'on_the_way' // Supporting minor variants if they exist
-          ]
-        };
+        query.status = { $in: ACTIVE_STATUSES };
+        query['consultantRecommendation.submittedAt'] = null;
       } else if (status === 'completed') {
-        query.status = {
-          $in: [
-            BOOKING_STATUS.COMPLETED,
-            'worker_paid', 'settlement_pending', 'paid', 'closed'
-          ]
-        };
+        delete query.status;
+        query.$or = [
+          { status: { $in: DONE_STATUSES } },
+          { status: { $in: ACTIVE_STATUSES }, ...BILL_SENT }
+        ];
       } else if (status === 'assigned') {
         query.status = { $in: [BOOKING_STATUS.ASSIGNED, 'worker_accepted'] };
       } else {
@@ -463,6 +470,7 @@ const acceptBooking = async (req, res) => {
       vendorId: vendorId,
       isSelfJob: true,
       status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      'consultantRecommendation.submittedAt': null,
       ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
 
@@ -480,7 +488,8 @@ const acceptBooking = async (req, res) => {
           const workerIds = onlineWorkers.map(w => w._id);
           const activeWorkerJobs = await Booking.find({
             workerId: { $in: workerIds },
-            status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+            status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+            'consultantRecommendation.submittedAt': null
           }).select('workerId');
 
           const busyWorkerIds = new Set(activeWorkerJobs.map(job => job.workerId?.toString()));
@@ -1591,6 +1600,7 @@ const assignWorker = async (req, res) => {
           vendorId: vendorId,
           isSelfJob: true,
           status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] },
+          'consultantRecommendation.submittedAt': null,
           ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
         });
 

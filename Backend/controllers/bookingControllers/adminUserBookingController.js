@@ -347,7 +347,7 @@ exports.listEligibleVendorsForBooking = async (req, res) => {
     const activeStatuses = ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'journey_started'];
     const [busySelf, onlineWorkers] = await Promise.all([
       Booking.aggregate([
-        { $match: { vendorId: { $in: vendorIds }, isSelfJob: true, status: { $in: activeStatuses } } },
+        { $match: { vendorId: { $in: vendorIds }, isSelfJob: true, status: { $in: activeStatuses }, 'consultantRecommendation.submittedAt': null } },
         { $group: { _id: '$vendorId', n: { $sum: 1 } } }
       ]),
       Worker.aggregate([

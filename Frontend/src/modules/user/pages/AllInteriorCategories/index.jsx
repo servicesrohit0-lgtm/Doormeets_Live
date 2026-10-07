@@ -49,7 +49,7 @@ const AllInteriorCategories = () => {
   }, []);
 
   const handleCategoryClick = (category) => {
-    navigate(`/user/category/${category.slug || category.id}`, {
+    navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true },
     });
   };

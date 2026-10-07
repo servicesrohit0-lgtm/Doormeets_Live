@@ -151,6 +151,7 @@ const ConsultantPageRenderer = ({
   setSelected = false,
   onToggleSet = () => {},
   onUpdateSetQuantity = () => {},
+  showHowItWorks = false,
   onBookConsultation = () => {},
   onBack = () => {},
   onShare = () => {},
@@ -373,22 +374,31 @@ const ConsultantPageRenderer = ({
                       <p className="text-xs font-bold text-gray-900 truncate leading-tight group-hover:text-indigo-600 transition-colors">
                         {p.name}
                       </p>
-                      <div>
-                        {Number(p.price) > 0 ? (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
-                            + {inr(p.price)}
-                          </span>
-                        ) : (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
-                            Included
-                          </span>
-                        )}
-                      </div>
+                      {/* Price is shown only inside the product's detail page. */}
                     </div>
                   </button>
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {showHowItWorks && (
+          <div className="rounded-2xl border border-gray-200 bg-gray-50 p-3.5 space-y-2.5">
+            <p className="text-xs font-bold text-gray-900">How it works</p>
+            {[
+              ['Book a home consultation', 'Pay only the consultation fee now.'],
+              ['Consultant visits your home', 'They measure, show the options above and note what suits your space.'],
+              ['Get the final bill', 'Review the items and prices on your booking, then pay online or in cash - or skip if you do not need any.']
+            ].map(([title, text], i) => (
+              <div key={title} className="flex gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#0F2444] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                <div>
+                  <p className="text-xs font-semibold text-gray-900 leading-tight">{title}</p>
+                  <p className="text-[11px] text-gray-500 leading-snug">{text}</p>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 

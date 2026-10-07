@@ -1258,19 +1258,55 @@ const BookingDetails = () => {
                 </span>
               </div>
 
-              <div>
-                <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Customer initial selection</p>
-                {booking.selectedConsultantProducts?.length > 0 ? (
-                  <div className="space-y-1.5">
-                    {booking.selectedConsultantProducts.map((item, index) => (
-                      <div key={item.productId?._id || item.productId || `set-${index}`} className="flex justify-between gap-3 text-xs bg-gray-50 rounded-lg px-3 py-2">
-                        <span className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</span>
-                        <span className="text-gray-500">Qty {item.quantity || 1}</span>
+              {(() => {
+                const rec = booking.consultantRecommendation || {};
+                const fmt = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null);
+                const status = rec.order?.status;
+                const steps = [
+                  ['Consultant reached home', booking.arrivedAt || booking.visitedAt],
+                  ['Final bill sent', rec.submittedAt],
+                  ['Customer confirmed', rec.order?.confirmedAt],
+                  ['Cash collected', rec.order?.cashCollectedAt],
+                  ['Closed without items', rec.order?.declinedAt || rec.order?.cancelledAt]
+                ].filter(([, at]) => at);
+                return (
+                  <>
+                    <div className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                      ['paid', 'cash_collected'].includes(status) ? 'bg-emerald-50 text-emerald-800'
+                        : ['declined', 'cancelled'].includes(status) ? 'bg-gray-100 text-gray-700'
+                          : 'bg-amber-50 text-amber-800'}`}>
+                      {['paid', 'cash_collected'].includes(status)
+                        ? `Items booked - ${money(rec.itemsTotal)} ${status === 'paid' ? 'paid online' : 'paid in cash'}`
+                        : ['declined', 'cancelled'].includes(status)
+                          ? 'No item booked - only the consultant visit happened'
+                          : status === 'cash_pending' ? 'Customer chose cash - vendor to collect'
+                            : status === 'awaiting_payment' ? 'Customer is paying online'
+                              : status === 'awaiting_customer' ? 'Final bill sent - waiting for customer'
+                                : 'Waiting for the consultant visit / final bill'}
+                    </div>
+                    {steps.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        {steps.map(([label, at]) => (
+                          <div key={label} className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">{label}</span><strong>{fmt(at)}</strong></div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                ) : <p className="text-xs text-gray-500">No initial products selected.</p>}
-              </div>
+                    )}
+                    {booking.selectedConsultantProducts?.length > 0 && (
+                      <div>
+                        <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Customer initial selection (older bookings)</p>
+                        <div className="space-y-1.5">
+                          {booking.selectedConsultantProducts.map((item, index) => (
+                            <div key={item.productId?._id || item.productId || `set-${index}`} className="flex justify-between gap-3 text-xs bg-gray-50 rounded-lg px-3 py-2">
+                              <span className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</span>
+                              <span className="text-gray-500">Qty {item.quantity || 1}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               <div>
                 <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Vendor final bill</p>
@@ -1289,6 +1325,7 @@ const BookingDetails = () => {
                       <span>Product total</span>
                       <span>{money(booking.consultantRecommendation.itemsTotal)}</span>
                     </div>
+                    {booking.consultantRecommendation.note ? <p className="text-xs text-gray-500 italic">Consultant note: {booking.consultantRecommendation.note}</p> : null}
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment method</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentMethod || 'Pending'}</strong></div>
                       <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment status</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentStatus || 'Pending'}</strong></div>

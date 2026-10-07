@@ -359,7 +359,7 @@ const getPublicSubCategories = async (req, res) => {
     // match exactly, or the admin's reorder screen and what users actually see would disagree
     // whenever sortOrder ties (i.e. before anything has been manually reordered).
     const subCategories = await SubCategory.find({ categoryId: { $in: targetCatIds }, status: 'active' })
-      .select('title slug iconUrl description')
+      .select('title slug iconUrl imageUrl description')
       .sort({ sortOrder: 1, createdAt: 1 })
       .lean();
 
@@ -370,6 +370,7 @@ const getPublicSubCategories = async (req, res) => {
         title: sub.title,
         slug: sub.slug,
         iconUrl: sub.iconUrl || '',
+        imageUrl: sub.imageUrl || '',
         description: sub.description || ''
       }))
     });

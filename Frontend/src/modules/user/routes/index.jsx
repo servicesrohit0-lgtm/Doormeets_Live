@@ -103,6 +103,7 @@ const PaintingConsultation = lazyLoad(() => import('../pages/PaintingConsultatio
 // Lazy loaded property details screen
 const PaintingLayoutDetails = lazyLoad(() => import('../pages/PaintingConsultation/PaintingLayoutDetails'));
 const InteriorStorefront = lazyLoad(() => import('../pages/InteriorStorefront'));
+const InteriorSubCategories = lazyLoad(() => import('../pages/InteriorSubCategories'));
 const AllInteriorCategories = lazyLoad(() => import('../pages/AllInteriorCategories'));
 const PrivacyPolicy = lazyLoad(() => import('../pages/PrivacyPolicy'));
 const TermsAndConditions = lazyLoad(() => import('../pages/TermsAndConditions'));
@@ -200,6 +201,7 @@ const UserRoutes = () => {
                 <Route path="/brand/:slug" element={<BrandPage />} />
                 <Route path="/service/:slug" element={<ServiceDetailPage />} />
                 <Route path="/interior" element={<InteriorStorefront />} />
+                <Route path="/interior/:slug" element={<InteriorSubCategories />} />
                 <Route path="/interior-services" element={<InteriorStorefront />} />
                 <Route path="/interior-categories" element={<AllInteriorCategories />} />
                 <Route path="/select-location" element={<SelectLocation />} />

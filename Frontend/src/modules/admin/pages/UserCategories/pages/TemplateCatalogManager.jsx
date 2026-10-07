@@ -20,21 +20,27 @@ const IMAGE_CONSULTANT_STEPS = {
     detail: 'A category is the entry point of this service (for example "TV Unit Design" or "Sofa Design"). Create it first; the other steps all work inside a category.',
     customer: 'a tile on the home screen that opens this category\'s page.'
   },
+  subcategories: {
+    short: 'Optional: split a category into groups customers pick from.',
+    title: 'Step 2 — Subcategories (optional)',
+    detail: 'Add subcategories under a category (for example Sofa Set → "L-Shape", "3-Seater"). Upload a photo for each one. If a category has none, customers go straight to its page.',
+    customer: 'a page of photo cards between the Interior page and the category page; tapping a card opens the category page.'
+  },
   products: {
     short: 'Add the pieces customers can pick as a reference.',
-    title: 'Step 2 — Products',
+    title: 'Step 3 — Products',
     detail: 'Add individual items (for example a 2-seater sofa or a fluted panel) with photos and an indicative price. Customers choose them as a reference for the consultant — they are not charged for these items, only the consultation fee.',
     customer: 'the "Explore Element Images" grid, where each item shows its price or "Included".'
   },
   page_builder: {
     short: 'Design the customer page: photos, price details, fee and FAQs.',
-    title: 'Step 3 — Page Builder',
+    title: 'Step 4 — Page Builder',
     detail: 'Pick a category, fill the sections from top to bottom, then press "Publish / Save Changes". Nothing goes live until you save.',
     customer: 'one scrolling page: hero photos and title, starting price, price details, products, consultation fee and the Book button.'
   },
   services: {
     short: 'Create the bookable consultation service and its fee.',
-    title: 'Step 4 — Services',
+    title: 'Step 5 — Services',
     detail: 'Create the consultation service for a category and set the consultation fee per zone in its pricing. This is what customers actually book and pay for.',
     customer: 'the "Book at-home Consultation" bar with the fee for their zone.'
   }
@@ -169,7 +175,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     { id: "services", label: "Services", icon: FiSliders }
   ].filter(tab => {
     if (template.code === "IMAGE_CONSULTANT") {
-      return tab.id !== "brands" && tab.id !== "subcategories";
+      return tab.id !== "brands";
     }
     return true;
   });
@@ -179,11 +185,12 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   }
 
   if (template.code === "IMAGE_CONSULTANT") {
-    // Catalog order: Category → Products → Page Builder → Service
+    // Catalog order: Category → Subcategories → Products → Page Builder → Service
     const byId = Object.fromEntries(tabItems.map(t => [t.id, t]));
     tabItems.length = 0;
     tabItems.push(
       byId.categories,
+      byId.subcategories,
       { id: "products", label: "Products", icon: FiCamera },
       { id: "page_builder", label: "Page Builder", icon: FiLayout },
       byId.services

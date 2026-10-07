@@ -5,7 +5,7 @@ import ConsultantPageRenderer from '../../../../components/consultant/Consultant
 // IMAGE_CONSULTANT (serviceType 'image_base') set/product browse — shown on
 // PremiumServiceDetailPage for this service type. Lets the customer pick the complete set and/or
 // products from the admin's catalog (see admin ConsultantProductsPage.jsx) as reference for the
-// consultant — only the consultation fee is charged, not the picked items (see Booking.js's
+// consultant — (customers no longer pick products: the consultant builds the final bill at the visit) only the consultation fee is charged, not the picked items (see Booking.js's
 // selectedConsultantProducts).
 const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelectedProducts, onConsultation }) => {
   const [products, setProducts] = useState([]);
@@ -86,7 +86,8 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
       <ConsultantPageRenderer
         page={page}
         products={products}
-        interactive={true}
+        interactive={false}
+        showHowItWorks
         selectedProducts={selectedProducts}
         onToggleProduct={toggleProduct}
         onUpdateProductQuantity={updateProductQuantity}

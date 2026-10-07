@@ -816,7 +816,10 @@ const createBooking = async (req, res) => {
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
       const globalSettings = await Settings.findOne({ type: 'global' }).lean();
-      if (globalSettings?.isInstantBookingEnabled !== false) {
+      const instantZones = (globalSettings?.instantBookingZoneIds || []).map(String);
+      const zoneAllowsInstant = instantZones.length === 0 ||
+        (resolvedBookingZone && instantZones.includes(String(resolvedBookingZone._id)));
+      if (globalSettings?.isInstantBookingEnabled !== false && zoneAllowsInstant) {
         instantMarkupCharged = globalSettings?.instantBookingMarkup !== undefined ? globalSettings.instantBookingMarkup : 99;
         finalAmount = parseFloat((finalAmount + instantMarkupCharged).toFixed(2));
       }
@@ -2772,14 +2775,14 @@ const getSlotAvailability = async (req, res) => {
       zone = await findZoneByLocation(lat, lng);
     }
 
-    // Without a zone there is no safe vendor set to search — report every slot as unavailable
-    // rather than implying availability the booking path won't honour.
+    // Without a zone there is no vendor set to search; createBooking routes such a booking to
+    // admin, so slots stay selectable (only the time buffer applies).
     if (!zone) {
       return res.status(200).json({
         success: true,
         data: {
           zoneResolved: false,
-          slots: slots.map(s => ({ ...s, available: false, freeVendorCount: 0 }))
+          slots: slots.map(s => ({ ...s, available: true, freeVendorCount: 0 }))
         }
       });
     }
@@ -2804,8 +2807,13 @@ const getSlotAvailability = async (req, res) => {
       isConsultation: Boolean(isConsultation)
     });
 
+    // Nobody serves this service here: the booking is routed to admin for manual assignment
+    // (see createBooking), so no time is "full" - keep every slot bookable. The checkout shows
+    // the "our team will arrange someone" notice via hasEligibleVendors: false.
     const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
-    const availability = await getDaySlotAvailability(eligibleVendorIds, date, slots);
+    const availability = eligibleVendorIds.length === 0
+      ? slots.map((s) => ({ ...s, available: true, freeVendorCount: 0 }))
+      : await getDaySlotAvailability(eligibleVendorIds, date, slots);
 
     res.status(200).json({
       success: true,

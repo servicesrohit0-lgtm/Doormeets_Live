@@ -1504,6 +1504,106 @@ const BookingDetails = () => {
 
 
 
+            {/* IMAGE_CONSULTANT final bill: its own section, so it stays visible after the consultation fee is paid
+                (the Order Summary below is hidden once paymentStatus is success). */}
+            {booking.consultantRecommendation?.submittedAt && (
+              <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
+                <div className="px-3.5 md:px-4 py-3 border-b border-border-color">
+                  <h3 className="font-bold text-xs md:text-sm text-dark-text">Final Bill</h3>
+                </div>
+                <div className="p-3 md:p-4">
+                    {/* 3a. IMAGE_CONSULTANT — products the consultant confirmed after the home visit.
+                        The customer books only the consultation; this list appears once the consultant
+                        has seen the home, and can then be ordered as it is. */}
+                    {booking.consultantRecommendation?.submittedAt && booking.consultantRecommendation?.items?.length === 0 && (
+                      <div className="pt-3 border-t border-dashed border-border-color">
+                        <p className="text-xs font-semibold text-gray-700 bg-light-bg border border-border-color rounded-lg px-3 py-2">
+                          No items booked - only the consultation visit was completed.
+                        </p>
+                      </div>
+                    )}
+                    {booking.consultantRecommendation?.items?.length > 0 && (() => {
+                      const rec = booking.consultantRecommendation;
+                      const orderStatus = rec.order?.status || 'none';
+                      // Keep confirmation controls available when an online payment window was
+                      // closed, so the customer can retry or switch to cash during the visit.
+                      const canOrder = ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
+                      const statusLabel = {
+                        awaiting_customer: 'Final bill ready - confirm or continue with consultation only',
+                        awaiting_payment: 'Online payment pending',
+                        cash_pending: 'Cash selected - pay your consultant during this visit',
+                        paid: 'Paid online - products booked',
+                        cash_collected: 'Cash paid - products booked',
+                        declined: 'No items booked - consultation only',
+                        cancelled: 'No items booked - consultation only'
+                      }[orderStatus];
+                      return (
+                        <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                          <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest">Final bill from your consultant</p>
+                          <p className="text-xs text-secondary-text">
+                            {canOrder
+                              ? 'These are the items your consultant added after seeing your home. Confirm and pay online or in cash, or choose consultation only - you are not charged for items you skip.'
+                              : 'Items confirmed with your consultant for this booking.'}
+                          </p>
+                          <div className="rounded-2xl border border-border-color divide-y divide-border-color overflow-hidden">
+                            {rec.items.map((p, idx) => (
+                              <div key={idx} className="flex items-center gap-3 p-3">
+                                {p.image ? <img src={p.image} alt={p.name} className="w-[72px] h-[60px] rounded-xl object-cover border border-border-color shrink-0" /> : <div className="w-[72px] h-[60px] rounded-xl bg-light-bg border border-border-color shrink-0" />}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-semibold text-dark-text truncate">{p.name}</p>
+                                  <p className="text-[11px] text-secondary-text">Qty {p.quantity || 1} x ₹{Number(p.price || 0).toLocaleString('en-IN')}</p>
+                                </div>
+                                <span className="text-sm font-bold text-dark-text shrink-0">₹{(Number(p.price || 0) * (p.quantity || 1)).toLocaleString('en-IN')}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {rec.note ? <p className="text-xs text-secondary-text italic">Consultant note: {rec.note}</p> : null}
+                          <div className="flex justify-between items-center text-sm font-bold text-dark-text pt-1">
+                            <span>Total</span>
+                            <span>₹{Number(rec.itemsTotal || 0).toLocaleString('en-IN')}</span>
+                          </div>
+                          {statusLabel && (
+                            <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{statusLabel}</p>
+                          )}
+                          {canOrder && (
+                            <>
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('online')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-[#0F2444] text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay online
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('cash')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay cash now
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleDeclineRecommendedProducts}
+                                disabled={orderingProducts}
+                                className="w-full py-2.5 rounded-xl border border-border-color text-secondary-text text-xs font-bold disabled:opacity-60"
+                              >
+                                No products required - consultation only
+                              </button>
+                              <p className="text-[11px] text-secondary-text text-center">Payment is completed during the current consultant visit.</p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                </div>
+              </section>
+            )}
+
             {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}
             {!(['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
@@ -1621,92 +1721,6 @@ const BookingDetails = () => {
                         })}
                       </div>
                     )}
-
-                    {/* 3a. IMAGE_CONSULTANT — products the consultant confirmed after the home visit.
-                        The customer books only the consultation; this list appears once the consultant
-                        has seen the home, and can then be ordered as it is. */}
-                    {booking.consultantRecommendation?.submittedAt && booking.consultantRecommendation?.items?.length === 0 && (
-                      <div className="pt-3 border-t border-dashed border-border-color">
-                        <p className="text-xs font-semibold text-gray-700 bg-light-bg border border-border-color rounded-lg px-3 py-2">
-                          No items booked - only the consultation visit was completed.
-                        </p>
-                      </div>
-                    )}
-                    {booking.consultantRecommendation?.items?.length > 0 && (() => {
-                      const rec = booking.consultantRecommendation;
-                      const orderStatus = rec.order?.status || 'none';
-                      // Keep confirmation controls available when an online payment window was
-                      // closed, so the customer can retry or switch to cash during the visit.
-                      const canOrder = ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
-                      const statusLabel = {
-                        awaiting_customer: 'Final bill ready - confirm or continue with consultation only',
-                        awaiting_payment: 'Online payment pending',
-                        cash_pending: 'Cash selected - pay your consultant during this visit',
-                        paid: 'Paid online - products booked',
-                        cash_collected: 'Cash paid - products booked',
-                        declined: 'No items booked - consultation only',
-                        cancelled: 'No items booked - consultation only'
-                      }[orderStatus];
-                      return (
-                        <div className="pt-3 border-t border-dashed border-border-color space-y-2">
-                          <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest">Recommended for your home</p>
-                          <p className="text-xs text-secondary-text">
-                            Your consultant checked your home and confirmed these products. Order them below, or skip if you do not need them.
-                          </p>
-                          <div className="space-y-1.5">
-                            {rec.items.map((p, idx) => (
-                              <div key={idx} className="flex items-center gap-2 bg-light-bg rounded-xl p-2.5">
-                                {p.image ? <img src={p.image} alt="" className="w-9 h-9 rounded-lg object-cover border border-border-color shrink-0" /> : null}
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-sm font-semibold text-dark-text truncate">{p.name}</p>
-                                  <p className="text-[11px] text-secondary-text">Qty {p.quantity || 1} x ₹{Number(p.price || 0).toLocaleString('en-IN')}</p>
-                                </div>
-                                <span className="text-sm font-bold text-dark-text shrink-0">₹{(Number(p.price || 0) * (p.quantity || 1)).toLocaleString('en-IN')}</span>
-                              </div>
-                            ))}
-                          </div>
-                          {rec.note ? <p className="text-xs text-secondary-text italic">Consultant note: {rec.note}</p> : null}
-                          <div className="flex justify-between items-center text-sm font-bold text-dark-text pt-1">
-                            <span>Total</span>
-                            <span>₹{Number(rec.itemsTotal || 0).toLocaleString('en-IN')}</span>
-                          </div>
-                          {statusLabel && (
-                            <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{statusLabel}</p>
-                          )}
-                          {canOrder && (
-                            <>
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOrderRecommendedProducts('online')}
-                                  disabled={orderingProducts}
-                                  className="py-3 rounded-xl bg-[#0F2444] text-white text-xs font-bold disabled:opacity-60"
-                                >
-                                  Pay online
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOrderRecommendedProducts('cash')}
-                                  disabled={orderingProducts}
-                                  className="py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
-                                >
-                                  Pay cash now
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={handleDeclineRecommendedProducts}
-                                disabled={orderingProducts}
-                                className="w-full py-2.5 rounded-xl border border-border-color text-secondary-text text-xs font-bold disabled:opacity-60"
-                              >
-                                No products required - consultation only
-                              </button>
-                              <p className="text-[11px] text-secondary-text text-center">Payment is completed during the current consultant visit.</p>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
 
                     {/* 3b. IMAGE_CONSULTANT — what you picked from the catalog and any photos you
                         uploaded, shown back so it's clear what the vendor will see (see

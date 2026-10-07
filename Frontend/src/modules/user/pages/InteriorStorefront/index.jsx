@@ -201,7 +201,7 @@ const InteriorStorefront = () => {
 
   const handleRoomClick = (category) => {
     if (!category) return;
-    navigate(`/user/category/${category.slug || category.id}`, {
+    navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true }
     });
   };

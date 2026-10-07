@@ -359,7 +359,12 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
+            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
+            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
+            let myZone = null;
+            try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
+            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
+              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
             setIsInstantBookingEnabled(instantEnabled);
             if (!instantEnabled) {
               setBookingType('scheduled');
@@ -425,7 +430,12 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
+            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
+            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
+            let myZone = null;
+            try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
+            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
+              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
             setIsInstantBookingEnabled(instantEnabled);
             if (!instantEnabled) {
               setBookingType('scheduled');
@@ -2136,13 +2146,15 @@ const Checkout = () => {
     // Use instantBookingWindowHours from admin settings as the buffer window
     // If user is in scheduled mode, add a 1-hour minimum buffer
     // If user is in instant mode, no need to filter (they book now)
-    const currentHour = now.getHours();
+    // Minute-accurate, the same rule the server uses (utils/slotUtils.buildBookingSlots), so a
+    // slot shown here is one the server also knows about (hour-only compare showed 2:00/2:30 PM
+    // at 10:45 AM although the server's window starts at 2:45 PM).
     const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
-    const minHour = currentHour + bufferHours;
+    const minMinutes = now.getHours() * 60 + now.getMinutes() + bufferHours * 60;
 
     return withAvailability(allSlots.filter(slot => {
-      const slotHour = parseInt(slot.value.split(':')[0], 10);
-      return slotHour >= minHour;
+      const [h, m] = slot.value.split(':');
+      return parseInt(h, 10) * 60 + (parseInt(m, 10) || 0) >= minMinutes;
     }));
   };
 

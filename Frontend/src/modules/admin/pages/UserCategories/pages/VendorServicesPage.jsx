@@ -15,7 +15,8 @@ const schema = z.object({
   serviceIds: z.array(z.string()).optional(),
   customerPrice: z.number().min(0).optional(),
   vendorPayoutBase: z.number().min(0).optional(),
-  zoneIds: z.array(z.string()).optional()
+  zoneIds: z.array(z.string()).optional(),
+  imageUrl: z.string().optional()
 });
 
 const VendorServicesPage = ({ selectedCity }) => {
@@ -33,6 +34,7 @@ const VendorServicesPage = ({ selectedCity }) => {
     name: "",
     basePrice: "",
     description: "",
+    imageUrl: "",
     categoryId: "",
     serviceIds: [],
     customerPrice: "",
@@ -119,6 +121,7 @@ const VendorServicesPage = ({ selectedCity }) => {
       name: form.name,
       basePrice: Number(form.customerPrice || form.basePrice || 0),
       description: form.description,
+      imageUrl: form.imageUrl || "",
       categoryId: form.categoryId,
       serviceIds: form.serviceIds || [],
       customerPrice: Number(form.customerPrice || 0),
@@ -178,12 +181,28 @@ const VendorServicesPage = ({ selectedCity }) => {
     }
   };
 
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const uploadPhoto = async (file) => {
+    if (!file) return;
+    try {
+      setPhotoUploading(true);
+      const r = await serviceService.uploadImage(file, "Doormeets/addon-items");
+      if (r && r.success && r.imageUrl) setForm((p) => ({ ...p, imageUrl: r.imageUrl }));
+      else toast.error("Photo upload failed");
+    } catch (e) {
+      toast.error("Photo upload failed");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
   const reset = () => {
     setEditingId(null);
     setForm({
       name: "",
       basePrice: "",
       description: "",
+      imageUrl: "",
       categoryId: "",
       serviceIds: [],
       customerPrice: "",
@@ -201,6 +220,7 @@ const VendorServicesPage = ({ selectedCity }) => {
       name: svc.name,
       basePrice: svc.customerPrice || svc.basePrice || svc.price || 0,
       description: svc.description || "",
+      imageUrl: svc.imageUrl || "",
       categoryId: svc.categoryId?._id || svc.categoryId || "",
       serviceIds: (svc.serviceIds || []).map(id => id._id || id),
       customerPrice: svc.customerPrice || svc.price || svc.basePrice || 0,
@@ -467,6 +487,23 @@ const VendorServicesPage = ({ selectedCity }) => {
                 placeholder="0"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">Photo (Optional)</label>
+            <div className="flex items-center gap-3">
+              <div className="w-16 h-16 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center text-gray-300 text-xs">
+                {form.imageUrl ? <img src={form.imageUrl} alt="" className="w-full h-full object-cover" /> : 'No photo'}
+              </div>
+              <label className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer">
+                {photoUploading ? 'Uploading...' : (form.imageUrl ? 'Change photo' : 'Upload photo')}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { uploadPhoto(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+              </label>
+              {form.imageUrl && (
+                <button type="button" onClick={() => setForm(p => ({ ...p, imageUrl: "" }))} className="text-xs font-bold text-red-600">Remove</button>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mt-1">Shown to the vendor when they pick this item as an add-on.</p>
           </div>
 
           <div>

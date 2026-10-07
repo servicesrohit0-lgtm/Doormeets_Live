@@ -377,7 +377,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                 ></textarea>
               </div>
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">Subcategory Icon / Image</label>
+                <label className="block text-sm font-bold text-gray-700 mb-2">Subcategory Photo / Icon</label>
                 <div className="flex items-center gap-4 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
                   {/* Preview */}
                   <div className="h-16 w-16 bg-white rounded-lg border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
@@ -416,7 +416,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                       }}
                       className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                     />
-                    <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). JPG, PNG, SVG up to 5MB.</p>
+                    <p className="text-[10px] text-gray-400 mt-1">Interior services show this as the card photo (use about 800 × 600). Other services use it as a small icon (256 × 256). JPG, PNG, SVG up to 5MB.</p>
                     {uploadingIcon ? (
                       <div className="text-xs text-blue-500 mt-1.5 font-medium">Uploading...</div>
                     ) : formData.iconUrl ? (

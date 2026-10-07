@@ -247,6 +247,25 @@ const PremiumCategoryPage = () => {
   const cityId = currentCity?._id || currentCity?.id;
   const activeCategoryId = activeCategory?.id || activeCategory?._id;
 
+  // Arrived from the interior sub-category picker (?sub=<id>): jump to that sub-category's section once it has rendered.
+  const wantedSubRef = useRef(null);
+  useEffect(() => {
+    wantedSubRef.current = new URLSearchParams(location.search).get('sub') || location.state?.subCategoryId || null;
+  }, [location.search, location.state]);
+  useEffect(() => {
+    const wanted = wantedSubRef.current;
+    if (!wanted || loading || !subCategories.length) return;
+    const t = setTimeout(() => {
+      const id = String(wanted);
+      const el = document.getElementById(`desktop-subcat-sec-${id}`) || document.getElementById(`subcat-sec-${id}`);
+      if (!el) return;
+      wantedSubRef.current = null;
+      setActiveSubId(id);
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 110, behavior: 'smooth' });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [loading, subCategories, services, location.search]);
+
   // Load parent categories
   useEffect(() => {
     const loadCategory = async () => {
@@ -953,7 +972,8 @@ const PremiumCategoryPage = () => {
               setImages: activeCategory?.bannerImage ? [activeCategory.bannerImage] : []
             }}
             products={consultantProducts}
-            interactive={true}
+            interactive={false}
+            showHowItWorks
             selectedProducts={consultantSelectedProducts}
             onToggleProduct={handleToggleConsultantProduct}
             onUpdateProductQuantity={handleConsultantProductQuantity}

@@ -189,7 +189,7 @@ const getCheckoutData = async (req, res) => {
     const [user, cart, settings] = await Promise.all([
       User.findById(userId).select('addresses phone name loyaltyPoints wallet'),
       Cart.findOne({ userId }).populate('items.serviceId', 'title iconUrl slug codAdvanceAmount codEnabled packages').populate('items.categoryId', 'title slug minCartAmount minCartServiceCharge'),
-      Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage commissionPercentage loyaltyPointsRedemptionRate isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime paintingRates maxSearchTime maxWalletUsagePercentage waveDuration slotsStartTime slotsEndTime slotIntervalGap')
+      Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage commissionPercentage loyaltyPointsRedemptionRate isInstantBookingEnabled instantBookingZoneIds instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime paintingRates maxSearchTime maxWalletUsagePercentage waveDuration slotsStartTime slotsEndTime slotIntervalGap')
     ]);
 
     if (!user) {

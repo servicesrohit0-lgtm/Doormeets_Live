@@ -369,6 +369,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   mappedCatServices.push({
                     _id: s.id + '_' + String(pkg.title || pkg.name || 'pkg').replace(/\s+/g, '-'),
                     name: pkg.title || pkg.name || s.title,
+                    image: pkg.imageUrl || pkg.icon || pkg.image || s.icon || s.image || s.iconUrl || '',
                     price: Number(pkg.price || pkg.originalPrice || s.basePrice || s.price || 0),
                     isPart: false,
                     isCategoryService: true,
@@ -397,6 +398,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   mappedCatServices.push({
                     _id: String(s.id) + '_' + String(v._id || v.id || variantTitle || 'variant'),
                     name: variantTitle ? `${s.title} - ${variantTitle}` : (s.title || s.name),
+                    image: v.imageUrl || v.iconUrl || v.image || s.icon || s.image || s.iconUrl || '',
                     price: variantPrice > 0 ? variantPrice : basePrice,
                     isPart: false,
                     isCategoryService: true,
@@ -410,6 +412,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                 mappedCatServices.push({
                   _id: s.id,
                   name: s.title || s.name,
+                  image: s.icon || s.image || s.iconUrl || '',
                   price: Number(s.basePrice || s.price || 0),
                   isPart: false,
                   isCategoryService: true,
@@ -3097,19 +3100,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                 {/* Action Buttons inside Stage 6 */}
                                 {canRunBookingActions && isSelfJobBooking(booking) && (booking.status === 'visited' || booking.status === 'in_progress') && (adminMode || !booking.isMinuteBased || booking.minuteTimer?.endedAt) && (
                                   booking.serviceId?.serviceType === 'image_base' ? (
-                                    // Consultant visit: no add-on services, just finish the consultation (the product
-                                    // recommendation card above is where the consultant confirms products).
-                                    <button
-                                      onClick={() => setIsWorkDoneModalOpen(true)}
-                                      className="w-full py-2 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-white flex items-center justify-center gap-1 transition-all active:scale-95"
-                                      style={{
-                                        background: 'linear-gradient(135deg, #10B981, #059669)',
-                                        boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
-                                      }}
-                                    >
-                                      <FiCheckCircle className="w-3 h-3 shrink-0" />
-                                      <span>Consultation Done</span>
-                                    </button>
+                                    // Consultant visit: there is no "Work Done" step. The "Final Bill" card above is the
+                                    // only action - sending it (or closing as consultation only) completes the visit.
+                                    null
                                   ) : (!adminMode && booking.isConsultation) ? (
                                     <button
                                       onClick={() => {
@@ -3969,7 +3962,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                           }`}
                       >
                         <div className="flex justify-between items-start gap-4">
-                          <div className="flex-1">
+                          {/* Photo of the item (service photo, or the one admin uploaded for an add-on / part). */}
+                          <div className="w-16 h-16 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-gray-300">
+                            {(item.image || item.imageUrl || item.iconUrl)
+                              ? <img src={item.image || item.imageUrl || item.iconUrl} alt={item.name} className="w-full h-full object-cover" loading="lazy" />
+                              : String(item.name || '?').trim().charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1 flex-wrap">
                               <h4 className="font-bold text-gray-900 text-sm leading-snug">{item.name}</h4>
                               <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${

@@ -296,6 +296,11 @@ const settingsSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // When non-empty, Instant booking is offered ONLY in these zones (empty = every zone, as before).
+  instantBookingZoneIds: {
+    type: [mongoose.Schema.Types.ObjectId],
+    default: []
+  },
   policeVerificationDays: {
     type: Number,
     default: 7, // Vendors have 7 days to complete verification by default

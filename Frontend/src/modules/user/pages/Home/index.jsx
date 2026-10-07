@@ -113,6 +113,8 @@ const Home = () => {
       if (res.success && res.data && res.data.length > 0) {
         const ongoing = res.data.find(b => {
           const s = b.status?.toLowerCase();
+          // Image-based consultation whose final bill was sent: no longer shown as an active card.
+          if (b.consultantRecommendation?.submittedAt) return false;
           return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected' && s !== 'no_vendors';
         });
         setActiveBooking(ongoing || null);

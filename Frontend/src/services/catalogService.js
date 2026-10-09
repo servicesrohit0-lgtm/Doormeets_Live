@@ -307,6 +307,17 @@ export const homeContentService = {
  * Public Catalog Service (for user app - no authentication required)
  * Now with caching for faster data retrieval
  */
+// Zone of the customer, the same inputs the other public calls use (zoneId, else coordinates).
+const interiorZoneParams = () => {
+  const params = {};
+  const zoneId = localStorage.getItem('user_zone_id');
+  const lat = localStorage.getItem('user_lat');
+  const lng = localStorage.getItem('user_lng');
+  if (zoneId) params.zoneId = zoneId;
+  if (lat && lng) { params.lat = lat; params.lng = lng; }
+  return params;
+};
+
 export const publicCatalogService = {
   invalidateCache: () => {
     apiCache.invalidatePrefix('public:');
@@ -526,6 +537,24 @@ export const publicCatalogService = {
     if (userZoneId) queryParams.append('zoneId', userZoneId);
     const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
     const response = await api.get(`/public/interior-storefront${queryString}`);
+    return response.data;
+  },
+
+  // Interior catalog: Master Product -> Product -> Element
+  getInteriorMasterProducts: async () => {
+    const response = await api.get('/public/interior/master-products', { params: interiorZoneParams() });
+    return response.data;
+  },
+  getInteriorMasterProduct: async (slug) => {
+    const response = await api.get(`/public/interior/master-products/${encodeURIComponent(slug)}`, { params: interiorZoneParams() });
+    return response.data;
+  },
+  getInteriorProduct: async (id) => {
+    const response = await api.get(`/public/interior/products/${id}`, { params: interiorZoneParams() });
+    return response.data;
+  },
+  getInteriorElement: async (id, productId) => {
+    const response = await api.get(`/public/interior/elements/${id}`, { params: { ...interiorZoneParams(), ...(productId ? { product: productId } : {}) } });
     return response.data;
   },
 

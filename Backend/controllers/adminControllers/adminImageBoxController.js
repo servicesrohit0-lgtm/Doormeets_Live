@@ -130,4 +130,4 @@ const deleteImageBox = async (req, res) => {
   }
 };
 
-module.exports = { getImageBoxes, listImageBasedCategories, addImageBox, updateImageBox, deleteImageBox };
+module.exports = { getImageBasedCategories, isImageBasedCategory, getImageBoxes, listImageBasedCategories, addImageBox, updateImageBox, deleteImageBox };

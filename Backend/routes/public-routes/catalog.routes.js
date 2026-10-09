@@ -39,6 +39,13 @@ router.get('/consultant-page', getPublicConsultantPage);
 router.get('/painting/survey-target', require('../../controllers/publicControllers/paintingSurveyController').getPaintingSurveyTarget);
 router.get('/interior-storefront', getPublicInteriorStorefront);
 
+// Interior catalog: Master Product -> Product -> Element
+const interiorCatalog = require('../../controllers/publicControllers/interiorCatalogPublicController');
+router.get('/interior/master-products', interiorCatalog.listMasterProducts);
+router.get('/interior/master-products/:slug', interiorCatalog.getMasterProduct);
+router.get('/interior/products/:id', interiorCatalog.getProduct);
+router.get('/interior/elements/:id', interiorCatalog.getElement);
+
 // Authenticated user category interest registration
 router.post('/categories/:categoryId/interested', authenticate, isUser, registerInterest);
 

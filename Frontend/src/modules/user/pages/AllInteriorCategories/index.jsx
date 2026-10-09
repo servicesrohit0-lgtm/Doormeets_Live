@@ -33,6 +33,12 @@ const AllInteriorCategories = () => {
       try {
         setLoading(true);
         const zoneId = localStorage.getItem("user_zone_id");
+        // Master Products first; the old image-based categories only until some exist.
+        const masters = await publicCatalogService.getInteriorMasterProducts().catch(() => null);
+        if (masters?.success && masters.data?.length > 0) {
+          setCategories(masters.data.map((m) => ({ ...m, isMaster: true })));
+          return;
+        }
         const res = await publicCatalogService.getInteriorStorefront(zoneId);
         if (res?.success && res.data?.categories?.length > 0) {
           setCategories(res.data.categories);
@@ -49,6 +55,10 @@ const AllInteriorCategories = () => {
   }, []);
 
   const handleCategoryClick = (category) => {
+    if (category.isMaster) {
+      navigate(`/user/interior/master/${category.slug}`);
+      return;
+    }
     navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true },
     });

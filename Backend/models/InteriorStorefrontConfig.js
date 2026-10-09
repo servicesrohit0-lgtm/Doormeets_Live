@@ -34,6 +34,9 @@ const interiorStorefrontConfigSchema = new mongoose.Schema({
   offerTitle: { type: String, default: DEFAULTS.offerTitle, trim: true },
   offerSubtitle: { type: String, default: DEFAULTS.offerSubtitle, trim: true },
   offerCta: { type: String, default: DEFAULTS.offerCta, trim: true },
+  // The image-based Category whose consultation Service every interior catalog booking uses
+  // (fee, vendors, zones). Interior elements carry this categoryId so vendor recommendations find them.
+  consultationCategoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', default: null },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }
 }, { timestamps: true });
 

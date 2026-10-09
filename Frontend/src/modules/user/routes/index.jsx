@@ -105,6 +105,9 @@ const PaintingLayoutDetails = lazyLoad(() => import('../pages/PaintingConsultati
 const InteriorStorefront = lazyLoad(() => import('../pages/InteriorStorefront'));
 const InteriorSubCategories = lazyLoad(() => import('../pages/InteriorSubCategories'));
 const AllInteriorCategories = lazyLoad(() => import('../pages/AllInteriorCategories'));
+const InteriorMasterProductPage = lazyLoad(() => import('../pages/InteriorCatalog/MasterProductPage'));
+const InteriorProductPage = lazyLoad(() => import('../pages/InteriorCatalog/ProductPage'));
+const InteriorElementPage = lazyLoad(() => import('../pages/InteriorCatalog/ElementPage'));
 const PrivacyPolicy = lazyLoad(() => import('../pages/PrivacyPolicy'));
 const TermsAndConditions = lazyLoad(() => import('../pages/TermsAndConditions'));
 const SelectLocation = lazyLoad(() => import('../pages/SelectLocation'));
@@ -201,6 +204,9 @@ const UserRoutes = () => {
                 <Route path="/brand/:slug" element={<BrandPage />} />
                 <Route path="/service/:slug" element={<ServiceDetailPage />} />
                 <Route path="/interior" element={<InteriorStorefront />} />
+                <Route path="/interior/master/:slug" element={<InteriorMasterProductPage />} />
+                <Route path="/interior/product/:id" element={<InteriorProductPage />} />
+                <Route path="/interior/element/:id" element={<InteriorElementPage />} />
                 <Route path="/interior/:slug" element={<InteriorSubCategories />} />
                 <Route path="/interior-services" element={<InteriorStorefront />} />
                 <Route path="/interior-categories" element={<AllInteriorCategories />} />

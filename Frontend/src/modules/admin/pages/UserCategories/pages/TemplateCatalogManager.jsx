@@ -9,42 +9,7 @@ import CategoriesPage from "./CategoriesPage";
 import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
-import ConsultantProductsPage from "./ConsultantProductsPage";
-import ConsultantPageBuilder from "./ConsultantPageBuilder";
-
-// Plain-language guide shown above each step of the Image based (Consultant) setup.
-const IMAGE_CONSULTANT_STEPS = {
-  categories: {
-    short: 'Create the service category customers open from the home screen.',
-    title: 'Step 1 — Categories',
-    detail: 'A category is the entry point of this service (for example "TV Unit Design" or "Sofa Design"). Create it first; the other steps all work inside a category.',
-    customer: 'a tile on the home screen that opens this category\'s page.'
-  },
-  subcategories: {
-    short: 'Optional: split a category into groups customers pick from.',
-    title: 'Step 2 — Subcategories (optional)',
-    detail: 'Add subcategories under a category (for example Sofa Set → "L-Shape", "3-Seater"). Upload a photo for each one. If a category has none, customers go straight to its page.',
-    customer: 'a page of photo cards between the Interior page and the category page; tapping a card opens the category page.'
-  },
-  products: {
-    short: 'Add the pieces customers can pick as a reference.',
-    title: 'Step 3 — Products',
-    detail: 'Add individual items (for example a 2-seater sofa or a fluted panel) with photos and an indicative price. Customers choose them as a reference for the consultant — they are not charged for these items, only the consultation fee.',
-    customer: 'the "Explore Element Images" grid, where each item shows its price or "Included".'
-  },
-  page_builder: {
-    short: 'Design the customer page: photos, price details, fee and FAQs.',
-    title: 'Step 4 — Page Builder',
-    detail: 'Pick a category, fill the sections from top to bottom, then press "Publish / Save Changes". Nothing goes live until you save.',
-    customer: 'one scrolling page: hero photos and title, starting price, price details, products, consultation fee and the Book button.'
-  },
-  services: {
-    short: 'Create the bookable consultation service and its fee.',
-    title: 'Step 5 — Services',
-    detail: 'Create the consultation service for a category and set the consultation fee per zone in its pricing. This is what customers actually book and pay for.',
-    customer: 'the "Book at-home Consultation" bar with the fee for their zone.'
-  }
-};
+import InteriorCatalogManager from "./InteriorCatalog";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -168,34 +133,22 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     );
   }
 
+  // Image based has its own Master Product -> Product -> Element manager (see ./InteriorCatalog).
+  if (template.code === "IMAGE_CONSULTANT") {
+    return <InteriorCatalogManager template={template} catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />;
+  }
+
   const tabItems = [
     { id: "categories", label: "Categories", icon: FiGrid },
     { id: "subcategories", label: "Subcategories", icon: FiList },
     { id: "brands", label: "Brands", icon: FiTag },
     { id: "services", label: "Services", icon: FiSliders }
-  ].filter(tab => {
-    if (template.code === "IMAGE_CONSULTANT") {
-      return tab.id !== "brands";
-    }
-    return true;
-  });
+  ];
 
   if (template.code === "SERVICE_PAGE") {
     tabItems.push({ id: "layout", label: "Page Layout", icon: FiLayout });
   }
 
-  if (template.code === "IMAGE_CONSULTANT") {
-    // Catalog order: Category → Subcategories → Products → Page Builder → Service
-    const byId = Object.fromEntries(tabItems.map(t => [t.id, t]));
-    tabItems.length = 0;
-    tabItems.push(
-      byId.categories,
-      byId.subcategories,
-      { id: "products", label: "Products", icon: FiCamera },
-      { id: "page_builder", label: "Page Builder", icon: FiLayout },
-      byId.services
-    );
-  }
 
   // Map template keys to SVG icon components
   const templateIcons = {
@@ -236,62 +189,8 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
         </div>
       </div>
 
-      {/* IMAGE_CONSULTANT: numbered setup steps + a plain-language guide for the open step. */}
-      {template.code === "IMAGE_CONSULTANT" && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {tabItems.map((tab, i) => {
-              const Icon = tab.icon;
-              const guide = IMAGE_CONSULTANT_STEPS[tab.id] || {};
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer flex items-start gap-3 ${
-                    isActive
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 hover:shadow-sm'
-                  }`}
-                >
-                  <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'
-                  }`}>
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-sm font-extrabold leading-tight">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      {tab.label}
-                    </span>
-                    <span className={`block text-[11px] mt-1 leading-snug ${isActive ? 'text-indigo-100' : 'text-slate-500'}`}>
-                      {guide.short}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {IMAGE_CONSULTANT_STEPS[activeTab] && (
-            <div className="flex items-start gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
-              <FiInfo className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
-              <div className="text-xs leading-relaxed text-slate-700">
-                <p className="font-bold text-slate-900">{IMAGE_CONSULTANT_STEPS[activeTab].title}</p>
-                <p className="mt-0.5">{IMAGE_CONSULTANT_STEPS[activeTab].detail}</p>
-                <p className="mt-1 text-slate-500">
-                  <span className="font-semibold text-slate-600">Customer sees: </span>
-                  {IMAGE_CONSULTANT_STEPS[activeTab].customer}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Sub-tab Navigation (other templates) */}
-      <div className={`${template.code === "IMAGE_CONSULTANT" ? 'hidden' : 'flex'} gap-2 border-b border-slate-200 pb-3 flex-wrap`}>
+      <div className="flex gap-2 border-b border-slate-200 pb-3 flex-wrap">
         {tabItems.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -351,12 +250,6 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             zones={zones}
             filterTemplateId={template._id}
           />
-        )}
-        {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantProductsPage filterTemplateId={template._id} zones={zones} />
-        )}
-        {activeTab === "page_builder" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantPageBuilder filterTemplateId={template._id} zones={zones} />
         )}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">

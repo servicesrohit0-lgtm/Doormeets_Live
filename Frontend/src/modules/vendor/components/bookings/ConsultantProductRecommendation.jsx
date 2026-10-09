@@ -56,7 +56,8 @@ export default function ConsultantProductRecommendation({ booking, onChanged }) 
     (async () => {
       try {
         setLoading(true);
-        const res = await api.get('/public/consultant-page', { params: { categoryId, zoneId: zoneId || undefined } });
+        // includeInterior: Master Product -> Product -> Element catalog consultations book on this category too.
+        const res = await api.get('/public/consultant-page', { params: { categoryId, zoneId: zoneId || undefined, includeInterior: '1' } });
         if (cancelled) return;
         const data = res.data?.data || {};
         const setLine = Number(data.page?.setPrice) > 0 ? [{

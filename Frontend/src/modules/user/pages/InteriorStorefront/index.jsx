@@ -131,6 +131,9 @@ const InteriorStorefront = () => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isConsultModalOpen, setIsConsultModalOpen] = useState(false);
   const [selectedInspiration, setSelectedInspiration] = useState(null);
+  // Master Products (TV Wall, Bed Back Wall, ...) - the room tiles. Falls back to the old
+  // image-based categories until the admin has created any.
+  const [masterProducts, setMasterProducts] = useState([]);
 
   // Fetch dynamic storefront data from API
   useEffect(() => {
@@ -150,9 +153,16 @@ const InteriorStorefront = () => {
     };
 
     fetchStorefrontData();
+
+    publicCatalogService.getInteriorMasterProducts()
+      .then((res) => { if (res?.success && Array.isArray(res.data)) setMasterProducts(res.data); })
+      .catch(() => {});
   }, []);
 
   const categories = data?.categories || [];
+  const rooms = masterProducts.length > 0
+    ? masterProducts.map((m) => ({ ...m, isMaster: true }))
+    : categories;
 
   // Texts managed by the admin (Admin -> Interior Storefront). Defaults match the original page.
   const highlights = Array.isArray(data?.highlights) ? data.highlights : [];
@@ -201,6 +211,10 @@ const InteriorStorefront = () => {
 
   const handleRoomClick = (category) => {
     if (!category) return;
+    if (category.isMaster) {
+      navigate(`/user/interior/master/${category.slug}`);
+      return;
+    }
     navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true }
     });
@@ -208,7 +222,9 @@ const InteriorStorefront = () => {
 
   const handleBookConsultation = () => {
     // If there is an active first category, direct to its consultant PDP or open consultation dialog
-    if (categories.length > 0) {
+    if (masterProducts.length > 0) {
+      navigate(`/user/interior/master/${masterProducts[0].slug}`);
+    } else if (categories.length > 0) {
       const target = categories[0];
       navigate(`/user/category/${target.slug || target.id}`);
     } else {
@@ -390,7 +406,7 @@ const InteriorStorefront = () => {
       </div>
 
       {/* ── EXPLORE BY ROOM (3 COLUMNS PER ROW - STRICTLY DYNAMIC) ────────── */}
-      {categories.length > 0 && (
+      {rooms.length > 0 && (
         <section className="px-3.5 py-4 sm:px-6 md:px-8 max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base sm:text-xl md:text-2xl font-bold font-serif text-gray-900 tracking-tight">
@@ -407,7 +423,7 @@ const InteriorStorefront = () => {
 
           {/* 3 Columns Grid — max 6 categories on this page */}
           <div className="grid grid-cols-3 gap-2 sm:gap-3.5 md:gap-4">
-            {categories.slice(0, 6).map((category) => {
+            {rooms.slice(0, 6).map((category) => {
               const displayImg = toAssetUrl(category.image || category.homeIconUrl || category.bannerImage);
 
               return (
@@ -489,7 +505,9 @@ const InteriorStorefront = () => {
                 key={item.id || idx}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => {
-                  if (item.categorySlug) {
+                  if (item.productId) {
+                    navigate(`/user/interior/product/${item.productId}`);
+                  } else if (item.categorySlug) {
                     navigate(`/user/category/${item.categorySlug}`);
                   } else {
                     handleBookConsultation();

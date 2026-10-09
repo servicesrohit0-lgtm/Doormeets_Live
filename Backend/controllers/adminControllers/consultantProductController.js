@@ -12,7 +12,8 @@ exports.getProducts = async (req, res) => {
     const limit = parseInt(req.query.limit) || 20;
     const skip = (page - 1) * limit;
 
-    const match = { isDeleted: false };
+    // Interior catalog elements are managed in Image based -> Elements, not in this old list.
+    const match = { isDeleted: false, isInteriorElement: { $ne: true } };
 
     if (req.query.categoryId) {
       match.categoryId = new mongoose.Types.ObjectId(req.query.categoryId);

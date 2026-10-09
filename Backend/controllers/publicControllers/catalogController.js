@@ -2469,7 +2469,8 @@ const getPublicConsultantProducts = async (req, res) => {
     const products = await ConsultantProduct.find({
       categoryId,
       isActive: true,
-      isDeleted: false
+      isDeleted: false,
+      isInteriorElement: { $ne: true } // Master Product -> Product -> Element items have their own pages
     }).sort({ displayOrder: 1, name: 1 });
 
     res.status(200).json({ success: true, data: products });
@@ -2504,7 +2505,15 @@ const getPublicConsultantPage = async (req, res) => {
 
     const [page, rawProducts] = await Promise.all([
       ConsultantPage.findOne({ categoryId }).select('-updatedBy -__v').lean(),
-      ConsultantProduct.find({ categoryId, isActive: true, isDeleted: false }).sort({ displayOrder: 1, name: 1 }).lean()
+      // Elements of the Master Product -> Product -> Element catalog never show on the old category
+      // page; the vendor's "recommend products" list asks for them too (includeInterior=1), since a
+      // catalog consultation is booked on this same category.
+      ConsultantProduct.find({
+        categoryId,
+        isActive: true,
+        isDeleted: false,
+        ...(req.query.includeInterior === '1' ? {} : { isInteriorElement: { $ne: true } })
+      }).sort({ displayOrder: 1, name: 1 }).lean()
     ]);
 
     // Apply this zone's override: its own price/MRP, or hidden when the admin switched it off there.
@@ -2605,7 +2614,8 @@ const getPublicInteriorStorefront = async (req, res) => {
     const products = await ConsultantProduct.find({
       categoryId: { $in: catIds },
       isActive: true,
-      isDeleted: false
+      isDeleted: false,
+      isInteriorElement: { $ne: true } // elements of the new catalog are shown through their Product below
     })
       .populate('categoryId', 'title slug')
       .sort({ displayOrder: 1, createdAt: -1 })
@@ -2648,6 +2658,52 @@ const getPublicInteriorStorefront = async (req, res) => {
       categorySlug: prod.categoryId?.slug || '',
       categoryId: prod.categoryId?._id ? String(prod.categoryId._id) : String(prod.categoryId)
     }));
+
+    // Products of the Master Product -> Product -> Element catalog are inspirations too.
+    try {
+      const { buildPricing, applyZone, joinLines } = require('../../utils/interiorPricing');
+      const InteriorMasterProduct = require('../../models/InteriorMasterProduct');
+      const InteriorProduct = require('../../models/InteriorProduct');
+      const zoneForMasters = req.query.zoneId && mongoose.Types.ObjectId.isValid(req.query.zoneId) ? req.query.zoneId : null;
+      const masters = await InteriorMasterProduct.find({
+        isActive: true,
+        isDeleted: false,
+        $or: [
+          ...(zoneForMasters ? [{ zoneIds: new mongoose.Types.ObjectId(zoneForMasters) }] : []),
+          { zoneIds: { $exists: false } },
+          { zoneIds: { $size: 0 } }
+        ]
+      }).select('title').lean();
+      const masterMap = new Map(masters.map((m) => [String(m._id), m]));
+      const newProducts = await InteriorProduct.find({ masterProductIds: { $in: masters.map((m) => m._id) }, isActive: true, isDeleted: false })
+        .sort({ displayOrder: 1, createdAt: -1 }).limit(12).lean();
+      const elIds = new Set();
+      newProducts.forEach((p) => (p.elements || []).forEach((l) => elIds.add(String(l.elementId))));
+      const elRows = await ConsultantProduct.find({ _id: { $in: Array.from(elIds) }, isInteriorElement: true, isActive: true, isDeleted: false }).lean();
+      const elMap = new Map();
+      elRows.forEach((e) => { const z = applyZone(e, zoneForMasters); if (z) elMap.set(String(z._id), z); });
+      newProducts.slice().reverse().forEach((p) => {
+        const joined = joinLines(p.elements, elMap);
+        const image = p.images?.[0] || joined.find((e) => e.images?.[0]?.url)?.images[0].url || '';
+        if (!joined.length || !image) return;
+        const masterId = (p.masterProductIds || []).map(String).find((id) => masterMap.has(id));
+        inspirations.unshift({
+          id: String(p._id),
+          productId: String(p._id),
+          name: p.title,
+          description: p.description || '',
+          price: buildPricing(joined).startsAt,
+          mrp: 0,
+          image,
+          images: p.images || [],
+          categoryTitle: masterMap.get(masterId)?.title || '',
+          categorySlug: '',
+          categoryId: ''
+        });
+      });
+    } catch (e) {
+      console.error('Interior storefront: could not add catalog products to inspirations:', e);
+    }
 
     // Fetch Admin-configured Interior Storefront Banners
     const InteriorBanner = require('../../models/InteriorBanner');

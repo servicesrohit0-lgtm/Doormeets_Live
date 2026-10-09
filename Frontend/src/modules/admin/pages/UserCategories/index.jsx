@@ -90,6 +90,7 @@ const UserCategories = () => {
           <Route path="vendor-parts" element={<VendorPartsPage selectedZone={selectedZone} />} />
           <Route path="featured-sections" element={<FeaturedSectionsManager zoneId={selectedZone} />} />
           <Route path="interior-storefront" element={<InteriorStorefrontPage />} />
+          <Route path="master-products" element={<Navigate to="/admin/user-categories/templates/IMAGE_CONSULTANT/manage" replace />} />
           <Route path="loyalty-points" element={<LoyaltyPointsConfig />} />
           <Route path="*" element={<Navigate to="/admin/user-categories/home" replace />} />
         </Routes>

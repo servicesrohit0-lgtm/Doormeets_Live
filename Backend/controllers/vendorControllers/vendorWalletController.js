@@ -7,6 +7,11 @@ const Booking = require('../../models/Booking');
 const Worker = require('../../models/Worker');
 const { uploadPaymentScreenshot } = require('../../utils/cloudinaryUpload');
 
+// Whose wallet a read handler serves: the logged-in vendor, or — for the admin's read-only view of
+// a vendor's wallet (routes/admin-routes/vendorManagement.routes.js) — the vendor the admin opened,
+// set by that route after its zone-scope check. Lets the admin see exactly what the vendor sees.
+const walletVendorId = (req) => req.walletVendorId || req.user.id;
+
 /**
  * Get vendor wallet with ledger balance
  * Get vendor wallet with ledger details
@@ -15,7 +20,7 @@ const { uploadPaymentScreenshot } = require('../../utils/cloudinaryUpload');
  */
 const getWallet = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
     // Run Vendor lookup, Settlement count query and the admin-configurable Credit rate in parallel
     const [vendor, pendingSettlements, creditRate] = await Promise.all([
@@ -88,7 +93,7 @@ const getWallet = async (req, res) => {
  */
 const getTransactions = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { page = 1, limit = 20, type, status } = req.query;
 
     // booking_acceptance and refund are admin's own revenue ledger entries for the lead-acceptance fee
@@ -1187,7 +1192,7 @@ const verifyCreditsPurchase = async (req, res) => {
  */
 const getCreditHistory = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { type } = req.query; // 'purchase', 'expenses', etc.
 
     let query = { vendorId };

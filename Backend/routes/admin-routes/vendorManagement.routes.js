@@ -43,6 +43,30 @@ router.get('/vendors/wallets', authenticate, isAdmin, getVendorWallets);
 router.patch('/vendors/:id/wallet/freeze', authenticate, isAdmin, canZoneEdit, toggleVendorWalletFreeze);
 router.post('/vendors/:id/wallet/adjust', authenticate, isAdmin, canZoneEdit, adjustVendorWallet);
 
+// Read-only view of one vendor's wallet + history, served by the vendor's own wallet handlers so the
+// admin sees exactly what the vendor sees in their app.
+const mongoose = require('mongoose');
+const { isVendorInScope } = require('../../utils/adminFilterHelper');
+const { getWallet, getTransactions, getCreditHistory } = require('../../controllers/vendorControllers/vendorWalletController');
+const asWalletVendor = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid vendor' });
+    }
+    if (!(await isVendorInScope(req.user, req.params.id))) {
+      return res.status(403).json({ success: false, message: 'This vendor is outside your zone' });
+    }
+    req.walletVendorId = req.params.id;
+    next();
+  } catch (error) {
+    console.error('Admin vendor wallet scope check error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load wallet' });
+  }
+};
+router.get('/vendors/:id/wallet', authenticate, isAdmin, asWalletVendor, getWallet);
+router.get('/vendors/:id/wallet/transactions', authenticate, isAdmin, asWalletVendor, getTransactions);
+router.get('/vendors/:id/wallet/credit-history', authenticate, isAdmin, asWalletVendor, getCreditHistory);
+
 router.get('/vendors', authenticate, isAdmin, getAllVendors);
 router.post('/vendors', authenticate, isAdmin, canZoneEdit, createVendor);
 router.get('/vendors/bookings', authenticate, isAdmin, getAllVendorBookings);

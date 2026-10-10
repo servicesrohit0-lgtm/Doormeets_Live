@@ -4,21 +4,19 @@ import { catalogApi, apiError } from "./api";
 import { SectionHeader, Card, Field, inputCls, btnPrimary } from "./ui";
 import CategoriesPage from "../CategoriesPage";
 import ServicesPage from "../ServicesPage";
-import ConsultantPageBuilder from "../ConsultantPageBuilder";
 
 // Settings — set once: which image-based category (and its consultation Service) every catalog
-// consultation books through. The older category-based screens live here too, unchanged.
+// consultation books through, plus the category and consultation service screens used to create them.
 const LEGACY = [
   { id: "categories", label: "Consultation categories" },
-  { id: "services", label: "Consultation service & fee" },
-  { id: "page_builder", label: "Legacy page builder" }
+  { id: "services", label: "Consultation service" }
 ];
 
 const SettingsTab = ({ template, catalog, setCatalog, selectedZone, zones, initialSection, onSaved }) => {
   const [settings, setSettings] = useState({ consultationCategoryId: "", categories: [] });
   const [categoryId, setCategoryId] = useState("");
   const [saving, setSaving] = useState(false);
-  const [section, setSection] = useState(initialSection || "categories");
+  const [section, setSection] = useState(LEGACY.some((t) => t.id === initialSection) ? initialSection : "categories");
 
   const load = async () => {
     try {
@@ -80,7 +78,6 @@ const SettingsTab = ({ template, catalog, setCatalog, selectedZone, zones, initi
         {section === "services" && (
           <ServicesPage catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} filterTemplateId={template._id} />
         )}
-        {section === "page_builder" && <ConsultantPageBuilder filterTemplateId={template._id} zones={zones} />}
       </div>
     </div>
   );

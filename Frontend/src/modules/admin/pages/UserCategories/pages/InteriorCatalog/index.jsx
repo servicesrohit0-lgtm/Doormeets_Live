@@ -21,7 +21,7 @@ const STEPS = [
 ];
 
 // Old ?tab= links (e.g. from the Interior Storefront page) point at screens now under Settings.
-const LEGACY_TABS = { categories: "categories", subcategories: "categories", services: "services", products: "page_builder", page_builder_legacy: "page_builder" };
+const LEGACY_TABS = { categories: "categories", subcategories: "categories", services: "services", products: "categories", page_builder: "categories" };
 
 const initialFromUrl = () => {
   const tab = new URLSearchParams(window.location.search).get("tab");

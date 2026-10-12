@@ -3,7 +3,7 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
-const { resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
+const { resolveTotalVendorPayoutBase, bookingServiceIds } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
 const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
@@ -343,7 +343,7 @@ const getTransactionStats = async (req, res) => {
         .populate('vendorId', 'level vendorType')
         .lean();
 
-      const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
+      const serviceIds = Array.from(new Set(bookingsForTaxes.flatMap(bookingServiceIds)));
       const PricingConfig = require('../../models/PricingConfig');
       const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
 
@@ -388,7 +388,7 @@ const getTransactionStats = async (req, res) => {
         // No bill (e.g. booking still mid-flow, or predates VendorBill tracking) — fall back to
         // the legacy PricingConfig-based estimate.
         const sId = booking.serviceId ? booking.serviceId.toString() : '';
-        const list = pricingMap[sId] || [];
+        const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
         // Same zone/variant-aware selection the payout engine uses, so this report reflects
         // the row the booking was actually settled against. Summed across every distinct booked
         // variant (resolveTotalVendorPayoutBase) rather than one resolved row × the whole
@@ -523,7 +523,7 @@ const getEarningsBreakdown = async (req, res) => {
     const l2Name = settingsDoc?.levelConfig?.L2?.name || 'Level 2 (Professional)';
     const l3Name = settingsDoc?.levelConfig?.L3?.name || 'Level 3 (Beginner)';
 
-    const serviceIds = bookings.map(b => b.serviceId).filter(Boolean);
+    const serviceIds = Array.from(new Set(bookings.flatMap(bookingServiceIds)));
     const PricingConfig = require('../../models/PricingConfig');
     const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
     
@@ -620,7 +620,7 @@ const getEarningsBreakdown = async (req, res) => {
       }
 
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
-      const list = pricingMap[sId] || [];
+      const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
       // Same zone/variant-aware selection the payout engine uses. Summed across every distinct
       // booked variant (resolveTotalVendorPayoutBase), not one resolved row × the whole
       // booking's quantity — see its own doc comment for why that silently dropped every
@@ -788,7 +788,7 @@ const getGstOverview = async (req, res) => {
       .populate('vendorId', 'level vendorType')
       .lean();
 
-    const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
+    const serviceIds = Array.from(new Set(bookingsForTaxes.flatMap(bookingServiceIds)));
     const PricingConfig = require('../../models/PricingConfig');
     const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
     const pricingMap = {};
@@ -826,7 +826,7 @@ const getGstOverview = async (req, res) => {
       // No bill yet (still mid-flow, or predates VendorBill tracking) — same PricingConfig
       // fallback estimate getTransactionStats uses, summed across every distinct booked variant.
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
-      const list = pricingMap[sId] || [];
+      const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
       const resolvedPayout = resolveTotalVendorPayoutBase(list, booking);
       const pricing = resolvedPayout.pricing;
       let vPayoutBase = resolvedPayout.totalPayoutBase;

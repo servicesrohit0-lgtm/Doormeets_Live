@@ -385,10 +385,15 @@ async function processBookingCompletion(bookingId) {
       let basePayout = 0;
       let acceptanceFee = 0;
 
+      // Lines of several DIFFERENT services in one booking: each priced on its own service
+      // (utils/bookingPayout.js). null for a single-service booking — the logic below is unchanged.
+      const { resolveMultiServicePayout } = require('../utils/bookingPayout');
+      const multiServicePayout = await resolveMultiServicePayout(booking, { activeOnly: true });
+
       // Check Combo Package Payout / Options Group Payout in Service Model for ALL booked items!
       try {
         const Service = require('../models/Service');
-        const serviceDoc = await Service.findById(booking.serviceId).select('serviceType packages serviceGroups').lean();
+        const serviceDoc = multiServicePayout ? null : await Service.findById(booking.serviceId).select('serviceType packages serviceGroups').lean();
         if (serviceDoc && Array.isArray(booking.bookedItems)) {
           for (const bookedItem of booking.bookedItems) {
             const bookedTitle = bookedItem.card?.title;
@@ -446,7 +451,11 @@ async function processBookingCompletion(bookingId) {
       // at the end of this block doesn't overwrite it.
       let variantPayoutResolved = false;
 
-      if (basePayout === 0 && booking.serviceId) {
+      if (multiServicePayout) {
+        pricing = multiServicePayout.pricing;
+        basePayout = multiServicePayout.totalPayoutBase;
+        acceptanceFee = pricing && pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
+      } else if (basePayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId, isActive: { $ne: false } }).lean();
 
         if (pricings.length > 0) {
@@ -494,9 +503,12 @@ async function processBookingCompletion(bookingId) {
             let matched = 0;
             const unpriced = [];
 
+            // A variant quantity counts only when the line's card price includes it (some cart
+            // flows copy the line count into it) — see pricingResolver.js#effectiveLineVariants.
+            const { effectiveLineVariants } = require('../utils/pricingResolver');
             for (const item of booking.bookedItems || []) {
               const lineQty = Number(item.quantity) || 1;
-              for (const { variantId, quantity } of lineVariants(item)) {
+              for (const { variantId, quantity } of effectiveLineVariants(item, pricings, booking)) {
                 const row = rowForVariant(variantId);
                 if (!row) {
                   unpriced.push(String(variantId));
@@ -541,7 +553,7 @@ async function processBookingCompletion(bookingId) {
             // the one path still paying a single unit for a multi-unit booking.
             const { bookedQuantityForRow } = require('../utils/pricingResolver');
             const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
-            basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
+            basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing, pricings)).toFixed(2));
           }
           acceptanceFee = pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
         }

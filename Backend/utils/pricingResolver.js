@@ -44,6 +44,45 @@ const lineVariants = (item) => {
 };
 
 /**
+ * The variants of one line with the quantity the line's PRICE actually covers.
+ *
+ * The customer pays card.price × line quantity (userBookingController's totalServiceValue). Some
+ * cart flows also write the line's count into every variant's own quantity (a "Regular switch"
+ * line ×4 arrives as quantity 4 AND variant quantity 4, at card.price = one switch). Multiplying
+ * a payout by both then pays the vendor for 16 switches while the customer paid for 4.
+ *
+ * So a variant quantity above 1 only counts when the card price includes it: we compare the card
+ * price with the line's variants priced at their own quantities vs. at one each (each variant's
+ * Price Matrix customerPrice for this zone) and keep whichever the card price matches. When the
+ * prices can't be compared (no rows / no card price) the line is returned unchanged.
+ *
+ * @param {Object} item     - one bookedItems line
+ * @param {Array}  pricings - PricingConfig rows that include this line's variant rows
+ * @param {Object} booking  - for the zone
+ */
+const effectiveLineVariants = (item, pricings, booking) => {
+  const variants = lineVariants(item);
+  if (!variants.some((v) => v.quantity > 1)) return variants;
+  const card = Number(item?.card?.price ?? item?.price) || 0;
+  if (!card || !Array.isArray(pricings) || pricings.length === 0) return variants;
+
+  const zoneId = booking?.zoneId ? String(booking.zoneId) : null;
+  const priceOf = (variantId) => {
+    const rows = pricings.filter((p) => p.variantId && String(p.variantId) === String(variantId));
+    const row = rows.find((p) => zoneId && p.zoneId && String(p.zoneId) === zoneId) || rows.find((p) => !p.zoneId);
+    return row ? Number(row.customerPrice) : null;
+  };
+  const prices = variants.map((v) => priceOf(v.variantId));
+  if (prices.some((p) => p === null || !Number.isFinite(p))) return variants;
+
+  const withQty = variants.reduce((sum, v, i) => sum + prices[i] * v.quantity, 0);
+  const oneEach = prices.reduce((sum, p) => sum + p, 0);
+  return Math.abs(oneEach - card) < Math.abs(withQty - card)
+    ? variants.map((v) => ({ ...v, quantity: 1 }))
+    : variants;
+};
+
+/**
  * Every booked variant paired with the service its line belongs to — [{ serviceId, variantId }].
  * Needed where a rule is about ONE service's variants (a variant-limited promo) and the cart may
  * hold several services, so a flat list of variant ids can't say which service each belongs to.
@@ -79,9 +118,11 @@ const bookedVariantIds = (booking) =>
  *
  * @param {Object} booking    - needs bookedItems
  * @param {Object} pricingRow - the row resolved by resolvePricingRow (may be null)
+ * @param {Array}  [pricings] - rows incl. the variant's own, to tell whether a variant quantity is
+ *   part of the card price (see effectiveLineVariants); omitted = variant quantities taken as-is
  * @returns {number} units to multiply the row's per-unit figures by (never 0)
  */
-const bookedQuantityForRow = (booking, pricingRow) => {
+const bookedQuantityForRow = (booking, pricingRow, pricings = null) => {
   const items = Array.isArray(booking?.bookedItems) ? booking.bookedItems : [];
   if (items.length === 0) return 1;
 
@@ -93,7 +134,8 @@ const bookedQuantityForRow = (booking, pricingRow) => {
   } else {
     for (const item of items) {
       const lineQty = Number(item?.quantity) || 1;
-      for (const { variantId, quantity } of lineVariants(item)) {
+      const variantsOfLine = pricings ? effectiveLineVariants(item, pricings, booking) : lineVariants(item);
+      for (const { variantId, quantity } of variantsOfLine) {
         if (String(variantId) === rowVariantId) total += quantity * lineQty;
       }
     }
@@ -165,7 +207,7 @@ const resolvePricingRow = (pricings, booking) => {
  * @returns {{ totalPayoutBase: number, pricing: Object|null }} pricing is the first-matched row
  *   (kept for callers that also need its GST%/commission rates), null if nothing matched.
  */
-const resolveTotalVendorPayoutBase = (pricings, booking) => {
+const resolveSingleServicePayoutBase = (pricings, booking) => {
   if (!Array.isArray(pricings) || pricings.length === 0) return { totalPayoutBase: 0, pricing: null };
 
   const variantIds = bookedVariantIds(booking);
@@ -177,7 +219,7 @@ const resolveTotalVendorPayoutBase = (pricings, booking) => {
 
     for (const item of booking?.bookedItems || []) {
       const lineQty = Number(item?.quantity) || 1;
-      for (const { variantId, quantity } of lineVariants(item)) {
+      for (const { variantId, quantity } of effectiveLineVariants(item, pricings, booking)) {
         const variantPricings = pricings.filter(p => p.variantId && String(p.variantId) === String(variantId));
         if (variantPricings.length === 0) continue;
         const row = resolvePricingRow(variantPricings, booking);
@@ -214,4 +256,91 @@ const resolveTotalVendorPayoutBase = (pricings, booking) => {
   return { totalPayoutBase: parseFloat((perUnitPayoutBase * qty + extraForBookedDuration).toFixed(2)), pricing: row };
 };
 
-module.exports = { resolvePricingRow, bookedVariantIds, bookedLineVariants, bookedQuantityForRow, resolveTotalVendorPayoutBase };
+const serviceIdOf = (v) => (v && typeof v === 'object' ? String(v._id || v.id || '') : (v ? String(v) : ''));
+
+/**
+ * Every service a booking books: its own serviceId plus each bookedItems line's serviceId.
+ * The cart can put lines of DIFFERENT services (same category) into one booking, while the booking
+ * itself stores only one serviceId — the first line's.
+ */
+const bookingServiceIds = (booking) => {
+  const ids = [serviceIdOf(booking?.serviceId), ...(booking?.bookedItems || []).map((it) => serviceIdOf(it?.serviceId))];
+  return Array.from(new Set(ids.filter(Boolean)));
+};
+
+/** True when the booking's lines span more than one service. */
+const isMultiServiceBooking = (booking) => bookingServiceIds(booking).length > 1;
+
+/**
+ * The booking's lines grouped by the service each belongs to (a line without its own serviceId
+ * belongs to the booking's serviceId). Each group is a sub-booking { zoneId, brandId, bookedItems }
+ * that the single-service resolution below can price on its own.
+ */
+const groupBookingByService = (booking) => {
+  const mainId = serviceIdOf(booking?.serviceId) || serviceIdOf(booking?.bookedItems?.[0]?.serviceId);
+  const groups = new Map();
+  for (const item of booking?.bookedItems || []) {
+    const sid = serviceIdOf(item?.serviceId) || mainId;
+    if (!groups.has(sid)) groups.set(sid, []);
+    groups.get(sid).push(item);
+  }
+  return Array.from(groups.entries()).map(([serviceId, items]) => ({
+    serviceId,
+    isMain: serviceId === mainId,
+    booking: { zoneId: booking?.zoneId, brandId: booking?.brandId, bookedItems: items }
+  }));
+};
+
+/**
+ * Total vendor payout BASE for a booking — see resolveSingleServicePayoutBase above.
+ *
+ * A booking whose lines span several DIFFERENT services (e.g. "Fabric Headboard Cleaning" +
+ * "Other furniture" + "Fabric sofa cleaning" from one cart) is priced per service: each service's
+ * lines against that service's own PricingConfig rows, then summed. Every payout path used to load
+ * only the rows of booking.serviceId (the first line's service), so the other services' lines
+ * matched no row and their payout silently became admin margin (booking DM-NK7UP: vendor paid for
+ * 1 of 4 lines). Callers must therefore pass the rows of EVERY service in bookingServiceIds(booking)
+ * — loadBookingPricings in utils/bookingPayout.js does that.
+ *
+ * Single-service bookings take the exact same path as before.
+ *
+ * @returns {{ totalPayoutBase: number, pricing: Object|null, unpricedServiceIds?: string[] }}
+ *   pricing: the booking's own service's row when it has one (its GST/commission rates are used
+ *   for the whole line), else the first row matched. unpricedServiceIds: services in a
+ *   multi-service booking none of whose lines matched a row (they contributed 0 here).
+ */
+const resolveTotalVendorPayoutBase = (pricings, booking) => {
+  if (!isMultiServiceBooking(booking)) return resolveSingleServicePayoutBase(pricings, booking);
+
+  const rows = Array.isArray(pricings) ? pricings : [];
+  let total = 0;
+  let mainPricing = null;
+  let firstPricing = null;
+  const unpricedServiceIds = [];
+  for (const group of groupBookingByService(booking)) {
+    const groupRows = rows.filter((p) => serviceIdOf(p.serviceId) === group.serviceId);
+    const resolved = resolveSingleServicePayoutBase(groupRows, group.booking);
+    if (!resolved.pricing) {
+      unpricedServiceIds.push(group.serviceId);
+      continue;
+    }
+    total += resolved.totalPayoutBase;
+    if (group.isMain && !mainPricing) mainPricing = resolved.pricing;
+    if (!firstPricing) firstPricing = resolved.pricing;
+  }
+  return { totalPayoutBase: parseFloat(total.toFixed(2)), pricing: mainPricing || firstPricing, unpricedServiceIds };
+};
+
+module.exports = {
+  resolvePricingRow,
+  effectiveLineVariants,
+  bookedVariantIds,
+  bookedLineVariants,
+  bookedQuantityForRow,
+  resolveTotalVendorPayoutBase,
+  resolveSingleServicePayoutBase,
+  bookingServiceIds,
+  isMultiServiceBooking,
+  groupBookingByService,
+  serviceIdOf
+};

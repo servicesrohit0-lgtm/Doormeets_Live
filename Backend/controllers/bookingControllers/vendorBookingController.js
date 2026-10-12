@@ -674,6 +674,10 @@ const acceptBooking = async (req, res) => {
     let calculatedVendorShare = 0;
     let customItemsPayoutSum = 0;
     let hasCustomItems = false;
+    // Lines of several DIFFERENT services in one booking: each priced on its own service
+    // (utils/bookingPayout.js). null for a single-service booking — the logic below is unchanged.
+    const { resolveMultiServicePayout } = require('../../utils/bookingPayout');
+    const multiServicePayout = await resolveMultiServicePayout(booking);
 
     if (booking.dynamicFields && booking.dynamicFields.length > 0) {
       try {
@@ -698,7 +702,9 @@ const acceptBooking = async (req, res) => {
       }
     }
 
-    if (packageVendorPayout > 0) {
+    if (multiServicePayout) {
+      calculatedVendorShare = multiServicePayout.totalPayoutBase;
+    } else if (packageVendorPayout > 0) {
       calculatedVendorShare = packageVendorPayout;
     } else if (hasCustomItems && customItemsPayoutSum > 0) {
       calculatedVendorShare = customItemsPayoutSum;
@@ -2534,10 +2540,15 @@ const completeSelfJob = async (req, res) => {
       // ═══════════════════════════════════════════
       // STEP 5: REVENUE SPLIT (internal only)
       // ═══════════════════════════════════════════
+      // Lines of several DIFFERENT services: each priced on its own service (utils/bookingPayout.js).
+      // null for a single-service booking — the logic below is unchanged.
+      const { resolveMultiServicePayout } = require('../../utils/bookingPayout');
+      const multiServicePayout = await resolveMultiServicePayout(booking, { splitPct: serviceSplitPct, gstPct: serviceGstPct });
+
       let packageVendorPayout = 0;
       try {
         const Service = require('../../models/Service');
-        const serviceDoc = await Service.findById(booking.serviceId);
+        const serviceDoc = multiServicePayout ? null : await Service.findById(booking.serviceId);
         if (serviceDoc && serviceDoc.packages && serviceDoc.packages.length > 0 && booking.bookedItems && booking.bookedItems.length > 0) {
           for (const bookedItem of booking.bookedItems) {
             const bookedTitle = bookedItem.card?.title;
@@ -2566,7 +2577,10 @@ const completeSelfJob = async (req, res) => {
       const PricingConfig = require('../../models/PricingConfig');
       let pricing = null;
       let totalVendorPayoutBaseFromPricing = 0;
-      if (packageVendorPayout === 0 && booking.serviceId) {
+      if (multiServicePayout) {
+        pricing = multiServicePayout.pricing;
+        totalVendorPayoutBaseFromPricing = multiServicePayout.totalPayoutBase;
+      } else if (packageVendorPayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
         // Zone/variant-aware selection (pricingResolver.js) — this used to match only by
         // cityId/brandId with no variantId or zoneId check at all, so a service with several
@@ -2586,7 +2600,9 @@ const completeSelfJob = async (req, res) => {
       }
 
       let basePayout = 0;
-      if (packageVendorPayout > 0) {
+      if (multiServicePayout) {
+        basePayout = multiServicePayout.totalPayoutBase;
+      } else if (packageVendorPayout > 0) {
         basePayout = packageVendorPayout;
       } else if (pricing) {
         basePayout = totalVendorPayoutBaseFromPricing;
@@ -2611,7 +2627,12 @@ const completeSelfJob = async (req, res) => {
               // only match, which could pick the wrong row for a zone/variant-priced service.
               const pricings = await PricingConfig.find({ serviceId: item.catalogId });
               const { resolvePricingRow: resolveAddonPricingRow } = require('../../utils/pricingResolver');
-              itemPricing = resolveAddonPricingRow(pricings, booking);
+              // Match THIS add-on's own variant (same as vendorBillController's add-on path) —
+              // passing the booking as-is matched the customer's original variant instead.
+              const matchTarget = item.variantId
+                ? { zoneId: booking.zoneId, brandId: booking.brandId, bookedItems: [{ selectedVariants: [{ variantId: item.variantId, quantity: 1 }] }] }
+                : booking;
+              itemPricing = resolveAddonPricingRow(pricings, matchTarget);
             }
           }
           const qty = Number(item.quantity) || 1;

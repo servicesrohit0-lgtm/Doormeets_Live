@@ -158,11 +158,16 @@ const estimateVendorShare = async (booking) => {
   const pricings = await PricingConfig.find({ serviceId: booking.serviceId, isActive: { $ne: false } }).lean();
 
   let payout = 0;
+  // Lines of several DIFFERENT services: each priced on its own service (utils/bookingPayout.js).
+  const { resolveMultiServicePayout } = require('../utils/bookingPayout');
+  const multiServicePayout = await resolveMultiServicePayout(booking, { activeOnly: true });
+  if (multiServicePayout) payout = multiServicePayout.totalPayoutBase;
+
   const serviceDoc = await Service.findById(booking.serviceId).select('packages serviceGroups serviceType').lean();
   const firstLine = booking.bookedItems?.[0];
   const bookedTitle = firstLine?.card?.title || firstLine?.title;
 
-  if (serviceDoc && bookedTitle) {
+  if (!payout && serviceDoc && bookedTitle) {
     const matchedPkg = matchPackageByTitle(serviceDoc.packages, bookedTitle);
     if (matchedPkg?.vendorPayout) {
       payout = Number(matchedPkg.vendorPayout) * (Number(firstLine?.quantity) || 1);

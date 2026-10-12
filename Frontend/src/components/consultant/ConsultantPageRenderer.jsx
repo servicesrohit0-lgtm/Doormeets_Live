@@ -252,16 +252,6 @@ const ConsultantPageRenderer = ({
             >
               <FiShare2 className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={onToggleLike}
-              className={`w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-xs ${
-                isLiked ? 'text-red-500' : 'text-white'
-              }`}
-              title="Favorite"
-            >
-              <FiHeart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
-            </button>
           </div>
         </div>
 

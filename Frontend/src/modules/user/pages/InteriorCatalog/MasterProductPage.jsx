@@ -72,7 +72,7 @@ const MasterProductPage = () => {
           {products.length === 0 ? (
             <p className="px-4 pt-6 text-center text-sm text-gray-500">No designs available yet.</p>
           ) : (
-            <div className="px-3 sm:px-4 grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div className="px-2.5 sm:px-4 grid grid-cols-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3">
               {products.map((p) => {
                 const img = toAssetUrl(p.image);
                 return (
@@ -81,24 +81,24 @@ const MasterProductPage = () => {
                     whileHover={{ y: -2 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={() => navigate(`/user/interior/product/${p.id}`)}
-                    className="group bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col"
+                    className="group bg-white rounded-xl sm:rounded-2xl overflow-hidden border border-gray-100 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col"
                   >
                     <div className="aspect-[4/3] w-full overflow-hidden bg-gray-100 flex items-center justify-center">
                       {img ? (
                         <img src={img} alt={p.title} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                       ) : (
-                        <span className="text-3xl font-black text-gray-300">{String(p.title || '?').charAt(0).toUpperCase()}</span>
+                        <span className="text-xl sm:text-2xl font-black text-gray-300">{String(p.title || '?').charAt(0).toUpperCase()}</span>
                       )}
                     </div>
-                    <div className="p-2.5 sm:p-3 flex items-center justify-between gap-1.5 bg-white flex-1">
+                    <div className="p-1.5 sm:p-2.5 flex items-center justify-between gap-1 bg-white flex-1 min-w-0">
                       <div className="min-w-0 flex-1">
-                        <h3 className="font-bold text-[#0F2444] text-[11px] sm:text-xs md:text-sm leading-tight">{p.title}</h3>
+                        <h3 className="font-bold text-[#0F2444] text-[9.5px] sm:text-xs md:text-sm leading-tight line-clamp-2">{p.title}</h3>
                         {p.startsAt > 0 && (
-                          <p className="text-[10px] sm:text-[11px] text-gray-500 mt-0.5 leading-tight">Starts at {inr(p.startsAt)}</p>
+                          <p className="text-[8px] sm:text-[10px] md:text-[11px] text-gray-500 mt-0.5 leading-tight truncate">Starts at {inr(p.startsAt)}</p>
                         )}
                       </div>
-                      <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#F0F4F8] flex items-center justify-center shrink-0 ml-1 text-[#0F2444]">
-                        <FiChevronRight className="w-3.5 h-3.5" />
+                      <div className="hidden sm:flex w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#F0F4F8] items-center justify-center shrink-0 ml-1 text-[#0F2444]">
+                        <FiChevronRight className="w-3 h-3" />
                       </div>
                     </div>
                   </motion.div>

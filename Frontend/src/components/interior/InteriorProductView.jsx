@@ -105,9 +105,6 @@ const InteriorProductView = ({
             <button type="button" onClick={onShare} title="Share" className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-all">
               <FiShare2 className="w-3.5 h-3.5" />
             </button>
-            <button type="button" onClick={onToggleLike} title="Favorite" className={`w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center hover:bg-black/60 transition-all ${liked ? 'text-red-500' : 'text-white'}`}>
-              <FiHeart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
-            </button>
           </div>
         </div>
         {slides.length > 1 && (

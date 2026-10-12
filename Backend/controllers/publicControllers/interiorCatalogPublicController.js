@@ -7,6 +7,7 @@ const Service = require('../../models/Service');
 const { applyZone, joinLines, buildPricing } = require('../../utils/interiorPricing');
 const { resolveConsultationFee } = require('../../utils/consultantFee');
 const { getConsultationCategoryId } = require('../../utils/interiorSettings');
+const { getDesign } = require('../../utils/interiorDesign');
 
 // Customer side of the interior catalog: Master Product -> Product -> Element.
 //   GET /public/interior/master-products            tiles ("Service Categories" / "Explore by Room")
@@ -173,6 +174,7 @@ exports.getProduct = async (req, res) => {
         master: masterCard(master),
         priceDetails,
         elements: joined,
+        design: (await getDesign()).product,
         consultation: await consultationFor(master.categoryId, zoneId, product.consultationNote || '')
       }
     });
@@ -204,6 +206,7 @@ exports.getElement = async (req, res) => {
         element,
         product: { id: String(product._id), title: product.title },
         master: masterCard(master),
+        design: (await getDesign()).element,
         consultation: await consultationFor(master.categoryId, zoneId, product.consultationNote || '')
       }
     });

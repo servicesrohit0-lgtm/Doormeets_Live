@@ -5,6 +5,8 @@ const BASE = "/admin/interior-catalog";
 const data = (p) => p.then((r) => r.data);
 
 export const catalogApi = {
+  getPageDesign: () => data(api.get(`${BASE}/page-design`)),
+  savePageDesign: (body) => data(api.put(`${BASE}/page-design`, body)),
   getSettings: () => data(api.get(`${BASE}/settings`)),
   saveSettings: (body) => data(api.put(`${BASE}/settings`, body)),
 

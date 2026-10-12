@@ -44,6 +44,10 @@ const interiorProductSchema = new mongoose.Schema({
     a: { type: String, default: '', trim: true }
   }],
 
+  // "Inspired Spaces" strip on the customer's Interior page: only products ticked here, in this order.
+  showInInspired: { type: Boolean, default: false },
+  inspiredOrder: { type: Number, default: 0 },
+
   displayOrder: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
   isDeleted: { type: Boolean, default: false }

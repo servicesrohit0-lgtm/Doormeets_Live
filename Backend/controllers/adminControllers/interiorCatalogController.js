@@ -7,6 +7,8 @@ const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
 const { getImageBasedCategories, isImageBasedCategory } = require('./adminImageBoxController');
 const { getConsultationCategoryId } = require('../../utils/interiorSettings');
 const { joinLines, buildPricing } = require('../../utils/interiorPricing');
+const InteriorPageDesign = require('../../models/InteriorPageDesign');
+const { getDesign, clean: cleanDesign } = require('../../utils/interiorDesign');
 
 // Admin side of the interior catalog. Three libraries linked by ticking:
 //   Master Product  <- InteriorProduct.masterProductIds
@@ -95,6 +97,30 @@ exports.saveSettings = async (req, res) => {
     res.status(200).json({ success: true, message: 'Settings saved' });
   } catch (error) {
     fail(res, error, 'Failed to save settings');
+  }
+};
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// PAGE DESIGN — one design for every Product page / Element page
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+exports.getPageDesign = async (req, res) => {
+  try {
+    res.status(200).json({ success: true, data: await getDesign() });
+  } catch (error) {
+    fail(res, error, 'Failed to load the page design');
+  }
+};
+
+exports.savePageDesign = async (req, res) => {
+  try {
+    await InteriorPageDesign.findOneAndUpdate(
+      { key: 'default' },
+      { $set: { product: cleanDesign('product', req.body?.product), element: cleanDesign('element', req.body?.element), updatedBy: req.user?._id || null } },
+      { upsert: true, setDefaultsOnInsert: true }
+    );
+    res.status(200).json({ success: true, message: 'Design saved', data: await getDesign() });
+  } catch (error) {
+    fail(res, error, 'Failed to save the page design');
   }
 };
 
@@ -255,6 +281,8 @@ const productFields = (body) => {
       .filter((f) => f.q && f.a)
       .slice(0, 20);
   }
+  if (body.showInInspired !== undefined) out.showInInspired = !!body.showInInspired;
+  if (body.inspiredOrder !== undefined) out.inspiredOrder = Number(body.inspiredOrder) || 0;
   if (body.displayOrder !== undefined) out.displayOrder = Number(body.displayOrder) || 0;
   if (body.isActive !== undefined) out.isActive = !!body.isActive;
   return out;

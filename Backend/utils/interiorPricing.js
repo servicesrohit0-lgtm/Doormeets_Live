@@ -11,6 +11,13 @@ const zoneRow = (rows, zoneId) => (zoneId ? (rows || []).find((r) => String(r.zo
 
 /** The element as the given zone sees it, or null when the admin switched it off there. */
 const applyZone = (element, zoneId) => {
+  // An interior catalog element has ONE price — the one the admin sets on the element. The old
+  // per-zone price rows (the removed Price Matrix) must never change what customers see, otherwise
+  // the price on the admin side and the customer side disagree.
+  if (element.isInteriorElement) {
+    const { zonePrices, ...plain } = element;
+    return plain;
+  }
   const row = zoneRow(element.zonePrices, zoneId);
   if (row && row.isActive === false) return null;
   const { zonePrices, ...rest } = element;

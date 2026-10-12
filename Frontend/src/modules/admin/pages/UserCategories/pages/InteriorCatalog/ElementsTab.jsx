@@ -98,7 +98,7 @@ const ElementsTab = ({ onOpenBuilder, needsSettings, onGoSettings }) => {
                   <td className="px-2 py-3"><StatusBadge active={el.isActive} /></td>
                   <td className="px-2 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button type="button" onClick={() => onOpenBuilder("element", el._id)} className={btnSecondary}><FiLayout className="w-4 h-4" /> Design</button>
+                      <button type="button" onClick={() => onOpenBuilder("element", el._id)} className={btnSecondary}><FiLayout className="w-4 h-4" /> Edit content</button>
                       <button type="button" title="Edit" onClick={() => setForm({ open: true, element: el })} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"><FiEdit2 className="w-4 h-4" /></button>
                       <button type="button" title="Delete" onClick={() => setConfirm(el)} className="p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50"><FiTrash2 className="w-4 h-4" /></button>
                     </div>

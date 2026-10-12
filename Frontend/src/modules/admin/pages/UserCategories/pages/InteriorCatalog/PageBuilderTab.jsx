@@ -56,7 +56,9 @@ const Section = ({ title, children }) => (
   </div>
 );
 
-const PageBuilderTab = ({ target, onTargetChange }) => {
+const PageBuilderTab = ({ target, onTargetChange, onBack = null }) => {
+  const [design, setDesignState] = useState(null); // the saved Page Design, so the preview matches the real page
+  useEffect(() => { catalogApi.getPageDesign().then((r) => setDesignState(r.data)).catch(() => {}); }, []);
   const [products, setProducts] = useState([]);
   const [elements, setElements] = useState([]);
   const [draft, setDraft] = useState(null);
@@ -149,8 +151,9 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
     <div className="space-y-4">
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Page Builder</h2>
-          <p className="text-sm text-slate-500">Design the page customers see for a product or an element.</p>
+          {onBack && <button type="button" onClick={onBack} className="text-sm font-semibold text-slate-500 hover:text-indigo-600 mb-1">← Back</button>}
+          <h2 className="text-lg font-bold text-slate-900">Edit content</h2>
+          <p className="text-sm text-slate-500">Photos, texts and details of this {kind}. How the page is laid out is set once in Page Design.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
@@ -296,11 +299,13 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
                   priceDetails={productPreview.priceDetails}
                   elements={productPreview.elements}
                   consultation={{ fee: 0, note: draft.consultationNote }}
+                  design={design?.product}
                 />
               ) : kind === "element" ? (
                 <ConsultantElementDetailRenderer
                   product={{ ...draft, price: elements.find((e) => e._id === target.id)?.price || 0, priceUnit: elements.find((e) => e._id === target.id)?.priceUnit }}
                   categoryName="Product"
+                  design={design?.element}
                 />
               ) : null}
             </PhonePreview>

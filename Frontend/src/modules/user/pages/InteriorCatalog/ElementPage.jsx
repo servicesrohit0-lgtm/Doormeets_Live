@@ -45,7 +45,7 @@ const ElementPage = () => {
     );
   }
 
-  const { element, product, consultation } = data;
+  const { element, product, consultation, design } = data;
   const backToProduct = () => navigate(`/user/interior/product/${product.id}`);
   const shownElement = {
     ...element,
@@ -58,6 +58,7 @@ const ElementPage = () => {
         <ConsultantElementDetailRenderer
           product={shownElement}
           categoryName={product.title}
+          design={design}
           consultationFee={Number(consultation?.fee) || 0}
           consultationNote={consultation?.note || ''}
           onBack={backToProduct}

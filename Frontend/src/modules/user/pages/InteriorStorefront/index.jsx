@@ -481,14 +481,15 @@ const InteriorStorefront = () => {
       </section>
       )}
 
-      {/* ── INSPIRED SPACES (COMPACT STRIP) ──────────────────────────────────── */}
+      {/* ── INSPIRED SPACES (COMPACT STRIP) — only what the admin ticked ────── */}
+      {inspirations.length > 0 && (
       <section className="px-4 py-4 md:px-8 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-base sm:text-xl font-bold font-serif text-gray-900 tracking-tight">
             {data?.inspiredTitle || 'Inspired Spaces'}
           </h2>
           <button
-            onClick={() => navigate('/user/categories')}
+            onClick={() => navigate('/user/interior-categories')}
             className="text-[11px] sm:text-xs font-bold text-gray-600 hover:text-black flex items-center gap-1 transition-colors"
           >
             <span>See All</span>
@@ -498,7 +499,7 @@ const InteriorStorefront = () => {
 
         {/* Compact horizontal tile strip */}
         <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-x snap-mandatory">
-          {(inspirations.length > 0 ? inspirations : fallbackInspirations).map((item, idx) => {
+          {inspirations.map((item, idx) => {
             const img = toAssetUrl(item.image || item.images?.[0]) || item.image || fallbackInspirations[idx % fallbackInspirations.length]?.image;
             return (
               <motion.div
@@ -536,6 +537,7 @@ const InteriorStorefront = () => {
           })}
         </div>
       </section>
+      )}
 
       {/* ── CONSULTATION CALLOUT BANNER ─────────────────────────────────────── */}
       <section className="px-2 pb-5 md:px-8 max-w-7xl mx-auto">

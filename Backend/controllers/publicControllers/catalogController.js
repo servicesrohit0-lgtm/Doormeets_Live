@@ -2646,20 +2646,11 @@ const getPublicInteriorStorefront = async (req, res) => {
       };
     });
 
-    const inspirations = products.map(prod => ({
-      id: String(prod._id),
-      name: prod.name,
-      description: prod.description,
-      price: prod.price,
-      mrp: prod.mrp,
-      image: prod.images?.[0]?.url || '',
-      images: prod.images?.map(img => img.url) || [],
-      categoryTitle: prod.categoryId?.title || '',
-      categorySlug: prod.categoryId?.slug || '',
-      categoryId: prod.categoryId?._id ? String(prod.categoryId._id) : String(prod.categoryId)
-    }));
+    // Inspired Spaces is admin-managed (Interior Catalog -> Storefront): only products ticked there.
+    // The old per-category consultant items are no longer pulled in automatically.
+    const inspirations = [];
 
-    // Products of the Master Product -> Product -> Element catalog are inspirations too.
+    // Products ticked "Show in Inspired Spaces" in the Interior Catalog.
     try {
       const { buildPricing, applyZone, joinLines } = require('../../utils/interiorPricing');
       const InteriorMasterProduct = require('../../models/InteriorMasterProduct');
@@ -2675,19 +2666,19 @@ const getPublicInteriorStorefront = async (req, res) => {
         ]
       }).select('title').lean();
       const masterMap = new Map(masters.map((m) => [String(m._id), m]));
-      const newProducts = await InteriorProduct.find({ masterProductIds: { $in: masters.map((m) => m._id) }, isActive: true, isDeleted: false })
-        .sort({ displayOrder: 1, createdAt: -1 }).limit(12).lean();
+      const newProducts = await InteriorProduct.find({ masterProductIds: { $in: masters.map((m) => m._id) }, isActive: true, isDeleted: false, showInInspired: true })
+        .sort({ inspiredOrder: 1, createdAt: -1 }).limit(20).lean();
       const elIds = new Set();
       newProducts.forEach((p) => (p.elements || []).forEach((l) => elIds.add(String(l.elementId))));
       const elRows = await ConsultantProduct.find({ _id: { $in: Array.from(elIds) }, isInteriorElement: true, isActive: true, isDeleted: false }).lean();
       const elMap = new Map();
       elRows.forEach((e) => { const z = applyZone(e, zoneForMasters); if (z) elMap.set(String(z._id), z); });
-      newProducts.slice().reverse().forEach((p) => {
+      newProducts.forEach((p) => {
         const joined = joinLines(p.elements, elMap);
         const image = p.images?.[0] || joined.find((e) => e.images?.[0]?.url)?.images[0].url || '';
         if (!joined.length || !image) return;
         const masterId = (p.masterProductIds || []).map(String).find((id) => masterMap.has(id));
-        inspirations.unshift({
+        inspirations.push({
           id: String(p._id),
           productId: String(p._id),
           name: p.title,

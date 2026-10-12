@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PRODUCT_DESIGN_DEFAULTS } from './interiorDesignDefaults';
 import { FiArrowLeft, FiShare2, FiHeart, FiChevronRight, FiChevronDown, FiLayers, FiMonitor, FiSun, FiTool, FiStar, FiFileText } from 'react-icons/fi';
 
 // The customer's Product page of the interior catalog (Master Product -> Product -> Element):
@@ -41,6 +42,7 @@ const InteriorProductView = ({
   priceDetails = [],
   elements = [],
   consultation = null,
+  design: designProp = null,
   resolveImage = (u) => u,
   onBack = () => {},
   onShare = () => {},
@@ -50,6 +52,7 @@ const InteriorProductView = ({
   onToggleLike = () => {}
 }) => {
   const [slide, setSlide] = useState(0);
+  const d = { ...PRODUCT_DESIGN_DEFAULTS, ...(designProp || {}) };
 
   const images = ((product.images || []).length > 0
     ? product.images
@@ -98,22 +101,22 @@ const InteriorProductView = ({
       <div className="relative -mt-5 z-10 bg-white rounded-t-[28px] px-4 pt-4 pb-6 space-y-4">
         {/* HEADER */}
         <div className="space-y-1">
-          {product.conceptBadge && <p className="text-[10px] font-semibold tracking-[0.15em] text-gray-500 uppercase">{product.conceptBadge}</p>}
+          {d.showTag && product.conceptBadge && <p className="text-[10px] font-semibold tracking-[0.15em] text-gray-500 uppercase">{product.conceptBadge}</p>}
           <h1 className="text-xl font-bold text-[#0F2444] leading-tight">{product.title || 'Product name'}</h1>
-          {(product.startsAt > 0 || product.dimensionNote) && (
+          {(product.startsAt > 0 || (d.showSizeNote && product.dimensionNote)) && (
             <div className="flex items-baseline gap-1.5 flex-wrap pt-0.5">
               {product.startsAt > 0 && <span className="text-base font-bold text-[#0F2444]">Starts at {inr(product.startsAt)}</span>}
-              {product.dimensionNote && <span className="text-xs text-gray-500">{product.dimensionNote}</span>}
+              {d.showSizeNote && product.dimensionNote && <span className="text-xs text-gray-500">{product.dimensionNote}</span>}
             </div>
           )}
-          {product.extraCostNote && <p className="text-xs text-gray-500 underline underline-offset-2 decoration-gray-300 pt-0.5">{product.extraCostNote}</p>}
-          {product.description && <p className="text-xs text-gray-600 leading-relaxed pt-1">{product.description}</p>}
+          {d.showExtraNote && product.extraCostNote && <p className="text-xs text-gray-500 underline underline-offset-2 decoration-gray-300 pt-0.5">{product.extraCostNote}</p>}
+          {d.showDescription && product.description && <p className="text-xs text-gray-600 leading-relaxed pt-1">{product.description}</p>}
         </div>
 
         {/* PRICE DETAILS */}
-        {priceDetails.length > 0 && (
+        {d.showPriceDetails && priceDetails.length > 0 && (
           <div className="space-y-2">
-            <h2 className="text-sm font-bold text-[#0F2444]">Price details</h2>
+            <h2 className="text-sm font-bold text-[#0F2444]">{d.priceDetailsTitle}</h2>
             <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 bg-white overflow-hidden">
               {priceDetails.map((line) => (
                 <button key={line.elementId} type="button" onClick={() => onElementClick(line.elementId)}
@@ -135,21 +138,23 @@ const InteriorProductView = ({
                 </button>
               ))}
             </div>
+            {d.showEstimatedTotal && (
             <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] px-4 py-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-bold text-[#0F2444]">Estimated total</p>
+                <p className="text-sm font-bold text-[#0F2444]">{d.estimatedTotalLabel}</p>
                 {product.estimatedTotalNote && <p className="text-[11px] text-gray-500 leading-snug mt-0.5">{product.estimatedTotalNote}</p>}
               </div>
               <p className="text-base font-bold text-[#0F2444] shrink-0">{inr(product.estimatedTotal)}{hasAddOns ? '*' : ''}</p>
             </div>
+            )}
           </div>
         )}
 
         {/* ELEMENTS */}
-        {elements.length > 0 && (
+        {d.showElements && elements.length > 0 && (
           <div className="space-y-2 pt-1">
-            <h2 className="text-sm font-bold text-[#0F2444]">Explore Element Images</h2>
-            <div className="grid grid-cols-2 gap-3">
+            <h2 className="text-sm font-bold text-[#0F2444]">{d.elementsTitle}</h2>
+            <div className={`grid gap-3 ${d.elementColumns === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {elements.map((el) => {
                 const line = lineFor(el._id);
                 const img = resolveImage(el.images?.[0]?.url) || slides[0];
@@ -176,7 +181,7 @@ const InteriorProductView = ({
           </div>
         )}
 
-        {product.showMaterialSampleBanner && (
+        {d.showMaterialBanner && product.showMaterialSampleBanner && (
           <div className="rounded-2xl border border-gray-200 bg-white px-3.5 py-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <FiFileText className="w-5 h-5 text-gray-700 shrink-0" />
@@ -186,9 +191,9 @@ const InteriorProductView = ({
           </div>
         )}
 
-        {faqs.length > 0 && (
+        {d.showFaq && faqs.length > 0 && (
           <div className="space-y-2">
-            <h2 className="text-sm font-bold text-[#0F2444]">FAQ</h2>
+            <h2 className="text-sm font-bold text-[#0F2444]">{d.faqTitle}</h2>
             <Faq items={faqs} />
           </div>
         )}
@@ -199,7 +204,7 @@ const InteriorProductView = ({
         <div className="max-w-md mx-auto flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-1 items-center">
             <div className="shrink-0">
-              <p className="text-[10px] font-semibold text-gray-500 leading-none">Consultation</p>
+              <p className="text-[10px] font-semibold text-gray-500 leading-none">{d.consultationLabel}</p>
               <p className="text-lg font-bold text-[#0F2444] leading-tight mt-0.5">{inr(fee)}</p>
             </div>
             {consultation?.note && (
@@ -210,7 +215,7 @@ const InteriorProductView = ({
           </div>
           <button type="button" onClick={onBook}
             className="min-w-0 max-w-[62%] shrink-0 px-3 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all">
-            <span className="truncate">Book at-home Consultation</span>
+            <span className="truncate">{d.bookButtonLabel}</span>
             <FiChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>

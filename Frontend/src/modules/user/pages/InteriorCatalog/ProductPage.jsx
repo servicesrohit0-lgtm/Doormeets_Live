@@ -43,7 +43,7 @@ const ProductPage = () => {
     );
   }
 
-  const { product, priceDetails, elements, consultation } = data;
+  const { product, priceDetails, elements, consultation, design } = data;
   const cover = toAssetUrl(product.images?.[0] || elements.find((e) => e.images?.[0]?.url)?.images[0].url);
 
   return (
@@ -54,6 +54,7 @@ const ProductPage = () => {
           priceDetails={priceDetails}
           elements={elements}
           consultation={consultation}
+          design={design}
           resolveImage={toAssetUrl}
           onBack={() => navigate(-1)}
           onShare={() => share(product.title)}

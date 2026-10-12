@@ -1,27 +1,30 @@
 import React, { useEffect, useState } from "react";
-import { FiGrid, FiBox, FiLayers, FiLayout, FiDollarSign, FiSettings, FiAlertCircle } from "react-icons/fi";
+import { FiGrid, FiBox, FiLayers, FiLayout, FiHome, FiDollarSign, FiSettings, FiAlertCircle } from "react-icons/fi";
 import { catalogApi } from "./api";
 import MasterProductsTab from "./MasterProductsTab";
 import ProductsTab from "./ProductsTab";
 import ElementsTab from "./ElementsTab";
 import PageBuilderTab from "./PageBuilderTab";
+import PageDesignTab from "./PageDesignTab";
+import StorefrontTab from "./StorefrontTab";
 import ConsultationFeeTab from "./ConsultationFeeTab";
 import SettingsTab from "./SettingsTab";
 
 // Admin -> Management -> Image based.
-//   1 Master Products  ->  2 Products  ->  3 Elements  ->  4 Page Builder  ->  5 Consultation Fee
+//   1 Master Products  ->  2 Products  ->  3 Elements  ->  4 Page Design  ->  5 Storefront  ->  6 Consultation Fee
 // The three libraries are linked by ticking; Settings holds the one-time consultation setup.
 
 const STEPS = [
   { id: "master_products", label: "Master Products", hint: "Tiles customers see", icon: FiGrid },
   { id: "products", label: "Products", hint: "Designs + their elements", icon: FiBox },
   { id: "elements", label: "Elements", hint: "Parts library", icon: FiLayers },
-  { id: "page_builder", label: "Page Builder", hint: "Design the pages", icon: FiLayout },
+  { id: "page_design", label: "Page Design", hint: "Product & element page", icon: FiLayout },
+  { id: "storefront", label: "Storefront", hint: "Banners, texts, Inspired", icon: FiHome },
   { id: "consultation_fee", label: "Consultation Fee", hint: "Consultant fee by zone", icon: FiDollarSign }
 ];
 
 // Old ?tab= links (e.g. from the Interior Storefront page) point at screens now under Settings.
-const LEGACY_TABS = { categories: "categories", subcategories: "categories", services: "services", products: "categories", page_builder: "categories" };
+const LEGACY_TABS = { categories: "categories", subcategories: "categories", services: "services", products: "categories", page_builder: "page_design" };
 
 const initialFromUrl = () => {
   const tab = new URLSearchParams(window.location.search).get("tab");
@@ -36,6 +39,7 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
   const [openProductId, setOpenProductId] = useState(null);
   const [builderTarget, setBuilderTarget] = useState({ kind: "product", id: null });
   const [needsSettings, setNeedsSettings] = useState(false);
+  const [backTab, setBackTab] = useState("products"); // where "Edit content" returns to
 
   const checkSettings = () => {
     catalogApi.getSettings().then((res) => setNeedsSettings(!res.data?.consultationCategoryId)).catch(() => {});
@@ -43,7 +47,7 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
   useEffect(() => { checkSettings(); }, []);
 
   const openProduct = (id) => { setOpenProductId(id); setTab("products"); };
-  const openBuilder = (kind, id) => { setBuilderTarget({ kind, id }); setTab("page_builder"); };
+  const openBuilder = (kind, id) => { setBuilderTarget({ kind, id }); setBackTab(tab); setTab("content"); };
 
   return (
     <div className="space-y-5">
@@ -70,7 +74,7 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
       )}
 
       {/* Stepper */}
-      <nav className="bg-white border border-slate-200 rounded-xl p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+      <nav className="bg-white border border-slate-200 rounded-xl p-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
         {STEPS.map((s, i) => {
           const Icon = s.icon;
           const active = tab === s.id;
@@ -92,7 +96,9 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
         {tab === "master_products" && <MasterProductsTab zones={zones} onOpenProduct={openProduct} />}
         {tab === "products" && <ProductsTab openProductId={openProductId} onOpenProductChange={setOpenProductId} onOpenBuilder={openBuilder} />}
         {tab === "elements" && <ElementsTab onOpenBuilder={openBuilder} needsSettings={needsSettings} onGoSettings={() => setTab("settings")} />}
-        {tab === "page_builder" && <PageBuilderTab target={builderTarget} onTargetChange={setBuilderTarget} />}
+        {tab === "page_design" && <PageDesignTab />}
+        {tab === "content" && <PageBuilderTab target={builderTarget} onTargetChange={setBuilderTarget} onBack={() => setTab(backTab)} />}
+        {tab === "storefront" && <StorefrontTab />}
         {tab === "consultation_fee" && <ConsultationFeeTab onGoSettings={() => setTab("settings")} />}
         {tab === "settings" && (
           <SettingsTab

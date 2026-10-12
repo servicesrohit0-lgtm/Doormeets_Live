@@ -7,6 +7,8 @@ const c = require('../../controllers/adminControllers/interiorCatalogController'
 // Interior catalog: Master Product -> Product -> Element (mounted at /api/admin/interior-catalog)
 router.use(authenticate, isAdmin);
 
+router.route('/page-design').get(c.getPageDesign).put(c.savePageDesign);
+
 router.route('/settings').get(c.getSettings).put(c.saveSettings);
 
 router.route('/master-products').get(c.getMasterProducts).post(c.createMasterProduct);

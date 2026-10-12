@@ -18,7 +18,9 @@ const DEFAULTS = {
     showFaq: true,
     faqTitle: 'FAQ',
     consultationLabel: 'Consultation',
-    bookButtonLabel: 'Book at-home Consultation'
+    bookButtonLabel: 'Book at-home Consultation',
+    imageFit: 'contain',
+    imageAspectRatio: '4/3'
   },
   element: {
     showBreadcrumb: true,
@@ -33,7 +35,9 @@ const DEFAULTS = {
     showAccordions: true,
     showDisclaimer: true,
     backLabel: 'Back to Full Design',
-    buttonLabel: 'Book Consultation'
+    buttonLabel: 'Book Consultation',
+    imageFit: 'contain',
+    imageAspectRatio: '4/3'
   }
 };
 
@@ -44,6 +48,8 @@ const clean = (kind, input) => {
     const v = src[key];
     if (typeof def === 'boolean') out[key] = typeof v === 'boolean' ? v : def;
     else if (typeof def === 'number') out[key] = [2, 3].includes(Number(v)) ? Number(v) : def;
+    else if (key === 'imageFit') out[key] = ['contain', 'cover'].includes(v) ? v : def;
+    else if (key === 'imageAspectRatio') out[key] = ['4/3', '1/1', '16/9'].includes(v) ? v : def;
     else out[key] = typeof v === 'string' ? v.trim().slice(0, 60) || def : def;
   }
   return out;

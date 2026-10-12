@@ -211,12 +211,26 @@ const ConsultantPageRenderer = ({
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
       {/* ── 1. TOP HERO IMAGE CAROUSEL ────────────────────────────────────────── */}
-      <div className="relative w-full aspect-[4/3] bg-gray-100 overflow-hidden">
-        <img
-          src={currentImages[displaySlide]}
-          alt={page?.setTitle || 'Concept'}
-          className="w-full h-full object-cover transition-all duration-300"
-        />
+      <div className={`relative w-full ${page?.imageAspectRatio === '1/1' ? 'aspect-square' : page?.imageAspectRatio === '16/9' ? 'aspect-[16/9]' : 'aspect-[4/3]'} bg-slate-100 overflow-hidden flex items-center justify-center`}>
+        {(page?.imageFit || 'contain') === 'contain' ? (
+          <>
+            <div
+              className="absolute inset-0 bg-cover bg-center blur-2xl opacity-20 scale-110 pointer-events-none"
+              style={{ backgroundImage: `url(${currentImages[displaySlide]})` }}
+            />
+            <img
+              src={currentImages[displaySlide]}
+              alt={page?.setTitle || 'Concept'}
+              className="relative max-w-full max-h-full object-contain pb-6 pt-2 px-3 transition-all duration-300 z-0 drop-shadow-xs"
+            />
+          </>
+        ) : (
+          <img
+            src={currentImages[displaySlide]}
+            alt={page?.setTitle || 'Concept'}
+            className="w-full h-full object-cover transition-all duration-300"
+          />
+        )}
 
         {/* Top Controls Overlay */}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">

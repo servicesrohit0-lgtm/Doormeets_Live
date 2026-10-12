@@ -131,7 +131,7 @@ const ProductsTab = ({ openProductId, onOpenProductChange, onOpenBuilder }) => {
             </p>
           </div>
           <button type="button" onClick={() => setForm({ open: true, product: open })} className={btnSecondary}><FiEdit2 className="w-4 h-4" /> Edit</button>
-          <button type="button" onClick={() => onOpenBuilder("product", open._id)} className={btnSecondary}><FiLayout className="w-4 h-4" /> Edit content</button>
+          <button type="button" onClick={() => onOpenBuilder("product", open._id)} className={btnSecondary}><FiLayout className="w-4 h-4" /> Design page</button>
         </Card>
 
         <SectionHeader

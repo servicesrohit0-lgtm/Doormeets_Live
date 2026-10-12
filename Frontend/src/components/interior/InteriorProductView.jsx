@@ -65,11 +65,38 @@ const InteriorProductView = ({
   const lineFor = (id) => priceDetails.find((l) => l.elementId === String(id));
   const faqs = (product.faqs || []).filter((f) => f.q && f.a);
 
+  const fitMode = product?.imageFit || d.imageFit || 'contain';
+  const aspect = product?.imageAspectRatio || d.imageAspectRatio || '4/3';
+  const aspectClass = (aspect === '1/1' || aspect === 'square')
+    ? 'aspect-square'
+    : aspect === '16/9'
+    ? 'aspect-[16/9]'
+    : 'aspect-[4/3]';
+  const isContain = fitMode === 'contain';
+
   return (
     <div className="w-full bg-white min-h-full relative pb-28 select-none" style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}>
       {/* HERO */}
-      <div className="relative w-full aspect-[4/3] bg-gray-100 overflow-hidden">
-        <img src={slides[current]} alt={product.title} className="w-full h-full object-cover transition-all duration-300" />
+      <div className={`relative w-full ${aspectClass} bg-slate-100 overflow-hidden flex items-center justify-center`}>
+        {isContain ? (
+          <>
+            <div
+              className="absolute inset-0 bg-cover bg-center blur-2xl opacity-20 scale-110 pointer-events-none"
+              style={{ backgroundImage: `url(${slides[current]})` }}
+            />
+            <img
+              src={slides[current]}
+              alt={product.title}
+              className="relative max-w-full max-h-full object-contain pb-6 pt-2 px-2 transition-all duration-300 z-0 drop-shadow-xs"
+            />
+          </>
+        ) : (
+          <img
+            src={slides[current]}
+            alt={product.title}
+            className="w-full h-full object-cover transition-all duration-300"
+          />
+        )}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
           <button type="button" onClick={onBack} title="Back" className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/60 transition-all">
             <FiArrowLeft className="w-4 h-4" />

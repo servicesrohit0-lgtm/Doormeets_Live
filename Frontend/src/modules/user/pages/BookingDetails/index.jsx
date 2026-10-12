@@ -643,76 +643,25 @@ const BookingDetails = () => {
   const handleOnlinePayment = async () => {
     if (paying) return;
 
-    // If a Razorpay order already exists for this booking and hasn't been used, skip creating a new one
-    if (booking.razorpayOrderId && !isAddonPending) {
-      // Open Razorpay with existing order
-      const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: Math.round((booking.finalAmount || 0) * 100),
-        currency: 'INR',
-        order_id: booking.razorpayOrderId,
-        name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
-        handler: async function (response) {
-          toast.loading('Verifying payment...');
-          const verifyResponse = await paymentService.verifyPayment({
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
-          });
-          toast.dismiss();
-
-          if (verifyResponse.success) {
-            // Payment success and booking/service completion are two different states — a hard
-            // page reload here briefly showed whatever the page's initial-load UI happens to be
-            // (e.g. "Finding Expert") stacked under the "Payment Successful" toast until the
-            // fresh page caught up. Refetching in place shows the real current booking status
-            // immediately, with no reload flash and no scroll reset.
-            toast.success('Payment successful!');
-            // Without invalidating first, getById's stale-while-revalidate cache (up to 15s TTL)
-            // hands back the pre-payment booking — paymentMethod/paymentStatus stayed showing
-            // "Cash"/pending right after a successful online payment until the cache happened
-            // to expire on its own.
-            apiCache.invalidate(`user:booking:${id}`);
-            loadBooking();
-          } else {
-            toast.error('Payment verification failed');
-          }
-          setPaying(false);
-        },
-        modal: {
-          ondismiss: function () {
-            setPaying(false);
-          }
-        },
-        prefill: { name: 'User', contact: '' },
-        theme: { color: themeColors.button }
-      };
-      setPaying(true);
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      return;
-    }
-
     try {
       setPaying(true);
       toast.loading('Creating payment order...');
       const orderResponse = await paymentService.createOrder(booking._id || booking.id, 'online');
       toast.dismiss();
 
-      if (!orderResponse.success) {
-        toast.error(orderResponse.message || 'Failed to create payment order');
+      if (!orderResponse?.success || !orderResponse?.data?.orderId) {
+        toast.error(orderResponse?.message || 'Failed to create payment order');
         setPaying(false);
         return;
       }
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: orderResponse.data.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: Math.round(orderResponse.data.amount * 100),
         currency: orderResponse.data.currency || 'INR',
         order_id: orderResponse.data.orderId,
         name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
+        description: `Payment for ${booking.serviceName || 'service'}`,
         handler: async function (response) {
           toast.loading('Verifying payment...');
           const verifyResponse = await paymentService.verifyPayment({
@@ -732,7 +681,6 @@ const BookingDetails = () => {
           setPaying(false);
         },
         modal: {
-          onhighlight: function () { },
           ondismiss: function () {
             setPaying(false);
           }
@@ -750,7 +698,7 @@ const BookingDetails = () => {
       razorpay.open();
     } catch (error) {
       toast.dismiss();
-      toast.error('Failed to process payment');
+      toast.error(error?.response?.data?.message || 'Failed to process payment');
       setPaying(false);
     }
   };

@@ -5,7 +5,6 @@ import MasterProductsTab from "./MasterProductsTab";
 import ProductsTab from "./ProductsTab";
 import ElementsTab from "./ElementsTab";
 import PageBuilderTab from "./PageBuilderTab";
-import PageDesignTab from "./PageDesignTab";
 import StorefrontTab from "./StorefrontTab";
 import ConsultationFeeTab from "./ConsultationFeeTab";
 import SettingsTab from "./SettingsTab";
@@ -39,7 +38,6 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
   const [openProductId, setOpenProductId] = useState(null);
   const [builderTarget, setBuilderTarget] = useState({ kind: "product", id: null });
   const [needsSettings, setNeedsSettings] = useState(false);
-  const [backTab, setBackTab] = useState("products"); // where "Edit content" returns to
 
   const checkSettings = () => {
     catalogApi.getSettings().then((res) => setNeedsSettings(!res.data?.consultationCategoryId)).catch(() => {});
@@ -47,7 +45,7 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
   useEffect(() => { checkSettings(); }, []);
 
   const openProduct = (id) => { setOpenProductId(id); setTab("products"); };
-  const openBuilder = (kind, id) => { setBuilderTarget({ kind, id }); setBackTab(tab); setTab("content"); };
+  const openBuilder = (kind, id) => { setBuilderTarget({ kind, id }); setTab("page_design"); };
 
   return (
     <div className="space-y-5">
@@ -96,8 +94,7 @@ const InteriorCatalogManager = ({ template, catalog, setCatalog, selectedZone, z
         {tab === "master_products" && <MasterProductsTab zones={zones} onOpenProduct={openProduct} />}
         {tab === "products" && <ProductsTab openProductId={openProductId} onOpenProductChange={setOpenProductId} onOpenBuilder={openBuilder} />}
         {tab === "elements" && <ElementsTab onOpenBuilder={openBuilder} needsSettings={needsSettings} onGoSettings={() => setTab("settings")} />}
-        {tab === "page_design" && <PageDesignTab />}
-        {tab === "content" && <PageBuilderTab target={builderTarget} onTargetChange={setBuilderTarget} onBack={() => setTab(backTab)} />}
+        {tab === "page_design" && <PageBuilderTab target={builderTarget} onTargetChange={setBuilderTarget} />}
         {tab === "storefront" && <StorefrontTab />}
         {tab === "consultation_fee" && <ConsultationFeeTab onGoSettings={() => setTab("settings")} />}
         {tab === "settings" && (

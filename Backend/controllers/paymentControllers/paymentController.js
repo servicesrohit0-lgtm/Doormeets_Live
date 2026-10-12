@@ -7,6 +7,75 @@ const { PAYMENT_STATUS, BOOKING_STATUS } = require('../../utils/constants');
 const { createOrder, verifyPayment, refundPayment } = require('../../services/razorpayService');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { recordBookingEarning } = require('../../services/earningTrackerService');
+const { verifyWebhookSignature, getCapturedPayment, SUPPORTED_PAYMENT_EVENTS } = require('../../utils/razorpayWebhook');
+
+/**
+ * Razorpay server-to-server webhook.
+ *
+ * The webhook signature is different from the Checkout signature verified by
+ * verifyPaymentWebhook below: it signs the complete raw HTTP request body with the webhook
+ * secret. Once authenticated, this adapter feeds the captured order/payment into the same
+ * settlement path used by Checkout, keeping both delivery paths consistent.
+ */
+const handleRazorpayWebhook = async (req, res) => {
+  try {
+    const signature = req.get('x-razorpay-signature');
+    const settings = await Settings.findOne({ type: 'global' })
+      .select('razorpayWebhookSecret')
+      .lean();
+    const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || settings?.razorpayWebhookSecret;
+
+    if (!webhookSecret) {
+      console.error('[Razorpay Webhook] RAZORPAY_WEBHOOK_SECRET is not configured.');
+      return res.status(503).json({ success: false, message: 'Webhook is not configured' });
+    }
+
+    if (!verifyWebhookSignature(req.rawBody, signature, webhookSecret)) {
+      return res.status(401).json({ success: false, message: 'Invalid webhook signature' });
+    }
+
+    // Unsubscribed/extra event types are valid deliveries and should not be retried.
+    if (!SUPPORTED_PAYMENT_EVENTS.has(req.body?.event)) {
+      return res.status(200).json({ success: true, ignored: true });
+    }
+
+    const payment = getCapturedPayment(req.body);
+    if (!payment) {
+      return res.status(400).json({ success: false, message: 'Captured payment data is missing' });
+    }
+
+    // Reuse the already-established booking settlement implementation. It verifies this second,
+    // Checkout-style signature before changing money state; generating it here is safe because
+    // the incoming raw payload has already passed the independent webhook-secret check above.
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      console.error('[Razorpay Webhook] RAZORPAY_KEY_SECRET is not configured.');
+      return res.status(503).json({ success: false, message: 'Payment verification is not configured' });
+    }
+
+    // This route currently settles booking orders. Other Razorpay products in the same account
+    // keep using their own verified callback flows; acknowledge those events so Razorpay does not
+    // retry them for 24 hours or eventually disable the webhook.
+    const isBookingOrder = await Booking.exists({ razorpayOrderId: payment.order_id });
+    if (!isBookingOrder) {
+      return res.status(200).json({ success: true, ignored: true, reason: 'unmanaged_order' });
+    }
+
+    const crypto = require('crypto');
+    req.body = {
+      razorpay_order_id: payment.order_id,
+      razorpay_payment_id: payment.id,
+      razorpay_signature: crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(`${payment.order_id}|${payment.id}`)
+        .digest('hex')
+    };
+
+    return verifyPaymentWebhook(req, res);
+  } catch (error) {
+    console.error('[Razorpay Webhook] Processing failed:', error);
+    return res.status(500).json({ success: false, message: 'Webhook processing failed' });
+  }
+};
 
 /**
  * Create Razorpay order for booking payment
@@ -178,6 +247,19 @@ const verifyPaymentWebhook = async (req, res) => {
     }
 
     const settleBooking = async (booking) => {
+    // Razorpay uses at-least-once delivery, and the browser callback can race the webhook. If
+    // this exact payment already reached both the booking and ledger, acknowledge it without
+    // creating duplicate transactions, invoices, earnings or notifications.
+    const Transaction = require('../../models/Transaction');
+    if (booking.razorpayPaymentId === razorpay_payment_id) {
+      const existingTransaction = await Transaction.exists({
+        bookingId: booking._id,
+        referenceId: razorpay_payment_id,
+        type: 'payment'
+      });
+      if (existingTransaction) return { duplicate: true };
+    }
+
     // Update booking payment status
     const isAlreadyPaid = ['success', 'completed', 'paid'].includes((booking.paymentStatus || '').toLowerCase());
     const isAddonPayment = isAlreadyPaid && Number(booking.totalAmount) > 0 && booking.finalAmount > booking.totalAmount;
@@ -283,7 +365,6 @@ const verifyPaymentWebhook = async (req, res) => {
     processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
 
     // ── Credit Vendor Wallet from VendorBill (single source of truth) ──
-    const Transaction = require('../../models/Transaction');
     const Vendor = require('../../models/Vendor');
     const VendorBill = require('../../models/VendorBill');
 
@@ -302,23 +383,30 @@ const verifyPaymentWebhook = async (req, res) => {
       userCurrentWalletBal = userDoc?.wallet?.balance || 0;
     } catch (_) {}
 
-    await Transaction.create({
-      userId: booking.userId,
-      bookingId: booking._id,
-      zoneId: booking.zoneId || null,
-      amount: paidAmount,
-      type: 'payment',
-      paymentMethod: 'razorpay',
-      status: 'completed',
-      balanceBefore: userCurrentWalletBal,
-      balanceAfter: userCurrentWalletBal,
-      description: isAddonPayment
-        ? `Online addon payment for booking ${booking.bookingNumber}`
-        : (booking.paymentMethod === 'pay_at_home' 
-            ? `COD advance payment for booking ${booking.bookingNumber}` 
-            : `Online payment for booking ${booking.bookingNumber}`),
-      referenceId: razorpay_payment_id
-    });
+    await Transaction.findOneAndUpdate(
+      { bookingId: booking._id, referenceId: razorpay_payment_id, type: 'payment' },
+      {
+        $setOnInsert: {
+          userId: booking.userId,
+          bookingId: booking._id,
+          zoneId: booking.zoneId || null,
+          amount: paidAmount,
+          type: 'payment',
+          paymentMethod: 'razorpay',
+          status: 'completed',
+          balanceBefore: userCurrentWalletBal,
+          balanceAfter: userCurrentWalletBal,
+          description: isAddonPayment
+            ? `Online addon payment for booking ${booking.bookingNumber}`
+            : (booking.paymentMethod === 'pay_at_home'
+                ? `COD advance payment for booking ${booking.bookingNumber}`
+                : `Online payment for booking ${booking.bookingNumber}`),
+          referenceId: razorpay_payment_id,
+          referenceType: 'booking_payment'
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
 
     // Fetch VendorBill (single source of truth for earnings, settled at job completion)
     const bill = await VendorBill.findOne({ bookingId: booking._id });
@@ -1144,6 +1232,7 @@ const confirmCashCollection = async (req, res) => {
 module.exports = {
   createPaymentOrder,
   verifyPaymentWebhook,
+  handleRazorpayWebhook,
   processWalletPayment,
   processRefund,
   getPaymentHistory,

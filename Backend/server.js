@@ -124,8 +124,16 @@ app.use(cors({
 
 // CORS configuration finished above
 
-// Body parser middleware
-app.use(express.json({ limit: '50mb' }));
+// Body parser middleware. Razorpay signs the exact, unparsed bytes, so retain those bytes only
+// for its webhook endpoint while still exposing the parsed JSON body to the controller.
+app.use(express.json({
+  limit: '50mb',
+  verify: (req, _res, buffer) => {
+    if (req.originalUrl?.split('?')[0] === '/api/payments/webhook') {
+      req.rawBody = Buffer.from(buffer);
+    }
+  }
+}));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cookieParser());
 

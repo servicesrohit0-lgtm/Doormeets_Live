@@ -6,6 +6,7 @@ const { isUser, isVendor } = require('../../middleware/roleMiddleware');
 const {
   createPaymentOrder,
   verifyPaymentWebhook,
+  handleRazorpayWebhook,
   processWalletPayment,
   processRefund,
   getPaymentHistory,
@@ -50,6 +51,8 @@ const refundValidation = [
 ];
 
 // Routes
+// Public by design: authenticity is established from Razorpay's HMAC signature, not a user JWT.
+router.post('/webhook', handleRazorpayWebhook);
 router.post('/create-order', authenticate, isUser, createOrderValidation, createPaymentOrder);
 router.post('/verify', authenticate, isUser, verifyPaymentValidation, verifyPaymentWebhook);
 router.post('/wallet', authenticate, isUser, walletPaymentValidation, processWalletPayment);

@@ -213,8 +213,8 @@ export const ElementForm = ({ isOpen, onClose, element, nextOrder = 0, onSaved }
     if (!form.name.trim()) return toast.error("Name is required");
     const body = {
       name: form.name, elementCode: form.elementCode, priceUnit: form.priceUnit, images: form.images,
-      displayOrder: Number(form.displayOrder) || 0, isActive: form.isActive,
-      ...(element ? {} : { price: Number(form.price) || 0 })
+      price: Number(form.price) || 0,
+      displayOrder: Number(form.displayOrder) || 0, isActive: form.isActive
     };
     try {
       setSaving(true);
@@ -242,21 +242,18 @@ export const ElementForm = ({ isOpen, onClose, element, nextOrder = 0, onSaved }
             <input className={inputCls} value={form.elementCode} onChange={(e) => set({ elementCode: e.target.value })} placeholder="e.g. DM-WP-OF-001" />
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Sold per">
             <select className={inputCls} value={form.priceUnit} onChange={(e) => set({ priceUnit: e.target.value })}>
               {PRICE_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </Field>
-          {!element ? (
-            <Field label="Default price (₹)" hint="0 = Included in the product.">
-              <input type="number" min="0" className={inputCls} value={form.price} onChange={(e) => set({ price: e.target.value })} placeholder="0" />
-            </Field>
-          ) : (
-            <Field label="Status">
-              <div className="pt-1.5"><Toggle checked={form.isActive} onChange={(isActive) => set({ isActive })} label={form.isActive ? "Active" : "Hidden"} /></div>
-            </Field>
-          )}
+          <Field label="Default price (₹)" hint="0 = Included in the product.">
+            <input type="number" min="0" className={inputCls} value={form.price} onChange={(e) => set({ price: e.target.value })} placeholder="0" />
+          </Field>
+          <Field label="Status">
+            <div className="pt-1.5"><Toggle checked={form.isActive} onChange={(isActive) => set({ isActive })} label={form.isActive ? "Active" : "Hidden"} /></div>
+          </Field>
         </div>
         <FormFooter onClose={onClose} saving={saving} />
       </form>

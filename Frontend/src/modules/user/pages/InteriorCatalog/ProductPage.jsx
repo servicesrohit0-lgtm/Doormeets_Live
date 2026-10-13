@@ -43,7 +43,7 @@ const ProductPage = () => {
     );
   }
 
-  const { product, priceDetails, elements, consultation, design } = data;
+  const { product, priceDetails, elements, recommendedProducts = [], consultation, design } = data;
   const cover = toAssetUrl(product.images?.[0] || elements.find((e) => e.images?.[0]?.url)?.images[0].url);
 
   return (
@@ -53,6 +53,7 @@ const ProductPage = () => {
           product={product}
           priceDetails={priceDetails}
           elements={elements}
+          recommendedProducts={recommendedProducts}
           consultation={consultation}
           design={design}
           resolveImage={toAssetUrl}
@@ -61,6 +62,7 @@ const ProductPage = () => {
           liked={liked}
           onToggleLike={() => setLiked((v) => !v)}
           onElementClick={(elementId) => navigate(`/user/interior/element/${elementId}?product=${product.id}`)}
+          onProductClick={(recommended) => navigate(`/user/interior/product/${recommended.id}`)}
           onBook={() => bookConsultation({ addToCart, navigate, consultation, title: product.title, image: cover, elements })}
         />
       </div>

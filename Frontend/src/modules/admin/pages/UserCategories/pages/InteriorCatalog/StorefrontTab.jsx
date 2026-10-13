@@ -5,6 +5,7 @@ import api from "../../../../../../services/api";
 import InteriorBannerManager from "../InteriorBannerManager";
 import { catalogApi, apiError } from "./api";
 import { SectionHeader, Card, Empty, Field, Toggle, Thumb, inputCls, btnPrimary, btnSecondary, inr } from "./ui";
+import PageSectionsEditor from "./PageSectionsEditor";
 
 // Step 5 — Storefront: everything on the customer's Interior page (/user/interior) that is not a
 // Master Product tile: the top banners, the highlights strip ("Premium Materials" ...), the section
@@ -81,6 +82,12 @@ const PageTexts = () => {
         <input className={inputCls} maxLength={160} value={cfg.offerSubtitle} onChange={(e) => set({ offerSubtitle: e.target.value })} placeholder="Short text" />
         <input className={inputCls} maxLength={40} value={cfg.offerCta} onChange={(e) => set({ offerCta: e.target.value })} placeholder="Button text" />
       </div>
+
+      <PageSectionsEditor
+        kind="storefront"
+        sections={cfg.pageSections || []}
+        onChange={(pageSections) => set({ pageSections })}
+      />
 
       <div className="flex justify-end">
         <button type="button" disabled={saving} onClick={save} className={btnPrimary}>{saving ? "Saving…" : "Save texts"}</button>
@@ -198,7 +205,7 @@ const StorefrontTab = () => (
     </div>
 
     <div className="space-y-3">
-      <SubHeading n={2} title="Highlights & page texts" text="The strip under the banner, the two headings and the consultation card." />
+      <SubHeading n={2} title="Highlights, page texts & sections" text="Edit page text and add ordered galleries, details, offers, warranty or reels." />
       <PageTexts />
     </div>
 

@@ -23,6 +23,7 @@ import BottomNav from '../../components/layout/BottomNav';
 import { publicCatalogService } from '../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 import LogoLoader from '../../../../components/common/LogoLoader';
+import InteriorPageSections from '../../../../components/interior/InteriorPageSections';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -540,6 +541,12 @@ const InteriorStorefront = () => {
       )}
 
       {/* ── CONSULTATION CALLOUT BANNER ─────────────────────────────────────── */}
+      {Array.isArray(data?.pageSections) && data.pageSections.length > 0 && (
+        <div className="px-4 py-4 md:px-8 max-w-7xl mx-auto space-y-5">
+          <InteriorPageSections sections={data.pageSections} resolveImage={toAssetUrl} />
+        </div>
+      )}
+
       <section className="px-2 pb-5 md:px-8 max-w-7xl mx-auto">
         <div className="bg-[#0F2444] rounded-2xl px-4 py-3.5 text-white flex items-center justify-between gap-3 shadow-lg">
           

@@ -17,7 +17,8 @@ const DEFAULTS = {
   inspiredTitle: 'Inspired Spaces',
   offerTitle: 'Not sure what will look best?',
   offerSubtitle: 'Talk to our design expert for personalised recommendations.',
-  offerCta: 'Book at Home Consultation'
+  offerCta: 'Book at Home Consultation',
+  pageSections: []
 };
 
 const interiorStorefrontConfigSchema = new mongoose.Schema({
@@ -34,6 +35,8 @@ const interiorStorefrontConfigSchema = new mongoose.Schema({
   offerTitle: { type: String, default: DEFAULTS.offerTitle, trim: true },
   offerSubtitle: { type: String, default: DEFAULTS.offerSubtitle, trim: true },
   offerCta: { type: String, default: DEFAULTS.offerCta, trim: true },
+  // Ordered custom sections shown on /user/interior (including reels).
+  pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
   // The image-based Category whose consultation Service every interior catalog booking uses
   // (fee, vendors, zones). Interior elements carry this categoryId so vendor recommendations find them.
   consultationCategoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', default: null },
@@ -55,6 +58,7 @@ module.exports.getEffectiveConfig = async () => {
     offerTitle: doc.offerTitle || DEFAULTS.offerTitle,
     offerSubtitle: doc.offerSubtitle || '',
     offerCta: doc.offerCta || DEFAULTS.offerCta,
+    pageSections: Array.isArray(doc.pageSections) ? doc.pageSections : [],
     isCustom: true
   };
 };

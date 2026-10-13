@@ -18,6 +18,7 @@ import {
 } from 'react-icons/fi';
 
 import { ELEMENT_DESIGN_DEFAULTS } from '../interior/interiorDesignDefaults';
+import InteriorPageSections from '../interior/InteriorPageSections';
 
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
@@ -112,6 +113,7 @@ const ConsultantElementDetailRenderer = ({
   onBookConsultation = () => {},
   onSelectProduct = null,
   isSelected = false,
+  resolveImage = (url) => url,
   design: designProp = null
 }) => {
   const d = { ...ELEMENT_DESIGN_DEFAULTS, ...(designProp || {}) };
@@ -235,7 +237,7 @@ const ConsultantElementDetailRenderer = ({
       <div className="relative -mt-5 z-10 bg-white rounded-t-[28px] px-4 pt-4 pb-4 space-y-4">
         {/* Breadcrumb & Titles */}
         <div className="space-y-1.5">
-          {d.showBreadcrumb && (
+          {(
           <p className="text-[11px] font-medium text-blue-900/80 tracking-wide">
             {breadcrumbText}
           </p>
@@ -245,13 +247,13 @@ const ConsultantElementDetailRenderer = ({
             {product.name}
           </h1>
 
-          {d.showElementId && product.elementCode && (
+          {product.elementCode && (
             <p className="text-[11px] font-medium text-gray-500">
               Element ID: {product.elementCode}
             </p>
           )}
 
-          {d.showBadge && badgeText && (
+          {badgeText && (
             <div className="pt-0.5">
               <span className="inline-block px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 {badgeText}
@@ -281,7 +283,7 @@ const ConsultantElementDetailRenderer = ({
               </span>
             )}
           </div>
-          {d.showDeliveryNote && (
+          {(
           <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-emerald-700 mt-1">
             <div className="w-4 h-4 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
               <FiCheck className="w-2.5 h-2.5 stroke-[3] text-emerald-700" />
@@ -292,7 +294,7 @@ const ConsultantElementDetailRenderer = ({
         </div>
 
         {/* ── 4. PRODUCT SPECIFICATIONS ──────────────────────────────────────── */}
-        {d.showSpecs && specifications.length > 0 && (
+        {specifications.length > 0 && (
           <div className="space-y-2.5 pt-1">
             <h2 className="text-sm font-bold text-[#0F2444]">
               {d.specsTitle}
@@ -322,7 +324,7 @@ const ConsultantElementDetailRenderer = ({
         )}
 
         {/* ── 5. INCLUDED WITH THIS ELEMENT ─────────────────────────────────── */}
-        {d.showIncluded && includedItems.length > 0 && (
+        {includedItems.length > 0 && (
           <div className="space-y-2.5 pt-1">
             <h2 className="text-sm font-bold text-[#0F2444]">
               {d.includedTitle}
@@ -342,7 +344,7 @@ const ConsultantElementDetailRenderer = ({
         )}
 
         {/* ── 6. ACCORDIONS / PRODUCT & CARE / INSTALLATION ──────────────────── */}
-        {d.showAccordions && accordions.length > 0 && (
+        {accordions.length > 0 && (
           <div className="space-y-2 pt-1">
             <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 bg-white overflow-hidden shadow-2xs">
               {accordions.map((acc, idx) => {
@@ -387,7 +389,9 @@ const ConsultantElementDetailRenderer = ({
         )}
 
         {/* ── 7. DISCLAIMER BANNER ──────────────────────────────────────────── */}
-        {d.showDisclaimer && disclaimer && (
+        <InteriorPageSections sections={product.pageSections || []} resolveImage={resolveImage} />
+
+        {disclaimer && (
           <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] p-3.5 flex items-start gap-2.5 text-[11px] text-gray-600">
             <FiInfo className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
             <p className="leading-snug">{disclaimer}</p>

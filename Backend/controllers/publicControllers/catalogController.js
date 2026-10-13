@@ -2776,6 +2776,7 @@ const getPublicInteriorStorefront = async (req, res) => {
         highlights: pageConfig.highlights,
         roomsTitle: pageConfig.roomsTitle,
         inspiredTitle: pageConfig.inspiredTitle,
+        pageSections: pageConfig.pageSections || [],
         consultationOffer: {
           title: pageConfig.offerTitle,
           subtitle: pageConfig.offerSubtitle,

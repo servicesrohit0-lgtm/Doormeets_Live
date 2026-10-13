@@ -43,6 +43,8 @@ const interiorProductSchema = new mongoose.Schema({
     q: { type: String, default: '', trim: true },
     a: { type: String, default: '', trim: true }
   }],
+  // Ordered, per-product page-builder sections (gallery, recommendations, warranty, etc.).
+  pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
   // "Inspired Spaces" strip on the customer's Interior page: only products ticked here, in this order.
   showInInspired: { type: Boolean, default: false },

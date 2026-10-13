@@ -61,6 +61,7 @@ const ElementPage = () => {
           design={design}
           consultationFee={Number(consultation?.fee) || 0}
           consultationNote={consultation?.note || ''}
+          resolveImage={toAssetUrl}
           onBack={backToProduct}
           onShare={() => share(element.name)}
           onToggleLike={() => setLiked((v) => !v)}

@@ -152,6 +152,19 @@ exports.getProduct = async (req, res) => {
 
     const joined = joinLines(product.elements, await elementsFor([product], zoneId));
     const { priceDetails, startsAt, estimatedTotal } = buildPricing(joined);
+    const recommendedIds = (product.pageSections || [])
+      .filter((section) => section?.type === 'recommended_products')
+      .flatMap((section) => Array.isArray(section.productIds) ? section.productIds : [])
+      .filter(isId);
+    const recommendedRows = recommendedIds.length
+      ? await InteriorProduct.find({ _id: { $in: recommendedIds }, isActive: true, isDeleted: false }).lean()
+      : [];
+    const recommendedById = new Map(recommendedRows.map((row) => [String(row._id), row]));
+    const recommendedElements = await elementsFor(recommendedRows, zoneId);
+    const recommendedProducts = recommendedIds
+      .map((recommendedId) => recommendedById.get(String(recommendedId)))
+      .filter(Boolean)
+      .map((row) => productCard(row, recommendedElements));
 
     res.status(200).json({
       success: true,
@@ -168,12 +181,14 @@ exports.getProduct = async (req, res) => {
           showMaterialSampleBanner: !!product.showMaterialSampleBanner,
           materialSampleText: product.materialSampleText || '',
           faqs: product.faqs || [],
+          pageSections: product.pageSections || [],
           startsAt,
           estimatedTotal
         },
         master: masterCard(master),
         priceDetails,
         elements: joined,
+        recommendedProducts,
         design: (await getDesign()).product,
         consultation: await consultationFor(master.categoryId, zoneId, product.consultationNote || '')
       }

@@ -30,6 +30,24 @@ const urlList = (v, maxItems = 20) =>
   strList(v, maxItems, 1000).filter((u) => /^https?:\/\//i.test(u));
 const idList = (v) => Array.from(new Set((Array.isArray(v) ? v : []).filter(isId).map(String)));
 
+const PAGE_SECTION_TYPES = new Set(['recommended_products', 'image_gallery', 'includes_excludes', 'before_after', 'note', 'warranty', 'offer_image']);
+const cleanPageSections = (value, allowRecommended) => (Array.isArray(value) ? value : [])
+  .filter((section) => section && PAGE_SECTION_TYPES.has(section.type) && (allowRecommended || section.type !== 'recommended_products'))
+  .slice(0, 20)
+  .map((section, index) => ({
+    id: str(section.id, 80) || `${section.type}-${index + 1}`,
+    type: section.type,
+    title: str(section.title, 120),
+    text: str(section.text, 3000),
+    images: urlList(section.images, 12),
+    image: urlList([section.image], 1)[0] || '',
+    beforeImage: urlList([section.beforeImage], 1)[0] || '',
+    afterImage: urlList([section.afterImage], 1)[0] || '',
+    included: strList(section.included, 30, 300),
+    excluded: strList(section.excluded, 30, 300),
+    productIds: allowRecommended ? idList(section.productIds).slice(0, 30) : []
+  }));
+
 const bad = (res, message) => res.status(400).json({ success: false, message });
 const fail = (res, error, message) => {
   console.error(message, error);
@@ -281,6 +299,7 @@ const productFields = (body) => {
       .filter((f) => f.q && f.a)
       .slice(0, 20);
   }
+  if (body.pageSections !== undefined) out.pageSections = cleanPageSections(body.pageSections, true);
   if (body.showInInspired !== undefined) out.showInInspired = !!body.showInInspired;
   if (body.inspiredOrder !== undefined) out.inspiredOrder = Number(body.inspiredOrder) || 0;
   if (body.displayOrder !== undefined) out.displayOrder = Number(body.displayOrder) || 0;
@@ -418,6 +437,7 @@ const elementFields = (body) => {
       .filter((a) => a.title || a.content)
       .slice(0, 10);
   }
+  if (body.pageSections !== undefined) out.pageSections = cleanPageSections(body.pageSections, false);
   if (body.displayOrder !== undefined) out.displayOrder = Number(body.displayOrder) || 0;
   if (body.isActive !== undefined) out.isActive = !!body.isActive;
   return out;

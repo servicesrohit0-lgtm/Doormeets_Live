@@ -50,6 +50,8 @@ const consultantProductSchema = new mongoose.Schema({
     content: { type: String, default: '', trim: true }
   }],
   disclaimer: { type: String, default: 'Actual product colour may vary slightly from screen and physical samples.', trim: true },
+  // Ordered page-builder sections used by interior Elements.
+  pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
   // Interior catalog (Master Product -> Product -> Element): true = this row is an Element of that
   // catalog. Elements are a library linked into products through InteriorProduct.elements, so they

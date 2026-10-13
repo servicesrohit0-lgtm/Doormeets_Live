@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FiPlus, FiTrash2, FiSave } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import { catalogApi, apiError } from "./api";
-import DesignFields from "./DesignFields";
-import { Card, Empty, Field, Toggle, MultiImageInput, inputCls, btnPrimary, btnSecondary } from "./ui";
+import { Card, Empty, Field, MultiImageInput, inputCls, btnPrimary, btnSecondary } from "./ui";
+import PageSectionsEditor from "./PageSectionsEditor";
 import InteriorProductView from "../../../../../../components/interior/InteriorProductView";
 import ConsultantElementDetailRenderer from "../../../../../../components/consultant/ConsultantElementDetailRenderer";
 import { joinLines, buildPricing } from "../../../../../../utils/interiorPricing";
@@ -22,8 +22,8 @@ const SPEC_ICONS = [
   { id: "box", label: "Other" }
 ];
 
-const PRODUCT_FIELDS = ["title", "images", "conceptBadge", "dimensionNote", "extraCostNote", "description", "estimatedTotalNote", "consultationNote", "showMaterialSampleBanner", "materialSampleText", "faqs"];
-const ELEMENT_FIELDS = ["name", "images", "badge", "breadcrumb", "subtitle", "deliveryNote", "specifications", "includedItems", "accordions", "disclaimer"];
+const PRODUCT_FIELDS = ["title", "images", "conceptBadge", "dimensionNote", "extraCostNote", "description", "estimatedTotalNote", "consultationNote", "showMaterialSampleBanner", "materialSampleText", "faqs", "pageSections"];
+const ELEMENT_FIELDS = ["name", "images", "badge", "breadcrumb", "subtitle", "deliveryNote", "specifications", "includedItems", "accordions", "disclaimer", "pageSections"];
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, obj[k]]));
 
 // Fixed-position bars inside the preview stick to the phone frame (transform makes the frame
@@ -58,28 +58,9 @@ const Section = ({ title, children }) => (
 );
 
 const PageBuilderTab = ({ target, onTargetChange }) => {
-  // Layout of every Product / Element page (which sections show, headings, button texts). Editable
-  // here in the "Layout" tab; the preview always reflects it, saved or not.
   const [design, setDesignState] = useState(null);
-  const [designDirty, setDesignDirty] = useState(false);
-  const [designSaving, setDesignSaving] = useState(false);
-  const [mode, setMode] = useState("content"); // "content" (this item) | "layout" (all pages)
-  const loadDesign = useCallback(() => catalogApi.getPageDesign().then((r) => { setDesignState(r.data); setDesignDirty(false); }).catch(() => {}), []);
+  const loadDesign = useCallback(() => catalogApi.getPageDesign().then((r) => setDesignState(r.data)).catch(() => {}), []);
   useEffect(() => { loadDesign(); }, [loadDesign]);
-  const changeDesign = (k, patch) => { setDesignState((d) => ({ ...d, [k]: { ...d[k], ...patch } })); setDesignDirty(true); };
-  const saveDesign = async () => {
-    try {
-      setDesignSaving(true);
-      const res = await catalogApi.savePageDesign(design);
-      setDesignState(res.data);
-      setDesignDirty(false);
-      toast.success("Layout saved — every product and element page uses it now");
-    } catch (err) {
-      toast.error(apiError(err));
-    } finally {
-      setDesignSaving(false);
-    }
-  };
   const [products, setProducts] = useState([]);
   const [elements, setElements] = useState([]);
   const [draft, setDraft] = useState(null);
@@ -120,7 +101,7 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
         .then((res) => {
           const p = res.data;
           setProductDetail(p);
-          setDraft({ ...pick(p, PRODUCT_FIELDS), images: p.images || [], faqs: p.faqs || [] });
+          setDraft({ ...pick(p, PRODUCT_FIELDS), images: p.images || [], faqs: p.faqs || [], pageSections: p.pageSections || [] });
           setDraftKey(`product:${target.id}`);
         })
         .catch((err) => toast.error(apiError(err, "Failed to load product")));
@@ -131,7 +112,7 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
         setDraft({
           ...pick(el, ELEMENT_FIELDS),
           images: el.images || [], specifications: el.specifications || [],
-          includedItems: el.includedItems || [], accordions: el.accordions || []
+          includedItems: el.includedItems || [], accordions: el.accordions || [], pageSections: el.pageSections || []
         });
         setDraftKey(`element:${target.id}`);
       }
@@ -180,7 +161,7 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
       <div className="flex items-end justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Page Design</h2>
-          <p className="text-sm text-slate-500">Pick any product or element, edit its page and see it exactly as customers will. “Layout” sets the look of all pages.</p>
+          <p className="text-sm text-slate-500">Pick any product or element, arrange its sections and preview exactly what customers will see.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
@@ -207,15 +188,7 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_380px] gap-6 items-start">
           <Card className="p-5 space-y-6">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-              {[["content", `This ${kind}'s content`], ["layout", "Layout (all pages)"]].map(([m, label]) => (
-                <button key={m} type="button" onClick={() => setMode(m)} className={`px-3 py-1.5 rounded-md text-sm font-semibold transition ${mode === m ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>{label}</button>
-              ))}
-            </div>
-
-            {mode === "layout" && design && <DesignFields kind={kind} design={design} onChange={changeDesign} />}
-
-            {mode === "content" && (kind === "product" ? (
+            {kind === "product" ? (
               <>
                 <Section title="Top of the page">
                   <Field label="Hero images" hint="The first image is the cover; customers can swipe through all of them.">
@@ -237,10 +210,9 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
                   </div>
                 </Section>
                 <Section title="More">
-                  <Toggle checked={!!draft.showMaterialSampleBanner} onChange={(v) => set({ showMaterialSampleBanner: v })} label="Show material samples banner" />
-                  {draft.showMaterialSampleBanner && (
+                  <Field label="Material samples banner text (optional)">
                     <input className={inputCls} value={draft.materialSampleText} onChange={(e) => set({ materialSampleText: e.target.value })} placeholder="Touch & feel material samples at home" />
-                  )}
+                  </Field>
                   <Field label="FAQ">
                     <ListEditor
                       items={draft.faqs}
@@ -317,21 +289,21 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
                 </Section>
                 <Field label="Disclaimer"><input className={inputCls} value={draft.disclaimer} onChange={(e) => set({ disclaimer: e.target.value })} placeholder="Actual product colour may vary slightly…" /></Field>
               </>
-            ))}
-
-            {mode === "content" ? (
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 sticky bottom-0 bg-white">
-                {dirty && <span className="text-xs font-semibold text-amber-600 mr-auto">Unsaved changes</span>}
-                <button type="button" disabled={!dirty} onClick={() => setReloadKey((k) => k + 1)} className={btnSecondary}>Discard</button>
-                <button type="button" disabled={!dirty || saving} onClick={save} className={btnPrimary}><FiSave className="w-4 h-4" /> {saving ? "Saving…" : `Save ${kind}`}</button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 sticky bottom-0 bg-white">
-                {designDirty && <span className="text-xs font-semibold text-amber-600 mr-auto">Unsaved layout changes</span>}
-                <button type="button" disabled={!designDirty} onClick={loadDesign} className={btnSecondary}>Discard</button>
-                <button type="button" disabled={!designDirty || designSaving} onClick={saveDesign} className={btnPrimary}><FiSave className="w-4 h-4" /> {designSaving ? "Saving…" : "Save layout"}</button>
-              </div>
             )}
+
+            <PageSectionsEditor
+              kind={kind}
+              sections={draft.pageSections || []}
+              products={products}
+              currentId={target.id}
+              onChange={(pageSections) => set({ pageSections })}
+            />
+
+            <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 sticky bottom-0 bg-white">
+              {dirty && <span className="text-xs font-semibold text-amber-600 mr-auto">Unsaved changes</span>}
+              <button type="button" disabled={!dirty} onClick={() => setReloadKey((k) => k + 1)} className={btnSecondary}>Discard</button>
+              <button type="button" disabled={!dirty || saving} onClick={save} className={btnPrimary}><FiSave className="w-4 h-4" /> {saving ? "Saving…" : `Save ${kind}`}</button>
+            </div>
           </Card>
 
           <div className="xl:sticky xl:top-4">
@@ -341,6 +313,12 @@ const PageBuilderTab = ({ target, onTargetChange }) => {
                   product={productPreview.product}
                   priceDetails={productPreview.priceDetails}
                   elements={productPreview.elements}
+                  recommendedProducts={products.map((product) => ({
+                    id: product._id,
+                    title: product.title,
+                    image: product.images?.[0] || '',
+                    startsAt: product.startsAt || 0
+                  }))}
                   consultation={{ fee: 0, note: draft.consultationNote }}
                   design={design?.product}
                 />

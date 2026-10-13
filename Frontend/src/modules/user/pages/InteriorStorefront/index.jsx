@@ -422,7 +422,7 @@ const InteriorStorefront = () => {
           </div>
 
           {/* 3 Columns Grid — max 6 categories on this page */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3.5 md:gap-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3.5 md:gap-4">
             {rooms.slice(0, 6).map((category) => {
               const displayImg = toAssetUrl(category.image || category.homeIconUrl || category.bannerImage);
 

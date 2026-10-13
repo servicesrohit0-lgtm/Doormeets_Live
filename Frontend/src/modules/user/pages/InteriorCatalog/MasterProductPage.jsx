@@ -77,7 +77,7 @@ const MasterProductPage = () => {
           {products.length === 0 ? (
             <p className="px-4 pt-6 text-center text-sm text-gray-500">No designs available yet.</p>
           ) : (
-            <div className="px-2.5 sm:px-4 grid grid-cols-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3">
+            <div className="px-2.5 sm:px-4 grid grid-cols-2 gap-2 sm:gap-3">
               {products.map((p) => {
                 const img = toAssetUrl(p.image);
                 return (

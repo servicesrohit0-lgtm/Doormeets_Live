@@ -3,22 +3,28 @@ import { FiPlus, FiEdit2, FiTrash2, FiLayout } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import { catalogApi, apiError } from "./api";
 import { ElementForm } from "./forms";
-import { SectionHeader, Card, Empty, Thumb, StatusBadge, ConfirmModal, SearchBox, btnPrimary, btnSecondary, inr } from "./ui";
+import { SectionHeader, Card, Empty, Thumb, StatusBadge, ConfirmModal, SearchBox, btnPrimary, btnSecondary, inr, idOf, inputCls } from "./ui";
 
 // Step 3 — Elements. The element library (e.g. Oak Fluted Panel, Warm LED). One element can be
 // used in many products; its page is designed in the Page Builder.
 const ElementsTab = ({ onOpenBuilder }) => {
   const [elements, setElements] = useState([]);
+  const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [productFilter, setProductFilter] = useState("");
   const [form, setForm] = useState({ open: false, element: null });
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await catalogApi.getElements();
-      setElements(res.data || []);
+      const [elementRes, productRes] = await Promise.all([
+        catalogApi.getElements(),
+        catalogApi.getProducts()
+      ]);
+      setElements(elementRes.data || []);
+      setProducts(productRes.data || []);
     } catch (e) {
       toast.error(apiError(e, "Failed to load elements"));
     } finally {
@@ -30,8 +36,19 @@ const ElementsTab = ({ onOpenBuilder }) => {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? elements.filter((e) => e.name.toLowerCase().includes(q) || (e.elementCode || "").toLowerCase().includes(q)) : elements;
-  }, [elements, search]);
+    const selectedProduct = products.find((product) => idOf(product) === productFilter);
+    const linkedElementIds = productFilter
+      ? new Set((selectedProduct?.elements || []).map((line) => idOf(line.elementId)))
+      : null;
+
+    return elements.filter((element) => {
+      const matchesSearch = !q
+        || element.name.toLowerCase().includes(q)
+        || (element.elementCode || "").toLowerCase().includes(q);
+      const matchesProduct = !linkedElementIds || linkedElementIds.has(idOf(element));
+      return matchesSearch && matchesProduct;
+    });
+  }, [elements, products, productFilter, search]);
 
   const runConfirm = async () => {
     try {
@@ -53,6 +70,17 @@ const ElementsTab = ({ onOpenBuilder }) => {
         title="Elements"
         description="The parts products are made of. Create an element once and use it in any number of products."
         actions={<>
+          <select
+            value={productFilter}
+            onChange={(event) => setProductFilter(event.target.value)}
+            className={`${inputCls} w-full sm:w-56`}
+            aria-label="Filter elements by product"
+          >
+            <option value="">All products</option>
+            {products.map((product) => (
+              <option key={idOf(product)} value={idOf(product)}>{product.title}</option>
+            ))}
+          </select>
           <SearchBox value={search} onChange={setSearch} placeholder="Search elements…" />
           <button type="button" onClick={() => setForm({ open: true, element: null })} className={btnPrimary}><FiPlus className="w-4 h-4" /> New element</button>
         </>}

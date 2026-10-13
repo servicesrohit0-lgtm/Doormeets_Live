@@ -178,7 +178,7 @@ const InteriorProductView = ({
         {d.showElements && elements.length > 0 && (
           <div className="space-y-2 pt-1">
             <h2 className="text-sm font-bold text-[#0F2444]">{d.elementsTitle}</h2>
-            <div className={`grid gap-3 ${d.elementColumns === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            <div className="grid grid-cols-3 gap-2">
               {elements.map((el) => {
                 const line = lineFor(el._id);
                 const img = resolveImage(el.images?.[0]?.url) || slides[0];
@@ -188,7 +188,7 @@ const InteriorProductView = ({
                     <div className="aspect-[4/3] bg-gray-100 overflow-hidden">
                       <img src={img} alt={el.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                     </div>
-                    <div className="p-2.5 space-y-1.5">
+                    <div className="p-2 space-y-1.5">
                       <p className="text-xs font-bold text-gray-900 truncate leading-tight">{el.name}</p>
                       {line?.isIncluded ? (
                         <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Included</span>

@@ -22,7 +22,7 @@ const FeeInput = ({ value, onChange, placeholder }) => (
   />
 );
 
-const ConsultationFeeTab = ({ onGoSettings }) => {
+const ConsultationFeeTab = () => {
   const [loading, setLoading] = useState(true);
   const [categoryId, setCategoryId] = useState("");
   const [service, setService] = useState(null);
@@ -71,6 +71,23 @@ const ConsultationFeeTab = ({ onGoSettings }) => {
   };
   const setEdit = (key, patch) => setEdits((e) => ({ ...e, [key]: { ...e[key], ...patch } }));
   const isDirty = (key) => !!edits[key] && Object.keys(edits[key]).length > 0;
+
+  // Remove a saved fee row. Removing the Default row leaves only the zones that have their own fee
+  // bookable; every other zone then shows "not available" to customers (see utils/consultantFee.js).
+  const remove = async (key) => {
+    const row = zoneRowOf(key);
+    if (!row) { setEdits((e) => { const n = { ...e }; delete n[key]; return n; }); return; }
+    try {
+      setSavingKey(key);
+      await api.delete(`/admin/pricing/${row._id}`);
+      toast.success(key ? "Zone fee removed" : "Default fee removed — only zones with their own fee are bookable");
+      await load();
+    } catch (e) {
+      toast.error(apiError(e, "Failed to remove"));
+    } finally {
+      setSavingKey(null);
+    }
+  };
 
   const save = async (key) => {
     const fee = Number(valueOf(key, "fee"));
@@ -121,13 +138,13 @@ const ConsultationFeeTab = ({ onGoSettings }) => {
       />
 
       {!categoryId ? (
-        <Empty title="Pick the consultation category first" text="Settings → Consultation booking category." action={<button type="button" onClick={onGoSettings} className={btnSecondary}>Open Settings</button>} />
+        <Empty title="No consultation category configured" text="An image-based category is required for consultations." />
       ) : !service ? (
-        <Empty title="No consultation service yet" text="Create the consultation service for this category once, then come back to set its fee." action={<button type="button" onClick={onGoSettings} className={btnSecondary}>Open Settings</button>} />
+        <Empty title="No consultation service yet" text="Create the consultation service for this category to set its fee." />
       ) : (
         <Card className="overflow-x-auto">
           <div className="px-4 py-3 border-b border-slate-100 text-sm text-slate-500">
-            Service: <span className="font-semibold text-slate-800">{service.title}</span> · A zone without its own fee uses the Default row.
+            Service: <span className="font-semibold text-slate-800">{service.title}</span> · A zone without its own fee uses the Default row; with no Default row it is not bookable.
           </div>
           <table className="w-full text-sm min-w-[620px]">
             <thead>
@@ -135,7 +152,7 @@ const ConsultationFeeTab = ({ onGoSettings }) => {
                 <th className="px-4 py-2.5">Zone</th>
                 <th className="px-2 py-2.5 text-right">Customer pays (₹)</th>
                 <th className="px-2 py-2.5 text-right">Consultant earns (₹)</th>
-                <th className="px-2 py-2.5 w-28" />
+                <th className="px-2 py-2.5 w-44" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -146,14 +163,24 @@ const ConsultationFeeTab = ({ onGoSettings }) => {
                   <tr key={key || "default"}>
                     <td className="px-4 py-2.5">
                       <p className="font-semibold text-slate-800">{key ? zone?.name : "Default (all zones)"}</p>
-                      {!saved && key && <p className="text-[11px] text-slate-400">Uses default{zoneRowOf("") ? ` (${inr(zoneRowOf("").customerPrice)})` : ""}</p>}
+                      {!saved && key && (zoneRowOf("")
+                        ? <p className="text-[11px] text-slate-400">Uses default ({inr(zoneRowOf("").customerPrice)})</p>
+                        : <p className="text-[11px] text-amber-600 font-medium">No fee set — consultation not available here</p>)}
+                      {!key && !saved && <p className="text-[11px] text-slate-400">Not set — only zones with their own fee are bookable</p>}
                     </td>
                     <td className="px-2 py-2.5 text-right"><FeeInput value={valueOf(key, "fee")} onChange={(v) => setEdit(key, { fee: v })} placeholder="0" /></td>
                     <td className="px-2 py-2.5 text-right"><FeeInput value={valueOf(key, "payout")} onChange={(v) => setEdit(key, { payout: v })} placeholder="0" /></td>
-                    <td className="px-2 py-2.5 text-right">
-                      <button type="button" disabled={!isDirty(key) || savingKey === key} onClick={() => save(key)} className={isDirty(key) ? btnPrimary : btnSecondary}>
-                        {savingKey === key ? "Saving…" : "Save"}
-                      </button>
+                    <td className="px-2 py-2.5">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {(saved || isDirty(key)) && (
+                          <button type="button" disabled={savingKey === key} onClick={() => remove(key)} title={saved ? "Remove this fee" : "Discard"} className="px-2 py-1.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50">
+                            {saved ? "Remove" : "Discard"}
+                          </button>
+                        )}
+                        <button type="button" disabled={!isDirty(key) || savingKey === key} onClick={() => save(key)} className={isDirty(key) ? btnPrimary : btnSecondary}>
+                          {savingKey === key ? "Saving…" : "Save"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

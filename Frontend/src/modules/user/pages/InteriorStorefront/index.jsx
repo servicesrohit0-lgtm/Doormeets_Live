@@ -283,7 +283,7 @@ const InteriorStorefront = () => {
                 <img 
                   src="/cleaning-expert-logo.png" 
                   alt="Doormeets" 
-                  className="h-7 sm:h-8 md:h-9 w-auto object-contain shrink-0" 
+                  className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-xl sm:rounded-2xl object-cover shrink-0 shadow-xs active:scale-95 transition-all" 
                 />
               </Link>
             </div>

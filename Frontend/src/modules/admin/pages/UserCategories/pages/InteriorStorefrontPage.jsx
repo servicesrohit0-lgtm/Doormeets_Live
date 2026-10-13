@@ -340,8 +340,8 @@ const InteriorStorefrontPage = () => {
                         ? room.page.setZonePrices.map((r) => `${(allZones.find((z) => String(z._id) === String(r.zoneId)) || {}).name || 'Zone'}: ${inr(r.price)}`).join(' · ')
                         : (room.page?.setPrice > 0 ? `${inr(room.page.setPrice)} (all zones)` : 'not set')}
                     </p>
-                    <button type="button" onClick={() => goManage(room, 'services')} className="text-xs font-bold text-indigo-600 hover:underline text-left">
-                      Change price in Services → Pricing
+                    <button type="button" onClick={() => goManage(room, 'consultation_fee')} className="text-xs font-bold text-indigo-600 hover:underline text-left">
+                      Change fee in Consultation Fee
                     </button>
                   </div>
                 </div>

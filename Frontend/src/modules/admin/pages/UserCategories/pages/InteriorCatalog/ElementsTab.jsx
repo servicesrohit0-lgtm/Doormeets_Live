@@ -7,7 +7,7 @@ import { SectionHeader, Card, Empty, Thumb, StatusBadge, ConfirmModal, SearchBox
 
 // Step 3 — Elements. The element library (e.g. Oak Fluted Panel, Warm LED). One element can be
 // used in many products; its page is designed in the Page Builder.
-const ElementsTab = ({ onOpenBuilder, needsSettings, onGoSettings }) => {
+const ElementsTab = ({ onOpenBuilder }) => {
   const [elements, setElements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -54,16 +54,9 @@ const ElementsTab = ({ onOpenBuilder, needsSettings, onGoSettings }) => {
         description="The parts products are made of. Create an element once and use it in any number of products."
         actions={<>
           <SearchBox value={search} onChange={setSearch} placeholder="Search elements…" />
-          <button type="button" onClick={() => (needsSettings ? onGoSettings() : setForm({ open: true, element: null }))} className={btnPrimary}><FiPlus className="w-4 h-4" /> New element</button>
+          <button type="button" onClick={() => setForm({ open: true, element: null })} className={btnPrimary}><FiPlus className="w-4 h-4" /> New element</button>
         </>}
       />
-
-      {needsSettings && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-3 flex-wrap">
-          <span>Pick the consultation category in Settings before creating elements.</span>
-          <button type="button" onClick={onGoSettings} className={btnSecondary}>Open Settings</button>
-        </div>
-      )}
 
       {loading ? (
         <Empty title="Loading…" />

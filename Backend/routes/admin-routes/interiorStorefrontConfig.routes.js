@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin } = require('../../middleware/roleMiddleware');
@@ -28,7 +29,9 @@ const cleanSections = (value) => (Array.isArray(value) ? value : []).filter((sec
   reels: (Array.isArray(section.reels) ? section.reels : []).slice(0, 20).map((reel, reelIndex) => ({
     id: str(reel?.id, 80) || `reel-${reelIndex + 1}`,
     title: str(reel?.title, 100),
-    videoUrl: url(reel?.videoUrl)
+    videoUrl: url(reel?.videoUrl),
+    targetType: ['product', 'element'].includes(reel?.targetType) ? reel.targetType : '',
+    targetId: mongoose.Types.ObjectId.isValid(reel?.targetId) ? String(reel.targetId) : ''
   })).filter((reel) => reel.videoUrl)
 }));
 

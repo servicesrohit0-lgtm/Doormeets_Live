@@ -27,11 +27,21 @@ const SubHeading = ({ n, title, text }) => (
 // ── Page texts ───────────────────────────────────────────────────────────────────────────────
 const PageTexts = () => {
   const [cfg, setCfg] = useState(null);
+  const [products, setProducts] = useState([]);
+  const [elements, setElements] = useState([]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.get("/admin/interior-storefront-config")
-      .then((res) => setCfg(res.data?.data || null))
+    Promise.all([
+      api.get("/admin/interior-storefront-config"),
+      catalogApi.getProducts(),
+      catalogApi.getElements()
+    ])
+      .then(([configRes, productRes, elementRes]) => {
+        setCfg(configRes.data?.data || null);
+        setProducts(productRes.data || []);
+        setElements(elementRes.data || []);
+      })
       .catch(() => toast.error("Could not load the page texts"));
   }, []);
 
@@ -86,6 +96,8 @@ const PageTexts = () => {
       <PageSectionsEditor
         kind="storefront"
         sections={cfg.pageSections || []}
+        products={products}
+        elements={elements}
         onChange={(pageSections) => set({ pageSections })}
       />
 

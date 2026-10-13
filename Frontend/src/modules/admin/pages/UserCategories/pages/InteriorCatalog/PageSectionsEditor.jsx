@@ -23,7 +23,7 @@ const defaults = (type) => ({
   included: [], excluded: [], productIds: [], reels: []
 });
 
-const ReelEditor = ({ reels = [], onChange }) => {
+const ReelEditor = ({ reels = [], onChange, products = [], elements = [] }) => {
   const [uploadingIndex, setUploadingIndex] = useState(null);
   const update = (index, patch) => onChange(reels.map((reel, n) => n === index ? { ...reel, ...patch } : reel));
   const move = (index, direction) => {
@@ -56,6 +56,25 @@ const ReelEditor = ({ reels = [], onChange }) => {
             <button type="button" disabled={index === reels.length - 1} onClick={() => move(index, 1)} className="p-2 text-slate-500 disabled:opacity-30" title="Move reel down"><FiArrowDown className="w-4 h-4" /></button>
             <button type="button" onClick={() => onChange(reels.filter((_, n) => n !== index))} className="p-2 text-red-500"><FiTrash2 className="w-4 h-4" /></button>
           </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select className={inputCls} value={reel.targetType || ''} onChange={(event) => update(index, { targetType: event.target.value, targetId: '' })}>
+              <option value="">No redirect</option>
+              <option value="product">Redirect to product</option>
+              <option value="element">Redirect to element</option>
+            </select>
+            {reel.targetType === 'product' && (
+              <select className={inputCls} value={reel.targetId || ''} onChange={(event) => update(index, { targetId: event.target.value })}>
+                <option value="">Select product…</option>
+                {products.map((product) => <option key={idOf(product)} value={idOf(product)}>{product.title}</option>)}
+              </select>
+            )}
+            {reel.targetType === 'element' && (
+              <select className={inputCls} value={reel.targetId || ''} onChange={(event) => update(index, { targetId: event.target.value })}>
+                <option value="">Select element…</option>
+                {elements.map((element) => <option key={idOf(element)} value={idOf(element)}>{element.name}</option>)}
+              </select>
+            )}
+          </div>
           {!String(reel.videoUrl || '').includes('res.cloudinary.com') && (
             <input className={inputCls} value={reel.videoUrl || ''} onChange={(event) => update(index, { videoUrl: event.target.value })} placeholder="YouTube Shorts or video URL" />
           )}
@@ -71,7 +90,7 @@ const ReelEditor = ({ reels = [], onChange }) => {
           {reel.videoUrl && <button type="button" onClick={() => update(index, { videoUrl: '' })} className="ml-2 text-xs font-semibold text-red-600 hover:text-red-700">Remove media</button>}
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...reels, { id: `reel-${Date.now()}`, title: '', videoUrl: '' }])} className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600"><FiPlus className="w-3.5 h-3.5" /> Add reel</button>
+      <button type="button" onClick={() => onChange([...reels, { id: `reel-${Date.now()}`, title: '', videoUrl: '', targetType: '', targetId: '' }])} className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600"><FiPlus className="w-3.5 h-3.5" /> Add reel</button>
     </div>
   );
 };
@@ -88,7 +107,7 @@ const TextList = ({ value = [], onChange, placeholder }) => (
   </div>
 );
 
-const PageSectionsEditor = ({ kind, sections = [], products = [], currentId, onChange }) => {
+const PageSectionsEditor = ({ kind, sections = [], products = [], elements = [], currentId, onChange }) => {
   const allowedTypes = kind === 'product'
     ? TYPES.filter(([type]) => type !== 'reels')
     : kind === 'storefront'
@@ -146,7 +165,7 @@ const PageSectionsEditor = ({ kind, sections = [], products = [], currentId, onC
           {section.type === 'before_after' && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><Field label="Before image"><SingleImageInput value={section.beforeImage || ''} onChange={(beforeImage) => update(index, { beforeImage })} /></Field><Field label="After image"><SingleImageInput value={section.afterImage || ''} onChange={(afterImage) => update(index, { afterImage })} /></Field></div>}
           {(section.type === 'note' || section.type === 'warranty') && <Field label={section.type === 'note' ? 'Note text' : 'Warranty details'}><textarea rows={3} className={inputCls} value={section.text || ''} onChange={(event) => update(index, { text: event.target.value })} /></Field>}
           {section.type === 'offer_image' && <SingleImageInput value={section.image || ''} onChange={(image) => update(index, { image })} hint="Recommended size: 1000 × 400 px." />}
-          {section.type === 'reels' && <ReelEditor reels={section.reels || []} onChange={(reels) => update(index, { reels })} />}
+          {section.type === 'reels' && <ReelEditor reels={section.reels || []} products={products} elements={elements} onChange={(reels) => update(index, { reels })} />}
         </div>
       ))}
 

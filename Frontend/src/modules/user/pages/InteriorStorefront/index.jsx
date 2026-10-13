@@ -543,7 +543,14 @@ const InteriorStorefront = () => {
       {/* ── CONSULTATION CALLOUT BANNER ─────────────────────────────────────── */}
       {Array.isArray(data?.pageSections) && data.pageSections.length > 0 && (
         <div className="px-4 py-4 md:px-8 max-w-7xl mx-auto space-y-5">
-          <InteriorPageSections sections={data.pageSections} resolveImage={toAssetUrl} />
+          <InteriorPageSections
+            sections={data.pageSections}
+            resolveImage={toAssetUrl}
+            onReelClick={(reel) => {
+              if (reel.targetType === 'product') navigate(`/user/interior/product/${reel.targetId}`);
+              if (reel.targetType === 'element') navigate(`/user/interior/element/${reel.targetId}`);
+            }}
+          />
         </div>
       )}
 

@@ -7,7 +7,7 @@ const youtubeId = (url = '') => {
   return match?.[1] || '';
 };
 
-const InteriorPageSections = ({ sections = [], recommendedProducts = [], resolveImage = (url) => url, onProductClick = () => {} }) => {
+const InteriorPageSections = ({ sections = [], recommendedProducts = [], resolveImage = (url) => url, onProductClick = () => {}, onReelClick = () => {} }) => {
   const recommendedById = new Map(recommendedProducts.map((product) => [String(product.id || product._id), product]));
 
   return sections.map((section, sectionIndex) => {
@@ -75,7 +75,7 @@ const InteriorPageSections = ({ sections = [], recommendedProducts = [], resolve
               const videoId = youtubeId(reel.videoUrl);
               const mediaUrl = resolveImage(reel.videoUrl);
               return (
-                <div key={reel.id || index} className="relative min-w-[124px] w-[124px] sm:min-w-[155px] sm:w-[155px] h-[175px] sm:h-[220px] shrink-0 snap-start overflow-hidden rounded-md border border-gray-200 bg-gray-100">
+                <button key={reel.id || index} type="button" onClick={() => reel.targetType && reel.targetId && onReelClick(reel)} className={`relative min-w-[124px] w-[124px] sm:min-w-[155px] sm:w-[155px] h-[175px] sm:h-[220px] shrink-0 snap-start overflow-hidden rounded-md border border-gray-200 bg-gray-100 text-left ${reel.targetType && reel.targetId ? 'cursor-pointer active:scale-[0.98]' : 'cursor-default'}`}>
                   {videoId ? (
                     <iframe title={reel.title || `Reel ${index + 1}`} src={`https://www.youtube.com/embed/${videoId}?autoplay=1&loop=1&playlist=${videoId}&mute=1&controls=0&modestbranding=1&rel=0&playsinline=1`} className="absolute inset-0 w-full h-full pointer-events-none" allow="autoplay; encrypted-media" />
                   ) : /\.(gif|webp)(\?|$)/i.test(mediaUrl) ? (
@@ -84,7 +84,7 @@ const InteriorPageSections = ({ sections = [], recommendedProducts = [], resolve
                     <video src={mediaUrl} className="w-full h-full object-cover" autoPlay loop muted playsInline />
                   )}
                   {reel.title && <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2.5 pb-3 pt-10"><p className="text-center text-xs font-bold text-white line-clamp-2">{reel.title}</p></div>}
-                </div>
+                </button>
               );
             })}
           </div>

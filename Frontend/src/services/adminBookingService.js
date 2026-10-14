@@ -62,9 +62,9 @@ export const adminBookingService = {
   },
 
   // Broadcast a pending_admin booking to every eligible vendor in its zone
-  broadcastToZone: async (id) => {
+  broadcastToZone: async (id, extra = {}) => {
     try {
-      const response = await api.post(`/admin/bookings/${id}/broadcast`);
+      const response = await api.post(`/admin/bookings/${id}/broadcast`, extra);
       return response.data;
     } catch (error) {
       throw error.response?.data || { message: 'Failed to broadcast booking' };
@@ -72,9 +72,9 @@ export const adminBookingService = {
   },
 
   // Assign vendor to booking
-  assignVendor: async (id, vendorId) => {
+  assignVendor: async (id, vendorId, extra = {}) => {
     try {
-      const response = await api.post(`/admin/bookings/${id}/assign`, { vendorId });
+      const response = await api.post(`/admin/bookings/${id}/assign`, { vendorId, ...extra });
       return response.data;
     } catch (error) {
       throw error.response?.data || { message: 'Failed to assign vendor' };

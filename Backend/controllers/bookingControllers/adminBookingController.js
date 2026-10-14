@@ -695,6 +695,95 @@ const getBroadcastWindowMs = async () => {
  * no radius / online / slot filtering: the point is to reach the whole zone. First vendor to
  * accept wins through acceptBooking's atomic claim.
  */
+// Statuses in which an accepted partner can still be taken off a booking (work not started).
+const REPLACEABLE_PARTNER_STATUSES = ['accepted', 'confirmed', 'assigned', 'journey_started', 'awaiting_payment', 'requested'];
+
+// Returns an error message, or null when the booking's accepted partner may be replaced.
+const checkAcceptedPartnerReplaceable = (booking, penaltyAmount) => {
+  if (!REPLACEABLE_PARTNER_STATUSES.includes(booking.status)) {
+    return `This booking is already "${booking.status}" — the partner has started the work, so they can no longer be replaced.`;
+  }
+  const pen = Number(penaltyAmount);
+  if (penaltyAmount !== undefined && penaltyAmount !== null && penaltyAmount !== '' && (!Number.isFinite(pen) || pen < 0 || pen > 100000)) {
+    return 'Penalty must be a valid amount (₹0 or more).';
+  }
+  return null;
+};
+
+/**
+ * Take a booking off the partner who already accepted it (admin assigned someone else, or
+ * re-broadcast it): unfreeze their lead fee, charge the optional penalty from their wallet, free
+ * their availability and tell them. Resets the accept-related fields on `booking` in memory — the
+ * caller saves it. Returns the penalty result ({ penalty, fromWallet, shortfall }) or null.
+ */
+const detachAcceptedPartner = async (req, booking, { penaltyAmount, penaltyReason } = {}) => {
+  const prevVendorId = booking.vendorId;
+  let penaltyResult = null;
+
+  // Money first. The lead fee goes back BEFORE the penalty is taken, so the penalty is measured
+  // against the vendor's balance including the returned fee (not a needless shortfall into dues).
+  const pen = Math.round((Number(penaltyAmount) || 0) * 100) / 100;
+  const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
+  await releaseLeadFeeHold(booking._id, 'admin', prevVendorId).catch((holdErr) => {
+    console.error('[ReplacePartner] Lead fee unfreeze for previous vendor failed:', holdErr);
+  });
+  if (pen > 0) {
+    penaltyResult = await require('../../services/vendorPenaltyService').chargeVendorPenalty({
+      vendorId: prevVendorId,
+      booking,
+      amount: pen,
+      reason: String(penaltyReason || '').trim().slice(0, 200)
+    }).catch((penErr) => {
+      console.error('[ReplacePartner] Penalty on previous vendor failed:', penErr);
+      return null;
+    });
+  }
+
+  booking.workerId = null;
+  booking.acceptedAt = null;
+  booking.assignedAt = null;
+  booking.journeyStartedAt = null;
+  booking.isSelfJob = false;
+
+  // Nothing below changes what admin sees, so don't make admin wait for it. Delayed a moment so the
+  // caller has saved the booking off this vendor before their work status is recalculated.
+  setTimeout(() => (async () => {
+    try {
+      const Vendor2 = require('../../models/Vendor');
+      await Vendor2.findByIdAndUpdate(prevVendorId, { availability: 'AVAILABLE' });
+      await Vendor2.updateWorkStatus(prevVendorId);
+    } catch (availErr) {
+      console.error('[ReplacePartner] Could not free previous vendor availability:', availErr);
+    }
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        vendorId: prevVendorId,
+        type: 'booking_cancelled',
+        title: 'Booking Reassigned',
+        message: `Booking ${booking.bookingNumber} was given to another partner by admin.` +
+          (penaltyResult ? ` A penalty of ₹${penaltyResult.penalty} was deducted from your wallet.` : '') +
+          ' Your lead fee has been returned.',
+        relatedId: booking._id,
+        relatedType: 'booking',
+        pushData: { type: 'booking_cancelled', bookingId: booking._id.toString(), link: '/vendor/wallet' }
+      });
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`vendor_${String(prevVendorId)}`).emit('booking_cancelled', {
+          bookingId: booking._id.toString(),
+          bookingNumber: booking.bookingNumber,
+          message: 'Admin reassigned this booking to another partner.'
+        });
+      }
+    } catch (notifErr) {
+      console.error('[ReplacePartner] Previous vendor notification failed:', notifErr);
+    }
+  })().catch((e) => console.error('[ReplacePartner] background tasks failed:', e)), 2000);
+
+  return penaltyResult;
+};
+
 const broadcastToZone = async (req, res) => {
   try {
     const { id } = req.params;
@@ -703,16 +792,26 @@ const broadcastToZone = async (req, res) => {
     const Category = require('../../models/Category');
     const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
 
+    const { penaltyAmount, penaltyReason } = req.body || {};
+
     const booking = await Booking.findById(id).populate('serviceId');
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
-    if (booking.status !== 'pending_admin') {
+    // Awaiting manual assignment, OR a partner already accepted it and admin wants it re-broadcast.
+    const replacingAccepted = !!(booking.vendorId && booking.acceptedAt && booking.status !== 'pending_admin');
+    if (booking.status !== 'pending_admin' && !replacingAccepted) {
       return res.status(400).json({
         success: false,
-        message: 'Only bookings awaiting manual assignment can be broadcast to the zone.'
+        message: 'Only bookings awaiting manual assignment, or already accepted but not started, can be broadcast to the zone.'
       });
     }
+    if (replacingAccepted) {
+      const replaceError = checkAcceptedPartnerReplaceable(booking, penaltyAmount);
+      if (replaceError) return res.status(400).json({ success: false, message: replaceError });
+    }
+    const prevVendorId = replacingAccepted ? booking.vendorId : null;
+    const claimFromStatus = booking.status;
 
     // Resolve the zone (same fallback getBookingById uses for older bookings).
     let zone = null;
@@ -751,8 +850,13 @@ const broadcastToZone = async (req, res) => {
       isConsultation: booking.isConsultation
     });
 
+    // Broadcast stays inside THIS booking's zone (qualified vendors are zone-matched above); the
+    // partner being replaced is left out so they cannot immediately re-accept it.
     const vendors = qualifiedIds.length
-      ? await Vendor.find({ _id: { $in: qualifiedIds }, isActive: true }).select('_id').lean()
+      ? await Vendor.find({
+          _id: prevVendorId ? { $in: qualifiedIds, $nin: [prevVendorId] } : { $in: qualifiedIds },
+          isActive: true
+        }).select('_id').lean()
       : [];
 
     if (vendors.length === 0) {
@@ -767,14 +871,21 @@ const broadcastToZone = async (req, res) => {
     const expiresAt = new Date(now.getTime() + (await getBroadcastWindowMs()));
     const vendorIds = vendors.map(v => v._id);
 
-    // Atomic pending_admin -> searching so a double-click can't broadcast twice.
+    // Take the job off the accepted partner first (lead fee back, optional penalty).
+    let penaltyResult = null;
+    if (replacingAccepted) {
+      penaltyResult = await detachAcceptedPartner(req, booking, { penaltyAmount, penaltyReason });
+    }
+
+    // Atomic <current status> -> searching so a double-click can't broadcast twice.
     const claimed = await Booking.findOneAndUpdate(
-      { _id: booking._id, status: 'pending_admin' },
+      { _id: booking._id, status: claimFromStatus },
       {
         $set: {
           status: 'searching',
           vendorId: null,
           assignedByAdmin: false,
+          ...(replacingAccepted ? { workerId: null, acceptedAt: null, assignedAt: null, journeyStartedAt: null, isSelfJob: false } : {}),
           zoneId: zone._id,
           notifiedVendors: vendorIds,
           potentialVendors: vendorIds.map(v => ({ vendorId: v, distance: 0, wave: 1 })),
@@ -835,7 +946,8 @@ const broadcastToZone = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Request broadcast to ${vendorIds.length} vendor(s) in ${zone.name || 'the zone'}.`,
+      message: `Request broadcast to ${vendorIds.length} vendor(s) in ${zone.name || 'the zone'}.` +
+        (penaltyResult ? ` ₹${penaltyResult.penalty} penalty charged to the previous partner.` : ''),
       data: { bookingId: booking._id, vendorCount: vendorIds.length, expiresAt }
     });
   } catch (error) {
@@ -1153,7 +1265,7 @@ const rescheduleByAdmin = async (req, res) => {
 const assignVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { vendorId } = req.body;
+    const { vendorId, penaltyAmount, penaltyReason } = req.body;
 
     if (!vendorId) {
       return res.status(400).json({
@@ -1226,14 +1338,14 @@ const assignVendor = async (req, res) => {
       });
     }
 
-    // Taking the job away from a vendor who had already accepted it: unfreeze their lead fee.
-    if (booking.vendorId && booking.vendorId.toString() !== vendor._id.toString()) {
-      try {
-        const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
-        await releaseLeadFeeHold(booking._id, 'admin', booking.vendorId);
-      } catch (holdErr) {
-        console.error('[AssignVendor] Lead fee unfreeze for previous vendor failed:', holdErr);
-      }
+    // ── Replacing a partner who already ACCEPTED this booking ──
+    const prevVendorId = booking.vendorId;
+    const replacingAccepted = !!(prevVendorId && booking.acceptedAt && String(prevVendorId) !== String(vendor._id));
+    let penaltyResult = null;
+    if (replacingAccepted) {
+      const replaceError = checkAcceptedPartnerReplaceable(booking, penaltyAmount);
+      if (replaceError) return res.status(400).json({ success: false, message: replaceError });
+      penaltyResult = await detachAcceptedPartner(req, booking, { penaltyAmount, penaltyReason });
     }
 
     // Update booking details
@@ -1244,13 +1356,25 @@ const assignVendor = async (req, res) => {
     booking.assignedAt = new Date();
     booking.adminAssignExpiresAt = new Date(Date.now() + 60 * 1000); // 1 minute expiry
 
-    // Calculate required credits for lead acceptance fee preview
+    // Fee preview and the "has a worker?" check are independent reads — run them together.
     let requiredCredits = 0;
-    try {
+    let hasWorkers = true;
+    {
       const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
-      requiredCredits = await getRequiredCreditsForBooking(booking);
-    } catch (creditErr) {
-      console.error('[AssignVendor] Error calculating required credits:', creditErr);
+      // Category-aware, not a raw worker count — see workerMatchHelper.js.
+      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+      const [credits, workers] = await Promise.all([
+        getRequiredCreditsForBooking(booking).catch((creditErr) => {
+          console.error('[AssignVendor] Error calculating required credits:', creditErr);
+          return 0;
+        }),
+        hasEligibleWorkerForBooking(vendor._id, booking).catch((workerCheckErr) => {
+          console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+          return true;
+        })
+      ]);
+      requiredCredits = credits || 0;
+      hasWorkers = workers;
     }
     booking.requiredCredits = requiredCredits;
     booking.deductionAmount = requiredCredits;
@@ -1263,16 +1387,9 @@ const assignVendor = async (req, res) => {
     // with no workers can only ever do the job themselves, so this is a correctness fix, not just
     // a UI nicety — pre-committing it here means the vendor never sees a choice that was never
     // real to begin with.
-    try {
-      // Category-aware, not a raw worker count — a vendor whose only workers are in a different
-      // category has nobody eligible for THIS booking either. See workerMatchHelper.js.
-      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
-      const hasWorkers = await hasEligibleWorkerForBooking(vendor._id, booking);
-      if (!hasWorkers) {
-        booking.isSelfJob = true;
-      }
-    } catch (workerCheckErr) {
-      console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+    // A vendor with no eligible workers can only ever do the job themselves.
+    if (!hasWorkers) {
+      booking.isSelfJob = true;
     }
 
     await booking.save();
@@ -1287,6 +1404,15 @@ const assignVendor = async (req, res) => {
       wave: 1,
       sentAt: new Date(),
       expiresAt: new Date(Date.now() + 60 * 1000) // 1 minute
+    });
+
+    // Admin gets the answer now; the popup / push to the vendor continue in the background.
+    res.status(200).json({
+      success: true,
+      message: 'Vendor assigned successfully. They have 1 minute to respond.' +
+        (penaltyResult ? ` ₹${penaltyResult.penalty} penalty charged to the previous partner.` : ''),
+      data: booking,
+      penaltyApplied: penaltyResult ? { amount: penaltyResult.penalty, fromWallet: penaltyResult.fromWallet, addedToDues: penaltyResult.shortfall } : null
     });
 
     // Trigger socket notifications for vendor and user
@@ -1356,7 +1482,9 @@ const assignVendor = async (req, res) => {
     setTimeout(async () => {
       try {
         const freshBooking = await Booking.findById(booking._id);
-        if (freshBooking && freshBooking.status === 'requested' && (freshBooking.assignedByAdmin || String(freshBooking.vendorId) === String(vendor._id))) {
+        // Only revert if THIS vendor is still the one holding the offer — admin may have since
+        // re-assigned someone else, whose own 1-minute window must not be cut short by this timer.
+        if (freshBooking && freshBooking.status === 'requested' && !freshBooking.acceptedAt && String(freshBooking.vendorId) === String(vendor._id)) {
           console.log(`[AdminAssign] Timer expired for booking ${freshBooking.bookingNumber}. Reverting to pending_admin.`);
           freshBooking.vendorId = null;
           freshBooking.status = 'pending_admin';
@@ -1397,13 +1525,9 @@ const assignVendor = async (req, res) => {
       }
     }, 60 * 1000); // 1 minute
 
-    res.status(200).json({
-      success: true,
-      message: 'Vendor assigned successfully. They have 1 minute to respond.',
-      data: booking
-    });
   } catch (error) {
     console.error('Assign vendor error:', error);
+    if (res.headersSent) return;
     res.status(500).json({
       success: false,
       message: 'Failed to assign vendor. Please try again.'

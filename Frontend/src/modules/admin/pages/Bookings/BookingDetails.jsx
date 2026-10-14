@@ -612,6 +612,8 @@ const BookingDetails = () => {
   const [vendorSearch, setVendorSearch] = useState('');
   const [selectedZoneFilter, setSelectedZoneFilter] = useState('booking_zone');
   const [assigning, setAssigning] = useState(false);
+  const [penaltyAmount, setPenaltyAmount] = useState('');
+  const [penaltyReason, setPenaltyReason] = useState('');
   const [broadcasting, setBroadcasting] = useState(false);
 
   const fetchVendors = async (categoryId) => {
@@ -637,7 +639,15 @@ const BookingDetails = () => {
     }
   };
 
+  // The current partner already accepted (not just offered) — replacing them can carry a penalty.
+  const currentPartnerAccepted = !!(booking?.vendorId && booking?.acceptedAt &&
+    ['accepted', 'confirmed', 'assigned', 'journey_started', 'awaiting_payment'].includes(booking.status));
+  const currentPartnerName = booking?.vendorId?.businessName || booking?.vendorId?.name || 'the current partner';
+  const currentHolderId = String(booking?.vendorId?._id || booking?.vendorId || '');
+
   const handleOpenAssignModal = () => {
+    setPenaltyAmount('');
+    setPenaltyReason('');
     setSelectedZoneFilter('booking_zone');
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
     fetchVendors(categoryId);
@@ -715,12 +725,21 @@ const BookingDetails = () => {
   };
 
   const handleBroadcastToZone = async () => {
-    if (!window.confirm('Send this booking to ALL eligible vendors in its zone? The first vendor to accept gets the job.')) return;
+    // A partner who already accepted: re-broadcast takes the job off them (same penalty / lead-fee
+    // rules as Replace Partner) and offers it to every eligible partner in this booking's zone only.
+    const penalty = currentPartnerAccepted ? Math.max(0, Number(penaltyAmount) || 0) : 0;
+    const msg = currentPartnerAccepted
+      ? `Broadcast this booking to ALL eligible partners in ${bookingZoneName || 'its zone'}, taking it away from ${currentPartnerName}?` +
+        (penalty > 0 ? ` ₹${penalty} penalty will be deducted from their wallet.` : ' No penalty will be charged.') +
+        ' Their frozen lead fee is returned. The first partner to accept gets the job.'
+      : 'Send this booking to ALL eligible vendors in its zone? The first vendor to accept gets the job.';
+    if (!window.confirm(msg)) return;
     try {
       setBroadcasting(true);
-      const res = await adminBookingService.broadcastToZone(id);
+      const res = await adminBookingService.broadcastToZone(id, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
       if (res.success) {
         toast.success(res.message || 'Broadcast sent to zone vendors.');
+        setShowAssignModal(false);
         fetchBookingDetails();
       } else {
         toast.error(res.message || 'Failed to broadcast');
@@ -733,11 +752,20 @@ const BookingDetails = () => {
   };
 
   const handleAssignVendor = async (vendorId) => {
+    const penalty = currentPartnerAccepted ? Math.max(0, Number(penaltyAmount) || 0) : 0;
+    if (currentPartnerAccepted) {
+      const msg = `Replace ${currentPartnerName} on this booking?` +
+        (penalty > 0
+          ? ` ₹${penalty} penalty will be deducted from ${currentPartnerName}'s wallet.`
+          : ' No penalty will be charged.') +
+        ' Their frozen lead fee is returned.';
+      if (!window.confirm(msg)) return;
+    }
     try {
       setAssigning(true);
-      const res = await adminBookingService.assignVendor(id, vendorId);
+      const res = await adminBookingService.assignVendor(id, vendorId, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
       if (res.success) {
-        toast.success('Vendor assigned successfully. Waiting for vendor response.');
+        toast.success(res.message || 'Vendor assigned successfully. Waiting for vendor response.');
         setShowAssignModal(false);
         fetchBookingDetails();
       } else {
@@ -1086,7 +1114,7 @@ const BookingDetails = () => {
             </button>
           )}
           {/* Allow Assign/Reassign if status is pending_admin OR requested with admin assignment/pending vendor response */}
-          {(booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt))) && (
+          {(booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt)) || currentPartnerAccepted) && (
             <button
               onClick={handleOpenAssignModal}
               className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
@@ -1096,7 +1124,7 @@ const BookingDetails = () => {
             >
               <FiUser className="w-3.5 h-3.5" />
               {booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
-                ? 'Reassign Vendor'
+                ? (currentPartnerAccepted ? 'Replace Partner' : 'Reassign Vendor')
                 : 'Assign Vendor'}
             </button>
           )}
@@ -1109,9 +1137,9 @@ const BookingDetails = () => {
               Reschedule
             </button>
           )}
-          {booking.status === 'pending_admin' && (
+          {(booking.status === 'pending_admin' || currentPartnerAccepted) && (
             <button
-              onClick={handleBroadcastToZone}
+              onClick={booking.status === 'pending_admin' ? handleBroadcastToZone : handleOpenAssignModal}
               disabled={broadcasting}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
             >
@@ -2136,7 +2164,7 @@ const BookingDetails = () => {
           <div className="bg-white rounded-xl max-w-4xl w-full p-6 space-y-4 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center border-b border-gray-150 pb-3">
               <div>
-                <h3 className="text-base font-bold text-gray-800">Assign Vendor Manually</h3>
+                <h3 className="text-base font-bold text-gray-800">{currentPartnerAccepted ? 'Replace Partner' : 'Assign Vendor Manually'}</h3>
                 <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
                   Booking Zone: 
                   <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
@@ -2156,6 +2184,64 @@ const BookingDetails = () => {
                 &times;
               </button>
             </div>
+
+            {booking?.vendorId && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Booking is currently with</p>
+                  <p className="text-sm font-bold text-gray-900 truncate">
+                    {booking.vendorId.businessName || booking.vendorId.name || 'Partner'}
+                    {booking.vendorId.phone && <span className="text-xs font-medium text-gray-500"> · {booking.vendorId.phone}</span>}
+                  </p>
+                </div>
+                <span className={`shrink-0 text-[10px] font-extrabold uppercase px-2 py-1 rounded-full border ${currentPartnerAccepted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                  {currentPartnerAccepted ? 'Accepted' : 'Offered · awaiting response'}
+                </span>
+              </div>
+            )}
+
+            {currentPartnerAccepted && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+                <p className="text-xs text-amber-900">
+                  <span className="font-bold">{currentPartnerName}</span> has already accepted this booking. Choosing another partner below
+                  takes the job away from them and returns their frozen lead fee.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="sm:w-44">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-1">Penalty (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={penaltyAmount}
+                      onChange={(e) => setPenaltyAmount(e.target.value)}
+                      placeholder="0 = no penalty"
+                      className="w-full border border-amber-200 rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-amber-300"
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-1">Reason (optional)</label>
+                    <input
+                      type="text"
+                      value={penaltyReason}
+                      onChange={(e) => setPenaltyReason(e.target.value)}
+                      placeholder="e.g. Partner not reachable / late"
+                      className="w-full border border-amber-200 rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-amber-300"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-amber-700">The penalty is deducted from {currentPartnerName}'s wallet. Any part the wallet cannot cover is added to their dues.</p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-amber-200">
+                  <p className="text-[11px] text-amber-900">Or send it to <span className="font-bold">every eligible partner in {bookingZoneName || 'this zone'}</span> (only this booking's zone) — first to accept gets it.</p>
+                  <button
+                    onClick={handleBroadcastToZone}
+                    disabled={broadcasting || assigning}
+                    className="shrink-0 px-3 py-2 rounded-lg bg-[#B33A35] hover:bg-[#9E2E2A] text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {broadcasting ? 'Broadcasting...' : 'Broadcast to Zone'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Search Input & Zone Filter */}
             <div className="flex flex-col sm:flex-row gap-3">
@@ -2212,13 +2298,18 @@ const BookingDetails = () => {
                     </p>
                   ) : (
                     nearbyVendors.map((vendor) => (
-                      <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
+                      <div key={vendor._id} className={`py-2.5 flex justify-between items-center text-xs ${currentHolderId && String(vendor._id) === currentHolderId ? 'bg-amber-50/70 -mx-1 px-1 rounded-md' : ''}`}>
                         <div>
                           <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-bold text-gray-800">{vendor.name || 'Vendor'}</span>
                             <span className={`px-1.5 py-0.2 rounded text-[8px] font-bold capitalize ${vendor.approvalStatus === 'approved' ? 'bg-blue-50 text-blue-700' : 'bg-yellow-50 text-yellow-700'}`}>
                               {vendor.approvalStatus || 'pending'}
                             </span>
+                            {currentHolderId && String(vendor._id) === currentHolderId && (
+                              <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                                {currentPartnerAccepted ? 'Has this booking' : 'Offered now'}
+                              </span>
+                            )}
                           </div>
                           {vendor.businessName && (
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
@@ -2230,13 +2321,17 @@ const BookingDetails = () => {
                             </p>
                           )}
                         </div>
-                        <button
-                          onClick={() => handleAssignVendor(vendor._id)}
-                          disabled={assigning}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
-                        >
-                          {assigning ? '...' : 'Assign'}
-                        </button>
+                        {currentHolderId && String(vendor._id) === currentHolderId ? (
+                          <span className="px-3 py-1 rounded font-bold text-[10px] bg-amber-100 text-amber-800 border border-amber-200">Current</span>
+                        ) : (
+                          <button
+                            onClick={() => handleAssignVendor(vendor._id)}
+                            disabled={assigning}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
+                          >
+                            {assigning ? '...' : 'Assign'}
+                          </button>
+                        )}
                       </div>
                     ))
                   )}
@@ -2265,13 +2360,18 @@ const BookingDetails = () => {
                     </p>
                   ) : (
                     filteredVendors.map((vendor) => (
-                      <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
+                      <div key={vendor._id} className={`py-2.5 flex justify-between items-center text-xs ${currentHolderId && String(vendor._id) === currentHolderId ? 'bg-amber-50/70 -mx-1 px-1 rounded-md' : ''}`}>
                         <div>
                           <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-bold text-gray-800">{vendor.name || 'Vendor'}</span>
                             <span className={`px-1.5 py-0.2 rounded text-[8px] font-bold capitalize ${vendor.approvalStatus === 'approved' ? 'bg-blue-50 text-blue-700' : 'bg-yellow-50 text-yellow-700'}`}>
                               {vendor.approvalStatus || 'pending'}
                             </span>
+                            {currentHolderId && String(vendor._id) === currentHolderId && (
+                              <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                                {currentPartnerAccepted ? 'Has this booking' : 'Offered now'}
+                              </span>
+                            )}
                           </div>
                           {vendor.businessName && (
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
@@ -2283,13 +2383,17 @@ const BookingDetails = () => {
                             </p>
                           )}
                         </div>
-                        <button
-                          onClick={() => handleAssignVendor(vendor._id)}
-                          disabled={assigning}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
-                        >
-                          {assigning ? '...' : 'Assign'}
-                        </button>
+                        {currentHolderId && String(vendor._id) === currentHolderId ? (
+                          <span className="px-3 py-1 rounded font-bold text-[10px] bg-amber-100 text-amber-800 border border-amber-200">Current</span>
+                        ) : (
+                          <button
+                            onClick={() => handleAssignVendor(vendor._id)}
+                            disabled={assigning}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
+                          >
+                            {assigning ? '...' : 'Assign'}
+                          </button>
+                        )}
                       </div>
                     ))
                   )}

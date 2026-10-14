@@ -1475,7 +1475,10 @@ const BookingDetails = () => {
                       const orderStatus = rec.order?.status || 'none';
                       // Keep confirmation controls available when an online payment window was
                       // closed, so the customer can retry or switch to cash during the visit.
-                      const canOrder = ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
+                      // "final_bill" bills (made from the Final Bill page) are shown as they are - nothing to
+                      // confirm or pay here. Only older bills keep the confirm / pay flow.
+                      const isFinalBill = rec.mode === 'final_bill';
+                      const canOrder = !isFinalBill && ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
                       const statusLabel = {
                         awaiting_customer: 'Final bill ready - confirm or continue with consultation only',
                         awaiting_payment: 'Online payment pending',
@@ -1491,7 +1494,7 @@ const BookingDetails = () => {
                           <p className="text-xs text-secondary-text">
                             {canOrder
                               ? 'These are the items your consultant added after seeing your home. Confirm and pay online or in cash, or choose consultation only - you are not charged for items you skip.'
-                              : 'Items confirmed with your consultant for this booking.'}
+                              : (isFinalBill ? 'Items your consultant billed after seeing your home.' : 'Items confirmed with your consultant for this booking.')}
                           </p>
                           <div className="rounded-2xl border border-border-color divide-y divide-border-color overflow-hidden">
                             {rec.items.map((p, idx) => (
@@ -1499,6 +1502,9 @@ const BookingDetails = () => {
                                 {p.image ? <img src={p.image} alt={p.name} className="w-[72px] h-[60px] rounded-xl object-cover border border-border-color shrink-0" /> : <div className="w-[72px] h-[60px] rounded-xl bg-light-bg border border-border-color shrink-0" />}
                                 <div className="min-w-0 flex-1">
                                   <p className="text-sm font-semibold text-dark-text truncate">{p.name}</p>
+                                  {(p.masterTitle || p.productTitle) && (
+                                    <p className="text-[10px] text-secondary-text truncate">{p.masterTitle}{p.masterTitle && p.productTitle ? ' › ' : ''}{p.productTitle}</p>
+                                  )}
                                   <p className="text-[11px] text-secondary-text">Qty {p.quantity || 1} x ₹{Number(p.price || 0).toLocaleString('en-IN')}</p>
                                 </div>
                                 <span className="text-sm font-bold text-dark-text shrink-0">₹{(Number(p.price || 0) * (p.quantity || 1)).toLocaleString('en-IN')}</span>

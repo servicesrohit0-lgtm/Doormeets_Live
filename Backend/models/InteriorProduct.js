@@ -46,6 +46,9 @@ const interiorProductSchema = new mongoose.Schema({
   // Ordered, per-product page-builder sections (gallery, recommendations, warranty, etc.).
   pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
 
+  // Custom admin product-library filters. These do not affect customer-side categories.
+  filterIds: { type: [String], default: [] },
+
   // "Inspired Spaces" strip on the customer's Interior page: only products ticked here, in this order.
   showInInspired: { type: Boolean, default: false },
   inspiredOrder: { type: Number, default: 0 },

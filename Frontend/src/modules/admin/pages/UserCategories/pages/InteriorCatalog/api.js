@@ -22,6 +22,10 @@ export const catalogApi = {
   updateProduct: (id, body) => data(api.put(`${BASE}/products/${id}`, body)),
   deleteProduct: (id) => data(api.delete(`${BASE}/products/${id}`)),
   setProductElements: (id, lines) => data(api.put(`${BASE}/products/${id}/elements`, { lines })),
+  getProductFilters: () => data(api.get(`${BASE}/product-filters`)),
+  createProductFilter: (name) => data(api.post(`${BASE}/product-filters`, { name })),
+  deleteProductFilter: (id) => data(api.delete(`${BASE}/product-filters/${id}`)),
+  setProductFilterProducts: (id, productIds) => data(api.put(`${BASE}/product-filters/${id}/products`, { productIds })),
 
   getElements: (params = {}) => data(api.get(`${BASE}/elements`, { params })),
   createElement: (body) => data(api.post(`${BASE}/elements`, body)),

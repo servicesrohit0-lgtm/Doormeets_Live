@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FiPlus, FiEdit2, FiTrash2, FiArrowLeft, FiChevronRight, FiChevronUp, FiChevronDown, FiList, FiX, FiLayout } from "react-icons/fi";
+import { FiPlus, FiEdit2, FiTrash2, FiArrowLeft, FiChevronRight, FiChevronUp, FiChevronDown, FiList, FiX, FiLayout, FiTag } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import { catalogApi, apiError } from "./api";
 import { ProductForm, ElementForm } from "./forms";
@@ -23,8 +23,13 @@ const ProductsTab = ({ openProductId, onOpenProductChange, onOpenBuilder }) => {
   const [products, setProducts] = useState([]);
   const [masters, setMasters] = useState([]);
   const [elements, setElements] = useState([]);
+  const [filters, setFilters] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+  const [newFilterName, setNewFilterName] = useState("");
+  const [filterPicker, setFilterPicker] = useState(false);
+  const [filterBusy, setFilterBusy] = useState(false);
 
   const [form, setForm] = useState({ open: false, product: null });
   const [elementForm, setElementForm] = useState(false);
@@ -38,10 +43,11 @@ const ProductsTab = ({ openProductId, onOpenProductChange, onOpenBuilder }) => {
 
   const load = useCallback(async () => {
     try {
-      const [p, m, e] = await Promise.all([catalogApi.getProducts(), catalogApi.getMasters(), catalogApi.getElements()]);
+      const [p, m, e, f] = await Promise.all([catalogApi.getProducts(), catalogApi.getMasters(), catalogApi.getElements(), catalogApi.getProductFilters()]);
       setProducts(p.data || []);
       setMasters(m.data || []);
       setElements(e.data || []);
+      setFilters(f.data || []);
     } catch (e) {
       toast.error(apiError(e, "Failed to load products"));
     } finally {
@@ -63,8 +69,60 @@ const ProductsTab = ({ openProductId, onOpenProductChange, onOpenBuilder }) => {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? products.filter((p) => p.title.toLowerCase().includes(q)) : products;
-  }, [products, search]);
+    return products.filter((p) => {
+      const matchesSearch = !q || p.title.toLowerCase().includes(q);
+      const matchesFilter = !activeFilter || (p.filterIds || []).includes(activeFilter);
+      return matchesSearch && matchesFilter;
+    });
+  }, [products, search, activeFilter]);
+
+  const selectedFilter = filters.find((filter) => filter.id === activeFilter) || null;
+
+  const addFilter = async () => {
+    const name = newFilterName.trim();
+    if (!name) return;
+    try {
+      setFilterBusy(true);
+      const response = await catalogApi.createProductFilter(name);
+      setNewFilterName("");
+      setActiveFilter(response.data?.id || "");
+      toast.success("Filter created");
+      await load();
+    } catch (e) {
+      toast.error(apiError(e, "Failed to create filter"));
+    } finally {
+      setFilterBusy(false);
+    }
+  };
+
+  const saveFilterProducts = async (ids) => {
+    try {
+      setFilterBusy(true);
+      await catalogApi.setProductFilterProducts(activeFilter, ids);
+      setFilterPicker(false);
+      toast.success("Filter products saved");
+      await load();
+    } catch (e) {
+      toast.error(apiError(e, "Failed to save filter products"));
+    } finally {
+      setFilterBusy(false);
+    }
+  };
+
+  const deleteFilter = async () => {
+    if (!selectedFilter || !window.confirm(`Delete “${selectedFilter.name}” filter? Products will not be deleted.`)) return;
+    try {
+      setFilterBusy(true);
+      await catalogApi.deleteProductFilter(selectedFilter.id);
+      setActiveFilter("");
+      toast.success("Filter deleted");
+      await load();
+    } catch (e) {
+      toast.error(apiError(e, "Failed to delete filter"));
+    } finally {
+      setFilterBusy(false);
+    }
+  };
 
   const updateLine = (i, patch) => { setLines((ls) => ls.map((l, n) => (n === i ? { ...l, ...patch } : l))); setDirty(true); };
   const moveLine = (i, dir) => {

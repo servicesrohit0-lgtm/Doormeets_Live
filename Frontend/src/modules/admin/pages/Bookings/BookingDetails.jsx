@@ -1269,13 +1269,15 @@ const BookingDetails = () => {
             <div className="bg-white rounded-xl p-5 shadow-sm border border-indigo-100 space-y-4">
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-bold text-gray-800">Image Consultation Product Order</h3>
+                  <h3 className="text-sm font-bold text-gray-800">{booking.consultantRecommendation?.mode === 'final_bill' ? 'Consultant Final Bill' : 'Image Consultation Product Order'}</h3>
                   <p className="text-[10px] text-gray-400 mt-0.5">Separate from the consultation fee</p>
                 </div>
                 <span className="text-[10px] font-bold uppercase rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1">
-                  {booking.consultantRecommendation?.order?.status === 'declined' || booking.consultantRecommendation?.order?.status === 'cancelled'
-                    ? 'Consultation only'
-                    : (booking.consultantRecommendation?.order?.status || 'Awaiting vendor')}
+                  {booking.consultantRecommendation?.mode === 'final_bill'
+                    ? (booking.status === 'completed' ? 'Work done' : 'Final bill sent')
+                    : booking.consultantRecommendation?.order?.status === 'declined' || booking.consultantRecommendation?.order?.status === 'cancelled'
+                      ? 'Consultation only'
+                      : (booking.consultantRecommendation?.order?.status || 'Awaiting vendor')}
                 </span>
               </div>
 
@@ -1286,17 +1288,21 @@ const BookingDetails = () => {
                 const steps = [
                   ['Consultant reached home', booking.arrivedAt || booking.visitedAt],
                   ['Final bill sent', rec.submittedAt],
-                  ['Customer confirmed', rec.order?.confirmedAt],
+                  ['Customer confirmed', rec.mode === 'final_bill' ? null : rec.order?.confirmedAt],
                   ['Cash collected', rec.order?.cashCollectedAt],
+                  ['Work done', rec.mode === 'final_bill' && booking.status === 'completed' ? booking.completedAt : null],
                   ['Closed without items', rec.order?.declinedAt || rec.order?.cancelledAt]
                 ].filter(([, at]) => at);
                 return (
                   <>
                     <div className={`rounded-lg px-3 py-2 text-xs font-bold ${
-                      ['paid', 'cash_collected'].includes(status) ? 'bg-emerald-50 text-emerald-800'
+                      rec.mode === 'final_bill' ? 'bg-emerald-50 text-emerald-800'
+                      : ['paid', 'cash_collected'].includes(status) ? 'bg-emerald-50 text-emerald-800'
                         : ['declined', 'cancelled'].includes(status) ? 'bg-gray-100 text-gray-700'
                           : 'bg-amber-50 text-amber-800'}`}>
-                      {['paid', 'cash_collected'].includes(status)
+                      {rec.mode === 'final_bill'
+                        ? `Final bill ${money(rec.itemsTotal)} · ${booking.status === 'completed' ? 'consultant marked Work Done' : 'waiting for the consultant to mark Work Done'}`
+                        : ['paid', 'cash_collected'].includes(status)
                         ? `Items booked - ${money(rec.itemsTotal)} ${status === 'paid' ? 'paid online' : 'paid in cash'}`
                         : ['declined', 'cancelled'].includes(status)
                           ? 'No item booked - only the consultant visit happened'
@@ -1337,7 +1343,10 @@ const BookingDetails = () => {
                       <div key={item.productId?._id || item.productId || `final-set-${index}`} className="flex justify-between gap-3 text-xs border border-gray-100 rounded-lg px-3 py-2">
                         <div>
                           <p className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</p>
-                          <p className="text-[10px] text-gray-400">{money(item.price)} x {item.quantity || 1}</p>
+                          {(item.masterTitle || item.productTitle) && (
+                            <p className="text-[10px] text-indigo-500 font-medium">{item.masterTitle}{item.masterTitle && item.productTitle ? ' › ' : ''}{item.productTitle}</p>
+                          )}
+                          <p className="text-[10px] text-gray-400">{money(item.price)}{item.priceUnit ? ` / ${item.priceUnit}` : ''} x {item.quantity || 1}</p>
                         </div>
                         <span className="font-bold text-gray-800">{money(Number(item.price || 0) * Number(item.quantity || 1))}</span>
                       </div>
@@ -1347,10 +1356,12 @@ const BookingDetails = () => {
                       <span>{money(booking.consultantRecommendation.itemsTotal)}</span>
                     </div>
                     {booking.consultantRecommendation.note ? <p className="text-xs text-gray-500 italic">Consultant note: {booking.consultantRecommendation.note}</p> : null}
+                    {booking.consultantRecommendation.mode !== 'final_bill' && (
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment method</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentMethod || 'Pending'}</strong></div>
                       <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment status</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentStatus || 'Pending'}</strong></div>
                     </div>
+                    )}
                   </div>
                 ) : (
                   <p className="text-xs text-gray-500">

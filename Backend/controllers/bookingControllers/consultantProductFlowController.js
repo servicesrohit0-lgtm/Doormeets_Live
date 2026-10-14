@@ -6,6 +6,8 @@ const ConsultantPage = require('../../models/ConsultantPage');
 const Transaction = require('../../models/Transaction');
 const { createOrder, verifyPayment } = require('../../services/razorpayService');
 const { createNotification } = require('../notificationControllers/notificationController');
+const InteriorMasterProduct = require('../../models/InteriorMasterProduct');
+const InteriorProduct = require('../../models/InteriorProduct');
 
 /**
  * IMAGE_CONSULTANT product flow
@@ -44,6 +46,17 @@ const completeImageConsultation = async (booking) => {
   booking.status = 'completed';
   booking.completedAt = booking.completedAt || new Date();
   await booking.save();
+
+  // Same settlement every other completed booking goes through: platform commission + GST/tax
+  // breakdown, the vendor's earning credited to their wallet, and the ledger entries. It settles the
+  // consultation fee the customer paid (products are billed separately and not collected here).
+  // Without this a completed consultation showed no platform tax and never reached the wallet.
+  try {
+    const { processBookingCompletion } = require('../../services/commissionService');
+    await processBookingCompletion(booking._id);
+  } catch (error) {
+    console.error('[ConsultantProducts] settlement failed:', error.message);
+  }
   if (booking.vendorId) {
     try {
       const Vendor = require('../../models/Vendor');
@@ -68,6 +81,162 @@ const emitBookingUpdated = (req, booking, message) => {
   }
 };
 
+// Final-bill lines for catalog elements. Price, names and quantity limits all come from the DB; the
+// client only says WHICH element (picked from which master product / product) and how many.
+const buildCatalogBillLines = async (billItems) => {
+  const wanted = (Array.isArray(billItems) ? billItems : [])
+    .filter((i) => i && mongoose.Types.ObjectId.isValid(i.elementId) && mongoose.Types.ObjectId.isValid(i.productId) && mongoose.Types.ObjectId.isValid(i.masterProductId))
+    .map((i) => ({
+      elementId: String(i.elementId),
+      productId: String(i.productId),
+      masterProductId: String(i.masterProductId),
+      quantity: Math.min(Math.max(parseInt(i.quantity, 10) || 1, 1), 999)
+    }))
+    .slice(0, 150);
+  if (wanted.length === 0) return [];
+
+  const [products, masters, elements] = await Promise.all([
+    InteriorProduct.find({ _id: { $in: wanted.map((w) => w.productId) }, isActive: true, isDeleted: false }).select('title images masterProductIds elements.elementId').lean(),
+    InteriorMasterProduct.find({ _id: { $in: wanted.map((w) => w.masterProductId) }, isDeleted: false }).select('title imageUrl').lean(),
+    ConsultantProduct.find({ _id: { $in: wanted.map((w) => w.elementId) }, isInteriorElement: true, isActive: true, isDeleted: false }).lean()
+  ]);
+  const productById = new Map(products.map((p) => [String(p._id), p]));
+  const masterById = new Map(masters.map((m) => [String(m._id), m]));
+  const elementById = new Map(elements.map((e) => [String(e._id), e]));
+
+  const lines = [];
+  for (const w of wanted) {
+    const product = productById.get(w.productId);
+    const master = masterById.get(w.masterProductId);
+    const element = elementById.get(w.elementId);
+    if (!product || !master || !element) continue;
+    // The element must really belong to that product, and the product to that master product.
+    if (!(product.elements || []).some((l) => String(l.elementId) === w.elementId)) continue;
+    if (!(product.masterProductIds || []).some((id) => String(id) === w.masterProductId)) continue;
+    lines.push({
+      productId: element._id,
+      masterProductId: master._id,
+      masterTitle: master.title,
+      interiorProductId: product._id,
+      productTitle: product.title,
+      name: element.name,
+      // The element's own photo; an element without one shows its product's cover, then the master
+      // product's image, so a bill line is never a blank box.
+      image: (element.images && element.images[0] && element.images[0].url)
+        || (product.images && product.images[0])
+        || master.imageUrl
+        || '',
+      priceUnit: element.priceUnit || '',
+      price: Number(element.price) || 0,
+      quantity: w.quantity
+    });
+  }
+  return lines;
+};
+
+// GET /api/vendors/bookings/:id/final-bill/catalog
+// Everything the consultant can bill: every master product visible in the customer's zone, its
+// products and their elements, with prices.
+exports.getFinalBillCatalog = async (req, res) => {
+  try {
+    const booking = await Booking.findOne({ _id: req.params.id, vendorId: req.user.id }).select('serviceId isConsultation zoneId status consultantRecommendation').lean();
+    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    if (!(await isConsultationBooking(booking))) {
+      return res.status(400).json({ success: false, message: 'The final bill catalog is only for image-based consultations.' });
+    }
+    const zoneId = booking.zoneId ? new mongoose.Types.ObjectId(String(booking.zoneId)) : null;
+    const masters = await InteriorMasterProduct.find({
+      isActive: true,
+      isDeleted: false,
+      $or: [...(zoneId ? [{ zoneIds: zoneId }] : []), { zoneIds: { $exists: false } }, { zoneIds: { $size: 0 } }]
+    }).sort({ displayOrder: 1, createdAt: 1 }).select('title imageUrl description').lean();
+
+    const products = await InteriorProduct.find({ masterProductIds: { $in: masters.map((m) => m._id) }, isActive: true, isDeleted: false })
+      .sort({ displayOrder: 1, createdAt: 1 }).lean();
+    const elementIds = Array.from(new Set(products.flatMap((p) => (p.elements || []).map((l) => String(l.elementId)))));
+    const elements = await ConsultantProduct.find({ _id: { $in: elementIds }, isInteriorElement: true, isActive: true, isDeleted: false })
+      .select('name price priceUnit images').lean();
+    const elementById = new Map(elements.map((e) => [String(e._id), e]));
+
+    const productCard = (p) => ({
+      id: String(p._id),
+      title: p.title,
+      image: (p.images && p.images[0]) || '',
+      elements: (p.elements || [])
+        .map((l) => {
+          const e = elementById.get(String(l.elementId));
+          if (!e) return null;
+          return {
+            elementId: String(e._id),
+            name: e.name,
+            image: (e.images && e.images[0] && e.images[0].url) || (p.images && p.images[0]) || '',
+            price: Number(e.price) || 0,
+            priceUnit: e.priceUnit || 'piece',
+            quantity: Math.max(1, Number(l.quantity) || 1),
+            isOptional: !!l.isOptional
+          };
+        })
+        .filter(Boolean)
+    });
+
+    const out = masters
+      .map((m) => ({
+        id: String(m._id),
+        title: m.title,
+        image: m.imageUrl || '',
+        products: products
+          .filter((p) => (p.masterProductIds || []).some((id) => String(id) === String(m._id)))
+          .map(productCard)
+          .filter((p) => p.elements.length > 0)
+      }))
+      .filter((m) => m.products.length > 0);
+
+    const rec = booking.consultantRecommendation;
+    return res.status(200).json({ success: true, data: { masters: out, bill: rec && rec.mode === 'final_bill' ? rec : null, status: booking.status } });
+  } catch (error) {
+    console.error('[ConsultantProducts] getFinalBillCatalog error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load the catalog' });
+  }
+};
+
+// POST /api/vendors/bookings/:id/final-bill/work-done
+// The consultant's last step: the final bill is made, so mark the job done. Nothing else is tracked.
+exports.completeFinalBill = async (req, res) => {
+  try {
+    const booking = await Booking.findOne({ _id: req.params.id, vendorId: req.user.id });
+    if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+    const rec = booking.consultantRecommendation;
+    if (!rec || rec.mode !== 'final_bill' || !rec.items || !rec.items.length) {
+      return res.status(400).json({ success: false, message: 'Generate the final bill first.' });
+    }
+    if (booking.status === 'completed') {
+      return res.status(200).json({ success: true, message: 'Already completed.' });
+    }
+    if (!RECOMMEND_STATUSES.includes(booking.status)) {
+      return res.status(400).json({ success: false, message: 'Mark that you have reached the customer home first.' });
+    }
+    await completeImageConsultation(booking);
+    emitBookingUpdated(req, booking, 'Your consultation is complete.');
+    try {
+      await createNotification({
+        userId: booking.userId,
+        type: 'consultation_completed',
+        title: 'Consultation completed',
+        message: 'Your consultation is complete. Your final bill is saved in your booking.',
+        relatedId: booking._id,
+        relatedType: 'booking',
+        pushData: { type: 'consultation_completed', bookingId: booking._id.toString(), link: `/user/booking/${booking._id}` }
+      });
+    } catch (e) {
+      console.error('[ConsultantProducts] notification failed:', e.message);
+    }
+    return res.status(200).json({ success: true, message: 'Work done. Booking completed.' });
+  } catch (error) {
+    console.error('[ConsultantProducts] completeFinalBill error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to complete the booking' });
+  }
+};
+
 // POST /api/vendors/bookings/:id/consultant-products   body: { items: [{ productId, quantity }], note }
 exports.recommendProducts = async (req, res) => {
   try {
@@ -83,7 +252,7 @@ exports.recommendProducts = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Mark that you have reached the customer home before recommending products.' });
     }
     const existingOrder = booking.consultantRecommendation?.order?.status;
-    if (existingOrder && !['none', 'cancelled', 'declined', 'awaiting_customer'].includes(existingOrder)) {
+    if (existingOrder && !['none', 'cancelled', 'declined', 'awaiting_customer', 'awaiting_payment', 'billed'].includes(existingOrder)) {
       return res.status(400).json({ success: false, message: 'The customer has already ordered products. The list can no longer be changed.' });
     }
 
@@ -108,6 +277,42 @@ exports.recommendProducts = async (req, res) => {
         message: 'Consultation completed. No products were booked.',
         data: booking.consultantRecommendation
       });
+    }
+
+    // ── Final bill from the interior catalog (Master Product -> Product -> Element) ──
+    if (Array.isArray(req.body.billItems)) {
+      if (booking.status === 'completed') {
+        return res.status(400).json({ success: false, message: 'This booking is already completed.' });
+      }
+      const lines = await buildCatalogBillLines(req.body.billItems);
+      if (lines.length === 0) {
+        return res.status(400).json({ success: false, message: 'Choose at least one element for the bill.' });
+      }
+      const itemsTotal = parseFloat(lines.reduce((sum, l) => sum + l.price * l.quantity, 0).toFixed(2));
+      booking.consultantRecommendation = {
+        mode: 'final_bill',
+        items: lines,
+        itemsTotal,
+        note: String(note || '').trim().slice(0, 500),
+        submittedAt: new Date(),
+        order: { status: 'billed', paymentMethod: '', paymentStatus: 'not_applicable', total: itemsTotal }
+      };
+      await booking.save();
+      try {
+        await createNotification({
+          userId: booking.userId,
+          type: 'consultant_final_bill',
+          title: 'Your final bill is ready',
+          message: `Your consultant prepared your final bill: ${lines.length} item${lines.length > 1 ? 's' : ''}, total Rs ${itemsTotal}. See it in your booking.`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: { type: 'consultant_final_bill', bookingId: booking._id.toString(), link: `/user/booking/${booking._id}` }
+        });
+      } catch (e) {
+        console.error('[ConsultantProducts] notification failed:', e.message);
+      }
+      emitBookingUpdated(req, booking, 'Your consultant prepared your final bill.');
+      return res.status(200).json({ success: true, message: 'Final bill saved. Mark Work Done to finish.', data: booking.consultantRecommendation });
     }
 
     const rawItems = Array.isArray(items) ? items : [];
@@ -412,3 +617,4 @@ exports.updateProductOrderStatus = async (req, res) => {
     return res.status(500).json({ success: false, message: 'Failed to update the product order.' });
   }
 };
+exports._buildCatalogBillLines = buildCatalogBillLines; // exported for tests

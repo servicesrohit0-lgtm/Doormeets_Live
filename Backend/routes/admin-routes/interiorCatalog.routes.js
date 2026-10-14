@@ -16,6 +16,9 @@ router.route('/master-products/:id').put(c.updateMasterProduct).delete(c.deleteM
 router.put('/master-products/:id/products', c.setMasterProductProducts);
 
 router.route('/products').get(c.getProducts).post(c.createProduct);
+router.route('/product-filters').get(c.getProductFilters).post(c.createProductFilter);
+router.route('/product-filters/:id').delete(c.deleteProductFilter);
+router.put('/product-filters/:id/products', c.setProductFilterProducts);
 router.route('/products/:id').get(c.getProduct).put(c.updateProduct).delete(c.deleteProduct);
 router.put('/products/:id/elements', c.setProductElements);
 

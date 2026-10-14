@@ -237,6 +237,74 @@ exports.deleteMasterProduct = async (req, res) => {
 // ═════════════════════════════════════════════════════════════════════════════════════════════
 // PRODUCTS
 // ═════════════════════════════════════════════════════════════════════════════════════════════
+exports.getProductFilters = async (req, res) => {
+  try {
+    const config = await InteriorStorefrontConfig.findOne({ key: 'default' }).select('productFilters').lean();
+    res.status(200).json({ success: true, data: config?.productFilters || [] });
+  } catch (error) {
+    fail(res, error, 'Failed to fetch product filters');
+  }
+};
+
+exports.createProductFilter = async (req, res) => {
+  try {
+    const name = str(req.body?.name, 60);
+    if (!name) return bad(res, 'Filter name is required');
+    const config = await InteriorStorefrontConfig.findOne({ key: 'default' }).select('productFilters').lean();
+    const filters = config?.productFilters || [];
+    if (filters.some((filter) => filter.name.toLowerCase() === name.toLowerCase())) {
+      return bad(res, 'A filter with this name already exists');
+    }
+    if (filters.length >= 30) return bad(res, 'You can create up to 30 filters');
+    const filter = { id: new mongoose.Types.ObjectId().toString(), name };
+    await InteriorStorefrontConfig.findOneAndUpdate(
+      { key: 'default' },
+      { $push: { productFilters: filter }, $set: { updatedBy: req.user?._id || null } },
+      { upsert: true, setDefaultsOnInsert: true }
+    );
+    res.status(201).json({ success: true, message: 'Filter created', data: filter });
+  } catch (error) {
+    fail(res, error, 'Failed to create product filter');
+  }
+};
+
+exports.deleteProductFilter = async (req, res) => {
+  try {
+    const id = str(req.params.id, 80);
+    const config = await InteriorStorefrontConfig.findOne({ key: 'default' }).select('productFilters').lean();
+    if (!(config?.productFilters || []).some((filter) => filter.id === id)) {
+      return res.status(404).json({ success: false, message: 'Filter not found' });
+    }
+    await Promise.all([
+      InteriorStorefrontConfig.updateOne({ key: 'default' }, { $pull: { productFilters: { id } }, $set: { updatedBy: req.user?._id || null } }),
+      InteriorProduct.updateMany({ filterIds: id }, { $pull: { filterIds: id } })
+    ]);
+    res.status(200).json({ success: true, message: 'Filter deleted' });
+  } catch (error) {
+    fail(res, error, 'Failed to delete product filter');
+  }
+};
+
+exports.setProductFilterProducts = async (req, res) => {
+  try {
+    const id = str(req.params.id, 80);
+    const config = await InteriorStorefrontConfig.findOne({ key: 'default' }).select('productFilters').lean();
+    if (!(config?.productFilters || []).some((filter) => filter.id === id)) {
+      return res.status(404).json({ success: false, message: 'Filter not found' });
+    }
+    const productIds = idList(req.body?.productIds).map(oid);
+    const known = await InteriorProduct.countDocuments({ _id: { $in: productIds }, isDeleted: false });
+    if (known !== productIds.length) return bad(res, 'A selected product does not exist');
+    await InteriorProduct.updateMany({ filterIds: id }, { $pull: { filterIds: id } });
+    if (productIds.length) {
+      await InteriorProduct.updateMany({ _id: { $in: productIds }, isDeleted: false }, { $addToSet: { filterIds: id } });
+    }
+    res.status(200).json({ success: true, message: 'Filter products updated' });
+  } catch (error) {
+    fail(res, error, 'Failed to update filter products');
+  }
+};
+
 const elementMapFor = async (products) => {
   const ids = new Set();
   products.forEach((p) => (p.elements || []).forEach((l) => ids.add(String(l.elementId))));

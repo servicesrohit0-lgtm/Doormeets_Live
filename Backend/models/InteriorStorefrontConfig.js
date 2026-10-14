@@ -37,6 +37,15 @@ const interiorStorefrontConfigSchema = new mongoose.Schema({
   offerCta: { type: String, default: DEFAULTS.offerCta, trim: true },
   // Ordered custom sections shown on /user/interior (including reels).
   pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  // Admin-only groups used to filter the Step 2 product library (e.g. TV, Wardrobe).
+  productFilters: {
+    type: [{
+      _id: false,
+      id: { type: String, required: true, trim: true },
+      name: { type: String, required: true, trim: true }
+    }],
+    default: []
+  },
   // The image-based Category whose consultation Service every interior catalog booking uses
   // (fee, vendors, zones). Interior elements carry this categoryId so vendor recommendations find them.
   consultationCategoryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', default: null },

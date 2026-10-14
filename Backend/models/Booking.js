@@ -158,8 +158,18 @@ const bookingSchema = new mongoose.Schema({
   // moment. The customer can then order exactly this list; `order` tracks that order. See
   // controllers/bookingControllers/consultantProductFlowController.js.
   consultantRecommendation: {
+    // '' = the older flow (customer confirms and pays the items). 'final_bill' = the consultant
+    // billed catalog elements (Master Product -> Product -> Element) and just marks Work Done; the
+    // bill is shown to the customer and admin, nobody tracks an order. See consultantProductFlowController.
+    mode: { type: String, enum: ['', 'final_bill'], default: '' },
     items: [{
-      productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
+      productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' }, // the element
+      // final_bill lines: where the element was picked from
+      masterProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'InteriorMasterProduct', default: null },
+      masterTitle: { type: String, default: '' },
+      interiorProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'InteriorProduct', default: null },
+      productTitle: { type: String, default: '' },
+      priceUnit: { type: String, default: '' },
       isSet: { type: Boolean, default: false },
       name: { type: String },
       image: { type: String, default: '' },
@@ -172,7 +182,7 @@ const bookingSchema = new mongoose.Schema({
     order: {
       status: {
         type: String,
-        enum: ['none', 'awaiting_customer', 'awaiting_payment', 'cash_pending', 'paid', 'cash_collected', 'declined', 'cancelled', 'placed', 'confirmed', 'delivered'],
+        enum: ['none', 'billed', 'awaiting_customer', 'awaiting_payment', 'cash_pending', 'paid', 'cash_collected', 'declined', 'cancelled', 'placed', 'confirmed', 'delivered'],
         default: 'none'
       },
       placedAt: { type: Date, default: null },

@@ -37,6 +37,7 @@ const Wallet = () => {
   const [wallet, setWallet] = useState({
     credits: 0,
     availableBalance: 0,
+    frozenCredits: 0,
     creditRate: 10,
     dues: 0,
     totalCashCollected: 0,
@@ -152,6 +153,7 @@ const Wallet = () => {
         setWallet({
           credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
           availableBalance: walletRes.data.availableBalance,
+          frozenCredits: walletRes.data.frozenCredits || 0,
           creditRate: walletRes.data.creditRate,
           dues: walletRes.data.dues || 0,
           earnings: walletRes.data.earnings || 0,
@@ -215,6 +217,7 @@ const Wallet = () => {
           wallet: {
             credits: walletRes.data.credits !== undefined ? walletRes.data.credits : (walletRes.data.vendor?.wallet?.credits || 0),
             availableBalance: walletRes.data.availableBalance,
+          frozenCredits: walletRes.data.frozenCredits || 0,
             creditRate: walletRes.data.creditRate,
             dues: walletRes.data.dues || 0,
             earnings: walletRes.data.earnings || 0,
@@ -401,6 +404,12 @@ const Wallet = () => {
                 <h2 className="text-3xl font-black">{displayCredits}</h2>
                 <span className="text-gray-300 font-medium text-sm">Credits</span>
               </div>
+              {wallet.frozenCredits > 0 && (
+                <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-sky-200 bg-white/10 rounded-md px-2 py-0.5">
+                  <FiLock className="w-3 h-3" />
+                  {parseFloat(Number(wallet.frozenCredits).toFixed(2))} Credits frozen · returned after work done
+                </p>
+              )}
             </div>
             <img src="/assets/wallet_3d_icon.jpg" alt="Wallet" className="w-20 h-20 object-contain shrink-0" />
           </div>

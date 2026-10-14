@@ -1226,6 +1226,16 @@ const assignVendor = async (req, res) => {
       });
     }
 
+    // Taking the job away from a vendor who had already accepted it: unfreeze their lead fee.
+    if (booking.vendorId && booking.vendorId.toString() !== vendor._id.toString()) {
+      try {
+        const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
+        await releaseLeadFeeHold(booking._id, 'admin', booking.vendorId);
+      } catch (holdErr) {
+        console.error('[AssignVendor] Lead fee unfreeze for previous vendor failed:', holdErr);
+      }
+    }
+
     // Update booking details
     booking.vendorId = vendor._id;
     booking.status = 'requested'; // Set to requested, so vendor gets accept/decline popup

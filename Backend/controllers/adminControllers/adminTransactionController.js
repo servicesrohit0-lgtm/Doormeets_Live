@@ -147,7 +147,7 @@ const getAllTransactions = async (req, res) => {
 
     // Apply type filter
     if (type && type !== 'all') {
-      query.type = type;
+      query.type = String(type).includes(',') ? { $in: String(type).split(',') } : type;
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
@@ -446,6 +446,20 @@ const getTransactionStats = async (req, res) => {
       console.error('Error calculating deduction stats:', deductionErr);
     }
 
+    // Lead fees currently frozen (held for accepted bookings, not yet returned) — not revenue.
+    let totalFrozen = 0;
+    try {
+      const LeadFeeHold = require('../../models/LeadFeeHold');
+      const frozenAgg = await LeadFeeHold.aggregate([
+        { $match: { status: 'held' } },
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
+      ]);
+      totalFrozen = frozenAgg[0]?.total || 0;
+      var frozenCount = frozenAgg[0]?.count || 0;
+    } catch (frozenErr) {
+      console.error('Error calculating frozen lead fee stats:', frozenErr);
+    }
+
     res.status(200).json({
       success: true,
       data: {
@@ -456,7 +470,9 @@ const getTransactionStats = async (req, res) => {
         totalCGST,
         totalSGST,
         totalDeductions,
-        deductionCount
+        deductionCount,
+        totalFrozen,
+        frozenCount: frozenCount || 0
       }
     });
 

@@ -9,7 +9,7 @@ const creditTransactionSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['purchase', 'lead_deduct', 'refund', 'penalty', 'job_earning', 'admin_adjustment'],
+    enum: ['purchase', 'lead_deduct', 'lead_freeze', 'lead_unfreeze', 'refund', 'penalty', 'job_earning', 'admin_adjustment'],
     required: true
   },
   amount: {

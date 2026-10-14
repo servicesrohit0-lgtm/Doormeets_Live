@@ -815,6 +815,7 @@ const acceptBooking = async (req, res) => {
         {
           $inc: {
             'wallet.credits': -requiredCreditsToDeduct,
+            'wallet.frozenCredits': requiredCreditsToDeduct,
             ...(decIncentives > 0 ? { 'wallet.incentives': -decIncentives } : {}),
             ...(decEarnings > 0 ? { 'wallet.earnings': -decEarnings } : {})
           }
@@ -833,32 +834,17 @@ const acceptBooking = async (req, res) => {
         });
       }
 
-      // Create Credit Transaction log
-      const CreditTransaction = require('../../models/CreditTransaction');
-      await CreditTransaction.create({
-        vendorId: vendorId,
-        bookingId: booking._id,
-        type: 'lead_deduct',
-        amount: requiredCreditsToDeduct,
-        description: `Lead bought - ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) for booking #${booking.bookingNumber}`,
-        referenceId: booking._id
-      });
-
-      // This deduction is admin's revenue — the platform's cut for putting this lead in front of
-      // the vendor, collected the moment they accept, in plain ₹ (not the internal Credits unit).
-      // Recorded on the same Transaction ledger the admin dashboard already reads everywhere else
-      // (cash_collection, online_collection, etc.), so it shows up in admin's income history
-      // without a separate report having to be built and kept in sync.
-      const Transaction = require('../../models/Transaction');
-      await Transaction.create({
-        vendorId: vendorId,
-        bookingId: booking._id,
-        zoneId: booking.zoneId || null,
+      // The fee is a HOLD, not platform income: it is frozen against this booking (vendor sees it as
+      // "Frozen", admin gets a freeze entry in history, no revenue is booked) and released back to
+      // the vendor when the work is done or the booking is cancelled — see leadFeeHoldService.js.
+      const { recordLeadFeeHold } = require('../../services/leadFeeHoldService');
+      await recordLeadFeeHold({
+        vendorId,
+        booking,
         amount: acceptanceFee,
-        type: 'booking_acceptance',
-        status: 'completed',
-        paymentMethod: 'wallet',
-        description: `Lead acceptance fee ₹${acceptanceFee} collected from vendor for booking #${booking.bookingNumber}`
+        credits: requiredCreditsToDeduct,
+        fromIncentives: decIncentives,
+        fromEarnings: decEarnings
       });
     }
 
@@ -1397,9 +1383,6 @@ const cancelAcceptedBooking = async (req, res) => {
       });
     }
 
-    // Refund the vendor's acceptance fee (lead fee) on cancellation
-    await refundVendorLeadFee(booking._id, vendorId);
-
     // Check if the booking is paid (online, success, paid, completed)
     const isPaid = ['success', 'completed', 'paid'].includes(booking.paymentStatus?.toLowerCase());
     if (isPaid) {
@@ -1423,6 +1406,9 @@ const cancelAcceptedBooking = async (req, res) => {
         message: 'You can only cancel an accepted booking within 3 minutes of accepting it.'
       });
     }
+
+    // Every check passed — the vendor is really backing out, so unfreeze their lead fee.
+    await refundVendorLeadFee(booking._id, vendorId);
 
     // Reset booking to SEARCHING
     booking.vendorId = null;
@@ -1927,6 +1913,11 @@ const updateBookingStatus = async (req, res) => {
           message: `Booking status updated to ${booking.status}`
         });
       }
+    }
+
+    // Cancelled from the vendor side: unfreeze the held lead fee (idempotent).
+    if (isStatusChanged && (status === BOOKING_STATUS.CANCELLED || status === 'cancelled')) {
+      await refundVendorLeadFee(booking._id, vendorId).catch(err => console.error('[UpdateStatus] Lead fee unfreeze failed:', err));
     }
 
     // ── Update Vendor Performance Stats & Availability ──
@@ -4137,6 +4128,11 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
 
     const vendorId = specificVendorId || booking.vendorId;
     if (!vendorId) return;
+
+    // New model: the fee is a frozen hold — cancelling just releases it back to the vendor.
+    const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
+    const released = await releaseLeadFeeHold(booking._id, 'cancelled', vendorId);
+    if (released) return;
 
     // 2. Find if there is a 'lead_deduct' transaction for this booking and vendor
     const txn = await CreditTransaction.findOne({

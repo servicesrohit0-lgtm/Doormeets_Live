@@ -306,6 +306,15 @@ async function processBookingCompletion(bookingId) {
       return { success: false, message: 'Booking is not completed' };
     }
 
+    // Work is done: hand the vendor's frozen lead-acceptance fee back. Runs before the idempotency
+    // guard below so a booking settled earlier still releases; the release itself is idempotent.
+    try {
+      const { releaseLeadFeeHold } = require('./leadFeeHoldService');
+      await releaseLeadFeeHold(booking._id, 'work_done');
+    } catch (holdErr) {
+      console.error('[CommissionService] Lead fee release failed:', holdErr);
+    }
+
     if (booking.commissionStatus && booking.commissionStatus !== 'none') {
       console.log(`[CommissionService] Booking #${bookingId} commission already processed.`);
       return { success: true, booking };

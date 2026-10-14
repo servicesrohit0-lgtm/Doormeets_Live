@@ -119,6 +119,11 @@ const VendorWalletHistoryDrawer = ({ vendor, onClose }) => {
               ) : (
                 <div className="h-8 w-40 bg-white/10 rounded mt-1.5 animate-pulse" />
               )}
+              {Number(wallet?.frozenCredits) > 0 && (
+                <p className="text-[11px] text-sky-200 font-semibold mt-1.5">
+                  Frozen (lead fees held): {fmtCredits(wallet.frozenCredits)} Credits · {inr(wallet.frozenAmount)}
+                </p>
+              )}
               <p className="text-[10px] text-gray-400 mt-1">1 Credit = ₹{creditRate}</p>
             </div>
             <div className="bg-white rounded-lg p-3 border border-gray-100">

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiArrowLeft, FiPlus, FiBriefcase, FiRotateCw, FiShoppingCart, FiInfo, FiChevronRight } from 'react-icons/fi';
+import { FiArrowLeft, FiPlus, FiBriefcase, FiRotateCw, FiShoppingCart, FiLock, FiUnlock, FiInfo, FiChevronRight } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../../../theme';
 import api from '../../../../services/api';
@@ -62,10 +62,23 @@ const CreditHistory = () => {
   const getTransactionDetails = (item) => {
     // lead_deduct / penalty rows are stored with a POSITIVE amount (the size of the deduction), so the
     // sign of `amount` can't tell a deduction from a purchase — the transaction type decides.
-    const isDeduction = ['lead_deduct', 'penalty'].includes(item.type);
+    const isDeduction = ['lead_deduct', 'lead_freeze', 'penalty'].includes(item.type);
     const isAdded = !isDeduction && (item.amount > 0 || (item.type || '').includes('recharge') || (item.type || '').includes('refund'));
     const isRefund = (item.type || '').includes('refund') || (item.description || '').toLowerCase().includes('refund');
     
+    if (item.type === 'lead_freeze' || item.type === 'lead_unfreeze') {
+      const frozen = item.type === 'lead_freeze';
+      return {
+        title: frozen ? 'Lead Fee Frozen' : 'Lead Fee Returned',
+        badge: frozen ? 'Frozen' : 'Returned',
+        badgeColor: frozen ? 'text-sky-700 bg-sky-50 border-sky-100' : 'text-emerald-700 bg-emerald-50 border-emerald-100',
+        icon: frozen ? FiLock : FiUnlock,
+        iconColor: frozen ? '#0284C7' : '#10B981',
+        amountColor: frozen ? 'text-red-600' : 'text-green-600',
+        sign: frozen ? '-' : '+'
+      };
+    }
+
     if (isRefund) {
       return {
         title: 'Credits Refunded',

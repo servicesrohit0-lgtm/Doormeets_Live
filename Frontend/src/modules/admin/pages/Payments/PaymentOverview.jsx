@@ -39,6 +39,16 @@ const TX_META = {
     dir: 'in', entity: 'user', icon: FaRupeeSign,
     iconWrap: 'bg-amber-100 text-amber-600', soft: 'bg-amber-50/50', bar: 'bg-amber-500'
   },
+  lead_freeze: {
+    label: 'Lead Fee Frozen', desc: 'Acceptance fee held from a vendor until the work is done (not income).',
+    dir: 'in', entity: 'vendor', icon: FiCreditCard,
+    iconWrap: 'bg-sky-100 text-sky-600', soft: 'bg-sky-50/50', bar: 'bg-sky-500'
+  },
+  lead_unfreeze: {
+    label: 'Lead Fee Returned', desc: 'Held acceptance fee returned to the vendor after work done / cancellation.',
+    dir: 'out', entity: 'vendor', icon: FiCreditCard,
+    iconWrap: 'bg-emerald-100 text-emerald-600', soft: 'bg-emerald-50/50', bar: 'bg-emerald-500'
+  },
   booking_acceptance: {
     label: 'Lead Acceptance Fees', desc: 'Fee charged to a vendor’s credits when they accept a booking.',
     dir: 'in', entity: 'vendor', icon: FiCreditCard,
@@ -68,7 +78,7 @@ const FALLBACK_META = {
 
 const getMeta = (type) => TX_META[type] || { ...FALLBACK_META, label: type || 'Other' };
 
-const SECTION_ORDER = ['payment', 'earnings_credit', 'online_collection', 'cash_collection', 'cash_collected', 'booking_acceptance', 'credit', 'debit', 'refund'];
+const SECTION_ORDER = ['payment', 'earnings_credit', 'online_collection', 'cash_collection', 'cash_collected', 'booking_acceptance', 'lead_freeze', 'lead_unfreeze', 'credit', 'debit', 'refund'];
 
 const initials = (name = '') =>
   String(name).split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -456,7 +466,7 @@ const PaymentOverview = () => {
       const res = await adminTransactionService.getAllTransactions({
         page: deductionsPagination.page,
         limit: deductionsPagination.limit,
-        type: 'booking_acceptance'
+        type: 'lead_freeze,lead_unfreeze,booking_acceptance'
       });
       if (res.success) {
         setDeductions(res.data);
@@ -676,10 +686,10 @@ const PaymentOverview = () => {
           <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-3">Vendor fees</p>
           <div className="flex items-center gap-1.5 text-gray-500 text-[11px] font-medium">
             <span className="h-5 w-5 rounded-md bg-orange-100 text-orange-600 flex items-center justify-center"><FiCreditCard className="w-3 h-3" /></span>
-            Lead deductions
+            Lead fees frozen now
           </div>
-          <h3 className="text-xl font-extrabold text-gray-900 mt-1.5 tabular-nums">{formatCurrency(stats.totalDeductions || 0)}</h3>
-          <p className="text-[10px] text-gray-400 mt-0.5">{stats.deductionCount || 0} lead acceptance fees</p>
+          <h3 className="text-xl font-extrabold text-gray-900 mt-1.5 tabular-nums">{formatCurrency(stats.totalFrozen || 0)}</h3>
+          <p className="text-[10px] text-gray-400 mt-0.5">{stats.frozenCount || 0} held until work done · held fees are not income</p>
         </button>
       </div>
 
@@ -713,7 +723,7 @@ const PaymentOverview = () => {
           onClick={() => { setActiveTab('deductions'); }}
           className={`py-3 px-4 text-xs font-extrabold uppercase tracking-wider border-b-2 transition-all flex items-center gap-1.5 ${activeTab === 'deductions' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
-          <FiCreditCard className="w-4 h-4" /> Deduction Amount
+          <FiCreditCard className="w-4 h-4" /> Frozen / Unfrozen
         </button>
       </div>
 
@@ -1619,8 +1629,9 @@ const PaymentOverview = () => {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
               <p className="text-xs text-gray-500">
-                Every lead acceptance fee collected from vendors' credits — this is what a vendor's Wallet shows as a
-                "Lead Deduction" (in Credits) when they accept a booking. Admin keeps this fee; nothing is refunded to the vendor.
+                Lead acceptance fees are held (frozen) from the vendor's wallet when they accept a booking and returned
+                (unfrozen) once the work is done or the booking is cancelled. This is history only — held fees are not
+                platform income. Older entries marked "Collected (old)" were charged before this change.
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -1629,6 +1640,7 @@ const PaymentOverview = () => {
                   <tr>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Booking</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Vendor</th>
+                    <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Event</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                     <th className="py-3 px-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
@@ -1637,7 +1649,7 @@ const PaymentOverview = () => {
                 <tbody className="divide-y divide-gray-100">
                   {deductionsLoading ? (
                     <tr>
-                      <td colSpan="5" className="py-8 text-center text-gray-500">
+                      <td colSpan="6" className="py-8 text-center text-gray-500">
                         <div className="flex flex-col items-center justify-center">
                           <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-2"></div>
                           <p className="text-sm">Loading deductions...</p>
@@ -1664,7 +1676,12 @@ const PaymentOverview = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4">
-                          <span className="text-sm font-semibold text-orange-600">+{formatCurrency(tx.amount)}</span>
+                          {tx.type === 'lead_freeze' && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">Frozen</span>}
+                          {tx.type === 'lead_unfreeze' && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Unfrozen · returned</span>}
+                          {tx.type === 'booking_acceptance' && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">Collected (old)</span>}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`text-sm font-semibold ${tx.type === 'lead_freeze' ? 'text-sky-700' : tx.type === 'lead_unfreeze' ? 'text-emerald-700' : 'text-orange-600'}`}>{formatCurrency(tx.amount)}</span>
                         </td>
                         <td className="py-3 px-4">
                           <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusColor(tx.status)}`}>

@@ -278,6 +278,12 @@ const vendorSchema = new mongoose.Schema({
       type: Number,
       default: 0 // New Credits System (1 Credit = Rs 10)
     },
+    // Lead-acceptance fees currently held against accepted, not-yet-finished bookings (Credits).
+    // Already taken out of `credits`; handed back on work done — see services/leadFeeHoldService.js.
+    frozenCredits: {
+      type: Number,
+      default: 0
+    },
     dues: {
       type: Number,
       default: 0 // Amount owed TO admin (from cash collection)

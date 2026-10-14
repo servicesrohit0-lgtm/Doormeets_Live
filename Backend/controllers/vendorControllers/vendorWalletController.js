@@ -51,6 +51,7 @@ const getWallet = async (req, res) => {
     const incentives = vendor.wallet?.incentives || 0;
     const credits = vendor.wallet?.credits || 0;
     const availableBalance = credits * creditRate;
+    const frozenCredits = Math.max(0, vendor.wallet?.frozenCredits || 0);
     const totalWithdrawn = vendor.wallet?.totalWithdrawn || 0;
     const totalCashCollected = vendor.wallet?.totalCashCollected || 0;
     const totalSettled = vendor.wallet?.totalSettled || 0;
@@ -64,6 +65,10 @@ const getWallet = async (req, res) => {
         totalEarnings: earnings + incentives,
         credits,
         availableBalance,
+        // Lead-acceptance fees held against accepted bookings (already out of `credits`; returned
+        // when the work is done) — see services/leadFeeHoldService.js.
+        frozenCredits,
+        frozenAmount: frozenCredits * creditRate,
         creditRate,
         amountDue: dues, // Clarification for frontend but 'dues' is self-explanatory
         balance: availableBalance - dues, // Net position for reference (optional)
@@ -100,7 +105,7 @@ const getTransactions = async (req, res) => {
     // and its reversal — the vendor's side of those same events are already the CreditTransaction
     // ('lead_deduct' and 'refund') shown via the credits history merge on the frontend (Wallet/index.jsx).
     // Showing these Transaction rows too duplicated the exact same event a second time.
-    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance', 'refund'] } };
+    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance', 'refund', 'lead_freeze', 'lead_unfreeze'] } };
     if (type) {
       if (type === 'cash_collected' || type === 'cash_collection') {
         query.type = { $in: ['cash_collected', 'cash_collection'] };
@@ -1197,7 +1202,7 @@ const getCreditHistory = async (req, res) => {
 
     let query = { vendorId };
     if (type === 'recharge') query.type = 'purchase';
-    else if (type === 'expenses') query.type = 'lead_deduct';
+    else if (type === 'expenses') query.type = { $in: ['lead_deduct', 'lead_freeze'] };
     else if (type === 'penalties') query.type = 'penalty';
 
     const history = await CreditTransaction.find(query).sort({ createdAt: -1 });

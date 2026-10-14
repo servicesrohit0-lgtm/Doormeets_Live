@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser } from 'react-icons/fi';
+import { FiLock, FiUnlock, FiArrowDown, FiArrowRight, FiCheckCircle, FiClock, FiPlusCircle, FiArrowUp, FiAlertCircle, FiAward, FiChevronDown, FiChevronUp, FiUser } from 'react-icons/fi';
 import { FaRupeeSign } from 'react-icons/fa';
 import { vendorTheme as themeColors } from '../../theme';
 
@@ -35,7 +35,7 @@ export const loadVendorLedger = async ({ filter, fetchTransactions, fetchCreditH
   if (creditRes?.success && creditRes.data) {
     allTxns = [...allTxns, ...creditRes.data.map((c) => ({
       _id: c._id,
-      type: c.type === 'purchase' ? 'credit_purchase' : (c.type === 'lead_deduct' ? 'credit_deduct' : (c.type === 'refund' ? 'credit_refund' : 'credit_txn')),
+      type: c.type === 'purchase' ? 'credit_purchase' : (c.type === 'lead_deduct' ? 'credit_deduct' : (c.type === 'lead_freeze' ? 'credit_freeze' : (c.type === 'lead_unfreeze' ? 'credit_unfreeze' : (c.type === 'refund' ? 'credit_refund' : 'credit_txn')))),
       amount: c.amount,
       status: 'completed',
       createdAt: c.createdAt,
@@ -49,7 +49,7 @@ export const loadVendorLedger = async ({ filter, fetchTransactions, fetchCreditH
 // Shared with the two other places that classify a row as money-in/money-out (the row's icon
 // color and its "+/-" amount) — kept as one list so a running balance and what's actually shown
 // on the row can never disagree about which direction a transaction moved.
-const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct'];
+const DEBIT_TYPES = ['cash_collected', 'cash_collection', 'tds_deduction', 'withdrawal', 'platform_fee', 'commission', 'debit', 'penalty', 'credit_deduct', 'credit_freeze'];
 const isTxnDebit = (txn) => DEBIT_TYPES.includes(txn.type) || (typeof txn.amount === 'number' && txn.amount < 0);
 
 // Cash earnings collected directly in hand were kept by the vendor and not added to wallet.credits
@@ -87,6 +87,10 @@ const getTransactionIcon = (txn) => {
       return <FiPlusCircle className="w-5 h-5" style={{ color: themeColors.button }} />;
     case 'credit_deduct':
       return <FiClock className="w-5 h-5 text-orange-500" />;
+    case 'credit_freeze':
+      return <FiLock className="w-5 h-5 text-sky-600" />;
+    case 'credit_unfreeze':
+      return <FiUnlock className="w-5 h-5 text-emerald-600" />;
     default:
       return isDebit ? <FiArrowDown className="w-5 h-5 text-red-500" /> : <FiArrowUp className="w-5 h-5 text-green-500" />;
   }
@@ -121,6 +125,10 @@ export const getTransactionLabel = (txn) => {
       return 'Credits Purchased';
     case 'credit_deduct':
       return 'Lead Deduction';
+    case 'credit_freeze':
+      return 'Lead Fee Frozen';
+    case 'credit_unfreeze':
+      return 'Lead Fee Returned';
     default:
       return txn.type;
   }
@@ -227,6 +235,7 @@ const VendorTransactionHistory = ({
                 style={{
                   borderLeftColor:
                     cashInHand ? '#F59E0B' :
+                      txn.type === 'credit_freeze' ? '#0284C7' :
                       isDebit ? '#DC2626' :
                         isIncentive ? '#10B981' :
                           txn.type === 'settlement' ? '#10B981' :
@@ -241,11 +250,11 @@ const VendorTransactionHistory = ({
                       backgroundColor:
                         cashInHand ? '#FEF3C7' :
                           ['cash_collected', 'cash_collection', 'debit', 'penalty'].includes(txn.type) ? '#FEE2E2' :
-                            isIncentive || ['settlement', 'earnings_credit', 'refund', 'credit_refund'].includes(txn.type) ? '#D1FAE5' :
+                            isIncentive || ['settlement', 'earnings_credit', 'refund', 'credit_refund', 'credit_unfreeze'].includes(txn.type) ? '#D1FAE5' :
                               txn.type === 'withdrawal' ? '#EDE9FE' :
                                 txn.type === 'tds_deduction' ? '#FEF3C7' :
                                   txn.type === 'platform_fee' || txn.type === 'commission' ? '#FFF1F2' :
-                                    txn.type === 'credit_purchase' ? `${themeColors.button}14` : '#FFEDD5',
+                                    txn.type === 'credit_purchase' ? `${themeColors.button}14` : txn.type === 'credit_freeze' ? '#E0F2FE' : txn.type === 'credit_unfreeze' ? '#D1FAE5' : '#FFEDD5',
                       borderColor:
                         cashInHand ? '#FDE68A' :
                           txn.type === 'credit_purchase' ? `${themeColors.button}30` : 'transparent'

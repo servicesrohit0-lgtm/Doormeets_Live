@@ -13,6 +13,8 @@ const EVENT_LABELS = {
   cash_collection: 'Vendor collected cash — admin share due',
   earnings_credit: 'Earnings credited to vendor wallet',
   booking_acceptance: 'Lead acceptance fee taken from vendor',
+  lead_freeze: 'Lead fee frozen from vendor (held, not income)',
+  lead_unfreeze: 'Lead fee returned to vendor',
   credit: 'Loyalty points given to customer',
   refund: 'Refund'
 };

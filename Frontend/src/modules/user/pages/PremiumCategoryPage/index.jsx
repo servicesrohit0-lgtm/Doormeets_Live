@@ -106,6 +106,7 @@ const PremiumCategoryPage = () => {
       bannerImage: toAssetUrl(stateCat.bannerImage) || ''
     };
   });
+  const [pickedPaintBrand, setPickedPaintBrand] = useState(null); // painting: the brand tile the customer tapped
   const [subCategories, setSubCategories] = useState(() => {
     const activeCategoryId = location.state?.category?.id || location.state?.category?._id;
     if (!activeCategoryId) return [];
@@ -361,7 +362,13 @@ const PremiumCategoryPage = () => {
           packages: service.packages || [],
           serviceGroups: service.serviceGroups || [],
           serviceType: service.serviceType || 'package_base',
-          workflow: service.workflow || null
+          workflow: service.workflow || null,
+          categoryId: service.categoryId || null,
+          // painting properties (2BHK ...): booked via "Book Survey", listed under the brands they belong to
+          isPaintingProperty: !!service.isPaintingProperty,
+          paintingPropertyType: service.paintingPropertyType || null,
+          paintingTemplateId: service.paintingTemplateId || null,
+          paintingBrandIds: service.paintingBrandIds || []
         }));
         setServices(mappedServices);
       } else {
@@ -518,6 +525,14 @@ const PremiumCategoryPage = () => {
         if (!matches) return;
       }
 
+      // painting: a property is listed under every brand it is assigned to (no brand -> General Services)
+      if (Array.isArray(service.paintingBrandIds) && service.paintingBrandIds.length > 0) {
+        service.paintingBrandIds.forEach((bid) => {
+          if (!groups[bid]) groups[bid] = [];
+          groups[bid].push(service);
+        });
+        return;
+      }
       const subId = service.subCategoryId ? String(service.subCategoryId) : 'other';
       if (!groups[subId]) groups[subId] = [];
       groups[subId].push(service);
@@ -777,7 +792,7 @@ const PremiumCategoryPage = () => {
     if (window.scrollY > 0) {
       sessionStorage.setItem(`cat_scroll_${slug}`, String(window.scrollY));
     }
-    navigate(`/user/service/${sId}`, { state: { service, category: activeCategory } });
+    navigate(`/user/service/${sId}`, { state: { service, category: activeCategory, paintingBrand: pickedPaintBrand } });
   };
 
   const handleIncrease = async (service) => {
@@ -1378,6 +1393,7 @@ const PremiumCategoryPage = () => {
                     key={subId}
                     onClick={() => {
                       setActiveSubId(subId);
+                      setPickedPaintBrand(sub.isPaintingBrand ? sub.title : null);
                       handleScrollToSub(subId);
                     }}
                     className="flex flex-col items-center group cursor-pointer focus:outline-none"

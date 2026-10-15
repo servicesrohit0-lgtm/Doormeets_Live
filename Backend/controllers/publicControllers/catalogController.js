@@ -334,6 +334,16 @@ const getPublicSubCategories = async (req, res) => {
       return res.status(200).json({ success: true, subCategories: [] });
     }
 
+    // Painting category: the "Select a service" strip lists the paint brands admin added
+    if (await require('../../utils/paintingSurvey').isPaintingCategory(category)) {
+      const brands = await require('../../models/PaintBrand').find({ isDeleted: false, status: true })
+        .sort({ displayOrder: 1, createdAt: 1 }).select('name logo description').lean();
+      return res.status(200).json({
+        success: true,
+        subCategories: brands.map((b) => ({ id: String(b._id), title: b.name, slug: b.code || String(b._id), iconUrl: b.logo?.url || null, description: b.description || '', isPaintingBrand: true }))
+      });
+    }
+
     const SubCategory = require('../../models/SubCategory');
     let targetCatIds = [categoryId];
 
@@ -1065,6 +1075,15 @@ const getPublicServices = async (req, res) => {
     // service of a painting category is not listed (it is only added to the cart by Book Survey).
     const paintingPropertyMap = await getPaintingPropertyMap();
     const paintingTypeByTemplate = new Map();
+    const paintBrandsByTemplate = new Map();
+    if (paintingPropertyMap.size > 0) {
+      (await require('../../models/PaintBrand').find({ isDeleted: false, status: true }).select('templateIds').lean())
+        .forEach((b) => (b.templateIds || []).forEach((t) => {
+          const k = String(t);
+          if (!paintBrandsByTemplate.has(k)) paintBrandsByTemplate.set(k, []);
+          paintBrandsByTemplate.get(k).push(String(b._id));
+        }));
+    }
     if (paintingPropertyMap.size > 0) {
       (await require('../../models/PropertyTemplate').find({ _id: { $in: [...new Set(paintingPropertyMap.values())] } }).select('propertyType').lean())
         .forEach((t) => paintingTypeByTemplate.set(String(t._id), t.propertyType));
@@ -1262,8 +1281,10 @@ const getPublicServices = async (req, res) => {
         };
         if (paintingPropertyMap.has(String(svc._id))) {
           base.isPaintingProperty = true;
+          base.packages = []; // booked via "Book Survey", never as a package
           base.paintingTemplateId = paintingPropertyMap.get(String(svc._id));
           base.paintingPropertyType = paintingTypeByTemplate.get(base.paintingTemplateId) || null;
+          base.paintingBrandIds = (paintBrandsByTemplate.get(base.paintingTemplateId) || []);
         }
 
         // Attach workflow for multi_visit services
@@ -2308,6 +2329,7 @@ const getPublicServiceDynamicDetails = async (req, res) => {
       if (tplId) {
         const tpl = await require('../../models/PropertyTemplate').findById(tplId).select('propertyType').lean();
         resolvedService.isPaintingProperty = true;
+        resolvedService.packages = [];
         resolvedService.paintingPropertyType = tpl?.propertyType || null;
       }
     } catch (pErr) { console.error('[Catalog] painting property lookup failed:', pErr.message); }

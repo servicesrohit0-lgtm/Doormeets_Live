@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSave } from 'react-icons/fi';
+import api from '../../../../../../services/api';
 import * as paintingService from '../../../../services/paintingService';
 import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 
@@ -11,13 +12,14 @@ import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 
 const inr = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const SUGGESTED_TIERS = ['Economy', 'Premium', 'Luxury'];
-const emptyForm = () => ({ _id: null, name: '', logo: '', tiers: [{ name: 'Economy', ratePerSqft: '' }, { name: 'Premium', ratePerSqft: '' }] });
+const emptyForm = () => ({ _id: null, name: '', logo: '', templateIds: [], tiers: [{ name: 'Economy', ratePerSqft: '' }, { name: 'Premium', ratePerSqft: '' }] });
 
 const BrandRatesPage = () => {
   const [brands, setBrands] = useState([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null); // null = closed
   const [saving, setSaving] = useState(false);
+  const [templates, setTemplates] = useState([]); // property templates a brand can be assigned to
   const [uploading, setUploading] = useState(false);
 
   const [card, setCard] = useState(null);
@@ -44,6 +46,11 @@ const BrandRatesPage = () => {
   }, []);
 
   useEffect(() => { loadBrands(); loadCard(); }, [loadBrands, loadCard]);
+  useEffect(() => {
+    api.get('/admin/painting/templates')
+      .then((r) => setTemplates((r.data?.data || []).filter((t) => t.status !== 'ARCHIVED')))
+      .catch(() => {});
+  }, []);
 
   // ── Brand form ──────────────────────────────────────────────────────────────
   const openNew = () => setForm(emptyForm());
@@ -51,6 +58,7 @@ const BrandRatesPage = () => {
     _id: b._id,
     name: b.name,
     logo: b.logo?.url || '',
+    templateIds: (b.templateIds || []).map(String),
     tiers: (b.tiers || []).map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, status: t.status }))
   });
 
@@ -82,6 +90,7 @@ const BrandRatesPage = () => {
     const payload = {
       name: form.name.trim(),
       logo: form.logo ? { url: form.logo, publicId: '' } : { url: null, publicId: null },
+      templateIds: form.templateIds || [],
       tiers: tiers.map((t) => ({ ...(t._id ? { _id: t._id } : {}), name: t.name.trim(), ratePerSqft: Number(t.ratePerSqft), status: t.status !== false }))
     };
     try {
@@ -285,6 +294,30 @@ const BrandRatesPage = () => {
                   <button key={n} onClick={() => addTier(n)} className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200">+ {n}</button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-2">Properties for this brand</label>
+              {templates.length === 0 ? (
+                <p className="text-xs text-gray-400">No properties yet. Add them in the Properties step.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {templates.map((t) => {
+                    const on = (form.templateIds || []).includes(String(t._id));
+                    return (
+                      <button
+                        key={t._id}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, templateIds: on ? f.templateIds.filter((id) => id !== String(t._id)) : [...(f.templateIds || []), String(t._id)] }))}
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold border transition ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
+                      >
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-400 mt-1.5">Customers tap this brand and see only these properties.</p>
             </div>
 
             <div className="flex justify-end gap-2 pt-1">

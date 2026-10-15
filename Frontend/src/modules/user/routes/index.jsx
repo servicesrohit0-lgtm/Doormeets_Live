@@ -101,7 +101,6 @@ const SupportTickets = lazyLoad(() => import('../pages/SupportTickets'));
 const CancellationPolicy = lazyLoad(() => import('../pages/CancellationPolicy'));
 const PaintingConsultation = lazyLoad(() => import('../pages/PaintingConsultation'));
 // Lazy loaded property details screen
-const PaintingLayoutDetails = lazyLoad(() => import('../pages/PaintingConsultation/PaintingLayoutDetails'));
 const InteriorStorefront = lazyLoad(() => import('../pages/InteriorStorefront'));
 const InteriorSubCategories = lazyLoad(() => import('../pages/InteriorSubCategories'));
 const AllInteriorCategories = lazyLoad(() => import('../pages/AllInteriorCategories'));
@@ -246,7 +245,7 @@ const UserRoutes = () => {
                 <Route path="/help-support" element={<ProtectedRoute userType="user"><HelpSupport /></ProtectedRoute>} />
                 <Route path="/support-tickets" element={<ProtectedRoute userType="user"><SupportTickets /></ProtectedRoute>} />
                 <Route path="/painting" element={<ProtectedRoute userType="user"><PaintingConsultation /></ProtectedRoute>} />
-                <Route path="/painting/:layoutId" element={<ProtectedRoute userType="user"><PaintingLayoutDetails /></ProtectedRoute>} />
+                <Route path="/painting/:layoutId" element={<Navigate to="/user/home" replace />} />
               </Routes>
             </PageTransition>
           </Suspense>

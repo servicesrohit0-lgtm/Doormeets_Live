@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import RoomConfiguration from './RoomConfiguration';
 import QuoteApproval from './QuoteApproval';
 import { getMyConsultations } from '../../services/paintingConsultationService';
 import { motion } from 'framer-motion';
@@ -170,8 +169,11 @@ const PaintingConsultation = () => {
         </div>
       )}
 
-      {/* Room configuration — new consultation request */}
-      <RoomConfiguration onSuccess={fetchConsultations} />
+      {!loading && pendingQuotes.length === 0 && (
+        <div className="px-4 max-w-5xl mx-auto text-center py-16">
+          <p className="text-sm font-semibold text-[var(--text-secondary)]">No painting quotes waiting. Open the Painting category on Home and pick your property to book a survey.</p>
+        </div>
+      )}
     </div>
   );
 };

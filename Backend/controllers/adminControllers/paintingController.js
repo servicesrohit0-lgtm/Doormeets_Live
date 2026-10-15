@@ -135,7 +135,7 @@ const normalizeTiers = (input) => {
 
 exports.createBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers, templateIds } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -170,6 +170,7 @@ exports.createBrand = async (req, res) => {
       logo: logo || { url: null, publicId: null },
       description: description || '',
       tiers: tierResult.tiers || [],
+      templateIds: Array.isArray(templateIds) ? templateIds.filter((id) => require('mongoose').isValidObjectId(id)) : [],
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       createdBy: req.user?._id || null,
@@ -187,7 +188,7 @@ exports.createBrand = async (req, res) => {
 
 exports.updateBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers, templateIds } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -229,6 +230,7 @@ exports.updateBrand = async (req, res) => {
       logo: logo || { url: null, publicId: null },
       description: description || '',
       ...(tierResult.tiers !== undefined ? { tiers: tierResult.tiers } : {}),
+      ...(Array.isArray(templateIds) ? { templateIds: templateIds.filter((id) => require('mongoose').isValidObjectId(id)) } : {}),
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       updatedBy: req.user?._id || null

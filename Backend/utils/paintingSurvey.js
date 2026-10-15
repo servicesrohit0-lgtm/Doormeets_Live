@@ -65,8 +65,7 @@ const syncPaintingServices = async (categoryId) => {
     if (!svc) {
       svc = new Service({
         title: t.name, categoryId, serviceType: 'package_base', status: live ? 'active' : 'inactive',
-        description: t.description || `${t.name} painting`, iconUrl: t.thumbnailUrl || null,
-        packages: [{ title: 'Site Survey', price: 0, isActive: true }]
+        description: t.description || `${t.name} painting`, iconUrl: t.thumbnailUrl || null
       });
     } else {
       svc.title = t.name;
@@ -74,7 +73,9 @@ const syncPaintingServices = async (categoryId) => {
       svc.iconUrl = t.thumbnailUrl || null;
       if (t.description) svc.description = t.description;
       svc.status = live ? 'active' : 'inactive';
+      svc.packages = []; // the survey is booked with "Book Survey", not as a package
     }
+    if (svc.packages && svc.packages.length) svc.packages = [];
     await svc.save();
     next.push({ templateId: t._id, serviceId: svc._id });
   }

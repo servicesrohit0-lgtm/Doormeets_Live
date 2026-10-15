@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSave } from 'react-icons/fi';
-import * as paintingService from '../../services/paintingService';
-import uploadToCloudinary from '../../../../utils/cloudinaryUpload';
+import * as paintingService from '../../../../services/paintingService';
+import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 
 // Painting prices in one place. Admin adds a brand, then types what 1 sq ft costs for each of its
 // tiers (Economy / Premium / Luxury ...) — paint and labour together. The few extra charges (GST,

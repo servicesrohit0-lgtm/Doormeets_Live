@@ -22,7 +22,6 @@ import LoyaltyPointsConfig from "./pages/LoyaltyPointsConfig";
 
 import { zoneService } from "../../../../services/catalogService";
 import { cityService } from "../../services/cityService";
-import PaintingRatesSettings from "./pages/PaintingRatesSettings";
 import InteriorStorefrontPage from "./pages/InteriorStorefrontPage";
 
 const UserCategories = () => {

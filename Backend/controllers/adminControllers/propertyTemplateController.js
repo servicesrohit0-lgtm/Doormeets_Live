@@ -1,3 +1,4 @@
+const { syncAllPaintingServices } = require('../../utils/paintingSurvey');
 const PropertyTemplate = require('../../models/PropertyTemplate');
 const PaintingConsultation = require('../../models/PaintingConsultation');
 
@@ -216,6 +217,7 @@ exports.updateTemplate = async (req, res) => {
     }
 
     const updatedTemplate = await PropertyTemplate.findByIdAndUpdate(req.params.id, updatedData, { new: true });
+    syncAllPaintingServices().catch((e) => console.error('[Painting] service sync failed:', e.message));
 
     res.status(200).json({
       success: true,
@@ -285,6 +287,7 @@ exports.deleteTemplate = async (req, res) => {
     // Soft delete by setting status to ARCHIVED
     template.status = 'ARCHIVED';
     await template.save();
+    syncAllPaintingServices().catch((e) => console.error('[Painting] service sync failed:', e.message));
 
     res.status(200).json({
       success: true,

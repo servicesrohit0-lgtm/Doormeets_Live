@@ -85,14 +85,9 @@ const PremiumCategoryPage = () => {
   const { cartCount, cartItems, addToCart, updateItem, removeItem } = useCart();
   const socket = useSocket();
 
-  // Redirect painting category to the painting consultation flow
   useEffect(() => {
     const s = (slug || '').toLowerCase();
     const stateCat = location?.state?.category;
-    if (stateCat?.isPainting) {
-      navigate(`/user/painting?category=${stateCat.id || stateCat._id}`, { replace: true });
-      return;
-    }
     if (s === 'interior' || s === 'interior-service' || s === 'interior-services') {
       navigate('/user/interior', { replace: true });
       return;
@@ -745,6 +740,8 @@ const PremiumCategoryPage = () => {
   };
 
   const handleAdd = async (service, priceMultiplier = 1) => {
+    // a painting property is booked through its survey page, not added straight to the cart
+    if (service.isPaintingProperty) { handleOpenService(service); return; }
     try {
       const sId = service.id || service._id;
       const res = await api.get(`/public/services/${sId}/dynamic-details${cityId ? `?cityId=${cityId}` : ''}`);

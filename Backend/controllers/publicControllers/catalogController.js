@@ -334,35 +334,6 @@ const getPublicSubCategories = async (req, res) => {
       return res.status(200).json({ success: true, subCategories: [] });
     }
 
-    if (categoryId === '6a293e391e686a11ee740000' || (category && category.slug === 'painting')) {
-      return res.status(200).json({
-        success: true,
-        subCategories: [
-          {
-            id: 'sub-painting-paint',
-            title: 'Paints',
-            slug: 'paints',
-            iconUrl: 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=150',
-            description: 'Premium quality paints'
-          },
-          {
-            id: 'sub-painting-putty',
-            title: 'Putties',
-            slug: 'putties',
-            iconUrl: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?w=150',
-            description: 'Wall putties for smooth finish'
-          },
-          {
-            id: 'sub-painting-primer',
-            title: 'Primers',
-            slug: 'primers',
-            iconUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=150',
-            description: 'Undercoats and primers'
-          }
-        ]
-      });
-    }
-
     const SubCategory = require('../../models/SubCategory');
     let targetCatIds = [categoryId];
 
@@ -910,6 +881,8 @@ const getPublicBrandBySlug = async (req, res) => {
 };
 
 const getPublicServices = async (req, res) => {
+  const { getPaintingPropertyMap, isSurveyTitle } = require('../../utils/paintingSurvey');
+  const PaintingCategory = require('../../models/PaintingCategory');
   try {
     const { brandId, brandSlug, categoryId, subCategoryId, lat, lng, cityId } = req.query;
 
@@ -933,69 +906,6 @@ const getPublicServices = async (req, res) => {
       const category = await Category.findById(categoryId);
       if (!category || (category.status !== 'active' && category.status !== 'coming_soon')) {
         return res.status(200).json({ success: true, services: [] });
-      }
-
-      if (categoryId === '6a293e391e686a11ee740000' || category.slug === 'painting') {
-        const PaintProduct = require('../../models/PaintProduct');
-        const productQuery = { status: true };
-        if (subCategoryId) {
-          if (subCategoryId === 'sub-painting-paint') productQuery.productType = 'PAINT';
-          else if (subCategoryId === 'sub-painting-putty') productQuery.productType = 'PUTTY';
-          else if (subCategoryId === 'sub-painting-primer') productQuery.productType = 'PRIMER';
-        }
-
-        const products = await PaintProduct.find(productQuery).populate('brandId').lean();
-
-        const mappedServices = products.map((prod, index) => {
-          const features = [
-            `Application: ${prod.application === 'INTERIOR' ? 'Interior' : 'Exterior'}`,
-            `Coverage: ${prod.coverage} sqft/${prod.unit}`,
-            prod.finish ? `Finish: ${prod.finish}` : null,
-            prod.warranty ? `Warranty: ${prod.warranty}` : null,
-            prod.washable ? 'Washable' : null
-          ].filter(Boolean);
-
-          // Generate stable dynamic rating and reviewCount based on product ID
-          const idStr = prod._id.toString();
-          let hash = 0;
-          for (let i = 0; i < idStr.length; i++) {
-            hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-          }
-          const ratingVal = (4.4 + (Math.abs(hash) % 6) * 0.1).toFixed(1);
-          const reviewCountVal = (80 + (Math.abs(hash) % 770)).toString();
-
-          return {
-            id: idStr,
-            title: `${prod.brandId?.name || ''} ${prod.paintName} (${prod.application === 'INTERIOR' ? 'Interior' : 'Exterior'})`,
-            description: `${prod.brandId?.name || ''} ${prod.paintName} ${prod.productType.toLowerCase()} with ${prod.finish || 'standard'} finish. Coverage: ${prod.coverage} sqft per ${prod.unit}. ${prod.warranty ? `Warranty: ${prod.warranty}.` : ''}`,
-            image: prod.brandId?.logo || 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=300',
-            rating: parseFloat(ratingVal),
-            reviews: parseInt(reviewCountVal),
-            reviewCount: reviewCountVal,
-            price: prod.price,
-            originalPrice: prod.price,
-            features,
-            brandId: prod.brandId?._id?.toString(),
-            subCategoryId: prod.productType === 'PAINT' ? 'sub-painting-paint' : prod.productType === 'PUTTY' ? 'sub-painting-putty' : 'sub-painting-primer',
-            vendorId: null,
-            variants: [],
-            serviceType: 'package_base',
-            packages: [{
-              title: 'Standard Product',
-              price: prod.price,
-              originalPrice: prod.price,
-              isActive: true,
-              isPopular: true,
-              duration: "Standard Unit"
-            }],
-            workflow: null
-          };
-        });
-
-        return res.status(200).json({
-          success: true,
-          services: mappedServices
-        });
       }
 
       if (category.isGroupCategory && Array.isArray(category.mappedCategories) && category.mappedCategories.length > 0) {
@@ -1150,6 +1060,19 @@ const getPublicServices = async (req, res) => {
     });
 
     activeServices = Array.from(groupedServices.values());
+
+    // Painting: each property (2BHK, 3BHK ...) is a normal service card; the internal "Site Survey"
+    // service of a painting category is not listed (it is only added to the cart by Book Survey).
+    const paintingPropertyMap = await getPaintingPropertyMap();
+    const paintingTypeByTemplate = new Map();
+    if (paintingPropertyMap.size > 0) {
+      (await require('../../models/PropertyTemplate').find({ _id: { $in: [...new Set(paintingPropertyMap.values())] } }).select('propertyType').lean())
+        .forEach((t) => paintingTypeByTemplate.set(String(t._id), t.propertyType));
+    }
+    if (paintingPropertyMap.size > 0 || categoryId) {
+      const paintingCatIds = new Set((await PaintingCategory.find().select('categoryId').lean()).map((c) => String(c.categoryId)));
+      activeServices = activeServices.filter((svc) => !(paintingCatIds.has(String(svc.categoryId)) && isSurveyTitle(svc.title) && !paintingPropertyMap.has(String(svc._id))));
+    }
 
     const PricingConfig = require('../../models/PricingConfig');
     const serviceIds = activeServices.map(s => s._id);
@@ -1337,6 +1260,11 @@ const getPublicServices = async (req, res) => {
           serviceGroups: svc.serviceGroups || [],
           variants: svc.variants || []
         };
+        if (paintingPropertyMap.has(String(svc._id))) {
+          base.isPaintingProperty = true;
+          base.paintingTemplateId = paintingPropertyMap.get(String(svc._id));
+          base.paintingPropertyType = paintingTypeByTemplate.get(base.paintingTemplateId) || null;
+        }
 
         // Attach workflow for multi_visit services
         const wf = workflowMap.get(svc._id.toString());
@@ -2372,6 +2300,17 @@ const getPublicServiceDynamicDetails = async (req, res) => {
       }
       resolvedService.variants = resolvedVariants;
     }
+
+    // Painting property (2BHK ...) -> the customer app opens the painting booking page for it
+    try {
+      const propMap = await require('../../utils/paintingSurvey').getPaintingPropertyMap();
+      const tplId = propMap.get(String(resolvedService._id));
+      if (tplId) {
+        const tpl = await require('../../models/PropertyTemplate').findById(tplId).select('propertyType').lean();
+        resolvedService.isPaintingProperty = true;
+        resolvedService.paintingPropertyType = tpl?.propertyType || null;
+      }
+    } catch (pErr) { console.error('[Catalog] painting property lookup failed:', pErr.message); }
 
     res.status(200).json({
       success: true,

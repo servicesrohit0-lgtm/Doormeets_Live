@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiPlus, FiEdit, FiTrash2, FiSearch, FiFileText, FiX, FiCheckCircle } from 'react-icons/fi';
-import * as paintingService from '../../services/paintingService';
+import * as paintingService from '../../../../services/paintingService';
 import QuotationReview from './QuotationReview';
 
 const PaintingQuotationsPage = () => {

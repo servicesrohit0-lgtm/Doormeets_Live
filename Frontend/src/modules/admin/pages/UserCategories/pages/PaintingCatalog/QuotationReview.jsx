@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiPercent, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
-import * as paintingService from '../../services/paintingService';
+import * as paintingService from '../../../../services/paintingService';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const REPAIR_LABELS = { NONE: 'Repaint only', PUTTY: 'Putty prep', PRIMER: 'Primer prep' };

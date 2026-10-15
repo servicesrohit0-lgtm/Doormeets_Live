@@ -144,6 +144,13 @@ const CategoryTemplatesPage = () => {
       color: "text-orange-600",
       bg: "bg-orange-50 border-orange-100"
     },
+    PAINTING: {
+      desc: "Painting by brand rate per sq ft: property templates (2BHK…), room-wise measured quotes, survey fee by zone.",
+      examples: "Home Painting, Exterior Painting",
+      Icon: FiFeather,
+      color: "text-rose-600",
+      bg: "bg-rose-50 border-rose-100"
+    },
     SERVICE_PAGE: {
       desc: "Aesthetic customizable package service page with full content blocks builder.",
       examples: "Premium Salon for Women, Full Body Checkup",

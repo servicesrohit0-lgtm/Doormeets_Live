@@ -10,6 +10,7 @@ import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
 import InteriorCatalogManager from "./InteriorCatalog";
+import PaintingCatalogManager from "./PaintingCatalog";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -133,6 +134,11 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     );
   }
 
+  // Painting has its own Categories -> Brands & Rates -> Properties -> Pages -> Fee manager (see ./PaintingCatalog).
+  if (template.code === "PAINTING") {
+    return <PaintingCatalogManager />;
+  }
+
   // Image based has its own Master Product -> Product -> Element manager (see ./InteriorCatalog).
   if (template.code === "IMAGE_CONSULTANT") {
     return <InteriorCatalogManager template={template} catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />;
@@ -157,6 +163,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     SUBSCRIPTION_BASED: { Icon: FiCheckCircle, color: "text-violet-600", bg: "bg-violet-50 border-violet-100" },
     PACKAGE_BASED: { Icon: FiPackage, color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-100" },
     IMAGE_CONSULTANT: { Icon: FiCamera, color: "text-purple-600", bg: "bg-purple-50 border-purple-100" },
+    PAINTING: { Icon: FiFeather, color: "text-rose-600", bg: "bg-rose-50 border-rose-100" },
     MULTI_VISIT: { Icon: FiRefreshCw, color: "text-orange-600", bg: "bg-orange-50 border-orange-100" },
     SERVICE_PAGE: { Icon: FiFeather, color: "text-pink-600", bg: "bg-pink-50 border-pink-100" }
   };

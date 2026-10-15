@@ -273,6 +273,7 @@
       "Normal service",
       "Subscription based",
       "Image based",
+      "Painting",
       "Multi Visit"
     ]
   },
@@ -285,23 +286,6 @@
       "admin"
     ],
     "children": []
-  },
-  {
-    "title": "Painting",
-    "route": "/admin/painting",
-    "section": "CATALOG MANAGEMENT",
-    "allowedRoles": [
-      "super_admin",
-      "admin"
-    ],
-    "children": [
-      "Categories",
-      "Brands & Rates",
-      "Property Templates",
-      "Consultation Fee",
-      "Page",
-      "Quotations"
-    ]
   },
   {
     "title": "Offer Banners",

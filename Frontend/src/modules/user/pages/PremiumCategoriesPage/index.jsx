@@ -144,11 +144,6 @@ const PremiumCategoriesPage = () => {
       navigate('/user/interior');
       return;
     }
-    const isPainting = !!category.isPainting;
-    if (isPainting) {
-      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
-      return;
-    }
     navigate(`/user/category/${category.slug || category.id}`, {
       state: { category, subCategory }
     });
@@ -157,11 +152,6 @@ const PremiumCategoriesPage = () => {
   const handleServiceClick = (category, service) => {
     if (isInteriorCat(category)) {
       navigate('/user/interior');
-      return;
-    }
-    const isPainting = !!category.isPainting;
-    if (isPainting) {
-      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
       return;
     }
     navigate(`/user/category/${category.slug || category.id}`, {
@@ -245,12 +235,7 @@ const PremiumCategoriesPage = () => {
                         navigate('/user/interior');
                         return;
                       }
-                      const isPainting = !!category.isPainting;
-                      if (isPainting) {
-                        navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
-                      } else {
-                        navigate(`/user/category/${category.slug || category.id}`, { state: { category } });
-                      }
+                      navigate(`/user/category/${category.slug || category.id}`, { state: { category } });
                     }}
                     className="text-xs font-semibold text-brand hover:text-brand-dark transition-colors"
                   >

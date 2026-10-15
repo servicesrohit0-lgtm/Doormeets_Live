@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiPlus, FiEdit2, FiTrash2, FiX, FiCheck, FiImage } from 'react-icons/fi';
-import api from '../../../../services/api';
-import uploadToCloudinary from '../../../../utils/cloudinaryUpload';
+import api from '../../../../../../services/api';
+import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 
 // Property templates, the simple way. Admin picks a property type (2BHK ...) and lists what is in
 // it: "Bedroom x2, Hall x2, Kitchen x1 ...". When a vendor opens a quote for a 2BHK customer, those

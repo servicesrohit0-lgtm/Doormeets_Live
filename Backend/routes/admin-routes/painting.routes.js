@@ -53,6 +53,7 @@ router.get('/painting/consultation-service', require('../../controllers/publicCo
 // Painting categories: which categories are painting, and the templates each offers
 const paintingSurveyCtl = require('../../controllers/publicControllers/paintingSurveyController');
 router.get('/painting/categories', paintingSurveyCtl.listPaintingCategoriesAdmin);
+router.get('/painting/property-services', paintingSurveyCtl.listPaintingPropertyServices);
 router.put('/painting/categories/:id', paintingSurveyCtl.savePaintingCategory);
 router.delete('/painting/categories/:id', paintingSurveyCtl.deletePaintingCategory);
 

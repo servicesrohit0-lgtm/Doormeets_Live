@@ -140,6 +140,7 @@ const getChildRoute = (parentRoute, childName) => {
       "Normal service": "/admin/user-categories/templates/NORMAL_SERVICE/manage",
       "Subscription based": "/admin/user-categories/templates/SUBSCRIPTION_BASED/manage",
       "Image based": "/admin/user-categories/templates/IMAGE_CONSULTANT/manage",
+      "Painting": "/admin/user-categories/templates/PAINTING/manage",
       "Interior Storefront": "/admin/user-categories/interior-storefront",
       "Multi Visit": "/admin/user-categories/templates/MULTI_VISIT/manage"
     },
@@ -182,14 +183,6 @@ const getChildRoute = (parentRoute, childName) => {
     "/admin/shop-owners": {
       "All Shop Owners": "/admin/shop-owners/all",
       "Referral Settings": "/admin/shop-owners/referrals"
-    },
-    "/admin/painting": {
-      "Categories": "/admin/painting/categories",
-      "Brands & Rates": "/admin/painting/brands",
-      "Property Templates": "/admin/painting/layouts",
-      "Consultation Fee": "/admin/painting/fee",
-      "Page": "/admin/painting/page",
-      "Quotations": "/admin/painting/quotations"
     }
   };
 

@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { FiCheck, FiPlus, FiEdit2, FiTrash2, FiX, FiImage } from 'react-icons/fi';
-import api from '../../../../services/api';
-import uploadToCloudinary from '../../../../utils/cloudinaryUpload';
+import api from '../../../../../../services/api';
+import uploadToCloudinary from '../../../../../../utils/cloudinaryUpload';
 
 // Painting categories, managed like every other category: a list with Add / Edit / Delete. A painting
 // category is created here (not picked from the other categories) and carries the property templates
@@ -46,6 +46,7 @@ const PaintingCategoriesTab = () => {
   const [form, setForm] = useState(null); // null = closed
   const [uploadingField, setUploadingField] = useState('');
   const [saving, setSaving] = useState(false);
+  const [templateId, setTemplateId] = useState(null); // the Painting category-template (User Categories → Management)
   const [formError, setFormError] = useState('');
 
   const load = useCallback(async () => {
@@ -60,6 +61,14 @@ const PaintingCategoriesTab = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get('/admin/category-templates')
+      .then((r) => {
+        const list = r.data?.templates || r.data?.data || [];
+        setTemplateId(list.find((t) => t.code === 'PAINTING')?._id || null);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadZones = async () => {
     if (zones.length) return;
@@ -119,7 +128,7 @@ const PaintingCategoriesTab = () => {
       } else {
         // A painting category needs no sub-categories or brands — brand rates replace them.
         const res = await api.post('/admin/categories', {
-          ...body, showOnHome: true, hasSubCategory: false, hasBrands: false, hasBrand: false, enableBrands: false, brandRequired: false
+          ...body, ...(templateId ? { templateId } : {}), showOnHome: true, hasSubCategory: false, hasBrands: false, hasBrand: false, enableBrands: false, brandRequired: false
         });
         id = res.data?.category?._id || res.data?.category?.id || res.data?.data?._id;
       }

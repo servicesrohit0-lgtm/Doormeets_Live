@@ -26,6 +26,8 @@ import { requestConsultation, getPaintingPublicSettings, getPaintingTemplates } 
 import { cartService } from '../../../../services/cartService';
 import api from '../../../../services/api';
 import { publicCatalogService } from '../../../../services/catalogService';
+import { renderServiceBlock } from '../../components/service/ServicePageBlocks';
+import { toAssetUrl } from '../../components/premium/cartUtils';
 
 const ENRICHED_LAYOUTS_DATA = {
   '1BHK': {
@@ -246,6 +248,12 @@ const PaintingLayoutDetails = () => {
   // Page texts: the property's own design (Admin → Painting → Page) over the painting-wide defaults.
   const detailCfg = { ...(pageConfig || {}), ...(layout?.pageDesign || {}) };
   const [startingRate, setStartingRate] = useState(null);
+  // The page admin designed for this property with the standard Page Builder (same blocks as any service).
+  const [serviceData, setServiceData] = useState(null);
+  const [pageBlocks, setPageBlocks] = useState([]);
+  const [expandedFaqIndex, setExpandedFaqIndex] = useState(null);
+  const [lightboxImages, setLightboxImages] = useState([]);
+  const [lightboxIndex, setLightboxIndex] = useState(-1);
   const [surveyAvailable, setSurveyAvailable] = useState(true);
   const [surveyError, setSurveyError] = useState('');
   const [consultationFee, setConsultationFee] = useState(0);
@@ -371,6 +379,7 @@ const PaintingLayoutDetails = () => {
         const defaults = ENRICHED_LAYOUTS_DATA[enrichKeyFor(t.propertyType || t.name)] || {};
         setLayout({
           id: t.id,
+          serviceId: t.serviceId || null,
           name: t.name,
           description: t.description || defaults.description || `Complete painting for your ${t.propertyType}.`,
           imageUrl: t.pageDesign?.bannerImage || t.thumbnailUrl || defaults.imageUrl || 'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&q=80&w=800',
@@ -384,6 +393,27 @@ const PaintingLayoutDetails = () => {
       .finally(() => { if (!cancelled) setPageLoading(false); });
     return () => { cancelled = true; };
   }, [layoutId, categoryId]);
+
+  useEffect(() => {
+    if (!layout?.serviceId) { setPageBlocks([]); setServiceData(null); return undefined; }
+    let cancelled = false;
+    const zoneId = localStorage.getItem('user_zone_id');
+    api.get(`/public/services/${layout.serviceId}/dynamic-details`, { params: { zoneId: zoneId || undefined } })
+      .then((r) => {
+        if (cancelled || !r.data?.success) return;
+        setServiceData(r.data.service || null);
+        setPageBlocks(r.data.pageBlocks || []);
+      })
+      .catch(() => { if (!cancelled) setPageBlocks([]); });
+    return () => { cancelled = true; };
+  }, [layout?.serviceId]);
+
+  const bannerImages = useMemo(() => {
+    const b = pageBlocks.find((x) => x.blockType === 'banner_slider' && x.isVisible);
+    return (b?.data?.banners || []).map((it) => toAssetUrl(typeof it === 'object' ? it.url : it)).filter(Boolean);
+  }, [pageBlocks]);
+  const designedBlocks = useMemo(() => pageBlocks.filter((b) => b.isVisible && b.blockType !== 'banner_slider'), [pageBlocks]);
+  const blockCtx = { service: serviceData, expandedFaqIndex, setExpandedFaqIndex, setLightboxImages, setLightboxIndex };
 
   // Only what admin put in this property's template can be booked: an interior-only 2BHK offers
   // just Interior, an exterior-only property just Exterior, a mix offers all three choices.
@@ -608,7 +638,7 @@ const PaintingLayoutDetails = () => {
       {/* Immersive Hero Header */}
       <div className="relative h-[340px] md:h-[440px] w-full overflow-hidden bg-gray-100 dark:bg-gray-900">
         <ImageWithSkeleton 
-          src={layout.imageUrl} 
+          src={bannerImages[0] || layout.imageUrl} 
           alt={layout.name} 
           className="w-full h-full object-cover"
         />
@@ -665,6 +695,13 @@ const PaintingLayoutDetails = () => {
           
           {/* Main Left Columns */}
           <div className="lg:col-span-2 space-y-16">
+            {designedBlocks.length > 0 ? (
+              <div className="space-y-4">
+                {designedBlocks.map((block, idx) => (
+                  <div key={block._id || idx}>{renderServiceBlock(block, blockCtx)}</div>
+                ))}
+              </div>
+            ) : (<>
             
             {/* Property Overview */}
             <section className="space-y-5">
@@ -791,6 +828,7 @@ const PaintingLayoutDetails = () => {
                 ))}
               </div>
             </section>
+            </>)}
 
           </div>
 
@@ -853,6 +891,12 @@ const PaintingLayoutDetails = () => {
 
         </div>
       </div>
+
+      {lightboxIndex >= 0 && lightboxImages[lightboxIndex] && (
+        <div className="fixed inset-0 z-[100] bg-black/80 flex items-center justify-center p-4" onClick={() => setLightboxIndex(-1)}>
+          <img src={lightboxImages[lightboxIndex]} alt="" className="max-w-full max-h-[85vh] object-contain rounded-2xl" />
+        </div>
+      )}
 
       {/* Sticky Bottom Booking Bar */}
       <footer className="fixed bottom-6 inset-x-4 max-w-5xl mx-auto bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border border-gray-200/50 dark:border-gray-800/80 p-4 sm:p-5 rounded-3xl z-40 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4">

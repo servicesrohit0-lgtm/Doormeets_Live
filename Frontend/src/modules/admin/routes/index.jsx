@@ -59,9 +59,6 @@ const Commission = lazy(() => import('../pages/Commission'));
 const PromoManagement = lazy(() => import('../pages/PromoManagement'));
 const VoucherManagement = lazy(() => import('../pages/VoucherManagement'));
 const PackageBased = lazy(() => import('../pages/PackageBased'));
-const PaintBrandsPage = lazy(() => import('../pages/Painting/PaintBrandsPage'));
-const PaintProductsPage = lazy(() => import('../pages/Painting/PaintProductsPage'));
-const PaintingConfigPage = lazy(() => import('../pages/Painting/PaintingConfigPage'));
 const VendorWallets = lazy(() => import('../pages/VendorWallets'));
 const ShopOwners = lazy(() => import('../pages/ShopOwners/index'));
 const WebsiteManagement = lazy(() => import('../pages/WebsiteManagement'));
@@ -143,19 +140,6 @@ const AdminRoutes = () => {
           <Route path="promos" element={<PromoManagement />} />
           <Route path="vouchers" element={<VoucherManagement />} />
           <Route path="package-based" element={<PackageBased />} />
-          <Route path="painting" element={<PaintingConfigPage />} />
-          <Route path="painting/categories" element={<PaintingConfigPage defaultTab="categories" />} />
-          <Route path="painting/brands" element={<PaintingConfigPage defaultTab="brands" />} />
-          <Route path="painting/products" element={<Navigate to="/admin/painting/brands" replace />} />
-          <Route path="painting/layouts" element={<PaintingConfigPage defaultTab="layouts" />} />
-          <Route path="painting/rates" element={<Navigate to="/admin/painting/brands" replace />} />
-          <Route path="painting/settings" element={<Navigate to="/admin/painting/brands" replace />} />
-          <Route path="painting/page-builder" element={<Navigate to="/admin/painting/brands" replace />} />
-          <Route path="painting/fee" element={<PaintingConfigPage defaultTab="fee" />} />
-          <Route path="painting/page" element={<PaintingConfigPage defaultTab="page" />} />
-          <Route path="painting/quotations" element={<PaintingConfigPage defaultTab="quotations" />} />
-          <Route path="painting/pricing" element={<Navigate to="/admin/painting/brands" replace />} />
-          <Route path="painting/consultations" element={<Navigate to="/admin/painting/brands" replace />} />
 
           <Route path="commission" element={<Commission />} />
           <Route path="vendor-wallets" element={<VendorWallets />} />

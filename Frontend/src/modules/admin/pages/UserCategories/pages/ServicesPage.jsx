@@ -788,7 +788,7 @@ const BlockDataEditor = ({ block, onChange }) => {
 let tempBlockIdCounter = 0;
 const nextTempBlockId = () => `tmp_block_${++tempBlockIdCounter}`;
 
-const ServicePageBuilder = ({ blocks, setBlocks }) => {
+export const ServicePageBuilder = ({ blocks, setBlocks }) => {
   const [expandedBlockId, setExpandedBlockId] = useState(null);
 
   const addBlock = (blockType) => {

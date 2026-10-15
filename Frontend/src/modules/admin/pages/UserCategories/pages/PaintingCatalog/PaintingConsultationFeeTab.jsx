@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
-import api from "../../../../services/api";
-import { apiError } from "../UserCategories/pages/InteriorCatalog/api";
-import { SectionHeader, Card, Empty, btnPrimary, btnSecondary, inr } from "../UserCategories/pages/InteriorCatalog/ui";
+import api from "../../../../../../services/api";
+import { apiError } from "../InteriorCatalog/api";
+import { SectionHeader, Card, Empty, btnPrimary, btnSecondary, inr } from "../InteriorCatalog/ui";
 
 // Step 5 — Consultation Fee. Element and product prices are set when the elements are created;
 // the only price set here is the consultation: what the customer pays to book the survey and

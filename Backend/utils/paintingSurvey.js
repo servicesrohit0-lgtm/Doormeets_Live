@@ -1,6 +1,7 @@
 const Service = require('../models/Service');
 const Category = require('../models/Category');
 const PaintingCategory = require('../models/PaintingCategory');
+const PropertyTemplate = require('../models/PropertyTemplate');
 
 // A category is a PAINTING category only when admin set it up in Admin → Painting → Categories. Being
 // called "Painting" is not enough — so removing or deleting it there really switches painting off.
@@ -48,7 +49,61 @@ const getOrCreateSurveyService = async (categoryId) => {
   return service;
 };
 
+// Makes every property template of a painting category a normal Service in that category (so it shows
+// as a normal service card and its page is designed with the standard Page Builder). Creates what is
+// missing, keeps title/icon in step with the template, and switches off services whose template was
+// removed / unpublished.
+const syncPaintingServices = async (categoryId) => {
+  const cfg = await PaintingCategory.findOne({ categoryId });
+  if (!cfg) return [];
+  const templates = await PropertyTemplate.find({ _id: { $in: cfg.templateIds || [] } }).select('name description thumbnailUrl status propertyType displayOrder').lean();
+  const byTemplate = new Map((cfg.services || []).map((x) => [String(x.templateId), String(x.serviceId)]));
+  const next = [];
+  for (const t of templates) {
+    const live = t.status === 'PUBLISHED';
+    let svc = byTemplate.has(String(t._id)) ? await Service.findById(byTemplate.get(String(t._id))) : null;
+    if (!svc) {
+      svc = new Service({
+        title: t.name, categoryId, serviceType: 'package_base', status: live ? 'active' : 'inactive',
+        description: t.description || `${t.name} painting`, iconUrl: t.thumbnailUrl || null,
+        packages: [{ title: 'Site Survey', price: 0, isActive: true }]
+      });
+    } else {
+      svc.title = t.name;
+      svc.categoryId = categoryId;
+      svc.iconUrl = t.thumbnailUrl || null;
+      if (t.description) svc.description = t.description;
+      svc.status = live ? 'active' : 'inactive';
+    }
+    await svc.save();
+    next.push({ templateId: t._id, serviceId: svc._id });
+  }
+  const keep = new Set(next.map((x) => String(x.serviceId)));
+  for (const old of cfg.services || []) {
+    if (!keep.has(String(old.serviceId))) await Service.updateOne({ _id: old.serviceId }, { $set: { status: 'inactive' } });
+  }
+  cfg.services = next;
+  await cfg.save();
+  return next;
+};
+
+const syncAllPaintingServices = async () => {
+  const all = await PaintingCategory.find().select('categoryId').lean();
+  for (const c of all) await syncPaintingServices(c.categoryId);
+};
+
+// service id -> template id for the property services of painting categories
+const getPaintingPropertyMap = async () => {
+  const all = await PaintingCategory.find().select('services').lean();
+  const map = new Map();
+  all.forEach((c) => (c.services || []).forEach((x) => map.set(String(x.serviceId), String(x.templateId))));
+  return map;
+};
+
 module.exports = {
+  syncPaintingServices,
+  syncAllPaintingServices,
+  getPaintingPropertyMap,
   isPaintingSurveyService,
   isPaintingCategory,
   isSurveyTitle,

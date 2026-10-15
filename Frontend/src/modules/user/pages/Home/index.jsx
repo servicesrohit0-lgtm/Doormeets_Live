@@ -605,14 +605,14 @@ const Home = () => {
         setHomeContent(homeContentRes.homeContent);
       }
 
-      // Fetch all product brands directly to show on home
-      const brandsRes = await publicCatalogService.getBrands({ cityId });
-      if (brandsRes.success) {
-        const products = brandsRes.brands.filter(b => b.type === 'product');
-        setProductBrands(products);
-      }
-
+      // The page is ready now — product brands load in the background instead of holding the
+      // whole home screen (the brands call can be the slowest one).
       setLoading(false);
+      publicCatalogService.getBrands({ cityId })
+        .then((brandsRes) => {
+          if (brandsRes?.success) setProductBrands(brandsRes.brands.filter(b => b.type === 'product'));
+        })
+        .catch(() => { });
     } catch (error) {
       setLoading(false);
     }
@@ -766,11 +766,6 @@ const Home = () => {
           navigate('/user/interior');
           return;
         }
-        const isPainting = !!targetCategory.isPainting;
-        if (isPainting) {
-          navigate(`/user/painting${(targetCategory.id || targetCategory._id) ? `?category=${targetCategory.id || targetCategory._id}` : ''}`);
-          return;
-        }
         navigate(`/user/category/${targetCategory.slug || targetCategory.id}`, { state: { category: targetCategory } });
         return;
       }
@@ -784,11 +779,6 @@ const Home = () => {
       return;
     }
 
-    const isPainting = !!category.isPainting;
-    if (isPainting) {
-      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
-      return;
-    }
     navigate(`/user/category/${category.slug || category.id}`, { state: { category } });
   };
 

@@ -3,11 +3,13 @@ const Category = require('../../models/Category');
 const PaintingCategory = require('../../models/PaintingCategory');
 const PropertyTemplate = require('../../models/PropertyTemplate');
 const PaintBrand = require('../../models/PaintBrand');
+const Service = require('../../models/Service');
 require('../../models/Zone'); // registered for the zone-name populate below
 const {
   isPaintingCategory,
   listPaintingCategories,
-  getOrCreateSurveyService
+  getOrCreateSurveyService,
+  syncPaintingServices
 } = require('../../utils/paintingSurvey');
 
 const validId = (v) => (mongoose.Types.ObjectId.isValid(v) ? String(v) : null);
@@ -87,6 +89,15 @@ exports.getPaintingTemplatesPublic = async (req, res) => {
     const startingRatePerSqft = rates.length ? Math.min(...rates) : null;
     const brandNames = brands.filter((b) => (b.tiers || []).some((t) => t.status !== false)).map((b) => b.name);
 
+    if (categoryId) {
+      const cfg2 = await PaintingCategory.findOne({ categoryId }).select('templateIds services').lean();
+      const mapped = new Set((cfg2?.services || []).map((x) => String(x.templateId)));
+      if (cfg2 && (cfg2.templateIds || []).some((id) => !mapped.has(String(id)))) await syncPaintingServices(categoryId);
+    }
+    const svcOf = new Map();
+    (await PaintingCategory.find(categoryId ? { categoryId } : {}).select('services').lean())
+      .forEach((c) => (c.services || []).forEach((x) => svcOf.set(String(x.templateId), String(x.serviceId))));
+
     const data = templates
       .filter((t) => t.propertyType)
       .map((t) => {
@@ -95,6 +106,7 @@ exports.getPaintingTemplatesPublic = async (req, res) => {
         const label = (r) => `${Math.max(1, Number(r.quantity) || 1)} ${r.name}${r.scope === 'BOTH' ? ' (in & out)' : ''}`;
         return {
           id: t.propertyType,
+          serviceId: svcOf.get(String(t._id)) || null,
           name: t.name,
           propertyType: t.propertyType,
           thumbnailUrl: t.thumbnailUrl || '',
@@ -177,6 +189,29 @@ exports.listPaintingCategoriesAdmin = async (req, res) => {
   }
 };
 
+// GET /api/admin/painting/property-services — every property of every painting category with the
+// normal Service behind it (created on demand), so admin can design its page with the Page Builder.
+exports.listPaintingPropertyServices = async (req, res) => {
+  try {
+    const cats = await PaintingCategory.find().select('categoryId').lean();
+    const out = [];
+    for (const c of cats) {
+      const cat = await Category.findById(c.categoryId).select('title').lean();
+      if (!cat) continue;
+      const map = await syncPaintingServices(c.categoryId);
+      const templates = await PropertyTemplate.find({ _id: { $in: map.map((m) => m.templateId) } }).select('name status').lean();
+      templates.forEach((t) => {
+        const m = map.find((x) => String(x.templateId) === String(t._id));
+        out.push({ templateId: t._id, name: t.name, status: t.status, serviceId: m.serviceId, categoryId: c.categoryId, categoryTitle: cat.title });
+      });
+    }
+    res.status(200).json({ success: true, data: out });
+  } catch (error) {
+    console.error('[PaintingCategories] property services error:', error);
+    res.status(500).json({ success: false, message: 'Could not load the property pages.' });
+  }
+};
+
 exports.savePaintingCategory = async (req, res) => {
   try {
     const categoryId = validId(req.params.id);
@@ -184,7 +219,9 @@ exports.savePaintingCategory = async (req, res) => {
     const category = await Category.findById(categoryId).select('_id').lean();
     if (!category) return res.status(404).json({ success: false, message: 'Category not found.' });
     const templateIds = (Array.isArray(req.body.templateIds) ? req.body.templateIds : []).map(validId).filter(Boolean);
-    const doc = await PaintingCategory.findOneAndUpdate({ categoryId }, { $set: { templateIds } }, { new: true, upsert: true, setDefaultsOnInsert: true });
+    await PaintingCategory.findOneAndUpdate({ categoryId }, { $set: { templateIds } }, { new: true, upsert: true, setDefaultsOnInsert: true });
+    await syncPaintingServices(categoryId);
+    const doc = await PaintingCategory.findOne({ categoryId }).lean();
     res.status(200).json({ success: true, message: 'Painting category saved', data: doc });
   } catch (error) {
     console.error('[PaintingCategories] save error:', error);
@@ -196,6 +233,8 @@ exports.deletePaintingCategory = async (req, res) => {
   try {
     const categoryId = validId(req.params.id);
     if (!categoryId) return res.status(400).json({ success: false, message: 'Invalid category.' });
+    const cfg = await PaintingCategory.findOne({ categoryId }).lean();
+    if (cfg) await Service.updateMany({ _id: { $in: (cfg.services || []).map((x) => x.serviceId) } }, { $set: { status: 'inactive' } });
     await PaintingCategory.deleteOne({ categoryId });
     res.status(200).json({ success: true, message: 'Removed from painting' });
   } catch (error) {

@@ -1402,6 +1402,42 @@ const BookingDetails = () => {
             </div>
           )}
 
+          {/* Painting site survey: the vendor's quotation */}
+          {booking.paintingQuotation && (() => {
+            const q = booking.paintingQuotation;
+            const money = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+            const area = (Number(q.property?.interiorArea) || 0) + (Number(q.property?.ceilingArea) || 0) + (Number(q.property?.exteriorArea) || 0);
+            return (
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+                <div className="flex items-center justify-between gap-3 border-b border-gray-100 pb-3">
+                  <h3 className="text-sm font-bold text-gray-800">Painting Quotation {q.propertyType ? `· ${q.propertyType}` : ''}</h3>
+                  <span className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-100">{String(q.status || '').replace(/_/g, ' ')}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {(q.rooms || []).map((r, i) => (
+                    <div key={i} className="flex justify-between text-xs text-gray-600">
+                      <span>{r.name} <span className="text-gray-400">· {r.sqft || 0} sq ft{r.pricing ? ` · ${r.pricing.brandName} ${r.pricing.tierName} ₹${r.pricing.ratePerSqft}/sq ft` : ''}</span></span>
+                      <span className="font-semibold text-gray-800">{r.pricing ? money(r.pricing.cost) : '—'}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-gray-100 pt-3 space-y-1 text-xs">
+                  <div className="flex justify-between text-gray-500"><span>Painted area</span><span>{Math.round(area * 100) / 100} sq ft</span></div>
+                  {Number(q.summary?.discount) > 0 && <div className="flex justify-between text-emerald-600"><span>Discount</span><span>−{money(q.summary.discount)}</span></div>}
+                  <div className="flex justify-between text-gray-500"><span>GST</span><span>{money(q.summary?.gst)}</span></div>
+                  <div className="flex justify-between text-sm font-black text-gray-900 pt-1"><span>Total</span><span>{money(q.summary?.grandTotal)}</span></div>
+                </div>
+                <a
+                  href={`/admin/user-categories/templates/PAINTING/manage?tab=quotations&quotation=${q._id}`}
+                  className="inline-flex items-center justify-center w-full py-2 rounded-lg text-xs font-bold text-white"
+                  style={{ background: '#B33A35' }}
+                >
+                  Review / approve quotation
+                </a>
+              </div>
+            );
+          })()}
+
           {/* Booked Items (If any) */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Booked Items</h3>

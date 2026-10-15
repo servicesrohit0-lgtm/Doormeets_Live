@@ -12,7 +12,7 @@ const PaintingQuotationsPage = () => {
   const [products, setProducts] = useState([]);
   const [rates, setRates] = useState([]);
   
-  const [selectedQuotationId, setSelectedQuotationId] = useState(null);
+  const [selectedQuotationId, setSelectedQuotationId] = useState(() => new URLSearchParams(window.location.search).get('quotation'));
 
   // Filters & Search
   const [quoteSearch, setQuoteSearch] = useState('');
@@ -316,7 +316,7 @@ const PaintingQuotationsPage = () => {
                     <td className="px-6 py-4">
                       <p className="font-extrabold text-gray-900">#{quote._id.slice(-8).toUpperCase()}</p>
                       <p className="text-[10px] text-gray-400 font-bold uppercase mt-0.5">
-                        {quote.property?.propertyType || 'Custom Layout'}
+                        {quote.property?.propertyType || quote.consultationId?.propertyType || 'Custom Layout'}
                       </p>
                     </td>
                     <td className="px-6 py-4">
@@ -329,7 +329,9 @@ const PaintingQuotationsPage = () => {
                     <td className="px-6 py-4">
                       <p className="text-gray-900 font-bold">₹{(quote.summary?.grandTotal || quote.calculation?.grandTotal || 0).toLocaleString()}</p>
                       <p className="text-[10px] text-gray-400 font-bold uppercase mt-0.5">
-                        Mat: ₹{(quote.summary?.materialCost || quote.calculation?.paintCost || 0).toFixed(0)} | Lab: ₹{(quote.summary?.labourCost || quote.calculation?.labourCost || 0).toFixed(0)}
+                        {quote.categoryBreakdown
+                          ? `${Math.round(((quote.property?.interiorArea || 0) + (quote.property?.ceilingArea || 0) + (quote.property?.exteriorArea || 0)) * 100) / 100} sq ft`
+                          : `Mat: ₹${(quote.summary?.materialCost || quote.calculation?.paintCost || 0).toFixed(0)} | Lab: ₹${(quote.summary?.labourCost || quote.calculation?.labourCost || 0).toFixed(0)}`}
                       </p>
                     </td>
                     <td className="px-6 py-4">

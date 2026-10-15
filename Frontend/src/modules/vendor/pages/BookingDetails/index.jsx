@@ -3104,22 +3104,25 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                     // only action - sending it (or closing as consultation only) completes the visit.
                                     null
                                   ) : (!adminMode && booking.isConsultation) ? (
-                                    <button
-                                      onClick={() => {
-                                        if (booking.consultationId) {
-                                          navigate(`/vendor/painting-consultations?consultationId=${booking.consultationId}`);
-                                        } else {
-                                          navigate('/vendor/painting-consultations');
-                                        }
-                                      }}
-                                      className="w-full py-1.5 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-white flex items-center justify-center gap-1 transition-all active:scale-95 shadow-sm bg-gradient-to-r from-orange-500 to-orange-600 hover:brightness-105 leading-none"
-                                      style={{
-                                        boxShadow: '0 2px 6px rgba(249, 115, 22, 0.25)',
-                                      }}
-                                    >
-                                      <FiFileText className="w-3 h-3 shrink-0" />
-                                      Create/Generate Quotation
-                                    </button>
+                                    // Painting site survey: measure the rooms and send the quotation, then finish the visit
+                                    <div className="space-y-1.5 pt-1">
+                                      <button
+                                        onClick={() => navigate(booking.consultationId ? `/vendor/painting-consultations?consultationId=${booking.consultationId}` : '/vendor/painting-consultations')}
+                                        className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
+                                        style={{ background: '#B33A35' }}
+                                      >
+                                        <FiFileText className="w-3.5 h-3.5 shrink-0" />
+                                        Measure &amp; Make Quotation
+                                      </button>
+                                      <button
+                                        onClick={() => setIsWorkDoneModalOpen(true)}
+                                        className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
+                                        style={{ background: 'linear-gradient(135deg, #10B981, #059669)' }}
+                                      >
+                                        <FiCheckCircle className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Survey Done</span>
+                                      </button>
+                                    </div>
                                   ) : (
                                     <div className="flex gap-1.5 pt-1">
                                       <button

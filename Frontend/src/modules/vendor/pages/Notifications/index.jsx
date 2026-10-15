@@ -231,9 +231,9 @@ const Notifications = () => {
 
     // 4. Painting Consultation
     if (consultationId || notif.data?.isPainting || type.includes('painting') || title.includes('painting')) {
-      if (!isWorker) {
-        const cId = consultationId || (bookingRef && bookingRef.length > 5 ? bookingRef : '');
-        navigate(`/vendor/painting-consultations${cId ? `?consultationId=${cId}` : ''}`);
+      // painting surveys are ordinary bookings now
+      if (!isWorker && bookingRef && bookingRef.length > 5) {
+        navigate(`/vendor/booking/${bookingRef}`);
         return;
       }
     }

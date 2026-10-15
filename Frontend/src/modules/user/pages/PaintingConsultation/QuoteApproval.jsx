@@ -18,6 +18,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   const property = quotation?.property || {};
 
   const getRoomsCount = () => {
+    if (quotation?.rooms?.length) return quotation.rooms.length;
     if (property.rooms?.length) return property.rooms.length;
     if (consultation?.wizardData?.rooms?.length) return consultation.wizardData.rooms.length;
     const type = (quotation?.property?.propertyType || consultation?.propertyType || '').toUpperCase();
@@ -122,13 +123,13 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             </div>
             <div className="text-center bg-white p-3 rounded-xl border border-slate-100">
               <p className="text-2xl font-black text-slate-800">
-                {quotation.estimatedWorkDays || consultation?.wizardData?.estimatedWorkDays || 3}
+                {quotation.painterDays || quotation.estimatedWorkDays || consultation?.wizardData?.estimatedWorkDays || '—'}
               </p>
               <p className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">Est. Days</p>
             </div>
             <div className="text-center bg-white p-3 rounded-xl border border-slate-100">
               <p className="text-base font-black text-[#B33A35] truncate pt-1">
-                {products[0]?.brand?.replace('_', ' ') || consultation?.wizardData?.paintBrand?.replace('_', ' ') || 'ASIAN'}
+                {(quotation?.rooms || []).find((r) => r.pricing?.brandName)?.pricing.brandName || products[0]?.brand?.replace('_', ' ') || consultation?.wizardData?.paintBrand?.replace('_', ' ') || '—'}
               </p>
               <p className="text-[10px] text-slate-400 font-bold uppercase mt-1">Brand</p>
             </div>

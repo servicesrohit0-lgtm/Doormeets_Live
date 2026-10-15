@@ -156,6 +156,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
       if (res.success && res.data) {
         setQuotation(res.data);
         setEditState(res.data);
+        // a simple ₹/sq ft quote has no products, labour or inspection photos to verify
+        if (res.data?.categoryBreakdown) setChecklist((prev) => ({ ...prev, products: true, labour: true, photos: true }));
         setAdminRemarks(res.data.review?.adminRemarks || '');
         setInternalNotes(res.data.review?.internalNotes || '');
       } else {
@@ -599,14 +601,15 @@ const QuotationReview = ({ quotationId, onBack }) => {
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Property Type</p>
-                <p className="font-extrabold text-gray-900 mt-0.5">{quotation.property?.propertyType || 'N/A'}</p>
+                <p className="font-extrabold text-gray-900 mt-0.5">{quotation.property?.propertyType || quotation.consultationId?.propertyType || 'N/A'}</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Address</p>
                 <p className="font-extrabold text-gray-905 mt-0.5">
-                  {quotation.consultationId?.address 
-                    ? `${quotation.consultationId.address.addressLine || ''}, ${quotation.consultationId.address.city || ''}`
-                    : 'N/A'}
+                  {quotation.consultationId?.address?.fullAddress
+                    || (quotation.consultationId?.address
+                      ? `${quotation.consultationId.address.addressLine || quotation.consultationId.address.street || ''}, ${quotation.consultationId.address.city || ''}`
+                      : 'N/A')}
                 </p>
               </div>
             </div>
@@ -619,8 +622,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm mb-4">
               <div>
-                <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Interior Area</p>
-                <p className="font-extrabold text-gray-905 mt-0.5">{quotation.property?.interiorArea || 0} sqft</p>
+                <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Interior Area (walls + ceiling)</p>
+                <p className="font-extrabold text-gray-905 mt-0.5">{Math.round(((quotation.property?.interiorArea || 0) + (quotation.property?.ceilingArea || 0)) * 100) / 100} sqft</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Exterior Area</p>
@@ -653,6 +656,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
           {/* 2b. Room-by-room scope, as the vendor actually measured it */}
           <RoomBreakdown rooms={quotation.rooms} />
 
+          {/* Products & labour only exist on the old-style quotes; the simple ₹/sq ft quote prices area x tier below */}
+          {!quotation.categoryBreakdown && (<>
           {/* 3. Products */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex justify-between items-center">
@@ -914,6 +919,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </div>
           </div>
 
+          </>)}
+
           {/* 5. Additional Charges */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex justify-between items-center">
@@ -1107,7 +1114,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
               <p className="text-xs text-amber-700/80 font-bold">You must verify each of the following components before the "Approve" action will be unlocked.</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {Object.keys(checklist).map((key) => {
+                {Object.keys(checklist).filter((key) => !(quotation?.categoryBreakdown && ['products', 'labour', 'photos'].includes(key))).map((key) => {
                   const label = 
                     key === 'measurements' ? 'Measurements verified' :
                     key === 'products' ? 'Products verified' :
@@ -1192,18 +1199,33 @@ const QuotationReview = ({ quotationId, onBack }) => {
               <h3 className="text-md font-black text-gray-900 border-b border-gray-100 pb-3 uppercase tracking-wider">Quotation Summary</h3>
               
               <div className="space-y-3.5 text-sm">
-                <div className="flex justify-between font-semibold">
-                  <span className="text-gray-400">Material Cost</span>
-                  <span className="text-gray-800">₹{editState.summary?.materialCost || 0}</span>
-                </div>
-                <div className="flex justify-between font-semibold">
-                  <span className="text-gray-400">Labour Cost</span>
-                  <span className="text-gray-800">₹{editState.summary?.labourCost || 0}</span>
-                </div>
-                <div className="flex justify-between font-semibold">
-                  <span className="text-gray-400">Additional Charges</span>
-                  <span className="text-gray-800">₹{editState.summary?.additionalCharges || 0}</span>
-                </div>
+                {quotation.categoryBreakdown ? (
+                  <>
+                    {[['Interiors', quotation.categoryBreakdown.interiors], ['Exteriors', quotation.categoryBreakdown.exteriors], ['Waterproofing & others', quotation.categoryBreakdown.others], ['Delivery', quotation.categoryBreakdown.delivery]]
+                      .filter(([, v]) => Number(v) > 0)
+                      .map(([label, v]) => (
+                        <div key={label} className="flex justify-between font-semibold">
+                          <span className="text-gray-400">{label}</span>
+                          <span className="text-gray-800">₹{v}</span>
+                        </div>
+                      ))}
+                  </>
+                ) : (
+                  <>
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Material Cost</span>
+                      <span className="text-gray-800">₹{editState.summary?.materialCost || 0}</span>
+                    </div>
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Labour Cost</span>
+                      <span className="text-gray-800">₹{editState.summary?.labourCost || 0}</span>
+                    </div>
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-gray-400">Additional Charges</span>
+                      <span className="text-gray-800">₹{editState.summary?.additionalCharges || 0}</span>
+                    </div>
+                  </>
+                )}
                 {editState.summary?.discount > 0 && (
                   <div className="flex justify-between font-semibold text-red-600">
                     <span>Discount ({editState.discount?.type})</span>

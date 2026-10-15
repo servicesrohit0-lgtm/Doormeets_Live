@@ -99,6 +99,7 @@ exports.getQuotations = async (req, res) => {
     let findQuery = PaintingQuotation.find(query)
       .populate('customerId', 'name phone email')
       .populate('vendorId', 'name phone email')
+      .populate('consultationId', 'propertyType address bookingId')
       .populate('products.productId')
       .populate('labour.labourRateId');
       
@@ -134,6 +135,7 @@ exports.getQuotationById = async (req, res) => {
     const quotation = await PaintingQuotation.findById(id)
       .populate('customerId', 'name phone email')
       .populate('vendorId', 'name phone email')
+      .populate('consultationId', 'propertyType address bookingId')
       .populate('products.productId')
       .populate('labour.labourRateId');
 

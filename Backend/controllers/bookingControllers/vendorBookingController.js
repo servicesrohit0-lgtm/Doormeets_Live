@@ -904,9 +904,11 @@ const acceptBooking = async (req, res) => {
           const User = require('../../models/User');
           const user = await User.findById(booking.userId);
           
-          const propertyType = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'propertyType')?.value || '1BHK';
-          const projectType = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'projectType')?.value || 'INTERIOR';
-          const scope = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'scope')?.value || 'Custom Painting Consultation';
+          // the survey's choices are saved on the booking itself (older ones on the booked item)
+          const cField = (name) => ((booking.dynamicFields && booking.dynamicFields.length) ? booking.dynamicFields : (booking.bookedItems?.[0]?.dynamicFields || [])).find(f => f.name === name)?.value;
+          const propertyType = cField('propertyType') || '1BHK';
+          const projectType = cField('projectType') || 'INTERIOR';
+          const scope = cField('scope') || 'Custom Painting Consultation';
           
           consultation = await PaintingConsultation.create({
             userId: booking.userId,

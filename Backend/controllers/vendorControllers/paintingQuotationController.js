@@ -19,7 +19,7 @@ const PaintBrand = require('../../models/PaintBrand');
  * only engages when `rooms` is present and the flat fields are not, so neither path can silently
  * clobber the other's expectations.
  */
-const deriveInputs = async (body, settingsSnapshot) => {
+const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
   const isRoomDriven = Array.isArray(body.rooms) && body.rooms.length > 0 && !body.products && !body.labour;
   if (!isRoomDriven) {
     return {
@@ -40,7 +40,7 @@ const deriveInputs = async (body, settingsSnapshot) => {
   const derived = await buildSimpleQuoteInputs(body.rooms, rateCard);
   return {
     rooms: derived.rooms,
-    property: derived.property,
+    property: { ...derived.property, propertyType: propertyType || '' },
     products: derived.productsInput,
     labour: [],
     additionalCharges: derived.additionalChargesInput,
@@ -127,7 +127,7 @@ exports.createQuotation = async (req, res) => {
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
     const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
-      await deriveInputs(req.body, settingsSnapshot);
+      await deriveInputs(req.body, settingsSnapshot, consultation.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run dynamic calculations using centralized engine
@@ -261,7 +261,7 @@ exports.updateQuotation = async (req, res) => {
     }
 
     const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
-      await deriveInputs(req.body, settingsSnapshot);
+      await deriveInputs(req.body, settingsSnapshot, (await PaintingConsultation.findById(quotation.consultationId).select('propertyType').lean())?.propertyType);
     const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run calculations using engine with snapshot

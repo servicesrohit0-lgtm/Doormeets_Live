@@ -274,6 +274,34 @@ const getBookingById = async (req, res) => {
       }
     }
 
+    // Painting site survey: show the vendor's quotation on the booking
+    if (bObj.isConsultation) {
+      try {
+        const PaintingQuotation = require('../../models/PaintingQuotation');
+        const PaintingConsultation = require('../../models/PaintingConsultation');
+        const cons = await PaintingConsultation.findOne({ bookingId: bObj._id }).select('_id propertyType quotationId').lean();
+        const q = cons ? await PaintingQuotation.findOne({ consultationId: cons._id }).sort({ createdAt: -1 })
+          .select('status summary categoryBreakdown property rooms painterDays jobStartDate discount currentVersion updatedAt').lean() : null;
+        if (q) {
+          bObj.paintingQuotation = {
+            _id: q._id,
+            status: q.status,
+            propertyType: cons.propertyType,
+            summary: q.summary,
+            categoryBreakdown: q.categoryBreakdown,
+            property: q.property,
+            painterDays: q.painterDays,
+            jobStartDate: q.jobStartDate,
+            discount: q.discount,
+            rooms: (q.rooms || []).map((r) => ({ name: r.name, scope: r.scope, sqft: r.sqft, pricing: r.pricing })),
+            updatedAt: q.updatedAt
+          };
+        }
+      } catch (qErr) {
+        console.warn('Could not load the painting quotation for booking:', qErr.message);
+      }
+    }
+
     res.status(200).json({
       success: true,
       data: bObj

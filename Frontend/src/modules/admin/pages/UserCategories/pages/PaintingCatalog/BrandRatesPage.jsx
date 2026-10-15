@@ -22,8 +22,6 @@ const BrandRatesPage = () => {
   const [templates, setTemplates] = useState([]); // property templates a brand can be assigned to
   const [uploading, setUploading] = useState(false);
 
-  const [card, setCard] = useState(null);
-  const [cardSaving, setCardSaving] = useState(false);
 
   const loadBrands = useCallback(async () => {
     try {
@@ -36,16 +34,7 @@ const BrandRatesPage = () => {
     }
   }, []);
 
-  const loadCard = useCallback(async () => {
-    try {
-      const res = await paintingService.getRateCard();
-      if (res.success) setCard(res.data);
-    } catch (err) {
-      toast.error('Could not load charges');
-    }
-  }, []);
-
-  useEffect(() => { loadBrands(); loadCard(); }, [loadBrands, loadCard]);
+  useEffect(() => { loadBrands(); }, [loadBrands]);
   useEffect(() => {
     api.get('/admin/painting/templates')
       .then((r) => setTemplates((r.data?.data || []).filter((t) => t.status !== 'ARCHIVED')))
@@ -129,25 +118,6 @@ const BrandRatesPage = () => {
     }
   };
 
-  // ── Other charges ───────────────────────────────────────────────────────────
-  const setWp = (type, value) => setCard((c) => ({ ...c, waterproofing: c.waterproofing.map((w) => (w.type === type ? { ...w, pricePerSqft: value } : w)) }));
-
-  const saveCard = async () => {
-    try {
-      setCardSaving(true);
-      const res = await paintingService.updateRateCard({
-        gstPercentage: card.gstPercentage,
-        deliveryCharge: card.deliveryCharge,
-        waterproofing: card.waterproofing.map((w) => ({ type: w.type, pricePerSqft: w.pricePerSqft }))
-      });
-      if (res.success) { toast.success('Charges saved'); setCard(res.data); } else toast.error(res.message || 'Could not save');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not save');
-    } finally {
-      setCardSaving(false);
-    }
-  };
-
   const example = (() => {
     const t = brands.flatMap((b) => (b.tiers || []).map((x) => ({ brand: b.name, ...x })))[0];
     return t ? `Example: 100 sq ft with ${t.brand} ${t.name} = ${inr(100 * t.ratePerSqft)}` : 'Add a brand and its price per sq ft to see an example here.';
@@ -205,33 +175,6 @@ const BrandRatesPage = () => {
               </div>
             ))}
           </div>
-        )}
-      </div>
-
-      {/* Other charges */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <h3 className="text-base font-bold text-gray-900">Other Charges</h3>
-        <p className="text-xs text-gray-400 mt-0.5">Added to every quote on top of the painting rate.</p>
-        {!card ? (
-          <div className="py-8 text-center text-sm text-gray-400">Loading…</div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
-              <Field label="GST (%)" value={card.gstPercentage} onChange={(v) => setCard({ ...card, gstPercentage: v })} suffix="%" />
-              <Field label="Project delivery charge (one time)" value={card.deliveryCharge} onChange={(v) => setCard({ ...card, deliveryCharge: v })} prefix="₹" />
-            </div>
-            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mt-5 mb-2">Waterproofing (per sq ft)</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {card.waterproofing.map((w) => (
-                <Field key={w.type} label={w.label || w.type} value={w.pricePerSqft} onChange={(v) => setWp(w.type, v)} prefix="₹" />
-              ))}
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button onClick={saveCard} disabled={cardSaving} className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold disabled:opacity-60">
-                <FiSave /> {cardSaving ? 'Saving…' : 'Save charges'}
-              </button>
-            </div>
-          </>
         )}
       </div>
 
@@ -332,21 +275,5 @@ const BrandRatesPage = () => {
     </div>
   );
 };
-
-const Field = ({ label, value, onChange, prefix, suffix }) => (
-  <div>
-    <label className="block text-xs font-bold text-gray-500 mb-1.5">{label}</label>
-    <div className="relative">
-      {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{prefix}</span>}
-      <input
-        type="number" min="0" step="0.5"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full border border-gray-200 rounded-xl py-2.5 text-sm outline-none focus:border-blue-500 ${prefix ? 'pl-7' : 'pl-3.5'} ${suffix ? 'pr-8' : 'pr-3'}`}
-      />
-      {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">{suffix}</span>}
-    </div>
-  </div>
-);
 
 export default BrandRatesPage;

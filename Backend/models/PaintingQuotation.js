@@ -124,6 +124,16 @@ const roomQuoteSchema = new mongoose.Schema({
   // The paint product chosen for this room specifically — lets the summary screen's
   // "upgrade/downgrade" selector (Tractor Emulsion -> Luxury Emulsion, etc.) act per room rather
   // than forcing one product across the whole property.
+  // Simple pricing: the brand + tier (₹/sqft) the vendor picked for this room, and what it priced to.
+  brandId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintBrand', default: null },
+  tierId: { type: mongoose.Schema.Types.ObjectId, default: null },
+  pricing: {
+    brandName: { type: String, default: '' },
+    tierName: { type: String, default: '' },
+    ratePerSqft: { type: Number, default: 0 },
+    area: { type: Number, default: 0 },
+    cost: { type: Number, default: 0 }
+  },
   paintProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintProduct', default: null },
   primerProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintProduct', default: null },
   puttyProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaintProduct', default: null },

@@ -1,0 +1,39 @@
+const mongoose = require('mongoose');
+
+// The few painting prices that are not tied to a brand, in one place: GST, the project delivery
+// charge and the waterproofing rates (per sq ft). One document for the whole platform.
+const WATERPROOFING_TYPES = [
+  { type: 'LIGHT_WATERPROOFING', label: 'Light Waterproofing' },
+  { type: 'BRICK_WATERPROOFING', label: 'Brick Waterproofing' },
+  { type: 'TERRACE_WATERPROOFING', label: 'Terrace Waterproofing' },
+  { type: 'TILE_GROUTING_HEAVY', label: 'Tile Grouting + Heavy Waterproofing' }
+];
+
+const rateCardSchema = new mongoose.Schema({
+  key: { type: String, default: 'default', unique: true },
+  gstPercentage: { type: Number, default: 18, min: 0 },
+  deliveryCharge: { type: Number, default: 0, min: 0 },
+  waterproofing: [{
+    _id: false,
+    type: { type: String, required: true },
+    label: { type: String, default: '' },
+    pricePerSqft: { type: Number, default: 0, min: 0 }
+  }]
+}, { timestamps: true });
+
+// Always returns the card, creating it (all prices 0) the first time and filling in any
+// waterproofing type that is missing, so callers never have to null-check it.
+rateCardSchema.statics.getCard = async function () {
+  let card = await this.findOne({ key: 'default' });
+  if (!card) card = await this.create({ key: 'default', waterproofing: [] });
+  const have = new Set(card.waterproofing.map((w) => w.type));
+  let changed = false;
+  for (const w of WATERPROOFING_TYPES) {
+    if (!have.has(w.type)) { card.waterproofing.push({ ...w, pricePerSqft: 0 }); changed = true; }
+  }
+  if (changed) await card.save();
+  return card;
+};
+
+module.exports = mongoose.model('PaintingRateCard', rateCardSchema);
+module.exports.WATERPROOFING_TYPES = WATERPROOFING_TYPES;

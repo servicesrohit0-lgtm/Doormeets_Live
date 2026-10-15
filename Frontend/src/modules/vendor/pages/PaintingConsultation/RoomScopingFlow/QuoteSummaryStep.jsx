@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { FiArrowLeft, FiArrowRight, FiEdit2, FiChevronDown, FiChevronUp } from 'react-icons/fi';
 
@@ -22,15 +22,15 @@ const QuoteSummaryStep = ({
   quote,
   loading,
   rooms,
-  products,
+  brands = [],
+  unpricedRooms = [],
   onEditRoom,
-  onChangeRoomProduct,
+  onChangeRoomTier,
+  onApplyTierToAll,
   onBack,
   onContinue
 }) => {
   const [expandedRoom, setExpandedRoom] = useState(null);
-
-  const paintProducts = useMemo(() => products.filter((p) => p.productType === 'Paint'), [products]);
 
   const summary = quote?.summary || { materialCost: 0, labourCost: 0, additionalCharges: 0, discount: 0, gst: 0, grandTotal: 0 };
   const categoryBreakdown = quote?.categoryBreakdown || { interiors: 0, exteriors: 0, others: 0, delivery: 0 };
@@ -52,6 +52,12 @@ const QuoteSummaryStep = ({
           <div className="bg-white rounded-2xl border-2 border-gray-100 p-6 flex items-center justify-center gap-3 text-gray-400 text-sm font-semibold">
             <span className="w-5 h-5 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
             Calculating live pricing…
+          </div>
+        )}
+
+        {unpricedRooms.length > 0 && !loading && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-800">
+            <span className="font-bold">Not priced yet:</span> {unpricedRooms.join(', ')}. Open the room below and pick a brand &amp; tier.
           </div>
         )}
 
@@ -84,7 +90,8 @@ const QuoteSummaryStep = ({
           <div className="space-y-2">
             {rooms.map((room) => {
               const isOpen = expandedRoom === room._localId;
-              const currentProduct = paintProducts.find((p) => p._id === room.paintProductId);
+              const roomBrand = brands.find((b) => String(b._id) === String(room.brandId));
+              const roomTier = roomBrand?.tiers.find((t) => String(t._id) === String(room.tierId));
               return (
                 <motion.div key={room._localId} className="bg-white rounded-2xl border-2 border-gray-100 overflow-hidden">
                   <button
@@ -94,7 +101,7 @@ const QuoteSummaryStep = ({
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-sm text-gray-900">{room.name}</p>
                       <p className="text-[11px] text-gray-400">
-                        {currentProduct ? currentProduct.productName : 'No paint selected yet'}
+                        {roomTier ? `${roomBrand.name} · ${roomTier.name} · ₹${roomTier.ratePerSqft}/sqft` : 'Select a brand & tier'}
                       </p>
                     </div>
                     <button
@@ -108,25 +115,38 @@ const QuoteSummaryStep = ({
 
                   {isOpen && (
                     <div className="px-3.5 pb-3.5 space-y-2">
-                      <p className="text-[11px] font-bold text-gray-400 uppercase">Paint Product</p>
-                      <div className="space-y-1.5">
-                        {paintProducts.map((p) => (
-                          <button
-                            key={p._id}
-                            onClick={() => onChangeRoomProduct(room._localId, p._id)}
-                            className={`w-full text-left p-2.5 rounded-xl border-2 flex items-center justify-between ${
-                              room.paintProductId === p._id ? 'border-orange-400 bg-orange-50' : 'border-gray-100'
-                            }`}
-                          >
-                            <div>
-                              <p className="text-xs font-bold text-gray-800">{p.productName}</p>
-                              <p className="text-[10px] text-gray-400">{p.category} · {p.finish}</p>
+                      <p className="text-[11px] font-bold text-gray-400 uppercase">Brand &amp; tier</p>
+                      <div className="space-y-2">
+                        {brands.map((b) => (
+                          <div key={b._id}>
+                            <p className="text-xs font-bold text-gray-700 mb-1">{b.name}</p>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {b.tiers.map((t) => {
+                                const on = String(room.brandId) === String(b._id) && String(room.tierId) === String(t._id);
+                                return (
+                                  <button
+                                    key={t._id}
+                                    onClick={() => onChangeRoomTier(room._localId, b._id, t._id)}
+                                    className={`text-left p-2.5 rounded-xl border-2 ${on ? 'border-orange-400 bg-orange-50' : 'border-gray-100'}`}
+                                  >
+                                    <p className="text-xs font-bold text-gray-800">{t.name}</p>
+                                    <p className="text-[11px] font-bold text-gray-500">₹{t.ratePerSqft}<span className="font-medium text-gray-400"> / sqft</span></p>
+                                  </button>
+                                );
+                              })}
                             </div>
-                            <span className="text-xs font-bold text-gray-600">₹{p.price}/{p.availablePackSizes?.[0]?.unit || 'L'}</span>
-                          </button>
+                          </div>
                         ))}
-                        {paintProducts.length === 0 && (
-                          <p className="text-[11px] text-gray-400 italic">No paint products published by admin yet.</p>
+                        {brands.length === 0 && (
+                          <p className="text-[11px] text-gray-400 italic">Admin has not added any brand rates yet.</p>
+                        )}
+                        {roomTier && rooms.length > 1 && (
+                          <button
+                            onClick={() => onApplyTierToAll(room.brandId, room.tierId)}
+                            className="text-[11px] font-bold text-orange-600 underline"
+                          >
+                            Use {roomBrand.name} · {roomTier.name} for all rooms
+                          </button>
                         )}
                       </div>
                     </div>

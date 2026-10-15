@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiCheckCircle } from 'react-icons/fi';
@@ -14,12 +14,10 @@ import {
   LuArrowRight, 
   LuPhone, 
   LuSparkles,
-  LuX,
-  LuChevronRight,
-  LuInfo,
-  LuScale
+  LuChevronRight
 } from 'react-icons/lu';
-import { getPaintingPublicSettings } from '../../services/paintingConsultationService';
+import api from '../../../../services/api';
+import { getPaintingPublicSettings, getPaintingTemplates } from '../../services/paintingConsultationService';
 
 const ENRICHED_LAYOUTS_DATA = {
   '1BHK': {
@@ -58,6 +56,17 @@ const ENRICHED_LAYOUTS_DATA = {
     tag: 'Commercial',
     details: ['Conference Rooms, Reception, Open Workspace', 'Low-VOC, Quick dry options available']
   }
+};
+
+const enrichKeyFor = (v = '') => {
+  const n = String(v).toLowerCase().replace(/\s+/g, '');
+  if (n.includes('1bhk') || n.includes('1rk')) return '1BHK';
+  if (n.includes('2bhk')) return '2BHK';
+  if (n.includes('3bhk')) return '3BHK';
+  if (n.includes('4bhk')) return '4BHK';
+  if (n.includes('villa')) return 'Villa';
+  if (n.includes('office') || n.includes('commercial') || n.includes('shop')) return 'Office_Commercial';
+  return '';
 };
 
 const getPricePlaceholder = (name = '') => {
@@ -109,11 +118,17 @@ const ImageWithSkeleton = ({ src, alt, className }) => {
 const RoomConfiguration = ({ onSuccess }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  // The painting category the customer tapped (set by the home / category screens).
+  const categoryId = searchParams.get('category') || '';
+  const categoryQs = categoryId ? `?category=${categoryId}` : '';
   const [requested, setRequested] = useState(false);
   const [layouts, setLayouts] = useState([]);
+  const [layoutsLoading, setLayoutsLoading] = useState(true);
+  const [category, setCategory] = useState(null);
+  const [startingRate, setStartingRate] = useState(null);
+  const [surveyFee, setSurveyFee] = useState(0);
   const [pageConfig, setPageConfig] = useState(null);
-  const [comparingLayouts, setComparingLayouts] = useState([]);
-  const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
 
   // Check for successful request navigation state callback
   useEffect(() => {
@@ -130,78 +145,47 @@ const RoomConfiguration = ({ onSuccess }) => {
     window.scrollTo(0, 0);
   }, []);
 
-  const enrichLayout = (layout) => {
-    const nameLower = (layout.name || '').toLowerCase();
-    
-    let key = '1BHK';
-    if (nameLower.includes('2 bhk') || nameLower.includes('2bhk')) key = '2BHK';
-    else if (nameLower.includes('3 bhk') || nameLower.includes('3bhk')) key = '3BHK';
-    else if (nameLower.includes('4 bhk') || nameLower.includes('4bhk')) key = '4BHK';
-    else if (nameLower.includes('villa')) key = 'Villa';
-    else if (nameLower.includes('office') || nameLower.includes('commercial')) key = 'Office_Commercial';
-    
-    const defaults = ENRICHED_LAYOUTS_DATA[key];
-    return {
-      ...layout,
-      description: layout.description || defaults.description,
-      imageUrl: layout.imageUrl || defaults.imageUrl,
-      details: layout.details && layout.details.length > 0 ? layout.details : defaults.details,
-      tag: layout.tag || defaults.tag
-    };
-  };
-
+  // Hero text etc. still comes from the saved page settings.
   useEffect(() => {
-    getPaintingPublicSettings().then(res => {
-      if (res?.success) {
-        // Load page config
-        if (res.settings?.paintingPageConfig) {
-          setPageConfig(res.settings.paintingPageConfig);
-        }
-        // Load property layouts
-        if (res?.settings?.propertyLayouts?.length > 0) {
-          const enriched = res.settings.propertyLayouts.map(enrichLayout);
-          setLayouts(enriched);
-        } else {
-          // Fallback to our premium default list of 6 layouts
-          setLayouts(Object.entries(ENRICHED_LAYOUTS_DATA).map(([id, data]) => ({
-            id,
-            name: id === 'Office_Commercial' ? 'Office / Commercial' : id.replace('BHK', ' BHK'),
-            ...data
-          })));
-        }
-      } else {
-        setLayouts(Object.entries(ENRICHED_LAYOUTS_DATA).map(([id, data]) => ({
-          id,
-          name: id === 'Office_Commercial' ? 'Office / Commercial' : id.replace('BHK', ' BHK'),
-          ...data
-        })));
-      }
-    }).catch(err => {
-      console.error('Error fetching dynamic layouts, using defaults:', err);
-      setLayouts(Object.entries(ENRICHED_LAYOUTS_DATA).map(([id, data]) => ({
-        id,
-        name: id === 'Office_Commercial' ? 'Office / Commercial' : id.replace('BHK', ' BHK'),
-        ...data
-      })));
-    });
+    getPaintingPublicSettings().then((res) => {
+      if (res?.success && res.settings?.paintingPageConfig) setPageConfig(res.settings.paintingPageConfig);
+    }).catch(() => {});
   }, []);
 
-  const handleCompare = (layout, e) => {
-    e.stopPropagation();
-    if (comparingLayouts.find(l => l.id === layout.id)) {
-      setComparingLayouts(prev => prev.filter(l => l.id !== layout.id));
-      toast.success(`Removed ${layout.name} from comparison.`);
-      return;
-    }
-    
-    if (comparingLayouts.length >= 3) {
-      toast.error('You can compare up to 3 layouts at a time.');
-      return;
-    }
-    
-    setComparingLayouts(prev => [...prev, layout]);
-    toast.success(`Added ${layout.name} to comparison!`);
-  };
+  // The survey fee admin set for this customer's zone (Admin → Painting → Consultation Fee).
+  useEffect(() => {
+    api.get('/public/painting/survey-target', { params: { zoneId: localStorage.getItem('user_zone_id') || undefined, categoryId: categoryId || undefined } })
+      .then((r) => setSurveyFee(Number(r.data?.data?.consultationFee) || 0))
+      .catch(() => {});
+  }, [categoryId]);
+
+  // The packages are exactly the templates admin published — no hard-coded layouts any more.
+  useEffect(() => {
+    let cancelled = false;
+    getPaintingTemplates(categoryId)
+      .then((res) => {
+        if (cancelled) return;
+        const list = (res?.data || []).map((t) => {
+          const key = enrichKeyFor(t.propertyType || t.name);
+          const defaults = ENRICHED_LAYOUTS_DATA[key] || {};
+          const details = [t.interior?.join(', '), t.exterior?.join(', ')].filter(Boolean);
+          return {
+            id: t.id,
+            name: t.name,
+            description: t.description || defaults.description || `Complete painting for your ${t.propertyType}.`,
+            imageUrl: t.thumbnailUrl || defaults.imageUrl || 'https://images.unsplash.com/photo-1579783902614-a3fb3927b6a5?auto=format&fit=crop&q=80&w=800',
+            tag: defaults.tag || t.propertyType,
+            details
+          };
+        });
+        setLayouts(list);
+        setStartingRate(res?.startingRatePerSqft || null);
+        setCategory(res?.category || null);
+      })
+      .catch((err) => console.error('Error fetching painting packages:', err))
+      .finally(() => { if (!cancelled) setLayoutsLoading(false); });
+    return () => { cancelled = true; };
+  }, [categoryId]);
 
   const handleScrollToGrid = () => {
     const grid = document.getElementById('packages-grid');
@@ -260,11 +244,11 @@ const RoomConfiguration = ({ onSuccess }) => {
       {/* Dynamic requested status toast removed */}
 
       {/* Hero Section Container */}
-      <div className="relative overflow-x-hidden bg-gradient-to-b from-[#FFF5F2]/60 via-white to-[#FAFAFA] dark:from-gray-950 dark:via-gray-950 dark:to-gray-950 pt-6 pb-12 md:pb-16 px-4 md:px-8">
+      <div className="relative overflow-x-hidden bg-gradient-to-b from-[#FBEEED]/60 via-white to-[#FAFAFA] dark:from-gray-950 dark:via-gray-950 dark:to-gray-950 pt-6 pb-12 md:pb-16 px-4 md:px-8">
         
         {/* Glow Blob Background Graphics */}
-        <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#E85D3F]/5 rounded-full blur-3xl -z-10 pointer-events-none" />
-        <div className="absolute top-1/3 left-1/4 w-[500px] h-[500px] bg-[#E85D3F]/3 rounded-full blur-[100px] -z-10 pointer-events-none" />
+        <div className="absolute top-0 right-1/4 w-96 h-96 bg-[#B33A35]/5 rounded-full blur-3xl -z-10 pointer-events-none" />
+        <div className="absolute top-1/3 left-1/4 w-[500px] h-[500px] bg-[#B33A35]/3 rounded-full blur-[100px] -z-10 pointer-events-none" />
         
         {/* Premium Page Header */}
         <header className="max-w-[1280px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center pt-4">
@@ -277,7 +261,7 @@ const RoomConfiguration = ({ onSuccess }) => {
             className="lg:col-span-7 text-left space-y-6 md:pr-6"
           >
             {/* Top Badge pill */}
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFF5F2] dark:bg-[#E85D3F]/10 border border-[#E85D3F]/20 text-[#E85D3F] text-[11px] font-bold tracking-widest uppercase shadow-sm">
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FBEEED] dark:bg-[#B33A35]/10 border border-[#B33A35]/20 text-[#B33A35] text-[11px] font-bold tracking-widest uppercase shadow-sm">
               <LuSparkles className="w-3.5 h-3.5 animate-pulse" />
               {pageConfig?.badgeText || 'Premium Painting Services'}
             </div>
@@ -296,14 +280,14 @@ const RoomConfiguration = ({ onSuccess }) => {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
               <button
                 onClick={handleScrollToGrid}
-                className="bg-[#E85D3F] hover:bg-[#d04a2d] text-white font-bold px-8 py-4 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-[#E85D3F]/25 hover:scale-[1.02] shadow-md shadow-[#E85D3F]/10 text-xs md:text-sm uppercase tracking-wider text-center cursor-pointer"
+                className="bg-[#B33A35] hover:bg-[#9E2E2A] text-white font-bold px-8 py-4 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-[#B33A35]/25 hover:scale-[1.02] shadow-md shadow-[#B33A35]/10 text-xs md:text-sm uppercase tracking-wider text-center cursor-pointer"
                 style={{ minHeight: '48px' }}
               >
-                Book Free Survey
+                {surveyFee > 0 ? 'Book Survey' : 'Book Free Survey'}
               </button>
               <button
                 onClick={handleScrollToGrid}
-                className="border border-gray-300 dark:border-gray-700 hover:border-[#E85D3F] text-[#111827] dark:text-gray-200 hover:bg-[#FFF5F2]/40 dark:hover:bg-[#E85D3F]/5 font-bold px-8 py-4 rounded-full transition-all duration-300 text-xs md:text-sm uppercase tracking-wider text-center cursor-pointer"
+                className="border border-gray-300 dark:border-gray-700 hover:border-[#B33A35] text-[#111827] dark:text-gray-200 hover:bg-[#FBEEED]/40 dark:hover:bg-[#B33A35]/5 font-bold px-8 py-4 rounded-full transition-all duration-300 text-xs md:text-sm uppercase tracking-wider text-center cursor-pointer"
                 style={{ minHeight: '48px' }}
               >
                 View Packages
@@ -313,15 +297,15 @@ const RoomConfiguration = ({ onSuccess }) => {
             {/* Trust Badges Strip */}
             <div className="pt-6 border-t border-gray-100 dark:border-gray-900 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-gray-400 dark:text-gray-500 font-medium">
               <span className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E85D3F]"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#B33A35]"></span>
                 ★ 4.9 Rated Painters
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E85D3F]"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#B33A35]"></span>
                 100% Insured Teams
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E85D3F]"></span>
+                <span className="w-1.5 h-1.5 rounded-full bg-[#B33A35]"></span>
                 Premium Quality Materials
               </span>
             </div>
@@ -337,7 +321,7 @@ const RoomConfiguration = ({ onSuccess }) => {
             {/* Visual Frame */}
             <div className="relative rounded-[28px] overflow-hidden border-[6px] border-white dark:border-gray-900 shadow-2xl w-full h-[460px] transform rotate-1">
               <img 
-                src="/assets/painting-hero.png" 
+                src={category?.bannerImage || pageConfig?.heroImage || "/assets/painting-hero.png"} 
                 alt="Modern premium interior paint style"
                 className="w-full h-full object-cover"
                 loading="eager"
@@ -351,7 +335,7 @@ const RoomConfiguration = ({ onSuccess }) => {
               transition={{ repeat: Infinity, duration: 4, ease: 'easeInOut' }}
               className="absolute -top-4 -left-6 bg-white dark:bg-gray-900 border border-gray-150 dark:border-gray-800 rounded-2xl p-4 shadow-xl flex items-center gap-3 max-w-xs"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#FFF5F2] dark:bg-[#E85D3F]/10 flex items-center justify-center text-[#E85D3F] shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#FBEEED] dark:bg-[#B33A35]/10 flex items-center justify-center text-[#B33A35] shrink-0">
                 <LuPalette className="w-5 h-5" />
               </div>
               <div>
@@ -411,7 +395,7 @@ const RoomConfiguration = ({ onSuccess }) => {
                 transition={{ duration: 0.4, delay: idx * 0.1 }}
                 className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800/80 rounded-[20px] p-8 shadow-sm hover:shadow-xl hover:-translate-y-1.5 transition-all duration-300 flex flex-col items-start text-left space-y-4 w-full"
               >
-                <div className="w-12 h-12 rounded-[16px] bg-[#FFF5F2] dark:bg-[#E85D3F]/10 text-[#E85D3F] flex items-center justify-center shrink-0 shadow-sm">
+                <div className="w-12 h-12 rounded-[16px] bg-[#FBEEED] dark:bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center shrink-0 shadow-sm">
                   <IconComponent className="w-6 h-6" />
                 </div>
                 <div className="space-y-2">
@@ -433,12 +417,19 @@ const RoomConfiguration = ({ onSuccess }) => {
       <section id="packages-grid" className="max-w-[1280px] mx-auto px-4 md:px-8 scroll-mt-20">
         <div className="text-center max-w-xl mx-auto space-y-3 mb-16">
           <h2 className="text-3xl md:text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight">
-            Select Your Property Layout
+            {pageConfig?.layoutsTitle || 'Select Your Property Layout'}
           </h2>
           <p className="text-sm md:text-base text-gray-500 dark:text-gray-400 leading-relaxed font-normal">
-            Choose your layout package. Our supervisor will conduct a free inspection to confirm custom requirements.
+            {pageConfig?.layoutsSubtitle || 'Choose your layout package. Our supervisor will conduct a free inspection to confirm custom requirements.'}
           </p>
         </div>
+
+        {!layoutsLoading && layouts.length === 0 && (
+          <div className="max-w-md mx-auto text-center bg-white border border-gray-100 rounded-[24px] p-10 shadow-sm">
+            <p className="text-lg font-bold text-gray-900">Painting packages are coming soon</p>
+            <p className="text-sm text-gray-500 mt-1.5">We are setting up painting for your area. Please check back shortly.</p>
+          </div>
+        )}
 
         {/* Packages Grid wrapper */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -460,14 +451,14 @@ const RoomConfiguration = ({ onSuccess }) => {
                 />
 
                 {/* Left Floating Overlay Badge */}
-                <div className="absolute top-4 left-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md text-[#E85D3F] border border-[#E85D3F]/10 px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#E85D3F] animate-pulse"></span>
-                  Free Survey
+                <div className="absolute top-4 left-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur-md text-[#B33A35] border border-[#B33A35]/10 px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#B33A35] animate-pulse"></span>
+                  {surveyFee > 0 ? `Survey ₹${surveyFee}` : 'Free Survey'}
                 </div>
 
                 {/* Right Tag Badge */}
                 {layout.tag && (
-                  <div className="absolute top-4 right-4 bg-[#E85D3F] text-white px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest shadow-md">
+                  <div className="absolute top-4 right-4 bg-[#B33A35] text-white px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest shadow-md">
                     {layout.tag}
                   </div>
                 )}
@@ -502,36 +493,23 @@ const RoomConfiguration = ({ onSuccess }) => {
                   </div>
                 </div>
 
-                {/* Pricing component */}
-                <div className="pt-2 flex items-baseline gap-2">
-                  <span className="text-xs text-gray-400 dark:text-gray-500 font-semibold">Estimated:</span>
-                  <span className="text-2xl font-black text-[#E85D3F]">
-                    {getPricePlaceholder(layout.name)}
-                  </span>
-                  <span className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold">onwards*</span>
-                </div>
+                {/* Pricing: the cheapest active brand rate admin has set */}
+                {startingRate && (
+                  <div className="pt-2 flex items-baseline gap-2">
+                    <span className="text-xs text-gray-400 dark:text-gray-500 font-semibold">Painting from</span>
+                    <span className="text-2xl font-black text-[#B33A35]">₹{startingRate}</span>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500 font-semibold">/ sq ft*</span>
+                  </div>
+                )}
 
                 {/* CTAs strip */}
                 <div className="pt-4 border-t border-gray-100 dark:border-gray-800/80 flex items-center gap-3">
                   <button 
-                    onClick={() => navigate(`/user/painting/${layout.id}`, { state: { layout } })}
-                    className="flex-1 bg-[#E85D3F] hover:bg-[#d04a2d] text-white text-xs md:text-sm font-bold py-3 px-4 rounded-xl transition-all duration-300 shadow-md shadow-[#E85D3F]/15 hover:shadow-lg text-center cursor-pointer"
+                    onClick={() => navigate(`/user/painting/${layout.id}${categoryQs}`, { state: { layout } })}
+                    className="flex-1 bg-[#B33A35] hover:bg-[#9E2E2A] text-white text-xs md:text-sm font-bold py-3 px-4 rounded-xl transition-all duration-300 shadow-md shadow-[#B33A35]/15 hover:shadow-lg text-center cursor-pointer"
                     style={{ minHeight: '44px' }}
                   >
                     Book Survey
-                  </button>
-                  <button
-                    onClick={(e) => handleCompare(layout, e)}
-                    className={`p-3 rounded-xl border text-xs font-bold transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer ${
-                      comparingLayouts.find(l => l.id === layout.id)
-                        ? 'border-[#E85D3F] bg-[#FFF5F2] dark:bg-[#E85D3F]/10 text-[#E85D3F]'
-                        : 'border-gray-255 dark:border-gray-700 hover:border-[#E85D3F] text-gray-600 dark:text-gray-300'
-                    }`}
-                    style={{ minHeight: '44px' }}
-                    aria-label={`Compare ${layout.name}`}
-                  >
-                    <LuScale className="w-4 h-4" />
-                    <span className="hidden sm:inline">Compare</span>
                   </button>
                 </div>
               </div>
@@ -552,12 +530,12 @@ const RoomConfiguration = ({ onSuccess }) => {
           className="relative bg-gradient-to-r from-gray-900 via-gray-950 to-gray-900 text-white rounded-[28px] p-8 md:p-12 lg:p-16 overflow-hidden shadow-2xl border border-gray-800 flex flex-col lg:flex-row items-center justify-between gap-8"
         >
           {/* Subtle soft orange backdrop glow */}
-          <div className="absolute -bottom-10 -right-10 w-60 h-60 bg-[#E85D3F]/10 rounded-full blur-[80px] pointer-events-none" />
-          <div className="absolute -top-10 -left-10 w-40 h-40 bg-[#E85D3F]/5 rounded-full blur-[60px] pointer-events-none" />
+          <div className="absolute -bottom-10 -right-10 w-60 h-60 bg-[#B33A35]/10 rounded-full blur-[80px] pointer-events-none" />
+          <div className="absolute -top-10 -left-10 w-40 h-40 bg-[#B33A35]/5 rounded-full blur-[60px] pointer-events-none" />
 
           {/* Left Text details */}
           <div className="text-center lg:text-left space-y-4 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[#E85D3F] text-[10px] font-bold uppercase tracking-widest">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[#B33A35] text-[10px] font-bold uppercase tracking-widest">
               <LuPhone className="w-3.5 h-3.5" />
               Special Assistance
             </div>
@@ -572,7 +550,7 @@ const RoomConfiguration = ({ onSuccess }) => {
           {/* Right Action button */}
           <a
             href="tel:+1800DOORMEETS"
-            className="bg-[#E85D3F] hover:bg-[#d04a2d] text-white font-bold px-8 py-4 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-[#E85D3F]/20 hover:scale-[1.02] flex items-center justify-center gap-2 shrink-0 text-xs md:text-sm uppercase tracking-wider"
+            className="bg-[#B33A35] hover:bg-[#9E2E2A] text-white font-bold px-8 py-4 rounded-full transition-all duration-300 hover:shadow-lg hover:shadow-[#B33A35]/20 hover:scale-[1.02] flex items-center justify-center gap-2 shrink-0 text-xs md:text-sm uppercase tracking-wider"
             style={{ minHeight: '48px' }}
           >
             {pageConfig?.supportSection?.buttonLabel || 'Contact Support'}
@@ -580,179 +558,6 @@ const RoomConfiguration = ({ onSuccess }) => {
           </a>
         </motion.div>
       </section>
-
-      {/* Floating Comparison Drawer Component */}
-      <AnimatePresence>
-        {comparingLayouts.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 100 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 100 }}
-            className="fixed bottom-6 left-4 right-4 z-40 max-w-2xl mx-auto"
-          >
-            <div className="bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border border-gray-200 dark:border-gray-800 rounded-3xl p-4 md:p-5 shadow-2xl flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#FFF5F2] dark:bg-[#E85D3F]/10 text-[#E85D3F] flex items-center justify-center">
-                  <LuScale className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs md:text-sm font-bold text-gray-900 dark:text-white">
-                    Compare Packages ({comparingLayouts.length}/3)
-                  </h4>
-                  <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                    Compare layout blue-prints and prices
-                  </p>
-                </div>
-              </div>
-
-              {/* Thumbnails Selected */}
-              <div className="flex items-center gap-3">
-                <div className="hidden sm:flex items-center gap-1.5">
-                  {comparingLayouts.map(l => (
-                    <div 
-                      key={l.id} 
-                      className="relative w-8 h-8 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-800 group"
-                    >
-                      <img src={l.imageUrl} className="w-full h-full object-cover" alt="" />
-                      <button
-                        onClick={(e) => handleCompare(l, e)}
-                        className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white outline-none focus:outline-none focus:ring-0 border-none cursor-pointer"
-                      >
-                        <LuX className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <button
-                  onClick={() => setIsCompareModalOpen(true)}
-                  className="bg-[#E85D3F] hover:bg-[#d04a2d] text-white text-xs font-bold py-2.5 px-4 rounded-xl transition-all duration-300 flex items-center gap-1 cursor-pointer"
-                >
-                  Compare Now
-                  <LuArrowRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setComparingLayouts([])}
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-all duration-200 outline-none focus:outline-none focus:ring-0 border-none cursor-pointer flex items-center justify-center"
-                  aria-label="Clear all selection"
-                >
-                  <LuX className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Package Comparison Detailed Modal */}
-      <AnimatePresence>
-        {isCompareModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setIsCompareModalOpen(false)}
-          >
-            <motion.div
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-gray-900 rounded-[28px] border border-gray-150 dark:border-gray-800 shadow-2xl overflow-hidden w-full max-w-4xl max-h-[85vh] flex flex-col"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Modal Header */}
-              <div className="p-6 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <LuScale className="w-5 h-5 text-[#E85D3F]" />
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white">Compare Layout Specifications</h3>
-                </div>
-                <button
-                  onClick={() => setIsCompareModalOpen(false)}
-                  className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-all duration-200 outline-none focus:outline-none focus:ring-0 border-none cursor-pointer flex items-center justify-center"
-                >
-                  <LuX className="w-5 h-5" />
-                </button>
-              </div>
-
-              {/* Comparison Details Grid */}
-              <div className="p-6 overflow-y-auto flex-1">
-                <div className="grid grid-cols-3 gap-6">
-                  {comparingLayouts.map((layout) => (
-                    <div key={layout.id} className="space-y-6 flex flex-col justify-between h-full border-r last:border-0 border-gray-100 dark:border-gray-800/80 pr-6 last:pr-0">
-                      
-                      {/* Top layout basic card info */}
-                      <div className="space-y-4">
-                        <div className="h-32 w-full rounded-2xl overflow-hidden bg-gray-100">
-                          <img src={layout.imageUrl} className="w-full h-full object-cover" alt={layout.name} />
-                        </div>
-                        <div>
-                          <div className="inline-block bg-[#FFF5F2] dark:bg-[#E85D3F]/10 border border-[#E85D3F]/10 text-[#E85D3F] px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider mb-1">
-                            {layout.tag}
-                          </div>
-                          <h4 className="text-base font-black text-gray-900 dark:text-white leading-tight">
-                            {layout.name}
-                          </h4>
-                          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1 leading-normal">
-                            {layout.description}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Specs blueprint section */}
-                      <div className="space-y-2">
-                        <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest block">
-                          Included Rooms:
-                        </span>
-                        <div className="flex flex-col gap-1.5">
-                          {layout.details.map((detail, idx) => (
-                            <span 
-                              key={idx} 
-                              className="inline-flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 font-medium"
-                            >
-                              {getRoomIcon(detail)}
-                              {detail}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Pricing Specs */}
-                      <div className="pt-4 border-t border-gray-100 dark:border-gray-800/80 space-y-3">
-                        <div>
-                          <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Estimated cost:</p>
-                          <p className="text-xl font-black text-[#E85D3F] mt-0.5">
-                            {getPricePlaceholder(layout.name)}
-                          </p>
-                          <p className="text-[9px] text-gray-405 mt-0.5">*Includes expert supervision & standard colors</p>
-                        </div>
-
-                        <button 
-                          onClick={() => {
-                            setIsCompareModalOpen(false);
-                            navigate(`/user/painting/${layout.id}`, { state: { layout } });
-                          }}
-                          className="w-full bg-[#E85D3F] hover:bg-[#d04a2d] text-white text-xs font-bold py-2.5 rounded-xl transition-all duration-300 text-center flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          Book Free Survey
-                          <LuChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Modal Footer warning */}
-              <div className="bg-gray-50 dark:bg-gray-900/60 p-4 border-t border-gray-100 dark:border-gray-800 flex items-center gap-2 text-[10px] text-gray-400 dark:text-gray-500 font-medium">
-                <LuInfo className="w-4 h-4 shrink-0 text-gray-455" />
-                <span>Pricing shown is a baseline model calculation. Final estimations depend on surface conditions, custom damp treatment, and paint options selected during dynamic site surveys.</span>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
     </div>
   );

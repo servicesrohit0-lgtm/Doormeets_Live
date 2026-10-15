@@ -14,7 +14,7 @@ import { DEFAULT_INTERIOR_ROOMS, DEFAULT_EXTERIOR_ZONES, createEmptyRoom } from 
  * fed by PropertyLayoutsPage in the admin panel) and falls back to a sensible default list so the
  * screen still works before any template has been published.
  */
-const AddAreasStep = ({ rooms, onAddRoom, onRemoveRoom, onOpenRoom, templateRooms, onContinue }) => {
+const AddAreasStep = ({ rooms, onAddRoom, onRemoveRoom, onOpenRoom, templateRooms, templateName, onContinue }) => {
   const [tab, setTab] = useState('INTERIOR');
 
   const catalog = tab === 'INTERIOR'
@@ -22,6 +22,8 @@ const AddAreasStep = ({ rooms, onAddRoom, onRemoveRoom, onOpenRoom, templateRoom
     : (templateRooms?.exterior?.length ? templateRooms.exterior : DEFAULT_EXTERIOR_ZONES);
 
   const roomsInTab = rooms.filter((r) => r.scope === tab);
+  const isMeasured = (r) => (r.walls || []).some((w) => Number(w.width) > 0 && Number(w.height) > 0);
+  const unmeasured = rooms.filter((r) => !isMeasured(r)).length;
 
   const handleAdd = (typeDef) => {
     onAddRoom(createEmptyRoom(typeDef, tab));
@@ -34,6 +36,15 @@ const AddAreasStep = ({ rooms, onAddRoom, onRemoveRoom, onOpenRoom, templateRoom
         <h1 className="text-white text-2xl font-black mt-1">Add Areas to Paint</h1>
         <p className="text-orange-100 text-sm mt-1">Tap a room or area to add it, then configure its walls.</p>
       </div>
+
+      {templateName && (
+        <div className="px-4 -mt-3 mb-3">
+          <div className="bg-white border border-orange-200 rounded-xl px-3.5 py-2.5 text-xs text-orange-800 font-semibold flex items-center justify-between gap-2">
+            <span>Rooms loaded from the <span className="font-black">{templateName}</span> template. Tap a room to enter its wall sizes.</span>
+            {unmeasured > 0 && <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[10px] font-black">{unmeasured} to measure</span>}
+          </div>
+        </div>
+      )}
 
       {/* Interiors / Exteriors tabs */}
       <div className="px-4 -mt-4">

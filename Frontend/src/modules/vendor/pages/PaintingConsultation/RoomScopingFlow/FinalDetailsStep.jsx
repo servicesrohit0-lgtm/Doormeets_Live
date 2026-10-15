@@ -85,7 +85,7 @@ const FinalDetailsStep = ({ details, onChange, grandTotal, pricing, onRecalculat
               ))}
             </div>
             <p className="text-[10px] text-gray-400 mt-1.5">
-              Affects which labour rate applies — see rates admin has configured for POD vs SMB.
+              Which painter team will do this job. It does not change the price.
             </p>
           </div>
 

@@ -7,7 +7,9 @@ const PropertyTemplate = require('../../models/PropertyTemplate');
 const PaintingSettings = require('../../models/PaintingSettings');
 const PaintingSettingsVersion = require('../../models/PaintingSettingsVersion');
 const { computeQuotationDetails } = require('../../utils/paintingCalculator');
-const { buildQuoteInputsFromRooms } = require('../../utils/paintingRoomCalculator');
+const { buildSimpleQuoteInputs } = require('../../utils/paintingSimpleCalculator');
+const PaintingRateCard = require('../../models/PaintingRateCard');
+const PaintBrand = require('../../models/PaintBrand');
 
 /**
  * The room-scoping vendor flow sends raw `rooms[]` (gross wall/ceiling dimensions + deduction
@@ -27,20 +29,25 @@ const deriveInputs = async (body, settingsSnapshot) => {
       labour: body.labour || [],
       additionalCharges: body.additionalCharges || [],
       deliveryCharge: 0,
-      categoryBreakdown: null
+      categoryBreakdown: null,
+      gstPercentage: null,
+      unpricedRooms: []
     };
   }
-
-  const painterCategory = body.painterCategory === 'SMB' ? 'SMB' : 'POD';
-  const derived = await buildQuoteInputsFromRooms(body.rooms, settingsSnapshot, painterCategory);
+  // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the rate
+  // card's waterproofing / delivery / GST. See utils/paintingSimpleCalculator.js.
+  const rateCard = await PaintingRateCard.getCard();
+  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard);
   return {
     rooms: derived.rooms,
     property: derived.property,
     products: derived.productsInput,
-    labour: [], // labour is folded into additionalChargesInput below — see paintingRoomCalculator
+    labour: [],
     additionalCharges: derived.additionalChargesInput,
     deliveryCharge: derived.deliveryCharge,
-    categoryBreakdown: derived.categoryBreakdown
+    categoryBreakdown: derived.categoryBreakdown,
+    gstPercentage: Number(rateCard.gstPercentage),
+    unpricedRooms: derived.unpricedRooms
   };
 };
 
@@ -119,8 +126,9 @@ exports.createQuotation = async (req, res) => {
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
       await deriveInputs(req.body, settingsSnapshot);
+    const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run dynamic calculations using centralized engine
     const calculations = await computeQuotationDetails(
@@ -129,7 +137,7 @@ exports.createQuotation = async (req, res) => {
       labour,
       additionalCharges,
       discount,
-      gstPercentage,
+      effectiveGst,
       settingsSnapshot,
       '1.1.0'
     );
@@ -201,7 +209,8 @@ exports.createQuotation = async (req, res) => {
     res.status(201).json({
       success: true,
       message: 'Quotation draft created successfully',
-      data: quotation
+      data: quotation,
+      unpricedRooms
     });
   } catch (error) {
     console.error('Error creating quotation draft:', error);
@@ -251,8 +260,9 @@ exports.updateQuotation = async (req, res) => {
       }
     }
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
       await deriveInputs(req.body, settingsSnapshot);
+    const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run calculations using engine with snapshot
     const calculations = await computeQuotationDetails(
@@ -261,7 +271,7 @@ exports.updateQuotation = async (req, res) => {
       labour,
       additionalCharges,
       discount,
-      gstPercentage,
+      effectiveGst,
       settingsSnapshot,
       quotation.calculationVersion || '1.1.0'
     );
@@ -327,7 +337,8 @@ exports.updateQuotation = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Quotation draft updated successfully',
-      data: quotation
+      data: quotation,
+      unpricedRooms
     });
   } catch (error) {
     console.error('Error updating quotation draft:', error);
@@ -455,5 +466,76 @@ exports.getSettingsForVendor = async (req, res) => {
   } catch (error) {
     console.error('Error fetching settings for vendor:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch settings', error: error.message });
+  }
+};
+
+
+// GET /api/vendor/painting/brands — what the vendor picks from per room: active brands with their
+// active tiers (₹/sqft), plus the GST the quote will use.
+exports.getBrandsForVendor = async (req, res) => {
+  try {
+    const [brands, card] = await Promise.all([
+      PaintBrand.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean(),
+      PaintingRateCard.getCard()
+    ]);
+    const data = brands
+      .map((b) => ({
+        _id: b._id,
+        name: b.name,
+        logo: b.logo?.url || null,
+        description: b.description || '',
+        tiers: (b.tiers || [])
+          .filter((t) => t.status !== false)
+          .map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, description: t.description || '' }))
+      }))
+      .filter((b) => b.tiers.length > 0);
+    res.status(200).json({ success: true, data, gstPercentage: card.gstPercentage });
+  } catch (error) {
+    console.error('Error fetching painting brands for vendor:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch brands', error: error.message });
+  }
+};
+
+// GET /api/vendor/painting/template/:consultationId — the admin's template for THIS customer's
+// property type (e.g. 2BHK), already expanded into the individual areas the vendor has to measure:
+// "Bedroom x2" comes back as "Bedroom 1" and "Bedroom 2", each with its wall count and whether a
+// ceiling is part of it. `data: null` when no published template matches the property type.
+exports.getTemplateForConsultation = async (req, res) => {
+  try {
+    const consultation = await PaintingConsultation.findOne({ _id: req.params.consultationId, vendorId: req.user.id })
+      .select('propertyType').lean();
+    if (!consultation) {
+      return res.status(404).json({ success: false, message: 'Consultation not found or not accepted by this vendor.' });
+    }
+    const { normalizePropertyType } = require('../adminControllers/propertyTemplateController');
+    const want = normalizePropertyType(consultation.propertyType);
+    const published = await PropertyTemplate.find({ status: 'PUBLISHED' }).sort({ displayOrder: 1, createdAt: 1 }).lean();
+    const template = want ? published.find((t) => normalizePropertyType(t.propertyType) === want) : null;
+    if (!template) {
+      return res.status(200).json({ success: true, data: null, propertyType: consultation.propertyType });
+    }
+
+    const rooms = [];
+    for (const line of template.rooms || []) {
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      for (let i = 1; i <= qty; i++) {
+        const base = qty > 1 ? `${line.name} ${i}` : line.name;
+        const common = { roomCode: line.roomCode, wallCount: Math.max(1, Number(line.wallCount) || 4), hasCeiling: !!line.hasCeiling };
+        if (line.scope === 'BOTH') {
+          // Painted inside AND outside: one area for each, whichever the customer booked.
+          rooms.push({ ...common, name: `${base} (Interior)`, scope: 'INTERIOR' });
+          rooms.push({ ...common, name: `${base} (Exterior)`, scope: 'EXTERIOR', hasCeiling: false });
+        } else {
+          rooms.push({ ...common, name: base, scope: line.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR' });
+        }
+      }
+    }
+    res.status(200).json({
+      success: true,
+      data: { _id: template._id, name: template.name, propertyType: template.propertyType, rooms }
+    });
+  } catch (error) {
+    console.error('Error fetching template for consultation:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch template', error: error.message });
   }
 };

@@ -78,9 +78,8 @@ export const createEmptyRoom = (typeDef, scope) => ({
   furnishing: 'UNFURNISHED',
   doorsCount: 0,
   windowsCount: 0,
-  paintProductId: '',
-  primerProductId: '',
-  puttyProductId: '',
+  brandId: '',
+  tierId: '',
   ceiling: {
     included: false,
     length: 0,
@@ -91,3 +90,15 @@ export const createEmptyRoom = (typeDef, scope) => ({
   },
   walls: [createEmptyWall('Wall 1')]
 });
+
+
+/**
+ * A room pre-filled from the admin's property template: `wallCount` empty walls ready to measure and
+ * a ceiling line when the template says the room has one.
+ */
+export const createRoomFromTemplate = (t) => {
+  const room = createEmptyRoom({ name: t.name, code: t.roomCode }, t.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR');
+  room.walls = Array.from({ length: Math.max(1, Number(t.wallCount) || 4) }, (_, i) => createEmptyWall(`Wall ${i + 1}`));
+  room.ceiling = { ...room.ceiling, included: !!t.hasCeiling };
+  return room;
+};

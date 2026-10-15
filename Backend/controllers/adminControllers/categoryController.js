@@ -848,6 +848,9 @@ const deleteCategory = async (req, res) => {
     // Hard delete category
     await Category.findByIdAndDelete(id);
 
+    // If it was a painting category, drop its painting setup too.
+    await require('../../models/PaintingCategory').deleteOne({ categoryId: id });
+
     // Delete associated subcategories
     const SubCategory = require('../../models/SubCategory');
     await SubCategory.deleteMany({ categoryId: id });

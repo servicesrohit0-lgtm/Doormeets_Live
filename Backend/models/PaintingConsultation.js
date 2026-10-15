@@ -193,6 +193,14 @@ const paintingConsultationSchema = new mongoose.Schema({
   },
 
   // ─── Booking Type ────────────────────────────────────
+  // Where the job is. Resolved from the customer's address at request time so only partners who
+  // serve that zone are shown / alerted. Older requests have none and stay visible to everyone.
+  zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null, index: true },
+  location: {
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null }
+  },
+
   bookingType: {
     type: String,
     enum: ['INSTANT', 'SCHEDULED'],

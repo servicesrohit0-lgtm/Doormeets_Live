@@ -48,6 +48,19 @@ const RoomBreakdown = ({ rooms }) => {
                 </span>
               </div>
 
+              {room.pricing?.brandName ? (
+                <div className="mt-2.5 flex items-center justify-between text-xs bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-2">
+                  <span className="font-semibold text-emerald-800">
+                    {room.pricing.brandName} · {room.pricing.tierName} · ₹{room.pricing.ratePerSqft}/sqft × {room.pricing.area} sqft
+                  </span>
+                  <span className="font-black text-emerald-800">₹{(room.pricing.cost || 0).toLocaleString('en-IN')}</span>
+                </div>
+              ) : (room.sqft > 0 && (
+                <div className="mt-2.5 text-xs bg-red-50 border border-red-100 text-red-600 font-semibold rounded-lg px-3 py-2">
+                  No brand / tier picked for this room — it is not priced.
+                </div>
+              ))}
+
               <div className="mt-3 space-y-1.5">
                 {(room.walls || []).map((wall, wi) => (
                   <div key={wi} className="flex items-center justify-between text-xs bg-gray-50 rounded-lg px-3 py-2">

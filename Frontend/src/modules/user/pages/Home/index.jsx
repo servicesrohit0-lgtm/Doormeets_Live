@@ -766,9 +766,9 @@ const Home = () => {
           navigate('/user/interior');
           return;
         }
-        const isPainting = targetCategory.slug === 'painting' || (targetCategory.title && targetCategory.title.toLowerCase() === 'painting');
+        const isPainting = !!targetCategory.isPainting;
         if (isPainting) {
-          navigate('/user/painting');
+          navigate(`/user/painting${(targetCategory.id || targetCategory._id) ? `?category=${targetCategory.id || targetCategory._id}` : ''}`);
           return;
         }
         navigate(`/user/category/${targetCategory.slug || targetCategory.id}`, { state: { category: targetCategory } });
@@ -784,9 +784,9 @@ const Home = () => {
       return;
     }
 
-    const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
+    const isPainting = !!category.isPainting;
     if (isPainting) {
-      navigate('/user/painting');
+      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
       return;
     }
     navigate(`/user/category/${category.slug || category.id}`, { state: { category } });

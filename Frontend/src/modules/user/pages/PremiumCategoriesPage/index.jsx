@@ -144,9 +144,9 @@ const PremiumCategoriesPage = () => {
       navigate('/user/interior');
       return;
     }
-    const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
+    const isPainting = !!category.isPainting;
     if (isPainting) {
-      navigate('/user/painting');
+      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
       return;
     }
     navigate(`/user/category/${category.slug || category.id}`, {
@@ -159,9 +159,9 @@ const PremiumCategoriesPage = () => {
       navigate('/user/interior');
       return;
     }
-    const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
+    const isPainting = !!category.isPainting;
     if (isPainting) {
-      navigate('/user/painting');
+      navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
       return;
     }
     navigate(`/user/category/${category.slug || category.id}`, {
@@ -245,9 +245,9 @@ const PremiumCategoriesPage = () => {
                         navigate('/user/interior');
                         return;
                       }
-                      const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
+                      const isPainting = !!category.isPainting;
                       if (isPainting) {
-                        navigate('/user/painting');
+                        navigate(`/user/painting${(category.id || category._id) ? `?category=${category.id || category._id}` : ''}`);
                       } else {
                         navigate(`/user/category/${category.slug || category.id}`, { state: { category } });
                       }

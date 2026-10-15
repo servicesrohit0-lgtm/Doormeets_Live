@@ -331,6 +331,27 @@ const createBooking = async (req, res) => {
       }
     }
 
+    // ─── Painting site survey: a consultation booking at the fee admin set per zone (Admin → Painting →
+    // Consultation Fee). Resolved here from the Price Matrix — the cart's price must equal it, so a
+    // stale or tampered price is rejected. With no fee rows set the survey stays free, as before.
+    {
+      const { isPaintingSurveyService } = require('../../utils/paintingSurvey');
+      if (await isPaintingSurveyService(serviceId, categoryId)) {
+        const { resolveConsultationFee } = require('../../utils/consultantFee');
+        const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id, 0);
+        if (!available) {
+          return res.status(400).json({ success: false, message: 'Painting survey is not available in your zone.' });
+        }
+        if (Math.abs(Number(clientItemsTotal || 0) - fee) > 0.5) {
+          return res.status(400).json({
+            success: false,
+            code: 'CONSULTATION_FEE_CHANGED',
+            message: `The survey fee is ₹${fee}. Please book the survey again to continue.`
+          });
+        }
+      }
+    }
+
     // NOTE: the "Booking Control" toggle (Admin.bookingControlEnabled) used to skip vendor
     // search entirely and route every booking in that zone straight to the admin queue whenever
     // a zone admin had it turned ON. That's no longer how bookings work: every booking now

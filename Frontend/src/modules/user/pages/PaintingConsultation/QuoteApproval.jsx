@@ -85,7 +85,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   return (
     <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden mb-6 shadow-xl hover:shadow-2xl transition-all duration-300">
       {/* Premium Header Banner */}
-      <div className="bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 px-6 py-4 flex items-center justify-between">
+      <div className="bg-gradient-to-r from-[#B33A35] via-amber-500 to-yellow-500 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="bg-white/20 px-3 py-1 rounded-full text-[10px] font-black text-white uppercase tracking-widest backdrop-blur-md">
             Action Required
@@ -100,13 +100,13 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
       <div className="p-6 space-y-6">
         {/* Final Bill Amount Card */}
         <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-2xl p-5 text-white relative overflow-hidden shadow-lg border border-white/5">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-orange-500/10 rounded-full blur-3xl" />
+          <div className="absolute top-0 right-0 w-32 h-32 bg-[#B33A35]/10 rounded-full blur-3xl" />
           <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Total Payable Amount</p>
-          <p className="text-4xl font-black mt-1 text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-yellow-300">
+          <p className="text-4xl font-black mt-1 text-transparent bg-clip-text bg-gradient-to-r from-[#B33A35] to-yellow-300">
             ₹{totalPayable.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
           </p>
           <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-            <FiInfo className="text-orange-400" /> Grand Total includes materials, labor & GST
+            <FiInfo className="text-[#B33A35]" /> Grand Total includes materials, labor & GST
           </p>
         </div>
 
@@ -127,7 +127,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
               <p className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">Est. Days</p>
             </div>
             <div className="text-center bg-white p-3 rounded-xl border border-slate-100">
-              <p className="text-base font-black text-orange-600 truncate pt-1">
+              <p className="text-base font-black text-[#B33A35] truncate pt-1">
                 {products[0]?.brand?.replace('_', ' ') || consultation?.wizardData?.paintBrand?.replace('_', ' ') || 'ASIAN'}
               </p>
               <p className="text-[10px] text-slate-400 font-bold uppercase mt-1">Brand</p>
@@ -139,7 +139,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-4">
           <h3 className="text-xs font-black uppercase tracking-wider text-slate-400">Assigned Professional</h3>
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-gradient-to-br from-orange-100 to-amber-100 flex items-center justify-center text-2xl overflow-hidden flex-shrink-0 border-2 border-white shadow-md">
+            <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#FBEEED] to-amber-100 flex items-center justify-center text-2xl overflow-hidden flex-shrink-0 border-2 border-white shadow-md">
               {painter.photoUrl ? (
                 <img src={painter.photoUrl} alt={painter.name} className="w-full h-full object-cover" />
               ) : (
@@ -155,19 +155,39 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
                     <span className="text-xs font-bold text-slate-600">{painter.rating || vendor.rating}</span>
                   </>
                 )}
-                <span className="text-[10px] bg-orange-50 text-orange-600 px-2 py-0.5 rounded-full font-bold">
+                <span className="text-[10px] bg-[#FBEEED] text-[#B33A35] px-2 py-0.5 rounded-full font-bold">
                   {painter.badge || 'Pro-Level Artisan'}
                 </span>
               </div>
             </div>
           </div>
           {quotation.vendorNotes && (
-            <div className="bg-orange-50/50 rounded-xl p-3.5 border border-orange-100/50">
-              <p className="text-[10px] text-orange-800 font-black uppercase tracking-wider mb-0.5">Partner notes:</p>
+            <div className="bg-[#FBEEED]/50 rounded-xl p-3.5 border border-[#FBEEED]/50">
+              <p className="text-[10px] text-[#B33A35] font-black uppercase tracking-wider mb-0.5">Partner notes:</p>
               <p className="text-xs text-slate-700 italic">"{quotation.vendorNotes}"</p>
             </div>
           )}
         </div>
+
+        {/* Room-wise breakdown: what each room costs (painted area x brand tier rate) */}
+        {(quotation?.rooms || []).some((r) => r.pricing?.brandName) && (
+          <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-3">
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-400">Room-wise Estimate</h3>
+            <div className="divide-y divide-gray-100">
+              {quotation.rooms.filter((r) => r.pricing?.brandName).map((r, idx) => (
+                <div key={idx} className="flex items-start justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-800 truncate">{r.name}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {r.pricing.area} sq ft · {r.pricing.brandName} {r.pricing.tierName} · ₹{r.pricing.ratePerSqft}/sq ft
+                    </p>
+                  </div>
+                  <span className="text-sm font-extrabold text-slate-800 shrink-0">₹{(r.pricing.cost || 0).toLocaleString('en-IN')}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Dynamic Billing Items List */}
         <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-4">
@@ -177,7 +197,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             {/* Materials snaps */}
             {products.length > 0 && (
               <div className="pb-3.5 space-y-2">
-                <p className="text-[10px] font-black text-orange-600 uppercase tracking-widest">Paint & Coatings</p>
+                <p className="text-[10px] font-black text-[#B33A35] uppercase tracking-widest">Paint & Coatings</p>
                 {products.map((p, idx) => (
                   <div key={idx} className="flex justify-between text-xs py-1">
                     <span className="text-slate-600">{p.title || p.productName} ({p.liters || p.quantity} Liters)</span>
@@ -190,7 +210,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             {/* Labour snaps */}
             {labour.length > 0 && (
               <div className="py-3.5 space-y-2">
-                <p className="text-[10px] font-black text-orange-600 uppercase tracking-widest">Labour Charges</p>
+                <p className="text-[10px] font-black text-[#B33A35] uppercase tracking-widest">Labour Charges</p>
                 {labour.map((l, idx) => (
                   <div key={idx} className="flex justify-between text-xs py-1">
                     <span className="text-slate-600">{l.title || l.labourRateName} ({l.area || l.sqft} sqft @ ₹{l.rate || l.costPerSqft}/sqft)</span>
@@ -203,7 +223,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             {/* Additional charges */}
             {additionalCharges.length > 0 && (
               <div className="py-3.5 space-y-2">
-                <p className="text-[10px] font-black text-orange-600 uppercase tracking-widest">Additional Charges</p>
+                <p className="text-[10px] font-black text-[#B33A35] uppercase tracking-widest">Additional Charges</p>
                 {additionalCharges.map((ac, idx) => (
                   <div key={idx} className="flex justify-between text-xs py-1">
                     <span className="text-slate-600">{ac.title || ac.name} {ac.remarks ? `(${ac.remarks})` : ''}</span>
@@ -215,17 +235,21 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
 
             {/* Summary subtotals */}
             <div className="pt-3.5 space-y-2">
-              <div className="flex justify-between text-xs text-slate-600">
-                <span>Material Cost</span>
-                <span className="font-semibold text-slate-800">₹{materialCost.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between text-xs text-slate-600">
-                <span>Labour Cost</span>
-                <span className="font-semibold text-slate-800">₹{labourCost.toLocaleString()}</span>
-              </div>
+              {materialCost > 0 && (
+                <div className="flex justify-between text-xs text-slate-600">
+                  <span>Material Cost</span>
+                  <span className="font-semibold text-slate-800">₹{materialCost.toLocaleString()}</span>
+                </div>
+              )}
+              {labourCost > 0 && (
+                <div className="flex justify-between text-xs text-slate-600">
+                  <span>Labour Cost</span>
+                  <span className="font-semibold text-slate-800">₹{labourCost.toLocaleString()}</span>
+                </div>
+              )}
               {additionalServicesCost > 0 && (
                 <div className="flex justify-between text-xs text-slate-600">
-                  <span>Additional Charges</span>
+                  <span>Painting &amp; Other Charges</span>
                   <span className="font-semibold text-slate-800">₹{additionalServicesCost.toLocaleString()}</span>
                 </div>
               )}
@@ -248,7 +272,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
               
               <div className="border-t border-dashed border-gray-200 pt-3 mt-1 flex justify-between items-center">
                 <span className="text-sm font-extrabold text-slate-800">Final Price</span>
-                <span className="text-2xl font-black text-orange-600">
+                <span className="text-2xl font-black text-[#B33A35]">
                   ₹{totalPayable.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                 </span>
               </div>
@@ -269,7 +293,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
                 onChange={e => setCouponCode(e.target.value.toUpperCase())}
                 disabled={appliedCoupon !== null}
                 placeholder={appliedCoupon ? `Applied: ${appliedCoupon.code}` : "Enter coupon code (e.g. SUCCESS20)"}
-                className="flex-1 border-2 border-gray-100 rounded-xl px-4 py-2.5 text-sm font-bold focus:outline-none focus:border-orange-400 uppercase disabled:bg-gray-50 disabled:text-gray-400"
+                className="flex-1 border-2 border-gray-100 rounded-xl px-4 py-2.5 text-sm font-bold focus:outline-none focus:border-[#B33A35] uppercase disabled:bg-gray-50 disabled:text-gray-400"
               />
               {appliedCoupon ? (
                 <button 
@@ -281,7 +305,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
               ) : (
                 <button 
                   onClick={handleApplyCoupon}
-                  className="bg-orange-500 text-white font-bold px-5 py-2.5 rounded-xl text-sm hover:bg-orange-600 transition-colors"
+                  className="bg-[#B33A35] text-white font-bold px-5 py-2.5 rounded-xl text-sm hover:bg-[#9E2E2A] transition-colors"
                 >
                   Apply
                 </button>
@@ -293,7 +317,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
           <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4">
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-bold text-slate-700">Loyalty Points Discount</p>
-              <span className="text-sm font-black text-orange-600">{loyaltyDiscount}% Off</span>
+              <span className="text-sm font-black text-[#B33A35]">{loyaltyDiscount}% Off</span>
             </div>
             <input
               type="range"
@@ -312,7 +336,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
               <span>15%</span>
             </div>
             {loyaltyDiscount > 0 && (
-              <p className="text-xs text-orange-600 font-bold mt-2">
+              <p className="text-xs text-[#B33A35] font-bold mt-2">
                 Save ₹{loyaltyAmount.toFixed(0)} extra with loyalty points!
               </p>
             )}
@@ -325,7 +349,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
             onClick={() => handleAction('ACCEPT')}
             disabled={processing}
             className={`w-full py-4 rounded-2xl text-white font-bold text-base transition-all flex items-center justify-center gap-2 ${
-              processing ? 'bg-orange-300 cursor-not-allowed' : 'bg-orange-500 hover:bg-orange-600 shadow-xl shadow-orange-500/20 active:scale-[0.98]'
+              processing ? 'bg-[#EBC4C2] cursor-not-allowed' : 'bg-[#B33A35] hover:bg-[#9E2E2A] shadow-xl shadow-[#B33A35]/20 active:scale-[0.98]'
             }`}
           >
             {processing ? (

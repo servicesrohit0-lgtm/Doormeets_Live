@@ -11,7 +11,9 @@ const {
   getProducts,
   getLabourRates,
   getTemplatesForVendor,
-  getSettingsForVendor
+  getSettingsForVendor,
+  getBrandsForVendor,
+  getTemplateForConsultation
 } = require('../../controllers/vendorControllers/paintingQuotationController');
 
 // All routes are restricted to authenticated vendors
@@ -21,9 +23,11 @@ router.get('/quotations/:consultationId', getQuotationByConsultationId);
 router.post('/quotations', createQuotation);
 router.put('/quotations/:id', updateQuotation);
 router.post('/quotations/:id/submit', submitQuotation);
+router.get('/brands', getBrandsForVendor);
 router.get('/products', getProducts);
 router.get('/labour-rates', getLabourRates);
 router.get('/templates', getTemplatesForVendor);
+router.get('/template/:consultationId', getTemplateForConsultation);
 router.get('/settings', getSettingsForVendor);
 
 module.exports = router;

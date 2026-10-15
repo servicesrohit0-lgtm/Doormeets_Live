@@ -88,8 +88,9 @@ const PremiumCategoryPage = () => {
   // Redirect painting category to the painting consultation flow
   useEffect(() => {
     const s = (slug || '').toLowerCase();
-    if (s === 'painting') {
-      navigate('/user/painting', { replace: true });
+    const stateCat = location?.state?.category;
+    if (stateCat?.isPainting) {
+      navigate(`/user/painting?category=${stateCat.id || stateCat._id}`, { replace: true });
       return;
     }
     if (s === 'interior' || s === 'interior-service' || s === 'interior-services') {

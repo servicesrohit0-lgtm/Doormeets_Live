@@ -295,13 +295,12 @@
       "admin"
     ],
     "children": [
-      "Paint Brands",
-      "Paint Products",
-      "Property Layouts",
-      "Labour Rates",
-      "Page Builder",
-      "Painting Quotations",
-      "Painting Consultations"
+      "Categories",
+      "Brands & Rates",
+      "Property Templates",
+      "Consultation Fee",
+      "Page",
+      "Quotations"
     ]
   },
   {

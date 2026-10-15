@@ -144,15 +144,18 @@ const AdminRoutes = () => {
           <Route path="vouchers" element={<VoucherManagement />} />
           <Route path="package-based" element={<PackageBased />} />
           <Route path="painting" element={<PaintingConfigPage />} />
+          <Route path="painting/categories" element={<PaintingConfigPage defaultTab="categories" />} />
           <Route path="painting/brands" element={<PaintingConfigPage defaultTab="brands" />} />
-          <Route path="painting/products" element={<PaintingConfigPage defaultTab="products" />} />
+          <Route path="painting/products" element={<Navigate to="/admin/painting/brands" replace />} />
           <Route path="painting/layouts" element={<PaintingConfigPage defaultTab="layouts" />} />
-          <Route path="painting/rates" element={<PaintingConfigPage defaultTab="pricing" />} />
-          <Route path="painting/settings" element={<PaintingConfigPage defaultTab="settings" />} />
-          <Route path="painting/page-builder" element={<PaintingConfigPage defaultTab="page-builder" />} />
+          <Route path="painting/rates" element={<Navigate to="/admin/painting/brands" replace />} />
+          <Route path="painting/settings" element={<Navigate to="/admin/painting/brands" replace />} />
+          <Route path="painting/page-builder" element={<Navigate to="/admin/painting/brands" replace />} />
+          <Route path="painting/fee" element={<PaintingConfigPage defaultTab="fee" />} />
+          <Route path="painting/page" element={<PaintingConfigPage defaultTab="page" />} />
           <Route path="painting/quotations" element={<PaintingConfigPage defaultTab="quotations" />} />
-          <Route path="painting/pricing" element={<PaintingConfigPage defaultTab="pricing" />} />
-          <Route path="painting/consultations" element={<PaintingConfigPage defaultTab="consultations" />} />
+          <Route path="painting/pricing" element={<Navigate to="/admin/painting/brands" replace />} />
+          <Route path="painting/consultations" element={<Navigate to="/admin/painting/brands" replace />} />
 
           <Route path="commission" element={<Commission />} />
           <Route path="vendor-wallets" element={<VendorWallets />} />

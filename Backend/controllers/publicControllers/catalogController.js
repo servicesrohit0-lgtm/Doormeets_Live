@@ -1,5 +1,16 @@
 const mongoose = require('mongoose');
 const Category = require('../../models/Category');
+// Ids of every painting category (admin-made via Admin → Painting → Categories, plus a legacy one
+// simply called "Painting"), so the customer app knows which category tap opens the painting page.
+const getPaintingCategoryIdSet = async () => {
+  try {
+    const { listPaintingCategories } = require('../../utils/paintingSurvey');
+    return new Set((await listPaintingCategories('_id')).map((c) => String(c._id)));
+  } catch (e) {
+    return new Set();
+  }
+};
+
 const Brand = require('../../models/Brand');
 const Service = require('../../models/Service');
 const HomeContent = require('../../models/HomeContent');
@@ -242,6 +253,8 @@ const getPublicCategories = async (req, res) => {
       }
     }
 
+    const paintingIdSet = await getPaintingCategoryIdSet();
+
     // Filter and map
     const initialCategories = categories
       .map(cat => {
@@ -277,12 +290,14 @@ const getPublicCategories = async (req, res) => {
           interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
           isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
           isGroupCategory: cat.isGroupCategory || false,
+          isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
           mappedCategories: filteredMapped.map(mc => ({
             id: mc._id.toString(),
             title: mc.title,
             slug: mc.slug,
-            icon: mc.homeIconUrl || ''
+            icon: mc.homeIconUrl || '',
+            isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
       })
@@ -1618,6 +1633,7 @@ const getPublicHomeData = async (req, res) => {
       }
     }
 
+    const paintingIdSet = await getPaintingCategoryIdSet();
     const formattedCategories = categoriesRes
       .map(cat => {
         // See getPublicCategories: a mapped sub-category must be explicitly zoned here —
@@ -1648,12 +1664,14 @@ const getPublicHomeData = async (req, res) => {
           interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
           isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
           isGroupCategory: cat.isGroupCategory || false,
+          isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
           mappedCategories: filteredMapped.map(mc => ({
             id: mc._id.toString(),
             title: mc.title,
             slug: mc.slug,
-            icon: mc.homeIconUrl || ''
+            icon: mc.homeIconUrl || '',
+            isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
       })

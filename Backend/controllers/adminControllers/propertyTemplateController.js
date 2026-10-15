@@ -1,6 +1,51 @@
 const PropertyTemplate = require('../../models/PropertyTemplate');
 const PaintingConsultation = require('../../models/PaintingConsultation');
 
+// '2 BHK', '2bhk', ' 2-BHK ' all mean the same property type.
+const normalizePropertyType = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+exports.normalizePropertyType = normalizePropertyType;
+
+const makeCode = (name) => {
+  const base = String(name || 'TEMPLATE').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'TEMPLATE';
+  return `${base}_${Date.now().toString(36).toUpperCase()}`;
+};
+
+const DESIGN_TEXT_KEYS = ['bannerImage', 'detailsBadgeText', 'overviewTitle', 'whyChooseTitle', 'inclusionsTitle', 'howItWorksTitle', 'infoNoteText', 'bottomBarTitle', 'bottomBarSubtitle', 'bottomBarButtonLabel'];
+// Keep only the known design fields, trimmed and bounded, so the customer page can trust them.
+const cleanPageDesign = (d) => {
+  if (!d || typeof d !== 'object') return undefined;
+  const out = {};
+  DESIGN_TEXT_KEYS.forEach((k) => { if (typeof d[k] === 'string') out[k] = d[k].trim().slice(0, 500); });
+  const list = (arr, max, fn) => (Array.isArray(arr) ? arr.slice(0, max).map(fn).filter(Boolean) : undefined);
+  const inc = list(d.inclusions, 12, (x) => (String(x || '').trim().slice(0, 120) || null));
+  if (inc) out.inclusions = inc;
+  const steps = list(d.workflowSteps, 8, (x) => (x && String(x.title || '').trim() ? { title: String(x.title).trim().slice(0, 120), description: String(x.description || '').trim().slice(0, 300) } : null));
+  if (steps) out.workflowSteps = steps;
+  const props = list(d.valueProps, 6, (x) => (x && String(x.title || '').trim() ? { icon: String(x.icon || 'verified').slice(0, 40), title: String(x.title).trim().slice(0, 120), description: String(x.description || '').trim().slice(0, 300) } : null));
+  if (props) out.valueProps = props;
+  return out;
+};
+
+// Clean one admin-entered room line: drop blanks, clamp numbers, derive the code from the name.
+const cleanRooms = (rooms) => {
+  if (!Array.isArray(rooms)) return undefined;
+  return rooms
+    .filter((r) => r && String(r.name || '').trim())
+    .map((r) => {
+      const name = String(r.name).trim();
+      return {
+        name,
+        roomCode: r.roomCode || name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'ROOM',
+        required: !!r.required,
+        quantity: Math.min(20, Math.max(1, parseInt(r.quantity, 10) || 1)),
+        wallCount: Math.min(12, Math.max(1, parseInt(r.wallCount, 10) || 4)),
+        hasCeiling: !!r.hasCeiling,
+        scope: ['EXTERIOR', 'BOTH'].includes(r.scope) ? r.scope : 'INTERIOR',
+        features: Array.isArray(r.features) ? r.features : []
+      };
+    });
+};
+
 // GET /api/admin/painting/templates
 exports.getTemplates = async (req, res) => {
   try {
@@ -60,7 +105,13 @@ exports.getTemplateById = async (req, res) => {
 // POST /api/admin/painting/templates
 exports.createTemplate = async (req, res) => {
   try {
-    const { name, code, description, category, displayOrder, isDefault, defaultScope, roomLibrary, featureLibrary, rooms, exteriorZones } = req.body;
+    const { name, description, category, displayOrder, isDefault, defaultScope, roomLibrary, featureLibrary, exteriorZones, propertyType, status, thumbnailUrl } = req.body;
+    const pageDesign = cleanPageDesign(req.body.pageDesign);
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, message: 'Template name is required' });
+    }
+    const code = req.body.code && String(req.body.code).trim() ? String(req.body.code).trim() : makeCode(name);
+    const rooms = cleanRooms(req.body.rooms);
 
     const existing = await PropertyTemplate.findOne({ $or: [{ name }, { code }] });
     if (existing) {
@@ -75,6 +126,10 @@ exports.createTemplate = async (req, res) => {
     const template = await PropertyTemplate.create({
       name,
       code,
+      propertyType: propertyType || '',
+      ...(['DRAFT', 'PUBLISHED'].includes(status) ? { status } : {}),
+      thumbnailUrl: thumbnailUrl || '',
+      pageDesign: pageDesign || {},
       description,
       category,
       displayOrder: displayOrder || 0,
@@ -109,7 +164,9 @@ exports.createTemplate = async (req, res) => {
 // PUT /api/admin/painting/templates/:id
 exports.updateTemplate = async (req, res) => {
   try {
-    const { name, code, description, category, displayOrder, isDefault, defaultScope, roomLibrary, featureLibrary, rooms, exteriorZones, status, changeSummary } = req.body;
+    const { name, code, description, category, displayOrder, isDefault, defaultScope, roomLibrary, featureLibrary, exteriorZones, status, propertyType, thumbnailUrl, changeSummary } = req.body;
+    const pageDesign = cleanPageDesign(req.body.pageDesign);
+    const rooms = cleanRooms(req.body.rooms);
 
     const template = await PropertyTemplate.findById(req.params.id);
     if (!template) {
@@ -136,6 +193,9 @@ exports.updateTemplate = async (req, res) => {
       defaultScope: defaultScope || template.defaultScope,
       roomLibrary: roomLibrary || template.roomLibrary,
       featureLibrary: featureLibrary || template.featureLibrary,
+      propertyType: propertyType !== undefined ? propertyType : template.propertyType,
+      thumbnailUrl: thumbnailUrl !== undefined ? thumbnailUrl : template.thumbnailUrl,
+      pageDesign: pageDesign !== undefined ? pageDesign : template.pageDesign,
       status: status || template.status
     };
 

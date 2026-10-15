@@ -24,7 +24,9 @@ const {
   createLabourRate,
   updateLabourRate,
   deleteLabourRate,
-  getConsultationOverview
+  getConsultationOverview,
+  getRateCard,
+  updateRateCard
 } = require('../../controllers/adminControllers/paintingController');
 
 const {
@@ -44,6 +46,20 @@ router.use(authenticate, isAdmin);
 
 // Painting Consultations Overview
 router.route('/painting/consultation-overview').get(getConsultationOverview);
+
+// Painting survey (consultation) service — the fee lives on its Price Matrix rows
+router.get('/painting/consultation-service', require('../../controllers/publicControllers/paintingSurveyController').getConsultationServiceForAdmin);
+
+// Painting categories: which categories are painting, and the templates each offers
+const paintingSurveyCtl = require('../../controllers/publicControllers/paintingSurveyController');
+router.get('/painting/categories', paintingSurveyCtl.listPaintingCategoriesAdmin);
+router.put('/painting/categories/:id', paintingSurveyCtl.savePaintingCategory);
+router.delete('/painting/categories/:id', paintingSurveyCtl.deletePaintingCategory);
+
+// Rate card (GST, delivery, waterproofing)
+router.route('/painting/rate-card')
+  .get(getRateCard)
+  .put(updateRateCard);
 
 // Paint Brands
 router.route('/painting/brands')

@@ -184,14 +184,12 @@ const getChildRoute = (parentRoute, childName) => {
       "Referral Settings": "/admin/shop-owners/referrals"
     },
     "/admin/painting": {
-      "Paint Brands": "/admin/painting/brands",
-      "Paint Products": "/admin/painting/products",
+      "Categories": "/admin/painting/categories",
+      "Brands & Rates": "/admin/painting/brands",
       "Property Templates": "/admin/painting/layouts",
-      "Pricing Config": "/admin/painting/pricing",
-      "Settings Dashboard": "/admin/painting/settings",
-      "Page Builder": "/admin/painting/page-builder",
-      "Painting Quotations": "/admin/painting/quotations",
-      "Painting Consultations": "/admin/painting/consultations"
+      "Consultation Fee": "/admin/painting/fee",
+      "Page": "/admin/painting/page",
+      "Quotations": "/admin/painting/quotations"
     }
   };
 

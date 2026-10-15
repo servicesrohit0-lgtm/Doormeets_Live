@@ -95,19 +95,56 @@ exports.getBrandById = async (req, res) => {
   }
 };
 
+// Brand code is an internal unique key. Admin only types the brand name, so build the code from it
+// (and add a number if that code is already taken by another live brand).
+const makeBrandCode = async (name, excludeId = null) => {
+  const base = String(name || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'BRAND';
+  let code = base;
+  for (let i = 2; i < 50; i++) {
+    const clash = await PaintBrand.findOne({ code, isDeleted: false, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).select('_id').lean();
+    if (!clash) return code;
+    code = `${base}_${i}`;
+  }
+  return `${base}_${Date.now()}`;
+};
+
+// Tiers come from the admin form as [{ _id?, name, ratePerSqft, description?, status? }].
+// Returns { tiers } or { error }.
+const normalizeTiers = (input) => {
+  if (!Array.isArray(input)) return { tiers: undefined };
+  const tiers = [];
+  const seen = new Set();
+  for (const t of input) {
+    const name = String(t?.name || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return { error: `Tier "${name}" is added twice for this brand.` };
+    seen.add(key);
+    const rate = Number(t.ratePerSqft);
+    if (!Number.isFinite(rate) || rate < 0) return { error: `Enter a valid price per sq ft for "${name}".` };
+    tiers.push({
+      ...(t._id ? { _id: t._id } : {}),
+      name,
+      ratePerSqft: Math.round(rate * 100) / 100,
+      description: String(t.description || '').trim(),
+      status: t.status !== false
+    });
+  }
+  return { tiers };
+};
+
 exports.createBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
     }
-    if (!code || !code.trim()) {
-      return res.status(400).json({ success: false, message: 'Brand code is required' });
-    }
 
     name = name.trim();
-    code = code.trim().toUpperCase();
+    code = code && code.trim() ? code.trim().toUpperCase() : await makeBrandCode(name);
+    const tierResult = normalizeTiers(tiers);
+    if (tierResult.error) return res.status(400).json({ success: false, message: tierResult.error });
 
     // Check name uniqueness (case-insensitive, non-deleted records only)
     const nameExists = await PaintBrand.findOne({
@@ -132,6 +169,7 @@ exports.createBrand = async (req, res) => {
       code,
       logo: logo || { url: null, publicId: null },
       description: description || '',
+      tiers: tierResult.tiers || [],
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       createdBy: req.user?._id || null,
@@ -149,17 +187,21 @@ exports.createBrand = async (req, res) => {
 
 exports.updateBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
     }
-    if (!code || !code.trim()) {
-      return res.status(400).json({ success: false, message: 'Brand code is required' });
-    }
 
     name = name.trim();
+    if (!code || !code.trim()) {
+      // Keep the brand's existing code when the simple form doesn't send one.
+      const existing = await PaintBrand.findOne({ _id: req.params.id, isDeleted: false }).select('code').lean();
+      code = existing?.code || await makeBrandCode(name, req.params.id);
+    }
     code = code.trim().toUpperCase();
+    const tierResult = normalizeTiers(tiers);
+    if (tierResult.error) return res.status(400).json({ success: false, message: tierResult.error });
 
     // Check name uniqueness excluding self
     const nameExists = await PaintBrand.findOne({
@@ -186,6 +228,7 @@ exports.updateBrand = async (req, res) => {
       code,
       logo: logo || { url: null, publicId: null },
       description: description || '',
+      ...(tierResult.tiers !== undefined ? { tiers: tierResult.tiers } : {}),
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       updatedBy: req.user?._id || null
@@ -1239,3 +1282,45 @@ exports.getConsultationOverview = async (req, res) => {
   }
 };
 
+
+
+// ───────────────────────── Rate card: GST, delivery, waterproofing ─────────────────────────
+exports.getRateCard = async (req, res) => {
+  try {
+    const PaintingRateCard = require('../../models/PaintingRateCard');
+    const card = await PaintingRateCard.getCard();
+    res.status(200).json({ success: true, data: card });
+  } catch (error) {
+    console.error('Error fetching painting rate card:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch rate card', error: error.message });
+  }
+};
+
+exports.updateRateCard = async (req, res) => {
+  try {
+    const PaintingRateCard = require('../../models/PaintingRateCard');
+    const card = await PaintingRateCard.getCard();
+    const { gstPercentage, deliveryCharge, waterproofing } = req.body || {};
+
+    const num = (v, label) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be 0 or more.`);
+      return Math.round(n * 100) / 100;
+    };
+
+    if (gstPercentage !== undefined) card.gstPercentage = num(gstPercentage, 'GST');
+    if (deliveryCharge !== undefined) card.deliveryCharge = num(deliveryCharge, 'Delivery charge');
+    if (Array.isArray(waterproofing)) {
+      for (const w of waterproofing) {
+        const row = card.waterproofing.find((x) => x.type === w.type);
+        if (row) row.pricePerSqft = num(w.pricePerSqft, `${row.label || row.type} rate`);
+      }
+    }
+    await card.save();
+    res.status(200).json({ success: true, message: 'Rates saved', data: card });
+  } catch (error) {
+    const bad = /must be 0 or more/.test(error.message);
+    if (!bad) console.error('Error updating painting rate card:', error);
+    res.status(bad ? 400 : 500).json({ success: false, message: bad ? error.message : 'Failed to save rates' });
+  }
+};

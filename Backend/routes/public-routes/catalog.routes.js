@@ -37,6 +37,7 @@ router.get('/zones/resolve', resolveZoneByCoordinates);
 router.get('/consultant-products', getPublicConsultantProducts);
 router.get('/consultant-page', getPublicConsultantPage);
 router.get('/painting/survey-target', require('../../controllers/publicControllers/paintingSurveyController').getPaintingSurveyTarget);
+router.get('/painting/templates', require('../../controllers/publicControllers/paintingSurveyController').getPaintingTemplatesPublic);
 router.get('/interior-storefront', getPublicInteriorStorefront);
 
 // Interior catalog: Master Product -> Product -> Element

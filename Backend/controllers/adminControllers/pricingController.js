@@ -21,6 +21,10 @@ const requiresSubCategory = async (category) => {
   return true;
 };
 
+// The Painting site survey is one fee for the whole job, not per sub-category, so its Price Matrix
+// rows must not demand a sub-category even though the Painting category has sub-categories.
+const isConsultationService = (serviceId) => require('../../utils/paintingSurvey').isPaintingSurveyService(serviceId);
+
 // Helper to calculate pricing fields live using the new Price Matrix model
 const calculatePricingDetails = (
   customerPrice,
@@ -171,7 +175,7 @@ exports.createPricing = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Category not found' });
     }
 
-    if ((await requiresSubCategory(category)) && !req.body.subCategoryId) {
+    if ((await requiresSubCategory(category)) && !req.body.subCategoryId && !(await isConsultationService(req.body.serviceId))) {
       return res.status(400).json({ success: false, message: 'Subcategory is required for this category' });
     }
 
@@ -412,7 +416,7 @@ exports.updatePricing = async (req, res) => {
     }
 
     const subCategoryId = req.body.hasOwnProperty('subCategoryId') ? req.body.subCategoryId : pricingDoc.subCategoryId;
-    if ((await requiresSubCategory(category)) && !subCategoryId) {
+    if ((await requiresSubCategory(category)) && !subCategoryId && !(await isConsultationService(req.body.serviceId || pricingDoc.serviceId))) {
       return res.status(400).json({ success: false, message: 'Subcategory is required for this category' });
     }
 

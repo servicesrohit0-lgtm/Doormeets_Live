@@ -56,7 +56,12 @@ const RoomScopingStep = ({ room, onChange, onBack, onDone }) => {
         </button>
         <div className="flex-1 min-w-0">
           <p className="text-orange-100 text-xs font-semibold uppercase tracking-widest">Step 3 of 4</p>
-          <h1 className="text-white text-xl font-black truncate">{room.name}</h1>
+          <input
+            value={room.name}
+            onChange={(e) => updateRoom({ name: e.target.value })}
+            placeholder="Room name"
+            className="w-full bg-transparent text-white text-xl font-black outline-none border-b border-white/30 focus:border-white placeholder-white/60"
+          />
         </div>
         <div className="text-right shrink-0">
           <p className="text-white font-black text-lg">{roomTotalArea}</p>

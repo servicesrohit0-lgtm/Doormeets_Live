@@ -20,3 +20,10 @@ export const getPaintingPublicSettings = async () => {
   // Uses centralized cached configService (10-minute TTL)
   return configService.getSettings();
 };
+
+// The property packages admin has published (Admin → Painting → Property Templates), with the
+// cheapest active brand rate per sq ft, for the painting landing page.
+export const getPaintingTemplates = async (categoryId) => {
+  const response = await api.get('/public/painting/templates', { params: { categoryId: categoryId || undefined } });
+  return response.data;
+};

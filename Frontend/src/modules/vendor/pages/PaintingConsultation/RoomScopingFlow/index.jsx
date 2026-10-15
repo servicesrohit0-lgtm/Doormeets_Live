@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
+import { createRoomFromTemplate } from './constants';
 import { FiAlertCircle } from 'react-icons/fi';
 
 import AddAreasStep from './AddAreasStep';
@@ -12,8 +13,9 @@ import {
   saveQuotationDraft,
   updateQuotationDraft,
   submitQuotationToAdmin,
-  getPaintingProducts,
-  getTemplatesForVendor
+  getPaintingBrands,
+  getTemplatesForVendor,
+  getTemplateForConsultation
 } from '../../../services/paintingConsultationService';
 
 /** Strips the client-only `_localId` fields before anything goes over the wire. */
@@ -82,7 +84,9 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
   const [submitting, setSubmitting] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
 
-  const [products, setProducts] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [unpricedRooms, setUnpricedRooms] = useState([]);
+  const [templateName, setTemplateName] = useState('');
   const [templateRooms, setTemplateRooms] = useState(null);
 
   const [details, setDetails] = useState({
@@ -99,14 +103,14 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
     let cancelled = false;
     (async () => {
       try {
-        const [existing, prodRes, tmplRes] = await Promise.all([
+        const [existing, brandRes, tmplRes] = await Promise.all([
           getQuotationByConsultationId(consultation._id),
-          getPaintingProducts(),
+          getPaintingBrands(),
           getTemplatesForVendor()
         ]);
         if (cancelled) return;
 
-        if (prodRes?.success) setProducts(prodRes.data || []);
+        if (brandRes?.success) setBrands(brandRes.data || []);
         if (tmplRes?.success && tmplRes.data?.length) {
           const t = tmplRes.data[0];
           setTemplateRooms({
@@ -131,6 +135,18 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
             discountType: q.discount?.type || 'NONE',
             discountValue: q.discount?.value || 0
           });
+        } else {
+          // No draft yet: pre-fill the rooms from the admin's template for this property type
+          // (e.g. 2BHK -> Bedroom 1, Bedroom 2, Hall 1, Hall 2, Kitchen ...).
+          try {
+            const tRes = await getTemplateForConsultation(consultation._id);
+            if (!cancelled && tRes?.success && tRes.data?.rooms?.length) {
+              setRooms(tRes.data.rooms.map(createRoomFromTemplate));
+              setTemplateName(tRes.data.name || tRes.data.propertyType || '');
+            }
+          } catch (tErr) {
+            console.error('Could not load the property template:', tErr);
+          }
         }
       } catch (err) {
         console.error('Failed to load painting quote context:', err);
@@ -179,6 +195,7 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
       }
       if (!quoteId) setQuoteId(res.data._id);
       setQuote(res.data);
+      setUnpricedRooms(res.unpricedRooms || []);
       return res.data;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to price the quotation');
@@ -197,10 +214,17 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
     await priceQuote();
   };
 
-  const handleChangeRoomProduct = async (roomLocalId, productId) => {
-    const nextRooms = rooms.map((r) => (r._localId === roomLocalId ? { ...r, paintProductId: productId } : r));
+  const handleChangeRoomTier = async (roomLocalId, brandId, tierId) => {
+    const nextRooms = rooms.map((r) => (r._localId === roomLocalId ? { ...r, brandId, tierId } : r));
     setRooms(nextRooms);
     // Price the freshly-computed array directly — see priceQuote's override params.
+    await priceQuote(details, nextRooms);
+  };
+
+  // One tap: use the same brand + tier for every room.
+  const handleApplyTierToAll = async (brandId, tierId) => {
+    const nextRooms = rooms.map((r) => ({ ...r, brandId, tierId }));
+    setRooms(nextRooms);
     await priceQuote(details, nextRooms);
   };
 
@@ -259,6 +283,7 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
         <AddAreasStep
           rooms={rooms}
           templateRooms={templateRooms}
+          templateName={templateName}
           onAddRoom={addRoom}
           onRemoveRoom={removeRoom}
           onOpenRoom={openRoom}
@@ -280,9 +305,11 @@ const RoomScopingFlow = ({ consultation, onBack, onComplete }) => {
           quote={quote}
           loading={pricing}
           rooms={rooms}
-          products={products}
+          brands={brands}
+          unpricedRooms={unpricedRooms}
           onEditRoom={openRoom}
-          onChangeRoomProduct={handleChangeRoomProduct}
+          onChangeRoomTier={handleChangeRoomTier}
+          onApplyTierToAll={handleApplyTierToAll}
           onBack={() => setStep('areas')}
           onContinue={handleContinueToDetails}
         />

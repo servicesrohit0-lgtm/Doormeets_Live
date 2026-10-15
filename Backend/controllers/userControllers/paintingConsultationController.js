@@ -16,11 +16,53 @@ exports.requestConsultation = async (req, res) => {
       }
     }
 
+    // The painting wizard sends a placeholder address ("Address on file"), so use the customer's
+    // saved default address when the request has no real one — otherwise the vendor gets a job with
+    // no location and no zone.
+    let finalAddress = address || {};
+    let lat = Number(address?.lat);
+    let lng = Number(address?.lng);
+    const hasRealAddress = !!(finalAddress.city || finalAddress.street || (finalAddress.fullAddress && finalAddress.fullAddress !== 'Address on file'));
+    if (!hasRealAddress || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      try {
+        const User = require('../../models/User');
+        const u = await User.findById(userId).select('addresses').lean();
+        const saved = (u?.addresses || []).find((a) => a.isDefault) || (u?.addresses || [])[0];
+        if (saved) {
+          if (!hasRealAddress) {
+            finalAddress = {
+              street: saved.addressLine1 || '',
+              city: saved.city || '',
+              state: saved.state || '',
+              pincode: saved.pincode || '',
+              fullAddress: [saved.addressLine1, saved.addressLine2, saved.city, saved.state, saved.pincode].filter(Boolean).join(', ')
+            };
+          }
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) { lat = Number(saved.lat); lng = Number(saved.lng); }
+        }
+      } catch (addrErr) {
+        console.error('[PaintingConsultation] Could not read saved address:', addrErr.message);
+      }
+    }
+
+    let zoneId = null;
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      try {
+        const { findZoneByLocation } = require('../../services/zoneService');
+        const zone = await findZoneByLocation(lat, lng);
+        zoneId = zone?._id || null;
+      } catch (zoneErr) {
+        console.error('[PaintingConsultation] Zone lookup failed:', zoneErr.message);
+      }
+    }
+
     const consultation = await PaintingConsultation.create({
       userId,
       userPhone: req.user.phone || '',          // denormalized for OTP sending
       propertyType,
-      address,
+      address: finalAddress,
+      zoneId,
+      location: { lat: Number.isFinite(lat) ? lat : null, lng: Number.isFinite(lng) ? lng : null },
       wizardData: wizardData || {},
       bookingType: bookingType || 'INSTANT',
       scheduledSlot: bookingType === 'SCHEDULED' ? scheduledSlot : { date: null, timeSlot: '' },
@@ -35,8 +77,19 @@ exports.requestConsultation = async (req, res) => {
       const { getIO } = require('../../sockets');
       const io = getIO();
       if (io) {
-        console.log(`[PaintingConsultation] Broadcasting new consultation request #${consultation._id} to all online vendors`);
-        io.to('all_vendors').emit('new_painting_consultation', {
+        // Only partners who serve this job's zone (everyone when the zone could not be resolved).
+        let target = io.to('all_vendors');
+        if (zoneId) {
+          const Vendor = require('../../models/Vendor');
+          const zoneVendors = await Vendor.find({
+            isActive: true,
+            approvalStatus: 'approved',
+            $or: [{ zoneId }, { zoneIds: zoneId }]
+          }).select('_id').lean();
+          target = zoneVendors.reduce((t, v) => t.to(`vendor_${v._id}`), io);
+        }
+        console.log(`[PaintingConsultation] Broadcasting new consultation request #${consultation._id} (${zoneId ? 'zone ' + zoneId : 'no zone — all vendors'})`);
+        target.emit('new_painting_consultation', {
           consultationId: consultation._id,
           propertyType: consultation.propertyType,
           customerName: populatedConsultation.userId?.name || 'Customer',
@@ -128,14 +181,22 @@ exports.quoteAction = async (req, res) => {
           };
 
           const couponPercent = getCouponDiscountPercent(couponCode);
-          const totalDiscountPercent = Number(couponPercent) + (Number(loyaltyDiscount) || 0);
+          const extraPercent = Number(couponPercent) + (Number(loyaltyDiscount) || 0);
 
-          let discountInput = { type: 'NONE', value: 0, reason: '' };
-          if (totalDiscountPercent > 0) {
+          // The price the customer was shown already carries the vendor's / admin's discount.
+          // Re-pricing here must keep it: start from that discount amount and only ADD the
+          // coupon / loyalty percentage on top (of the pre-discount total).
+          const prevSummary = quotationObj.summary || {};
+          const preDiscountTotal = (Number(prevSummary.materialCost) || 0) + (Number(prevSummary.labourCost) || 0) + (Number(prevSummary.additionalCharges) || 0);
+          const existingDiscount = Number(prevSummary.discount) || 0;
+          const extraDiscount = parseFloat((preDiscountTotal * (extraPercent / 100)).toFixed(2));
+
+          let discountInput = { type: 'NONE', value: 0, reason: quotationObj.discount?.reason || '' };
+          if (existingDiscount + extraDiscount > 0) {
             discountInput = {
-              type: 'PERCENTAGE',
-              value: totalDiscountPercent,
-              reason: `Coupon: ${couponCode || 'None'}, Loyalty: ${loyaltyDiscount || 0}%`
+              type: 'FLAT',
+              value: parseFloat((existingDiscount + extraDiscount).toFixed(2)),
+              reason: [quotationObj.discount?.reason, extraPercent > 0 ? `Coupon: ${couponCode || 'None'}, Loyalty: ${loyaltyDiscount || 0}%` : ''].filter(Boolean).join(' | ')
             };
           }
 

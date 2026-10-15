@@ -33,9 +33,13 @@ exports.getAvailableConsultations = async (req, res) => {
     const vendorId = req.user.id;
 
     // 1. PENDING consultations (broadcast) + consultations this vendor owns
+    // Open requests are shown only to partners who serve the job's zone (requests with no zone —
+    // older ones — stay visible to everyone); a vendor's own consultations always show.
+    const vendorDoc = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
+    const myZones = [...(vendorDoc?.zoneIds || []), ...(vendorDoc?.zoneId ? [vendorDoc.zoneId] : [])];
     const consultations = await PaintingConsultation.find({
       $or: [
-        { status: 'PENDING' },
+        { status: 'PENDING', $or: [{ zoneId: null }, { zoneId: { $exists: false } }, { zoneId: { $in: myZones } }] },
         { vendorId: vendorId }
       ]
     })
@@ -60,19 +64,29 @@ exports.acceptConsultation = async (req, res) => {
     const { id } = req.params;
     const vendorId = req.user.id;
 
-    const consultation = await PaintingConsultation.findOne({ _id: id, status: 'PENDING' })
-      .populate('userId', 'name phone email fcmTokens');
-    if (!consultation) {
+    // Zone check first, then claim atomically — two partners tapping Accept together must not both win.
+    const open = await PaintingConsultation.findOne({ _id: id, status: 'PENDING' }).select('zoneId').lean();
+    if (!open) {
       return res.status(404).json({ success: false, message: 'Consultation not found or already accepted' });
+    }
+    if (open.zoneId) {
+      const v = await Vendor.findById(vendorId).select('zoneId zoneIds').lean();
+      const zones = [...(v?.zoneIds || []), ...(v?.zoneId ? [v.zoneId] : [])].map(String);
+      if (!zones.includes(String(open.zoneId))) {
+        return res.status(403).json({ success: false, message: 'This request is outside the zones you serve.' });
+      }
     }
 
     const vendor = await Vendor.findById(vendorId).select('name phone businessName');
 
-    consultation.status = 'ACCEPTED_BY_VENDOR';
-    consultation.vendorId = vendorId;
-    consultation.tracking = consultation.tracking || {};
-    consultation.tracking.vendorAcceptedAt = new Date();
-    await consultation.save();
+    const consultation = await PaintingConsultation.findOneAndUpdate(
+      { _id: id, status: 'PENDING' },
+      { $set: { status: 'ACCEPTED_BY_VENDOR', vendorId, 'tracking.vendorAcceptedAt': new Date() } },
+      { new: true }
+    ).populate('userId', 'name phone email fcmTokens');
+    if (!consultation) {
+      return res.status(409).json({ success: false, message: 'Another partner just accepted this request.' });
+    }
 
     // Notify user: vendor assigned
     const userFcmTokens = consultation.userId?.fcmTokens || [];

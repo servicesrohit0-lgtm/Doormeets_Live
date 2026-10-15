@@ -17,6 +17,14 @@ const roomConfigSchema = new mongoose.Schema({
   name: { type: String, required: true },
   roomCode: { type: String, required: true },
   required: { type: Boolean, default: false },
+  // What the vendor gets pre-filled for this line: `quantity` separate rooms of this kind
+  // ("Bedroom" x2 -> Bedroom 1, Bedroom 2), each with `wallCount` walls to measure and a ceiling
+  // line when `hasCeiling` is on.
+  quantity: { type: Number, default: 1, min: 1 },
+  wallCount: { type: Number, default: 4, min: 1 },
+  hasCeiling: { type: Boolean, default: false },
+  // BOTH = painted inside and outside (balcony, terrace...): the vendor gets an interior and an exterior area for it.
+  scope: { type: String, enum: ['INTERIOR', 'EXTERIOR', 'BOTH'], default: 'INTERIOR' },
   features: [{
     featureCode: { type: String, required: true },
     enabled: { type: Boolean, default: false }
@@ -39,6 +47,14 @@ const propertyTemplateSchema = new mongoose.Schema({
     type: String,
     required: true,
     unique: true
+  },
+  // The customer's property type this template is for (1BHK, 2BHK, 3BHK, Villa, Office ...). When a
+  // vendor opens a consultation, the published template with the same property type is loaded.
+  propertyType: {
+    type: String,
+    default: '',
+    trim: true,
+    index: true
   },
   description: {
     type: String,
@@ -65,6 +81,12 @@ const propertyTemplateSchema = new mongoose.Schema({
   thumbnailUrl: {
     type: String,
     default: ''
+  },
+  // How THIS property's customer-facing details page looks (banner, headings, why-choose cards,
+  // inclusions, steps, bottom bar). Whatever is left out falls back to the painting page defaults.
+  pageDesign: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {}
   },
   defaultScope: {
     type: String,

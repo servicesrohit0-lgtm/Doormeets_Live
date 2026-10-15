@@ -501,6 +501,9 @@ const settingsSchema = new mongoose.Schema({
       badgeText: { type: String, default: '' },        // Hero badge chip text
       heroTitle: { type: String, default: '' },        // H1 headline
       heroSubtitle: { type: String, default: '' },     // Paragraph below H1
+      heroImage: { type: String, default: '' },        // Hero photo on the painting page
+      layoutsTitle: { type: String, default: '' },     // Heading above the property packages
+      layoutsSubtitle: { type: String, default: '' },  // Text under that heading
       metaTitle: { type: String, default: '' },        // SEO meta title
       metaDescription: { type: String, default: '' },  // SEO meta description
       featureCards: [{                                  // Mini highlight cards in hero banner

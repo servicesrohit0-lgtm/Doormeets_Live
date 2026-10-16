@@ -183,6 +183,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [brandId, setBrandId] = useState('');
   const [tierId, setTierId] = useState('');
   const [templateName, setTemplateName] = useState('');
+  const [custEstimate, setCustEstimate] = useState(consultation.estimate || null); // what the customer saw and picked
   const [details, setDetails] = useState({ painterDays: 0, jobStartDate: '', discountType: 'NONE', discountValue: 0 });
   const [quote, setQuote] = useState(null);
   const [unpriced, setUnpriced] = useState([]);
@@ -230,6 +231,13 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           if (!cancelled && t?.success && t.data?.rooms?.length) {
             setRooms(t.data.rooms.map(createRoomFromTemplate));
             setTemplateName(t.data.name || t.data.propertyType || '');
+          }
+          // start the quote from the brand & tier behind what the customer picked in the estimate
+          const est = (t && t.estimate) || consultation.estimate || null;
+          if (!cancelled && est) {
+            setCustEstimate(est);
+            const opt = (est.picked || []).flatMap((x) => x.options || []).find((o) => o.brandId && o.tierId);
+            if (opt && list.some((b) => String(b._id) === String(opt.brandId))) { setBrandId(String(opt.brandId)); setTierId(String(opt.tierId)); }
           }
         }
       } catch {
@@ -351,6 +359,16 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           {customerPhone && <div className="flex items-center gap-2 text-xs text-gray-500"><FiPhone className="text-gray-400" /> {customerPhone}</div>}
           {address && <div className="flex items-start gap-2 text-xs text-gray-500"><FiMapPin className="text-gray-400 mt-0.5 shrink-0" /> <span>{address}</span></div>}
         </section>
+
+        {custEstimate && (
+          <section className="bg-amber-50/70 border border-amber-100 rounded-2xl p-4">
+            <h2 className="text-sm font-black text-gray-900">What the customer saw</h2>
+            <p className="text-[11px] text-gray-500 mb-1.5">Approximate estimate: {money(custEstimate.total)} · the final price is your quotation below.</p>
+            <ul className="text-xs text-gray-700 space-y-0.5">
+              {(custEstimate.picked || []).map((x, i) => <li key={i}><span className="font-semibold">{x.group}:</span> {(x.options || []).map((o) => o.title).join(', ')}</li>)}
+            </ul>
+          </section>
+        )}
 
         {/* Paint */}
         <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">

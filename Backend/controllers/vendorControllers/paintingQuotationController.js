@@ -3,7 +3,7 @@ const PaintingConsultation = require('../../models/PaintingConsultation');
 const PaintProduct = require('../../models/PaintProduct');
 const LabourRate = require('../../models/LabourRate');
 const Vendor = require('../../models/Vendor');
-const PropertyTemplate = require('../../models/PropertyTemplate');
+const PaintingEstimate = require('../../models/PaintingEstimate');
 const PaintingSettings = require('../../models/PaintingSettings');
 const PaintingSettingsVersion = require('../../models/PaintingSettingsVersion');
 const { computeQuotationDetails } = require('../../utils/paintingCalculator');
@@ -447,17 +447,6 @@ exports.getLabourRates = async (req, res) => {
   }
 };
 
-// GET /api/vendor/painting/templates
-exports.getTemplatesForVendor = async (req, res) => {
-  try {
-    const templates = await PropertyTemplate.find({ status: 'PUBLISHED' }).sort({ displayOrder: 1 });
-    res.status(200).json({ success: true, data: templates });
-  } catch (error) {
-    console.error('Error fetching templates for vendor:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch templates', error: error.message });
-  }
-};
-
 // GET /api/vendor/painting/settings
 exports.getSettingsForVendor = async (req, res) => {
   try {
@@ -496,33 +485,31 @@ exports.getBrandsForVendor = async (req, res) => {
   }
 };
 
-// GET /api/vendor/painting/template/:consultationId — the admin's template for THIS customer's
-// property type (e.g. 2BHK), already expanded into the individual areas the vendor has to measure:
-// "Bedroom x2" comes back as "Bedroom 1" and "Bedroom 2", each with its wall count and whether a
-// ceiling is part of it. `data: null` when no published template matches the property type.
+// GET /api/vendor/painting/template/:consultationId — the rooms admin set for the painting service this
+// customer booked (e.g. 2BHK), already expanded into the individual areas the vendor has to measure:
+// "Bedroom x2" comes back as "Bedroom 1" and "Bedroom 2", each with its wall count and whether a ceiling is
+// part of it. Also returns what the customer picked in "Get an estimate" so the quote can start from it.
+// `data: null` when the service has no rooms set up.
 exports.getTemplateForConsultation = async (req, res) => {
   try {
     const consultation = await PaintingConsultation.findOne({ _id: req.params.consultationId, vendorId: req.user.id })
-      .select('propertyType').lean();
+      .select('propertyType estimateServiceId estimate').lean();
     if (!consultation) {
       return res.status(404).json({ success: false, message: 'Consultation not found or not accepted by this vendor.' });
     }
-    const { normalizePropertyType } = require('../adminControllers/propertyTemplateController');
-    const want = normalizePropertyType(consultation.propertyType);
-    const published = await PropertyTemplate.find({ status: 'PUBLISHED' }).sort({ displayOrder: 1, createdAt: 1 }).lean();
-    const template = want ? published.find((t) => normalizePropertyType(t.propertyType) === want) : null;
-    if (!template) {
-      return res.status(200).json({ success: true, data: null, propertyType: consultation.propertyType });
+    const est = consultation.estimateServiceId ? await PaintingEstimate.findOne({ serviceId: consultation.estimateServiceId }).lean() : null;
+    if (!est || !(est.rooms || []).length) {
+      return res.status(200).json({ success: true, data: null, propertyType: consultation.propertyType, estimate: consultation.estimate || null });
     }
 
     const rooms = [];
-    for (const line of template.rooms || []) {
+    for (const line of est.rooms || []) {
       const qty = Math.max(1, Number(line.quantity) || 1);
       for (let i = 1; i <= qty; i++) {
         const base = qty > 1 ? `${line.name} ${i}` : line.name;
         const common = { roomCode: line.roomCode, wallCount: Math.max(1, Number(line.wallCount) || 4), hasCeiling: !!line.hasCeiling };
         if (line.scope === 'BOTH') {
-          // Painted inside AND outside: one area for each, whichever the customer booked.
+          // Painted inside AND outside: one area for each.
           rooms.push({ ...common, name: `${base} (Interior)`, scope: 'INTERIOR' });
           rooms.push({ ...common, name: `${base} (Exterior)`, scope: 'EXTERIOR', hasCeiling: false });
         } else {
@@ -532,7 +519,8 @@ exports.getTemplateForConsultation = async (req, res) => {
     }
     res.status(200).json({
       success: true,
-      data: { _id: template._id, name: template.name, propertyType: template.propertyType, rooms }
+      data: { _id: est._id, name: consultation.propertyType, propertyType: consultation.propertyType, rooms },
+      estimate: consultation.estimate || null
     });
   } catch (error) {
     console.error('Error fetching template for consultation:', error);

@@ -481,3 +481,106 @@ exports.deletePricing = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };
+
+/**
+ * POST /api/admin/pricing/copy-zone
+ * Makes one or more zones' prices of ONE service exactly the same as another zone's — e.g. "Kudwa's price
+ * for this service -> Indore". The target zone's earlier prices of this service are REPLACED: rows that exist
+ * in both are overwritten with the source values, and rows that exist only in the target zone are removed.
+ *   body: { serviceId, fromZoneId, toZoneIds: [...] }
+ * A target zone the service's category is not assigned to is skipped untouched (same rule as creating a
+ * price by hand). Only this service's prices in the target zones change; the source zone is never changed.
+ */
+exports.copyZonePricing = async (req, res) => {
+  try {
+    const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
+    const { serviceId, fromZoneId } = req.body || {};
+    const toZoneIds = [...new Set((Array.isArray(req.body?.toZoneIds) ? req.body.toZoneIds : []).map(String))].filter(isValidId);
+
+    if (!isValidId(String(serviceId || ''))) return res.status(400).json({ success: false, message: 'Choose a service first.' });
+    if (!isValidId(String(fromZoneId || ''))) return res.status(400).json({ success: false, message: 'Choose the zone to copy from.' });
+    if (toZoneIds.length === 0) return res.status(400).json({ success: false, message: 'Choose at least one zone to copy to.' });
+    if (toZoneIds.includes(String(fromZoneId))) return res.status(400).json({ success: false, message: 'The "copy to" zones cannot include the zone you copy from.' });
+
+    const service = await Service.findById(serviceId).select('title categoryId').lean();
+    if (!service) return res.status(404).json({ success: false, message: 'Service not found.' });
+
+    const sourceRows = await PricingConfig.find({ serviceId, zoneId: fromZoneId });
+    if (sourceRows.length === 0) {
+      return res.status(400).json({ success: false, message: 'The "copy from" zone has no prices for this service yet.' });
+    }
+
+    const category = await Category.findById(service.categoryId).select('zoneIds').lean();
+    const catZoneIds = ((category && category.zoneIds) || []).map(String);
+    const zones = await Zone.find({ _id: { $in: [fromZoneId, ...toZoneIds] } }).select('name').lean();
+    const zoneName = (id) => (zones.find((z) => String(z._id) === String(id)) || {}).name || 'zone';
+
+    const keyOf = (r, zone) => [r.categoryId, r.subCategoryId || '', r.serviceId, r.brandId || '', zone, r.variantId || '', r.packageTitle || ''].map(String).join('|');
+    const sourceKeys = new Set(sourceRows.map((r) => keyOf(r, '*')));
+    const summary = { created: 0, updated: 0, removed: 0, skipped: 0, blockedZones: [], zones: [] };
+    for (const toZone of toZoneIds) {
+      const row = { zone: zoneName(toZone), created: 0, updated: 0, removed: 0, skipped: 0 };
+      if (catZoneIds.length > 0 && !catZoneIds.includes(String(toZone))) {
+        summary.blockedZones.push(zoneName(toZone));
+        continue;
+      }
+      for (const src of sourceRows) {
+        const data = src.toObject();
+        ['_id', '__v', 'createdAt', 'updatedAt'].forEach((k) => delete data[k]);
+        data.zoneId = toZone;
+        data.createdBy = req.user.id;
+        const key = {
+          categoryId: data.categoryId,
+          subCategoryId: data.subCategoryId || null,
+          serviceId: data.serviceId,
+          brandId: data.brandId || null,
+          zoneId: toZone,
+          variantId: data.variantId || null,
+          packageTitle: data.packageTitle || null
+        };
+        try {
+          const existing = await PricingConfig.findOne(key);
+          if (existing) {
+            Object.assign(existing, data);
+            await existing.save();
+            row.updated += 1;
+          } else {
+            await PricingConfig.create(data);
+            row.created += 1;
+          }
+        } catch (rowErr) {
+          console.error('[copyZonePricing] row failed:', rowErr.message);
+          row.skipped += 1;
+        }
+      }
+      // the target zone ends up exactly like the source: drop its other prices of this service
+      const targetRows = await PricingConfig.find({ serviceId, zoneId: toZone }).select('_id categoryId subCategoryId serviceId brandId variantId packageTitle');
+      for (const t of targetRows) {
+        if (!sourceKeys.has(keyOf(t, '*'))) {
+          await PricingConfig.deleteOne({ _id: t._id });
+          row.removed += 1;
+        }
+      }
+      summary.created += row.created;
+      summary.updated += row.updated;
+      summary.removed += row.removed;
+      summary.skipped += row.skipped;
+      summary.zones.push(row);
+    }
+
+    const parts = [];
+    if (summary.created) parts.push(`${summary.created} price(s) added`);
+    if (summary.updated) parts.push(`${summary.updated} replaced`);
+    if (summary.removed) parts.push(`${summary.removed} old price(s) removed`);
+    if (summary.skipped) parts.push(`${summary.skipped} could not be copied`);
+    if (summary.blockedZones.length) parts.push(`not copied to ${summary.blockedZones.join(', ')} (category is not assigned to that zone — add the zone in Categories first)`);
+    res.status(200).json({
+      success: true,
+      message: parts.length ? parts.join(', ') + '.' : 'Nothing to copy.',
+      data: summary
+    });
+  } catch (error) {
+    console.error('[copyZonePricing] error:', error);
+    res.status(500).json({ success: false, message: 'Could not copy the prices. Please try again.' });
+  }
+};

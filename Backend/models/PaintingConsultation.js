@@ -184,6 +184,10 @@ const paintingConsultationSchema = new mongoose.Schema({
     required: true 
     // e.g., '1BHK', '2BHK', '3BHK', 'Villa', 'Commercial'
   },
+  // The painting service the customer booked the survey from and the "Get an estimate" options they picked
+  // (a snapshot: option titles, approximate prices, total) — the vendor's quote form starts from these.
+  estimateServiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Service', default: null },
+  estimate: { type: mongoose.Schema.Types.Mixed, default: null },
   address: {
     street: String,
     city: String,

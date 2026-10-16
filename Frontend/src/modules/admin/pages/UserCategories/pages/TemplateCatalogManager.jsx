@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { FiInfo, FiArrowLeft, FiGrid,FiList, FiSliders, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle } from "react-icons/fi";
+import { FiInfo, FiArrowLeft, FiGrid,FiList, FiSliders, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle, FiLayers, FiFileText } from "react-icons/fi";
 import { FaRupeeSign } from 'react-icons/fa';
 import { toast } from "react-hot-toast";
 import api from "../../../../../services/api";
@@ -10,7 +10,10 @@ import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
 import InteriorCatalogManager from "./InteriorCatalog";
-import PaintingCatalogManager from "./PaintingCatalog";
+import EstimateTab from "./PaintingCatalog/EstimateTab";
+import BrandRatesPage from "./PaintingCatalog/BrandRatesPage";
+import PaintingConsultationFeeTab from "./PaintingCatalog/PaintingConsultationFeeTab";
+import PaintingQuotationsPage from "./PaintingCatalog/PaintingQuotationsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -134,22 +137,30 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     );
   }
 
-  // Painting has its own Categories -> Brands & Rates -> Properties -> Pages -> Fee manager (see ./PaintingCatalog).
-  if (template.code === "PAINTING") {
-    return <PaintingCatalogManager />;
-  }
-
   // Image based has its own Master Product -> Product -> Element manager (see ./InteriorCatalog).
   if (template.code === "IMAGE_CONSULTANT") {
     return <InteriorCatalogManager template={template} catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />;
   }
 
-  const tabItems = [
-    { id: "categories", label: "Categories", icon: FiGrid },
-    { id: "subcategories", label: "Subcategories", icon: FiList },
-    { id: "brands", label: "Brands", icon: FiTag },
-    { id: "services", label: "Services", icon: FiSliders }
-  ];
+  // Painting: the same Categories -> Subcategories -> Services as every service category, plus its own
+  // estimate setup, quote rates (₹ per sq ft for the vendor's quotation), consultation fee and quotations.
+  const isPainting = template.code === "PAINTING";
+  const tabItems = isPainting
+    ? [
+      { id: "categories", label: "Categories", icon: FiGrid },
+      { id: "subcategories", label: "Subcategories", icon: FiList },
+      { id: "services", label: "Services", icon: FiSliders },
+      { id: "estimate", label: "Estimate", icon: FiLayers },
+      { id: "rates", label: "Quote Rates", icon: FaRupeeSign },
+      { id: "fee", label: "Consultation Fee", icon: FiClock },
+      { id: "quotations", label: "Quotations", icon: FiFileText }
+    ]
+    : [
+      { id: "categories", label: "Categories", icon: FiGrid },
+      { id: "subcategories", label: "Subcategories", icon: FiList },
+      { id: "brands", label: "Brands", icon: FiTag },
+      { id: "services", label: "Services", icon: FiSliders }
+    ];
 
   if (template.code === "SERVICE_PAGE") {
     tabItems.push({ id: "layout", label: "Page Layout", icon: FiLayout });
@@ -239,6 +250,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
           <SubCategoriesPage
             selectedZone={selectedZone}
             filterTemplateId={template._id}
+            hideBrands={isPainting}
           />
         )}
         {activeTab === "brands" && (
@@ -258,6 +270,10 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             filterTemplateId={template._id}
           />
         )}
+        {isPainting && activeTab === "estimate" && <EstimateTab templateId={template._id} />}
+        {isPainting && activeTab === "rates" && <BrandRatesPage />}
+        {isPainting && activeTab === "fee" && <PaintingConsultationFeeTab templateId={template._id} />}
+        {isPainting && activeTab === "quotations" && <PaintingQuotationsPage />}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">
             <div className="flex items-center justify-between border-b border-gray-100 pb-4">

@@ -18,8 +18,6 @@ const paintBrandSchema = new mongoose.Schema({
   },
   description: { type: String, default: '' },
   tiers: { type: [tierSchema], default: [] },
-  // Property templates (2BHK, 3BHK ...) this brand is offered for; customers reach them from the brand tile
-  templateIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PropertyTemplate' }],
   status: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },
   isDeleted: { type: Boolean, default: false },

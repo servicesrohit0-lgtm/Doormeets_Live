@@ -266,7 +266,7 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
         Vendors watch these in strict order (by Sequence position) — a video stays locked until the one before it is finished and its checkpoint quiz, if any, is submitted. Add checkpoint questions from the MCQ Questions tab and link them to a video.
       </p>
 
-      <div className="space-y-4">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         {videos.map(video => (
           <div key={video._id} className="bg-white border border-gray-100 shadow-sm rounded-2xl p-5 flex items-start gap-4 transition-all hover:shadow-md">
             <div className="w-12 h-12 rounded-xl bg-[#347989]/10 border border-[#347989]/20 flex items-center justify-center flex-shrink-0">
@@ -1139,24 +1139,20 @@ const AdminTrainingPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <div className="px-6 py-8 bg-white border-b border-gray-200">
-        <div className="max-w-5xl mx-auto">
-          <h1 className="text-2xl font-extrabold text-gray-900">Training & Certification</h1>
+    <div className="w-full max-w-[1800px] space-y-5">
+      {/* Header + tabs */}
+      <div className="bg-white border border-gray-100 shadow-sm rounded-2xl">
+        <div className="px-6 pt-6 pb-4">
+          <h1 className="text-xl font-extrabold text-gray-900">Training &amp; Certification</h1>
           <p className="text-gray-500 text-sm mt-1 font-medium">Manage training videos, MCQ questions, and vendor certifications</p>
         </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
-        <div className="max-w-5xl mx-auto px-6">
-          <div className="flex gap-2 overflow-x-auto hide-scrollbar">
+        <div className="px-4 border-t border-gray-100">
+          <div className="flex gap-1 overflow-x-auto hide-scrollbar">
             {TABS.map(tab => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-4 text-sm font-bold whitespace-nowrap border-b-[3px] transition-all ${activeTab === tab.id
+                className={`flex items-center gap-2 px-4 py-3.5 text-sm font-bold whitespace-nowrap border-b-[3px] transition-all ${activeTab === tab.id
                     ? 'text-[#347989] border-[#347989]'
                     : 'text-gray-500 border-transparent hover:text-gray-800 hover:border-gray-300'
                   }`}
@@ -1170,9 +1166,10 @@ const AdminTrainingPage = () => {
       </div>
 
       {/* Content */}
-      <div className="max-w-5xl mx-auto px-6 py-8">
+      <div className="space-y-6">
         {/* MCQ Test Settings Card */}
-        <div className="bg-white border border-gray-100 shadow-sm rounded-2xl p-6 mb-6">
+        {(activeTab === 'stats' || activeTab === 'questions') && (
+        <div className="bg-white border border-gray-100 shadow-sm rounded-2xl p-6">
           <h3 className="text-gray-900 font-extrabold text-base mb-4 flex items-center gap-2">
             ⚙️ MCQ Test & Level Configuration
           </h3>
@@ -1260,6 +1257,7 @@ const AdminTrainingPage = () => {
             )}
           </div>
         </div>
+        )}
 
         {activeTab === 'stats' && <StatsTab stats={stats} />}
         {activeTab === 'videos' && <VideosTab canEdit={canEdit} canDelete={canDelete} />}

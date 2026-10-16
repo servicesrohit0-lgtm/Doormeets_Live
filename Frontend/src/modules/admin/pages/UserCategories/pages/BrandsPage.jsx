@@ -453,7 +453,6 @@ const BrandsPage = ({ catalog, setCatalog, selectedCity, filterTemplateId }) => 
                       </td>
                       <td className="py-4 px-4">
                         <div className="font-bold text-gray-900">{s.title || "Untitled"}</div>
-                        <div className="text-xs text-gray-400">{s.slug}</div>
                       </td>
                       <td className="py-4 px-4">
                         <div className="flex flex-wrap gap-1">

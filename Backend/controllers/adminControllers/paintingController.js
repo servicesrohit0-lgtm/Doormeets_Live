@@ -135,7 +135,7 @@ const normalizeTiers = (input) => {
 
 exports.createBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers, templateIds } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -170,7 +170,6 @@ exports.createBrand = async (req, res) => {
       logo: logo || { url: null, publicId: null },
       description: description || '',
       tiers: tierResult.tiers || [],
-      templateIds: Array.isArray(templateIds) ? templateIds.filter((id) => require('mongoose').isValidObjectId(id)) : [],
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       createdBy: req.user?._id || null,
@@ -188,7 +187,7 @@ exports.createBrand = async (req, res) => {
 
 exports.updateBrand = async (req, res) => {
   try {
-    let { name, code, logo, description, status, displayOrder, tiers, templateIds } = req.body;
+    let { name, code, logo, description, status, displayOrder, tiers } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Brand name is required' });
@@ -230,7 +229,6 @@ exports.updateBrand = async (req, res) => {
       logo: logo || { url: null, publicId: null },
       description: description || '',
       ...(tierResult.tiers !== undefined ? { tiers: tierResult.tiers } : {}),
-      ...(Array.isArray(templateIds) ? { templateIds: templateIds.filter((id) => require('mongoose').isValidObjectId(id)) } : {}),
       status: status !== undefined ? status : true,
       displayOrder: displayOrder !== undefined ? displayOrder : 0,
       updatedBy: req.user?._id || null
@@ -309,36 +307,9 @@ exports.deleteBrand = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Brand not found' });
     }
 
-    // Deletion references checks:
-    // 1. Paint Products
-    const brandProducts = await PaintProduct.find({ brandId: brand._id });
-    const productIds = brandProducts.map(p => p._id);
-    const hasProducts = brandProducts.length > 0;
-
-    // 2. Paint Quotations
-    const hasQuotations = productIds.length > 0 && await PaintingQuotation.exists({
-      $or: [
-        { interiorPaintId: { $in: productIds } },
-        { exteriorPaintId: { $in: productIds } }
-      ]
-    });
-
-    // 3. Paint Orders (Note: Booking model doesn't reference paint brands, but check in case of future models)
-    // Currently, there are no order tables referencing PaintBrand, but if hasProducts or hasQuotations is true, it is referenced.
-    if (hasProducts || hasQuotations) {
-      // Set status to false (Inactive) instead of soft delete
-      brand.status = false;
-      brand.updatedBy = req.user?._id || null;
-      await brand.save();
-      return res.status(200).json({
-        success: true,
-        message: 'Brand is referenced by products or quotations. Marked as Inactive instead of deleting.',
-        action: 'marked_inactive',
-        data: brand
-      });
-    }
-
-    // Soft delete if no references exist
+    // A brand is only ever soft-deleted: quotes already made keep their own brand/tier names and rates
+    // (snapshotted on each room), so nothing that references it can break. The old per-product catalogue
+    // (PaintProduct) is no longer used by the ₹ per sq ft quotation, so it must not block deletion.
     brand.isDeleted = true;
     brand.updatedBy = req.user?._id || null;
     await brand.save();

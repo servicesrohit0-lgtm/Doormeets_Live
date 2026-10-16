@@ -10,7 +10,6 @@ const {
   submitQuotation,
   getProducts,
   getLabourRates,
-  getTemplatesForVendor,
   getSettingsForVendor,
   getBrandsForVendor,
   getTemplateForConsultation
@@ -26,7 +25,6 @@ router.post('/quotations/:id/submit', submitQuotation);
 router.get('/brands', getBrandsForVendor);
 router.get('/products', getProducts);
 router.get('/labour-rates', getLabourRates);
-router.get('/templates', getTemplatesForVendor);
 router.get('/template/:consultationId', getTemplateForConsultation);
 router.get('/settings', getSettingsForVendor);
 

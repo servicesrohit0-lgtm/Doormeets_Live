@@ -6,7 +6,7 @@ import DynamicIcon from '../../../../../components/DynamicIcon';
 import { toast } from 'react-hot-toast';
 import useAdminRole from '../../../hooks/useAdminRole';
 
-const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
+const SubCategoriesPage = ({ selectedCity, filterTemplateId, hideBrands = false }) => {
   const { canEdit, canDelete } = useAdminRole();
   const [subCategories, setSubCategories] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -434,6 +434,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                   </div>
                 </div>
               </div>
+              {!hideBrands && (
               <div className="flex items-center gap-2 py-2">
                 <input 
                   type="checkbox" 
@@ -446,6 +447,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                   Has Brands
                 </label>
               </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
                 <select 

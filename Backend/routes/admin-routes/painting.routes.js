@@ -50,12 +50,11 @@ router.route('/painting/consultation-overview').get(getConsultationOverview);
 // Painting survey (consultation) service — the fee lives on its Price Matrix rows
 router.get('/painting/consultation-service', require('../../controllers/publicControllers/paintingSurveyController').getConsultationServiceForAdmin);
 
-// Painting categories: which categories are painting, and the templates each offers
-const paintingSurveyCtl = require('../../controllers/publicControllers/paintingSurveyController');
-router.get('/painting/categories', paintingSurveyCtl.listPaintingCategoriesAdmin);
-router.get('/painting/property-services', paintingSurveyCtl.listPaintingPropertyServices);
-router.put('/painting/categories/:id', paintingSurveyCtl.savePaintingCategory);
-router.delete('/painting/categories/:id', paintingSurveyCtl.deletePaintingCategory);
+// "Get an estimate" setup of a painting service (option groups, zone-wise approximate prices, survey rooms)
+const paintingEstimateCtl = require('../../controllers/adminControllers/paintingEstimateController');
+router.get('/painting/estimate/:serviceId', paintingEstimateCtl.getEstimate);
+router.put('/painting/estimate/:serviceId', paintingEstimateCtl.saveEstimate);
+router.post('/painting/estimate/:serviceId/copy-from/:fromServiceId', paintingEstimateCtl.copyEstimate);
 
 // Rate card (GST, delivery, waterproofing)
 router.route('/painting/rate-card')

@@ -19,6 +19,24 @@ const VendorServiceMapping = require('../../models/VendorServiceMapping');
 const ConsultantProduct = require('../../models/ConsultantProduct');
 const ConsultantPage = require('../../models/ConsultantPage');
 const { calculateDistance } = require('../../services/locationService');
+const { statusForZone, zoneVisibilityOr, isZoneOnlyComingSoon, inList: inZoneList } = require('../../utils/categoryZoneStatus');
+
+// Zone-wise "Coming Soon" interest: for a category that is Active but coming soon only in this zone,
+// the "interested" count / flag is counted per zone (CategoryInterest rows of that zone).
+const loadZoneInterest = async (cats, zoneId, userId) => {
+  const counts = new Map();
+  const mine = new Set();
+  const ids = (cats || []).filter((c) => isZoneOnlyComingSoon(c, zoneId)).map((c) => c._id);
+  if (!ids.length || !zoneId) return { counts, mine };
+  const CategoryInterest = require('../../models/CategoryInterest');
+  const rows = await CategoryInterest.find({ categoryId: { $in: ids }, zoneId }).select('categoryId userId').lean();
+  rows.forEach((r) => {
+    const k = String(r.categoryId);
+    counts.set(k, (counts.get(k) || 0) + 1);
+    if (userId && String(r.userId) === String(userId)) mine.add(k);
+  });
+  return { counts, mine };
+};
 
 /**
  * Public Catalog Controllers
@@ -194,11 +212,7 @@ const getPublicCategories = async (req, res) => {
     // Build query — zone-specific + global categories
     const query = {
       status: { $in: ['active', 'coming_soon'] },
-      $or: [
-        { zoneIds: targetZoneId },
-        { zoneIds: { $exists: false } },
-        { zoneIds: { $size: 0 } }
-      ]
+      $or: zoneVisibilityOr(targetZoneId)
     };
 
     // Find all DB-active category titles (admin status is the source of truth)
@@ -234,8 +248,8 @@ const getPublicCategories = async (req, res) => {
     });
 
     const categories = await Category.find(query)
-      .select('title slug homeIconUrl bannerImage homeBadge hasSaleBadge homeOrder showOnHome categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds')
-      .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
+      .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge homeOrder showOnHome categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds comingSoonZoneIds')
+      .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds comingSoonZoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
       .sort({ homeOrder: 1, createdAt: -1 })
       .lean();
 
@@ -254,6 +268,7 @@ const getPublicCategories = async (req, res) => {
     }
 
     const paintingIdSet = await getPaintingCategoryIdSet();
+    const zoneInterest = await loadZoneInterest(categories, targetZoneId, userId);
 
     // Filter and map
     const initialCategories = categories
@@ -264,12 +279,12 @@ const getPublicCategories = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId)) || inZoneList(mc.comingSoonZoneIds, targetZoneId);
         });
 
         const ownZones = cat.zoneIds || [];
         const isGlobal = ownZones.length === 0;
-        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId)) || inZoneList(cat.comingSoonZoneIds, targetZoneId);
         // A group/bundle card (e.g. "Electrician / Plumber / Carpenter") that carries no
         // zoneIds of its own is visible only if at least one of its real mapped
         // sub-categories is explicitly zoned or global here.
@@ -282,13 +297,14 @@ const getPublicCategories = async (req, res) => {
           slug: cat.slug,
           icon: cat.homeIconUrl || '',
           bannerImage: cat.bannerImage || '',
+          description: cat.description || '',
           badge: cat.homeBadge || '',
           hasSaleBadge: cat.hasSaleBadge || false,
           showOnHome: cat.showOnHome || false,
           categoryType: cat.categoryType || 'service',
-          status: cat.status || 'active',
-          interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
-          isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
+          status: statusForZone(cat, targetZoneId),
+          interestedCount: isZoneOnlyComingSoon(cat, targetZoneId) ? (zoneInterest.counts.get(String(cat._id)) || 0) : (cat.interestedUsers ? cat.interestedUsers.length : 0),
+          isInterested: isZoneOnlyComingSoon(cat, targetZoneId) ? zoneInterest.mine.has(String(cat._id)) : (userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false),
           isGroupCategory: cat.isGroupCategory || false,
           isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
@@ -297,6 +313,7 @@ const getPublicCategories = async (req, res) => {
             title: mc.title,
             slug: mc.slug,
             icon: mc.homeIconUrl || '',
+            status: statusForZone(mc, targetZoneId),
             isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
@@ -332,16 +349,6 @@ const getPublicSubCategories = async (req, res) => {
     const category = await Category.findById(categoryId);
     if (!category || category.status !== 'active') {
       return res.status(200).json({ success: true, subCategories: [] });
-    }
-
-    // Painting category: the "Select a service" strip lists the paint brands admin added
-    if (await require('../../utils/paintingSurvey').isPaintingCategory(category)) {
-      const brands = await require('../../models/PaintBrand').find({ isDeleted: false, status: true })
-        .sort({ displayOrder: 1, createdAt: 1 }).select('name logo description').lean();
-      return res.status(200).json({
-        success: true,
-        subCategories: brands.map((b) => ({ id: String(b._id), title: b.name, slug: b.code || String(b._id), iconUrl: b.logo?.url || null, description: b.description || '', isPaintingBrand: true }))
-      });
     }
 
     const SubCategory = require('../../models/SubCategory');
@@ -891,8 +898,8 @@ const getPublicBrandBySlug = async (req, res) => {
 };
 
 const getPublicServices = async (req, res) => {
-  const { getPaintingPropertyMap, isSurveyTitle } = require('../../utils/paintingSurvey');
-  const PaintingCategory = require('../../models/PaintingCategory');
+  const { listPaintingCategories, isSurveyTitle } = require('../../utils/paintingSurvey');
+  const { estimateForZone, loadEstimates } = require('../../utils/paintingEstimate');
   try {
     const { brandId, brandSlug, categoryId, subCategoryId, lat, lng, cityId } = req.query;
 
@@ -916,6 +923,11 @@ const getPublicServices = async (req, res) => {
       const category = await Category.findById(categoryId);
       if (!category || (category.status !== 'active' && category.status !== 'coming_soon')) {
         return res.status(200).json({ success: true, services: [] });
+      }
+      // Coming soon in the customer's zone: nothing to list or book there yet
+      const guardZoneId = req.query.zoneId || (req.zone && req.zone._id);
+      if (guardZoneId && category.status === 'active' && inZoneList(category.comingSoonZoneIds, guardZoneId)) {
+        return res.status(200).json({ success: true, services: [], comingSoon: true });
       }
 
       if (category.isGroupCategory && Array.isArray(category.mappedCategories) && category.mappedCategories.length > 0) {
@@ -1073,25 +1085,10 @@ const getPublicServices = async (req, res) => {
 
     // Painting: each property (2BHK, 3BHK ...) is a normal service card; the internal "Site Survey"
     // service of a painting category is not listed (it is only added to the cart by Book Survey).
-    const paintingPropertyMap = await getPaintingPropertyMap();
-    const paintingTypeByTemplate = new Map();
-    const paintBrandsByTemplate = new Map();
-    if (paintingPropertyMap.size > 0) {
-      (await require('../../models/PaintBrand').find({ isDeleted: false, status: true }).select('templateIds').lean())
-        .forEach((b) => (b.templateIds || []).forEach((t) => {
-          const k = String(t);
-          if (!paintBrandsByTemplate.has(k)) paintBrandsByTemplate.set(k, []);
-          paintBrandsByTemplate.get(k).push(String(b._id));
-        }));
-    }
-    if (paintingPropertyMap.size > 0) {
-      (await require('../../models/PropertyTemplate').find({ _id: { $in: [...new Set(paintingPropertyMap.values())] } }).select('propertyType').lean())
-        .forEach((t) => paintingTypeByTemplate.set(String(t._id), t.propertyType));
-    }
-    if (paintingPropertyMap.size > 0 || categoryId) {
-      const paintingCatIds = new Set((await PaintingCategory.find().select('categoryId').lean()).map((c) => String(c.categoryId)));
-      activeServices = activeServices.filter((svc) => !(paintingCatIds.has(String(svc.categoryId)) && isSurveyTitle(svc.title) && !paintingPropertyMap.has(String(svc._id))));
-    }
+    // The internal "Painting Site Survey" service of a painting category is only added to the cart by
+    // "Book Consultation"; it is not a card on the category page.
+    const paintingCatIds = new Set((await listPaintingCategories('_id')).map((c) => String(c._id)));
+    activeServices = activeServices.filter((svc) => !(paintingCatIds.has(String(svc.categoryId)) && isSurveyTitle(svc.title)));
 
     const PricingConfig = require('../../models/PricingConfig');
     const serviceIds = activeServices.map(s => s._id);
@@ -1116,6 +1113,24 @@ const getPublicServices = async (req, res) => {
         }
       } catch (zErr) {
         console.error('[getPublicServices] Zone resolve error:', zErr);
+      }
+    }
+
+    // Painting services with an "estimate" setup: offered only in zones that have a price for every required
+    // group; the card shows "Starts at" and the hours.
+    const estimateByService = new Map();
+    {
+      const paintingSvcIds = activeServices.filter((svc) => paintingCatIds.has(String(svc.categoryId))).map((svc) => svc._id);
+      if (paintingSvcIds.length) {
+        const ests = await loadEstimates(paintingSvcIds);
+        activeServices = activeServices.filter((svc) => {
+          const est = ests.get(String(svc._id));
+          if (!est) return true;
+          const z = estimateForZone(est, resolvedZoneId);
+          if (!z || !z.available) return false;
+          estimateByService.set(String(svc._id), z);
+          return true;
+        });
       }
     }
 
@@ -1275,16 +1290,18 @@ const getPublicServices = async (req, res) => {
           minimumMinutes: svc.minimumMinutes || 30,
           pricePerMinute: svc.pricePerMinute || null,
           isPriceDisclosed: svc.isPriceDisclosed ?? true,
-          packages: svc.packages || [],
+          // painting services are never sold as packages: they open the estimate page
+          packages: paintingCatIds.has(String(svc.categoryId)) ? [] : (svc.packages || []),
           serviceGroups: svc.serviceGroups || [],
           variants: svc.variants || []
         };
-        if (paintingPropertyMap.has(String(svc._id))) {
-          base.isPaintingProperty = true;
-          base.packages = []; // booked via "Book Survey", never as a package
-          base.paintingTemplateId = paintingPropertyMap.get(String(svc._id));
-          base.paintingPropertyType = paintingTypeByTemplate.get(base.paintingTemplateId) || null;
-          base.paintingBrandIds = (paintBrandsByTemplate.get(base.paintingTemplateId) || []);
+        const est = estimateByService.get(String(svc._id));
+        if (est) {
+          base.isPaintingEstimate = true;
+          base.packages = []; // booked through "Book Consultation", never as a package
+          base.estimateStartsAt = est.startsAt;
+          base.estimateHours = est.durationHours;
+          base.estimateArea = est.areaSqft;
         }
 
         // Attach workflow for multi_visit services
@@ -1546,18 +1563,14 @@ const getPublicHomeData = async (req, res) => {
     const categoryQuery = {
       status: { $in: ['active', 'coming_soon'] },
       showOnHome: { $ne: false },
-      $or: [
-        { zoneIds: targetZoneId },
-        { zoneIds: { $exists: false } },
-        { zoneIds: { $size: 0 } }
-      ]
+      $or: zoneVisibilityOr(targetZoneId)
     };
 
     // 2. Fetch categories and home content
     const [categoriesRes, homeContent] = await Promise.all([
       Category.find(categoryQuery)
-        .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds')
-        .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
+        .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds comingSoonZoneIds')
+        .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds comingSoonZoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
         .sort({ homeOrder: 1 })
         .lean(),
       // targetZoneId was already resolved above (query param or lat/lng point-in-polygon) and
@@ -1583,6 +1596,7 @@ const getPublicHomeData = async (req, res) => {
     }
 
     const paintingIdSet = await getPaintingCategoryIdSet();
+    const zoneInterest = await loadZoneInterest(categoriesRes, targetZoneId, userId);
     const formattedCategories = categoriesRes
       .map(cat => {
         // See getPublicCategories: a mapped sub-category must be explicitly zoned here —
@@ -1590,12 +1604,12 @@ const getPublicHomeData = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId)) || inZoneList(mc.comingSoonZoneIds, targetZoneId);
         });
 
         const ownZones = cat.zoneIds || [];
         const isGlobal = ownZones.length === 0;
-        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId)) || inZoneList(cat.comingSoonZoneIds, targetZoneId);
         const visibleViaChildren = !!cat.isGroupCategory && filteredMapped.length > 0;
         const isVisible = cat.isGroupCategory ? (explicitlyZoned && filteredMapped.length > 0) || visibleViaChildren : explicitlyZoned;
 
@@ -1609,9 +1623,9 @@ const getPublicHomeData = async (req, res) => {
           badge: cat.homeBadge || '',
           hasSaleBadge: cat.hasSaleBadge || false,
           categoryType: cat.categoryType || 'service',
-          status: cat.status || 'active',
-          interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
-          isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
+          status: statusForZone(cat, targetZoneId),
+          interestedCount: isZoneOnlyComingSoon(cat, targetZoneId) ? (zoneInterest.counts.get(String(cat._id)) || 0) : (cat.interestedUsers ? cat.interestedUsers.length : 0),
+          isInterested: isZoneOnlyComingSoon(cat, targetZoneId) ? zoneInterest.mine.has(String(cat._id)) : (userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false),
           isGroupCategory: cat.isGroupCategory || false,
           isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
@@ -1620,6 +1634,7 @@ const getPublicHomeData = async (req, res) => {
             title: mc.title,
             slug: mc.slug,
             icon: mc.homeIconUrl || '',
+            status: statusForZone(mc, targetZoneId),
             isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
@@ -1997,7 +2012,8 @@ const registerInterest = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Category not found' });
     }
 
-    if (category.status !== 'coming_soon') {
+    const zoneOnly = isZoneOnlyComingSoon(category, zoneId);
+    if (category.status !== 'coming_soon' && !zoneOnly) {
       return res.status(400).json({ success: false, message: 'Category is not coming soon' });
     }
 
@@ -2005,11 +2021,17 @@ const registerInterest = async (req, res) => {
       category.interestedUsers = [];
     }
 
-    const alreadyInterested = category.interestedUsers.some(id => id.toString() === userId.toString());
-
-    if (!alreadyInterested) {
+    // legacy flat list (global coming soon, and kept in sync for the admin "interested users" views)
+    const inLegacyList = category.interestedUsers.some(id => id.toString() === userId.toString());
+    if (!inLegacyList) {
       category.interestedUsers.push(userId);
       await category.save();
+    }
+    // zone-wise coming soon: "already interested" is judged per zone
+    let alreadyInterested = inLegacyList;
+    if (zoneOnly) {
+      const CategoryInterestModel = require('../../models/CategoryInterest');
+      alreadyInterested = !!(await CategoryInterestModel.exists({ categoryId, userId, zoneId }));
     }
 
     // Richer per-registration record for the admin view — upsert so a repeat click never
@@ -2018,7 +2040,7 @@ const registerInterest = async (req, res) => {
     try {
       const CategoryInterest = require('../../models/CategoryInterest');
       await CategoryInterest.findOneAndUpdate(
-        { categoryId, userId },
+        { categoryId, userId, zoneId: zoneId || null },
         { categoryId, userId, zoneId: zoneId || null, city: city || null, lat, lng, address },
         { upsert: true, setDefaultsOnInsert: true }
       );
@@ -2032,7 +2054,9 @@ const registerInterest = async (req, res) => {
       message: alreadyInterested
         ? 'You have already registered interest in this category!'
         : 'Thank you for your interest! We will notify you when it launches.',
-      interestedCount: category.interestedUsers.length,
+      interestedCount: zoneOnly
+        ? await require('../../models/CategoryInterest').countDocuments({ categoryId, zoneId })
+        : category.interestedUsers.length,
       isInterested: true
     });
   } catch (error) {
@@ -2322,17 +2346,15 @@ const getPublicServiceDynamicDetails = async (req, res) => {
       resolvedService.variants = resolvedVariants;
     }
 
-    // Painting property (2BHK ...) -> the customer app opens the painting booking page for it
+    // Painting service with an "estimate" setup: the customer app shows the "Get an estimate" options
     try {
-      const propMap = await require('../../utils/paintingSurvey').getPaintingPropertyMap();
-      const tplId = propMap.get(String(resolvedService._id));
-      if (tplId) {
-        const tpl = await require('../../models/PropertyTemplate').findById(tplId).select('propertyType').lean();
-        resolvedService.isPaintingProperty = true;
+      const est = await require('../../models/PaintingEstimate').findOne({ serviceId: resolvedService._id }).lean();
+      if (est) {
+        resolvedService.isPaintingEstimate = true;
         resolvedService.packages = [];
-        resolvedService.paintingPropertyType = tpl?.propertyType || null;
+        resolvedService.estimate = require('../../utils/paintingEstimate').estimateForZone(est, targetZoneId) || { available: false, groups: [] };
       }
-    } catch (pErr) { console.error('[Catalog] painting property lookup failed:', pErr.message); }
+    } catch (pErr) { console.error('[Catalog] painting estimate lookup failed:', pErr.message); }
 
     res.status(200).json({
       success: true,

@@ -103,9 +103,9 @@ const ReferralSettings = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 w-full max-w-[1800px]">
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-6">
         {/* Total Referred */}
         <motion.div 
           initial={{ opacity: 0, y: 10 }}
@@ -170,16 +170,16 @@ const ReferralSettings = () => {
         </motion.div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Settings Form Card */}
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm lg:col-span-2 space-y-6">
+        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm xl:col-span-2 space-y-6">
           <div className="flex items-center gap-3 border-b border-gray-100 pb-4">
             <FiSettings className="w-5 h-5 text-gray-600" />
             <h2 className="text-lg font-bold text-gray-800">Configure Referral Rewards</h2>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-6">
               {/* Referrer Reward Amount */}
               <div className="space-y-2">
                 <label className="block text-sm font-semibold text-gray-700">
@@ -237,7 +237,7 @@ const ReferralSettings = () => {
 
             <div className="border-t border-gray-100 pt-6 space-y-4">
               <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wide text-left">Shop Owner / Merchant Referral settings</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-left">
+              <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-6 text-left">
                 {/* Shop Owner reward */}
                 <div className="space-y-2">
                   <label className="block text-sm font-semibold text-gray-700">

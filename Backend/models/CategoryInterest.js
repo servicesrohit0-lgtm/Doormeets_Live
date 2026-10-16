@@ -42,7 +42,13 @@ const categoryInterestSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// One interest record per user per category — a repeat click is a no-op, not a duplicate row.
-categoryInterestSchema.index({ categoryId: 1, userId: 1 }, { unique: true });
+// One interest record per user per category per zone — a repeat click is a no-op, not a duplicate row.
+categoryInterestSchema.index({ categoryId: 1, userId: 1, zoneId: 1 }, { unique: true });
+
+// The old (categoryId, userId) unique index blocked one user from registering in two zones. Drop it once
+// the connection is up; harmless if it is already gone.
+const dropOldInterestIndex = () => mongoose.connection.collection('categoryinterests').dropIndex('categoryId_1_userId_1').catch(() => {});
+if (mongoose.connection.readyState === 1) dropOldInterestIndex();
+else mongoose.connection.once('open', dropOldInterestIndex);
 
 module.exports = mongoose.model('CategoryInterest', categoryInterestSchema);

@@ -21,6 +21,7 @@ const pricingValidation = [
 router.use(authenticate, isAdmin);
 
 router.post('/', pricingValidation, pricingController.createPricing);
+router.post('/copy-zone', pricingController.copyZonePricing);
 router.get('/', pricingController.getAllPricing);
 router.put('/:id', pricingValidation, pricingController.updatePricing);
 router.delete('/:id', pricingController.deletePricing);

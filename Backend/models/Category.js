@@ -144,6 +144,13 @@ const categorySchema = new mongoose.Schema({
     ref: 'Zone',
     index: true
   }],
+  // Zones where this category is "Coming Soon" while it stays Active everywhere else. A zone in this
+  // list sees the category card as Coming Soon even if it is not in zoneIds (see utils/categoryZoneStatus.js).
+  comingSoonZoneIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Zone',
+    index: true
+  }],
   // Additional backend fields
   description: {
     type: String,

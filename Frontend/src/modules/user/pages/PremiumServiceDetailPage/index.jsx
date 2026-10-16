@@ -12,7 +12,7 @@ import { useCart } from '../../../../context/CartContext';
 import { useCity } from '../../../../context/CityContext';
 import { useTheme } from '../../../../context/ThemeContext';
 import api from '../../../../services/api';
-import usePaintingSurvey from '../../components/service/usePaintingSurvey';
+import { usePaintingEstimate, PaintingEstimatePanel, inr as paintInr } from '../../components/service/PaintingEstimate';
 import { renderServiceBlock } from '../../components/service/ServicePageBlocks';
 
 // Deliberately disabled UI paths. These were previously written as literal `false &&`
@@ -52,8 +52,8 @@ const PremiumServiceDetailPage = () => {
 
   const [service, setService] = useState(location.state?.service || null);
 
-  // A painting property (2BHK ...) is a normal service page; its action is "Book Survey".
-  const painting = usePaintingSurvey(service, location.state?.paintingBrand || '');
+  // A painting service (2BHK ...) shows "Get an estimate" options; its action is "Book Consultation".
+  const painting = usePaintingEstimate(service);
   const brand = location.state?.brand || null;
   const category = location.state?.category || null;
 
@@ -873,7 +873,7 @@ const PremiumServiceDetailPage = () => {
 
   const handleAdd = async () => {
     if (!service) return;
-    if (service.isPaintingProperty) { painting.start(); return; }
+    if (painting.enabled) { painting.book(); return; }
     if (service.notPricedForZone) {
       toast.error("This service isn't priced for your zone yet. Please contact support.");
       return;
@@ -1955,6 +1955,7 @@ const PremiumServiceDetailPage = () => {
       </AnimatePresence>
           {/* Mobile Dynamic Blocks Renderer */}
           <div className="flex flex-col gap-4 w-full mt-6 pb-24">
+            <PaintingEstimatePanel painting={painting} />
             {pageBlocks
               .filter(b => b.isVisible && b.blockType !== 'banner_slider')
               .map(block => ({ block, content: renderBlockContent(block, true) }))
@@ -1979,18 +1980,17 @@ const PremiumServiceDetailPage = () => {
           consultation booking, not a purchase), so it needs its own bar-visibility condition:
           finalPrice > 0 never becomes true for it, and it has no cartItems until this Add button
           is actually pressed once. */}
-      {painting.modal}
       {(cartItems.length > 0 || finalPrice > 0 || service?.serviceType === 'image_base' || painting.enabled) && (
         <div className="lg:hidden">
           {finalPrice > 0 || service?.serviceType === 'image_base' || painting.enabled ? (
             <BottomCheckoutBar
               total={painting.enabled ? painting.fee : finalPrice}
               originalTotal={painting.enabled ? undefined : service.originalPrice}
-              buttonText={painting.enabled ? 'Book Survey' : service.serviceType === 'image_base' ? 'Book Consultation' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
+              buttonText={painting.enabled ? (painting.fee > 0 ? `Book Consultation at ${paintInr(painting.fee)}` : 'Book Consultation') : service.serviceType === 'image_base' ? 'Book Consultation' : (variants.length > 0 ? 'Select & Add' : 'Add to cart')}
               onClick={handleAdd}
               note={
                 painting.enabled
-                  ? (painting.error || (painting.fee > 0 ? 'Site survey fee' : 'Free site survey'))
+                  ? (painting.error || `Your estimate is ${paintInr(painting.total)} (approx.)`)
                   : service.serviceType === 'minute_base'
                   ? `${selectedDuration} Mins`
                   : service.serviceType === 'image_base'
@@ -2202,29 +2202,27 @@ const PremiumServiceDetailPage = () => {
               </div>
             )}
 
-            {/* PAINTING property — Book Survey (the survey fee is set by admin per zone) */}
+            {/* PAINTING — estimate options + Book Consultation (the consultation fee is set by admin per zone) */}
+            <div className="hidden lg:block mt-4"><PaintingEstimatePanel painting={painting} /></div>
             {painting.enabled && (
               <div className="hidden lg:block border rounded-md p-4 md:p-6 shadow-sm space-y-3 mt-4 bg-white dark:bg-zinc-900" style={{ borderColor: 'var(--border)' }}>
                 <div className="flex items-end justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Site survey fee</p>
-                    <p className="text-2xl font-black" style={{ color: 'var(--text-primary)' }}>{painting.fee > 0 ? `₹${painting.fee}` : 'Free'}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Your estimate (approx.)</p>
+                    <p className="text-2xl font-black" style={{ color: 'var(--text-primary)' }}>{paintInr(painting.total)}</p>
                   </div>
-                  {painting.startingRate && (
-                    <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>Painting from ₹{painting.startingRate}/sq ft</span>
-                  )}
                 </div>
                 <button
                   type="button"
                   onClick={handleAdd}
-                  disabled={!painting.available}
+                  disabled={!painting.available || painting.busy}
                   className="w-full py-3.5 rounded-2xl font-extrabold text-sm text-white shadow-lg transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ background: 'linear-gradient(to right, var(--primary), var(--primary-dark, #e08a30))' }}
+                  style={{ background: '#B33A35' }}
                 >
-                  {painting.available ? 'Book Survey' : 'Not available in your area'}
+                  {painting.available ? (painting.fee > 0 ? `Book Consultation at ${paintInr(painting.fee)}` : 'Book Consultation') : 'Not available in your area'}
                 </button>
                 <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  An expert visits, measures every room and sends you an exact room-wise quotation.
+                  An expert visits, measures every room and sends you the exact quotation. You pay only after you approve it.
                 </p>
               </div>
             )}

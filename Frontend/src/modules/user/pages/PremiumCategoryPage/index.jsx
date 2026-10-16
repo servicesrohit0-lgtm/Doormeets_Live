@@ -106,7 +106,6 @@ const PremiumCategoryPage = () => {
       bannerImage: toAssetUrl(stateCat.bannerImage) || ''
     };
   });
-  const [pickedPaintBrand, setPickedPaintBrand] = useState(null); // painting: the brand tile the customer tapped
   const [subCategories, setSubCategories] = useState(() => {
     const activeCategoryId = location.state?.category?.id || location.state?.category?._id;
     if (!activeCategoryId) return [];
@@ -364,11 +363,10 @@ const PremiumCategoryPage = () => {
           serviceType: service.serviceType || 'package_base',
           workflow: service.workflow || null,
           categoryId: service.categoryId || null,
-          // painting properties (2BHK ...): booked via "Book Survey", listed under the brands they belong to
-          isPaintingProperty: !!service.isPaintingProperty,
-          paintingPropertyType: service.paintingPropertyType || null,
-          paintingTemplateId: service.paintingTemplateId || null,
-          paintingBrandIds: service.paintingBrandIds || []
+          // painting services (2BHK ...): "Starts at" + hours on the card; opens the estimate page
+          isPaintingEstimate: !!service.isPaintingEstimate,
+          estimateStartsAt: service.estimateStartsAt || 0,
+          estimateHours: service.estimateHours || 0
         }));
         setServices(mappedServices);
       } else {
@@ -525,14 +523,6 @@ const PremiumCategoryPage = () => {
         if (!matches) return;
       }
 
-      // painting: a property is listed under every brand it is assigned to (no brand -> General Services)
-      if (Array.isArray(service.paintingBrandIds) && service.paintingBrandIds.length > 0) {
-        service.paintingBrandIds.forEach((bid) => {
-          if (!groups[bid]) groups[bid] = [];
-          groups[bid].push(service);
-        });
-        return;
-      }
       const subId = service.subCategoryId ? String(service.subCategoryId) : 'other';
       if (!groups[subId]) groups[subId] = [];
       groups[subId].push(service);
@@ -755,8 +745,8 @@ const PremiumCategoryPage = () => {
   };
 
   const handleAdd = async (service, priceMultiplier = 1) => {
-    // a painting property is booked through its survey page, not added straight to the cart
-    if (service.isPaintingProperty) { handleOpenService(service); return; }
+    // a painting service opens its estimate page; it is never added straight to the cart
+    if (service.isPaintingEstimate) { handleOpenService(service); return; }
     try {
       const sId = service.id || service._id;
       const res = await api.get(`/public/services/${sId}/dynamic-details${cityId ? `?cityId=${cityId}` : ''}`);
@@ -792,7 +782,7 @@ const PremiumCategoryPage = () => {
     if (window.scrollY > 0) {
       sessionStorage.setItem(`cat_scroll_${slug}`, String(window.scrollY));
     }
-    navigate(`/user/service/${sId}`, { state: { service, category: activeCategory, paintingBrand: pickedPaintBrand } });
+    navigate(`/user/service/${sId}`, { state: { service, category: activeCategory } });
   };
 
   const handleIncrease = async (service) => {
@@ -1008,6 +998,43 @@ const PremiumCategoryPage = () => {
     );
   }
 
+  // Coming soon in this customer's zone (the category list the server sends already carries the zone's status)
+  if (activeCategory?.status === 'coming_soon') {
+    return (
+      <div className="min-h-screen w-full bg-[var(--background)] text-[var(--text-primary)]">
+        <div className="p-4 border-b border-gray-100">
+          <button onClick={() => navigate(-1)} className="flex items-center gap-3">
+            <FiArrowLeft className="w-5 h-5" />
+            <span className="font-bold">Back</span>
+          </button>
+        </div>
+        <div className="flex flex-col items-center justify-center p-6 text-center pt-24 max-w-sm mx-auto">
+          <div className="w-20 h-20 bg-amber-50 rounded-full flex items-center justify-center mb-6 text-3xl">⏳</div>
+          <h1 className="text-xl font-black mb-2">{activeCategory.title} is coming soon</h1>
+          <p className="text-sm text-gray-500 mb-6">We are not live for this service in your area yet. Tap below and we will let you know as soon as it launches.</p>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const r = await publicCatalogService.registerInterest(activeCategory.id);
+                toast.success(r?.message || 'We will notify you when it launches!');
+                setActiveCategory((c) => ({ ...c, isInterested: true, interestedCount: r?.interestedCount ?? c.interestedCount }));
+              } catch (e) {
+                toast.error(e?.response?.data?.message || 'Please log in to register your interest.');
+              }
+            }}
+            disabled={activeCategory.isInterested}
+            className="px-6 py-3 rounded-xl text-white font-bold text-sm disabled:opacity-60"
+            style={{ background: '#B33A35' }}
+          >
+            {activeCategory.isInterested ? "You're on the list" : "I'm interested"}
+          </button>
+          {activeCategory.interestedCount > 0 && <p className="text-xs text-gray-400 mt-3">{activeCategory.interestedCount} people in your area are waiting</p>}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen pb-40 w-full bg-[var(--background)] text-[var(--text-primary)] transition-colors duration-300">
       {/* Desktop Top Navbar */}
@@ -1061,9 +1088,9 @@ const PremiumCategoryPage = () => {
             </div>
           )}
 
-          <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>
-            {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages tailored for you.`}
-          </p>
+          {activeCategory?.description && (
+            <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>{activeCategory.description}</p>
+          )}
         </div>
       </div>
 
@@ -1367,9 +1394,9 @@ const PremiumCategoryPage = () => {
                 )}
               </div>
             )}
-            <p className="mt-4 text-[13px] leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
-              {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages.`}
-            </p>
+            {activeCategory?.description && (
+              <p className="mt-4 text-[13px] leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>{activeCategory.description}</p>
+            )}
           </div>
 
           {/* Sticky Select a Service Box (Sticks right below fixed navbar) */}
@@ -1393,7 +1420,6 @@ const PremiumCategoryPage = () => {
                     key={subId}
                     onClick={() => {
                       setActiveSubId(subId);
-                      setPickedPaintBrand(sub.isPaintingBrand ? sub.title : null);
                       handleScrollToSub(subId);
                     }}
                     className="flex flex-col items-center group cursor-pointer focus:outline-none"

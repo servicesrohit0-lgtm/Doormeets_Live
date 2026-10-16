@@ -279,7 +279,8 @@ const getBookingById = async (req, res) => {
       try {
         const PaintingQuotation = require('../../models/PaintingQuotation');
         const PaintingConsultation = require('../../models/PaintingConsultation');
-        const cons = await PaintingConsultation.findOne({ bookingId: bObj._id }).select('_id propertyType quotationId').lean();
+        const cons = await PaintingConsultation.findOne({ bookingId: bObj._id }).select('_id propertyType quotationId estimate').lean();
+        if (cons && cons.estimate) bObj.paintingEstimate = { ...cons.estimate, propertyType: cons.propertyType };
         const q = cons ? await PaintingQuotation.findOne({ consultationId: cons._id }).sort({ createdAt: -1 })
           .select('status summary categoryBreakdown property rooms painterDays jobStartDate discount currentVersion updatedAt').lean() : null;
         if (q) {

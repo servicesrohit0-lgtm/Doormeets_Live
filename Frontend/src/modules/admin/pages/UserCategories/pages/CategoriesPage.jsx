@@ -72,6 +72,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
     cityIds: [],            // specific city IDs when allCities is false
     allZones: true,         // true = available in all zones
     zoneIds: [],            // specific zone IDs when allZones is false
+    comingSoonZoneIds: [],  // zones where this category is "Coming Soon" (stays active elsewhere)
     isGroupCategory: false, // Group category toggle
     mappedCategories: [],   // IDs of mapped child categories
     minWalletBalance: 0,
@@ -158,6 +159,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             homeOrder: cat.homeOrder || 0,
             cityIds: (cat.cityIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
             zoneIds: (cat.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
+            comingSoonZoneIds: (cat.comingSoonZoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
             isGroupCategory: cat.isGroupCategory || false,
             mappedCategories: (cat.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
             minWalletBalance: cat.minWalletBalance || 0,
@@ -247,6 +249,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       status: safe.status || "active",
       allZones: existingZoneIds.length === 0,
       zoneIds: existingZoneIds.length > 0 ? existingZoneIds : (selectedZone ? [selectedZone] : []),
+      comingSoonZoneIds: (safe.comingSoonZoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
       isGroupCategory: safe.isGroupCategory || false,
       mappedCategories: (safe.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
       minWalletBalance: safe.minWalletBalance || 0,
@@ -388,6 +391,12 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
       return;
     }
 
+    // Empty zone list means "all zones", so a category whose zones all became Coming Soon would silently go global.
+    if (!form.allZones && (form.zoneIds || []).length === 0 && (form.comingSoonZoneIds || []).length > 0 && !selectedZone) {
+      toast.error('Pick at least one Active zone (or tick Global / All Zones). The zones marked Coming Soon are separate.');
+      return;
+    }
+
     try {
       setLoading(true);
 
@@ -439,6 +448,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
         updateCityIds: [],
         zoneIds: finalZoneIds,
         updateZoneIds: finalZoneIds,
+        comingSoonZoneIds: form.comingSoonZoneIds || [],
         isGroupCategory: Boolean(form.isGroupCategory),
         mappedCategories: form.isGroupCategory ? (form.mappedCategories || []) : [],
         minWalletBalance: Number(minWalletBalance) || 0,
@@ -480,6 +490,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
           interestedCount: cat.interestedCount ?? existing?.interestedCount ?? 0,
           cityIds: (cat.cityIds || []).filter(Boolean).map(id => typeof id === 'object' ? (id._id || String(id)) : String(id)),
           zoneIds: form.allZones ? [] : ((cat.zoneIds && cat.zoneIds.length > 0) ? cat.zoneIds : (categoryData.zoneIds || [])).filter(Boolean).map(id => typeof id === 'object' ? (id._id || String(id)) : String(id)),
+          comingSoonZoneIds: ((cat.comingSoonZoneIds !== undefined ? cat.comingSoonZoneIds : (categoryData.comingSoonZoneIds || []))).filter(Boolean).map(id => typeof id === 'object' ? (id._id || String(id)) : String(id)),
           isGroupCategory: cat.isGroupCategory !== undefined ? cat.isGroupCategory : (existing?.isGroupCategory || false),
           mappedCategories: (cat.mappedCategories || existing?.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
           minWalletBalance: cat.minWalletBalance !== undefined ? cat.minWalletBalance : (existing?.minWalletBalance || 0),
@@ -581,6 +592,7 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
             homeOrder: cat.homeOrder || 0,
             cityIds: (cat.cityIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
             zoneIds: (cat.zoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
+            comingSoonZoneIds: (cat.comingSoonZoneIds || []).filter(Boolean).map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))),
             isGroupCategory: cat.isGroupCategory || false,
             mappedCategories: (cat.mappedCategories || []).map(id => typeof id === 'object' ? (id._id || id.id || String(id)) : String(id)),
             minWalletBalance: cat.minWalletBalance || 0,
@@ -937,7 +949,6 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-gray-500 mt-1">{c.slug || "—"}</div>
                       </div>
                     </td>
                     {/* Zones column */}
@@ -956,6 +967,16 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                             );
                           })
                         }
+                        {(c.comingSoonZoneIds || []).filter(Boolean).map(zid => {
+                          const idStr = typeof zid === 'object' ? (zid._id || zid.id || String(zid)) : String(zid);
+                          const availableZones = zones.length > 0 ? zones : propZones;
+                          const zoneObj = availableZones.find(z => String(z._id || z.id) === idStr);
+                          return (
+                            <span key={`cs-${idStr}`} className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              Coming soon: {zoneObj?.name || `Zone (${idStr.slice(-4)})`}
+                            </span>
+                          );
+                        })}
                       </div>
                     </td>
                     <td className="py-4 px-4">
@@ -1258,7 +1279,9 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                               return {
                                 ...p,
                                 allZones: newZoneIds.length === 0,
-                                zoneIds: newZoneIds
+                                zoneIds: newZoneIds,
+                                // a zone is either served or coming soon, never both
+                                comingSoonZoneIds: isSelected ? (p.comingSoonZoneIds || []) : (p.comingSoonZoneIds || []).filter(id => String(id) !== zid)
                               };
                             });
                           }}
@@ -1273,6 +1296,44 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
                     })}
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* Zone-wise Coming Soon */}
+          <div className="border border-amber-200 rounded-xl p-4 bg-amber-50/60">
+            <label className="block text-base font-bold text-gray-900 mb-1">⏳ Coming Soon in specific zones</label>
+            <p className="text-xs text-gray-500 mb-3">
+              The category stays Active everywhere else. Customers in the zones picked here see it as "Coming Soon" (with "I'm interested"), and cannot book it there until you remove the zone. Works even if the zone is not in the zone list above.
+            </p>
+            {zones.length === 0 ? (
+              <p className="text-xs text-gray-400 font-medium">No zones configured yet in Vendors Zone manager.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {zones.map(zone => {
+                  const zid = String(zone._id || zone.id);
+                  const isSelected = (form.comingSoonZoneIds || []).some(id => String(id) === zid);
+                  return (
+                    <button
+                      key={`cs-${zid}`}
+                      type="button"
+                      onClick={() => setForm(p => ({
+                        ...p,
+                        comingSoonZoneIds: isSelected
+                          ? (p.comingSoonZoneIds || []).filter(id => String(id) !== zid)
+                          : [...(p.comingSoonZoneIds || []), zid],
+                        // a zone is either served or coming soon, never both
+                        zoneIds: isSelected ? p.zoneIds : (p.zoneIds || []).filter(id => String(id) !== zid)
+                      }))}
+                      className={`px-3 py-1.5 rounded-full text-sm font-semibold border transition-all ${isSelected
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-md'
+                          : 'bg-white text-gray-600 border-gray-300 hover:border-amber-400'
+                        }`}
+                    >
+                      {isSelected ? '✓ ' : ''}{zone.name}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1493,7 +1554,6 @@ const CategoriesPage = ({ catalog, setCatalog, selectedZone, zones: propZones = 
 
                 <div className="flex-1">
                   <div className="font-medium text-gray-900">{category.title}</div>
-                  <div className="text-sm text-gray-500">{category.slug}</div>
                 </div>
 
                 <FiMove className="w-4 h-4 text-gray-400" />

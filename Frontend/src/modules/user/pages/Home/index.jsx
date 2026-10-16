@@ -430,6 +430,7 @@ const Home = () => {
           id: mc.id,
           title: mc.title,
           slug: mc.slug,
+          status: mc.status || 'active',
           icon: toAssetUrl(mc.icon)
         }))
       }));
@@ -594,6 +595,7 @@ const Home = () => {
               id: mc.id,
               title: mc.title,
               slug: mc.slug,
+              status: mc.status || 'active',
               icon: toAssetUrl(mc.icon)
             }))
           }));

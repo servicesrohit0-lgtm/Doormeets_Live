@@ -255,8 +255,8 @@ const VendorSubscriptionManagement = () => {
   };
 
   return (
-    <div className="p-4 md:p-8 bg-gray-50 min-h-screen">
-      <div className="max-w-6xl mx-auto">
+    <div className="w-full">
+      <div className="w-full max-w-[1800px]">
         {/* Header Section */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
           <div>
@@ -340,7 +340,7 @@ const VendorSubscriptionManagement = () => {
             <p className="text-gray-500 font-medium">Fetching records...</p>
           </div>
         ) : activeTab === 'plans' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
             {plans.map((plan) => (
               <div key={plan._id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
                 <div className="p-6 border-b border-gray-50 bg-gray-50/50">

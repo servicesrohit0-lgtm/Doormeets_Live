@@ -1402,6 +1402,23 @@ const BookingDetails = () => {
             </div>
           )}
 
+          {/* Painting site survey: what the customer picked in "Get an estimate" */}
+          {booking.paintingEstimate && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-2">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Customer's estimate · {booking.paintingEstimate.propertyType || booking.paintingEstimate.serviceTitle}</h3>
+                <span className="text-sm font-black text-gray-900">₹{Number(booking.paintingEstimate.total || 0).toLocaleString('en-IN')}</span>
+              </div>
+              {(booking.paintingEstimate.picked || []).map((x, i) => (
+                <div key={i} className="flex justify-between text-xs text-gray-600">
+                  <span className="font-semibold">{x.group}</span>
+                  <span>{(x.options || []).map((o) => `${o.title} (₹${Number(o.price || 0).toLocaleString('en-IN')})`).join(', ')}</span>
+                </div>
+              ))}
+              <p className="text-[11px] text-gray-400">Approximate, shown to the customer before booking. The final price is the vendor's quotation.</p>
+            </div>
+          )}
+
           {/* Painting site survey: the vendor's quotation */}
           {booking.paintingQuotation && (() => {
             const q = booking.paintingQuotation;

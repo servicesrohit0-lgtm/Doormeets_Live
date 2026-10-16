@@ -118,7 +118,7 @@ const createBooking = async (req, res) => {
 
     // 2. Fetch Category if exists
     const categoryId = service.categoryId || service.categoryIds?.[0];
-    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge minCartServiceChargeAdminShare minCartServiceChargeVendorShare').lean() : null;
+    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug status zoneIds comingSoonZoneIds minWalletBalance minCartAmount minCartServiceCharge minCartServiceChargeAdminShare minCartServiceChargeVendorShare').lean() : null;
 
     // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
     //
@@ -255,6 +255,15 @@ const createBooking = async (req, res) => {
           code: 'ZONE_ORDERING_PAUSED',
           message: resolvedBookingZone.pausedMessage
             || `Orders in ${resolvedBookingZone.name} are temporarily paused. Please try again later.`
+        });
+      }
+
+      // Zone-wise "Coming Soon": the category is Active elsewhere but not open in this zone yet
+      if (category && require('../../utils/categoryZoneStatus').isZoneOnlyComingSoon(category, resolvedBookingZone._id)) {
+        return res.status(400).json({
+          success: false,
+          code: 'CATEGORY_COMING_SOON_IN_ZONE',
+          message: `${category.title || 'This service'} is coming soon in ${resolvedBookingZone.name} and cannot be booked yet.`
         });
       }
 

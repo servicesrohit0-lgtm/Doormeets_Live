@@ -928,6 +928,12 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
 
   // Pricing Config States
   const [pricingConfigs, setPricingConfigs] = useState([]);
+  // copy one zone's prices of this service to other zones
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyFrom, setCopyFrom] = useState('');
+  const [copyTo, setCopyTo] = useState([]);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [copyMsg, setCopyMsg] = useState(null); // { ok, text }
   // IMAGE_CONSULTANT only: display-only category ("complete set") + product prices — see loadDisplayData.
   const [displayData, setDisplayData] = useState({ page: null, products: [] });
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);
@@ -1297,7 +1303,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       serviceType,
       pricePerMinute: serviceType === 'minute_base' ? pricePerMinute : null,
       minimumMinutes: serviceType === 'minute_base' ? minimumMinutes : 30,
-      packages: (serviceType === 'package_base' || serviceType === 'subscription_base') ? packages.filter(p => p.title && p.title.trim()) : [],
+      packages: ((serviceType === 'package_base' || serviceType === 'subscription_base') && !isPaintingTemplate) ? packages.filter(p => p.title && p.title.trim()) : [],
       quoteInstructions: serviceType === 'image_base' ? quoteInstructions : null,
       maxImageUploads: serviceType === 'image_base' ? maxImageUploads : 5,
       variants: (variants || []).filter(v => v.title && v.title.trim()),
@@ -1651,6 +1657,28 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     }
   };
 
+  const handleCopyZonePrices = async () => {
+    if (!currentService) return;
+    if (!copyFrom) return setCopyMsg({ ok: false, text: 'Choose the zone to copy from.' });
+    if (copyTo.length === 0) return setCopyMsg({ ok: false, text: 'Choose at least one zone to copy to.' });
+    const names = zones.filter((z) => copyTo.includes(String(z._id || z.id))).map((z) => z.name).join(', ');
+    if (!window.confirm(`The earlier prices of this service in ${names} will be replaced by the prices of the zone you copy from. Continue?`)) return;
+    try {
+      setCopyBusy(true);
+      setCopyMsg(null);
+      const res = await api.post('/admin/pricing/copy-zone', { serviceId: currentService._id, fromZoneId: copyFrom, toZoneIds: copyTo });
+      const prcRes = await api.get(`/admin/pricing?serviceId=${currentService._id}`);
+      setPricingConfigs(prcRes.data.data || prcRes.data.pricings || []);
+      publicCatalogService.invalidateCache();
+      setCopyMsg({ ok: true, text: res.data?.message || 'Copied.' });
+      setCopyTo([]);
+    } catch (err) {
+      setCopyMsg({ ok: false, text: err.response?.data?.message || 'Could not copy the prices.' });
+    } finally {
+      setCopyBusy(false);
+    }
+  };
+
   const handleDeletePricingConfig = async (idx) => {
     if (!window.confirm("Are you sure you want to delete this pricing configuration?")) return;
     const config = pricingConfigs[idx];
@@ -1670,7 +1698,10 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
   const selectedCat = categories.find(cat => (cat.id || cat._id) === formData.categoryId);
   const selectedTemplate = selectedCat ? templates.find(t => (t._id === selectedCat.templateId || t.id === selectedCat.templateId || t.code === selectedCat.template)) : null;
   const isNormalService = selectedTemplate ? selectedTemplate.code === 'NORMAL_SERVICE' : true; // default to true if template not loaded
-  const isPricingMatrixEnabled = selectedTemplate ? selectedTemplate.code !== 'SERVICE_PAGE' : true;
+  // Painting: paint types / damage options and their approximate prices live in the template's Estimate tab,
+  // so this wizard has no variants and no Pricing Matrix step for it.
+  const isPaintingTemplate = selectedTemplate?.code === 'PAINTING';
+  const isPricingMatrixEnabled = selectedTemplate ? (selectedTemplate.code !== 'SERVICE_PAGE' && !isPaintingTemplate) : true;
   // Any service that defines variants prices them per-variant in the Pricing Matrix — not just
   // NORMAL_SERVICE. MULTI_VISIT is built entirely on variants, and previously got the
   // Subcategory selector instead, leaving no way to price its variants at all.
@@ -1758,7 +1789,8 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     // Pricing Matrix step), so it is skipped for them.
     const baseSteps = [
       { title: 'Basic Info', key: 'basic' },
-      ...(serviceType === 'image_base' ? [] : [{ title: 'Configuration', key: 'type' }]),
+      // Painting has nothing to configure here either: its options and prices are in the Estimate tab.
+      ...(serviceType === 'image_base' || isPaintingTemplate ? [] : [{ title: 'Configuration', key: 'type' }]),
       // Image-based services have no service page to design here: the customer page is built per
       // room in the template's own Page Builder step, so this wizard step is skipped for them.
       ...(serviceType === 'image_base' ? [] : [{ title: 'Page Builder', key: 'page' }])
@@ -2375,7 +2407,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                         )}
 
                         {/* Package based pricing configuration */}
-                        {serviceType === 'package_base' && (
+                        {serviceType === 'package_base' && !isPaintingTemplate && (
                           <div className="pt-4 border-t space-y-4">
                             <div className="flex justify-between items-center bg-gray-50 border border-gray-200 rounded-xl p-3.5">
                               <div>
@@ -2500,7 +2532,14 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                     )}
 
                     {/* ── SERVICE VARIANTS ── */}
-                    {serviceType === 'image_base' ? (
+                    {isPaintingTemplate ? (
+                      <div className="pt-4 border-t">
+                        <div className="rounded-xl border border-rose-100 bg-rose-50 p-4 text-xs text-rose-900 leading-relaxed">
+                          <p className="font-bold text-sm mb-1">🎨 Paint types, damage options and prices are set in the Estimate tab</p>
+                          Save this service, then open <strong>Estimate</strong> to add the options the customer picks (with photo and zone-wise approximate price). The customer consultation fee is in <strong>Consultation Fee</strong>.
+                        </div>
+                      </div>
+                    ) : serviceType === 'image_base' ? (
                       // Image-consultant services have no add-on variants: what the customer browses are
                       // the category's Products (with the complete-set price), priced zone-wise in the
                       // Pricing tab. Any variants already saved on an older service are left untouched.
@@ -2788,15 +2827,76 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                       <div className="p-3 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
                         <span className="text-xs font-extrabold text-gray-600 uppercase tracking-wider">{serviceType === 'image_base' ? 'Consultation Fee (customer pays)' : 'Configured Price Mappings'}</span>
                         {!isPricingModalOpen && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPricingForm()}
-                            className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-bold hover:bg-blue-700 flex items-center gap-1"
-                          >
-                            <FiPlus /> Add Pricing
-                          </button>
+                          <div className="flex items-center gap-2">
+                            {currentService && serviceType !== 'image_base' && (
+                              <button
+                                type="button"
+                                onClick={() => { setCopyOpen((o) => !o); setCopyMsg(null); }}
+                                className="px-2.5 py-1 bg-white text-gray-700 border border-gray-300 rounded text-xs font-bold hover:bg-gray-50"
+                              >
+                                📋 Copy zone prices
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPricingForm()}
+                              className="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-bold hover:bg-blue-700 flex items-center gap-1"
+                            >
+                              <FiPlus /> Add Pricing
+                            </button>
+                          </div>
                         )}
                       </div>
+
+                      {copyOpen && currentService && (() => {
+                        const zid = (z) => String(z._id || z.id);
+                        const pricedZoneIds = new Set(pricingConfigs.map((c) => String(c.zoneId?._id || c.zoneId || '')).filter(Boolean));
+                        const fromZones = zones.filter((z) => pricedZoneIds.has(zid(z)));
+                        const catZoneIds = (selectedCat?.zoneIds || []).map((z) => String(typeof z === 'object' ? (z._id || z.id) : z));
+                        const toZones = zones.filter((z) => zid(z) !== copyFrom && (catZoneIds.length === 0 || catZoneIds.includes(zid(z))));
+                        return (
+                          <div className="p-4 bg-amber-50/60 border-b border-amber-200 space-y-3">
+                            <p className="text-xs text-gray-600">Copy <strong>all prices of this service</strong> (base price, variants, packages) from one zone to other zones, so you do not type them again. The "copy from" zone is not changed.</p>
+                            <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold text-gray-600 mb-1">Copy from zone</label>
+                                <select value={copyFrom} onChange={(e) => { setCopyFrom(e.target.value); setCopyTo((t) => t.filter((x) => x !== e.target.value)); }} className="w-full p-2 border border-gray-300 rounded-lg text-xs bg-white outline-none">
+                                  <option value="">Choose a zone that has prices…</option>
+                                  {fromZones.map((z) => <option key={zid(z)} value={zid(z)}>{z.name}</option>)}
+                                </select>
+                                {fromZones.length === 0 && <p className="text-[11px] text-amber-700 mt-1">No zone has a price yet. Add one price first.</p>}
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-gray-600 mb-1">Copy to zones</label>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {toZones.map((z) => {
+                                    const on = copyTo.includes(zid(z));
+                                    return (
+                                      <button
+                                        key={zid(z)}
+                                        type="button"
+                                        onClick={() => setCopyTo((t) => (on ? t.filter((x) => x !== zid(z)) : [...t, zid(z)]))}
+                                        className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-300 hover:border-blue-400'}`}
+                                      >
+                                        {on ? '✓ ' : ''}{z.name}
+                                      </button>
+                                    );
+                                  })}
+                                  {toZones.length === 0 && <span className="text-[11px] text-gray-400">No other zone is assigned to this category.</span>}
+                                </div>
+                              </div>
+                            </div>
+                            <p className="text-[11px] font-semibold text-amber-800">The earlier prices of this service in the "copy to" zones are replaced by the prices of the "copy from" zone.</p>
+                            {copyMsg && <p className={`text-xs font-semibold ${copyMsg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{copyMsg.text}</p>}
+                            <div className="flex gap-2">
+                              <button type="button" onClick={handleCopyZonePrices} disabled={copyBusy || !copyFrom || copyTo.length === 0} className="px-4 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
+                                {copyBusy ? 'Copying…' : 'Copy prices'}
+                              </button>
+                              <button type="button" onClick={() => setCopyOpen(false)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-600 bg-white">Close</button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       <div className="overflow-x-auto max-h-64 overflow-y-auto">
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>

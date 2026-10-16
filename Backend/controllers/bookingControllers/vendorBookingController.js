@@ -909,6 +909,9 @@ const acceptBooking = async (req, res) => {
           const propertyType = cField('propertyType') || '1BHK';
           const projectType = cField('projectType') || 'INTERIOR';
           const scope = cField('scope') || 'Custom Painting Consultation';
+          let estimate = null;
+          try { estimate = cField('estimateSnapshot') ? JSON.parse(cField('estimateSnapshot')) : null; } catch (e) { estimate = null; }
+          const estimateServiceId = cField('estimateServiceId') || null;
           
           consultation = await PaintingConsultation.create({
             userId: booking.userId,
@@ -917,6 +920,8 @@ const acceptBooking = async (req, res) => {
             vendorId: vendorId,
             status: 'ACCEPTED_BY_VENDOR',
             propertyType,
+            estimateServiceId: estimateServiceId && /^[a-f0-9]{24}$/i.test(estimateServiceId) ? estimateServiceId : null,
+            estimate,
             wizardData: {
               projectType,
               customAreaName: scope

@@ -22,7 +22,7 @@ const FeeInput = ({ value, onChange, placeholder }) => (
   />
 );
 
-const PaintingConsultationFeeTab = () => {
+const PaintingConsultationFeeTab = ({ templateId }) => {
   const categoryIdRef = React.useRef("");
   const [loading, setLoading] = useState(true);
   const [categoryId, setCategoryId] = useState("");
@@ -35,8 +35,10 @@ const PaintingConsultationFeeTab = () => {
 
   const load = useCallback(async () => {
     try {
-      const catsRes = await api.get("/admin/painting/categories").catch(() => null);
-      const cats = (catsRes?.data?.data || []).filter((c) => c.status !== "inactive");
+      const catsRes = await api.get("/admin/categories").catch(() => null);
+      const cats = (catsRes?.data?.categories || catsRes?.data?.data || [])
+        .filter((c) => String(c.templateId?._id || c.templateId || "") === String(templateId) && c.status !== "inactive")
+        .map((c) => ({ ...c, _id: c.id || c._id }));
       setPaintingCats(cats);
       const target = await api.get("/admin/painting/consultation-service", { params: { categoryId: categoryIdRef.current || undefined } });
       const catId = target.data?.data?.categoryId || "";
@@ -60,7 +62,7 @@ const PaintingConsultationFeeTab = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [templateId]);
   useEffect(() => { load(); }, [load]);
 
   const zoneRowOf = (zoneId) => rows.find((r) => String(r.zoneId?._id || r.zoneId || "") === String(zoneId || ""));

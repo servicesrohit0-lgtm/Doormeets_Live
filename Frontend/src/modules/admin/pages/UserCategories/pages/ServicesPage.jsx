@@ -7,6 +7,7 @@ import api from '../../../../../services/api';
 import { publicCatalogService } from '../../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 import { toAssetUrl } from '../utils';
+import FilterDropdown from '../components/FilterDropdown';
 import useAdminRole from '../../../hooks/useAdminRole';
 import { calculateLiveSplitPreview } from '../../../../../utils/vendorSettlementCalculator';
 
@@ -2013,30 +2014,19 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
             <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-blue-600">
               <FiFolder className="w-4 h-4" />
             </div>
-            <select
+            {/* The count must match the options actually listed (filteredCategoriesForForm is already scoped to this template). */}
+            <FilterDropdown
               value={selectedCatFilter}
-              onChange={(e) => {
-                setSelectedCatFilter(e.target.value);
-                setSelectedSubCatFilter('all');
-              }}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
-            >
-              {/* Count must match the options actually listed below (filteredCategoriesForForm,
-                  already scoped to this template) — this used the unscoped `categories.length`
-                  (e.g. 44, every category platform-wide) instead, so "All Categories" showed a
-                  bigger number than the template's own Categories tab (e.g. 29) even though the
-                  dropdown itself only ever listed the scoped 29. */}
-              <option value="all">All Categories ({filteredCategoriesForForm.length})</option>
-              {filteredCategoriesForForm.map(cat => {
-                const catId = String(cat._id || cat.id);
-                const srvCount = services.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
-                return (
-                  <option key={catId} value={catId}>
-                    {cat.title} ({srvCount} services)
-                  </option>
-                );
-              })}
-            </select>
+              onChange={(v) => { setSelectedCatFilter(v); setSelectedSubCatFilter('all'); }}
+              options={[
+                { value: 'all', label: `All Categories (${filteredCategoriesForForm.length})` },
+                ...filteredCategoriesForForm.map((cat) => {
+                  const catId = String(cat._id || cat.id);
+                  const srvCount = services.filter((x) => String(x.categoryId?._id || x.categoryId || '') === catId).length;
+                  return { value: catId, label: `${cat.title} (${srvCount} services)` };
+                })
+              ]}
+            />
           </div>
 
           {/* SubCategory Filter */}
@@ -2044,22 +2034,18 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
             <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-purple-600">
               <FiLayers className="w-4 h-4" />
             </div>
-            <select
+            <FilterDropdown
               value={selectedSubCatFilter}
-              onChange={(e) => setSelectedSubCatFilter(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
-            >
-              <option value="all">All SubCategories ({filteredSubCategoriesForFilter.length})</option>
-              {filteredSubCategoriesForFilter.map(sub => {
-                const subId = String(sub._id || sub.id);
-                const srvCount = services.filter(s => String(s.subCategoryId?._id || s.subCategoryId || '') === subId).length;
-                return (
-                  <option key={subId} value={subId}>
-                    {sub.title} ({srvCount} services)
-                  </option>
-                );
-              })}
-            </select>
+              onChange={setSelectedSubCatFilter}
+              options={[
+                { value: 'all', label: `All SubCategories (${filteredSubCategoriesForFilter.length})` },
+                ...filteredSubCategoriesForFilter.map((sub) => {
+                  const subId = String(sub._id || sub.id);
+                  const srvCount = services.filter((x) => String(x.subCategoryId?._id || x.subCategoryId || '') === subId).length;
+                  return { value: subId, label: `${sub.title} (${srvCount} services)` };
+                })
+              ]}
+            />
           </div>
 
           {/* Search Box */}

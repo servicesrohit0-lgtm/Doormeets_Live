@@ -4,6 +4,7 @@ import api from '../../../../../services/api';
 import { serviceService } from '../../../../../services/catalogService';
 import DynamicIcon from '../../../../../components/DynamicIcon';
 import { toast } from 'react-hot-toast';
+import FilterDropdown from '../components/FilterDropdown';
 import useAdminRole from '../../../hooks/useAdminRole';
 
 const SubCategoriesPage = ({ selectedCity, filterTemplateId, hideBrands = false }) => {
@@ -204,22 +205,18 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId, hideBrands = false 
             <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-blue-600">
               <FiFolder className="w-4 h-4" />
             </div>
-            <select
+            <FilterDropdown
               value={selectedCategoryFilter}
-              onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
-            >
-              <option value="all">All Categories ({filteredSubCategories.length} subcategories)</option>
-              {filteredCategoriesForForm.map(cat => {
-                const catId = String(cat._id || cat.id);
-                const subCount = subCategories.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
-                return (
-                  <option key={catId} value={catId}>
-                    {cat.title} ({subCount} subcategories)
-                  </option>
-                );
-              })}
-            </select>
+              onChange={setSelectedCategoryFilter}
+              options={[
+                { value: 'all', label: `All Categories (${filteredSubCategories.length} subcategories)` },
+                ...filteredCategoriesForForm.map((cat) => {
+                  const catId = String(cat._id || cat.id);
+                  const subCount = subCategories.filter((x) => String(x.categoryId?._id || x.categoryId || '') === catId).length;
+                  return { value: catId, label: `${cat.title} (${subCount} subcategories)` };
+                })
+              ]}
+            />
           </div>
 
           {/* Search Box */}

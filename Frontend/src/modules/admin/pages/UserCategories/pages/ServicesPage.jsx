@@ -2852,7 +2852,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                         const zid = (z) => String(z._id || z.id);
                         const pricedZoneIds = new Set(pricingConfigs.map((c) => String(c.zoneId?._id || c.zoneId || '')).filter(Boolean));
                         const fromZones = zones.filter((z) => pricedZoneIds.has(zid(z)));
-                        const catZoneIds = (selectedCat?.zoneIds || []).map((z) => String(typeof z === 'object' ? (z._id || z.id) : z));
+                        const catZoneIds = [...(selectedCat?.zoneIds || []), ...(selectedCat?.comingSoonZoneIds || [])].map((z) => String(typeof z === 'object' ? (z._id || z.id) : z));
                         const toZones = zones.filter((z) => zid(z) !== copyFrom && (catZoneIds.length === 0 || catZoneIds.includes(zid(z))));
                         return (
                           <div className="p-4 bg-amber-50/60 border-b border-amber-200 space-y-3">
@@ -3092,7 +3092,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                             <label className="block text-[10px] font-bold text-blue-600 uppercase mb-1">📍 Zone Specificity</label>
                             {(() => {
                               const selectedCat = categories.find(cat => (cat.id || cat._id) === formData.categoryId);
-                              const catZoneIds = (selectedCat?.zoneIds || []).map(z => typeof z === 'object' ? (z._id || z.id) : String(z));
+                              const catZoneIds = [...(selectedCat?.zoneIds || []), ...(selectedCat?.comingSoonZoneIds || [])].map(z => typeof z === 'object' ? (z._id || z.id) : String(z));
                               const allowedZones = catZoneIds.length > 0
                                 ? zones.filter(z => catZoneIds.includes(String(z._id || z.id)))
                                 : zones;

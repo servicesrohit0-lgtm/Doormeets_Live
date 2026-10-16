@@ -186,7 +186,8 @@ exports.createPricing = async (req, res) => {
 
     // Category Zone-Inheritance Validation:
     // If zoneId is provided and category has assigned zoneIds, validate that zoneId belongs to assigned zones.
-    const catZoneIds = (category.zoneIds || []).map(z => z.toString());
+    // zones where the category is Coming Soon count too: their price is set before launch
+    const catZoneIds = [...(category.zoneIds || []), ...(category.comingSoonZoneIds || [])].map(z => z.toString());
     const inputZoneIds = Array.isArray(req.body.zoneIds) ? req.body.zoneIds.filter(Boolean) : (req.body.zoneId ? [req.body.zoneId] : []);
 
     if (inputZoneIds.length > 0 && catZoneIds.length > 0) {
@@ -425,7 +426,7 @@ exports.updatePricing = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Brand is required for this category' });
     }
 
-    const catZoneIds = (category.zoneIds || []).map(z => z.toString());
+    const catZoneIds = [...(category.zoneIds || []), ...(category.comingSoonZoneIds || [])].map(z => z.toString());
     const zoneId = req.body.hasOwnProperty('zoneId') ? req.body.zoneId : pricingDoc.zoneId;
     if (zoneId && catZoneIds.length > 0) {
       if (!catZoneIds.includes(zoneId.toString())) {
@@ -510,8 +511,8 @@ exports.copyZonePricing = async (req, res) => {
       return res.status(400).json({ success: false, message: 'The "copy from" zone has no prices for this service yet.' });
     }
 
-    const category = await Category.findById(service.categoryId).select('zoneIds').lean();
-    const catZoneIds = ((category && category.zoneIds) || []).map(String);
+    const category = await Category.findById(service.categoryId).select('zoneIds comingSoonZoneIds').lean();
+    const catZoneIds = [...((category && category.zoneIds) || []), ...((category && category.comingSoonZoneIds) || [])].map(String);
     const zones = await Zone.find({ _id: { $in: [fromZoneId, ...toZoneIds] } }).select('name').lean();
     const zoneName = (id) => (zones.find((z) => String(z._id) === String(id)) || {}).name || 'zone';
 

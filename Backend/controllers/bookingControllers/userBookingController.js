@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Booking = require('../../models/Booking');
+const { isOnlinePaymentDisabledFor } = require('../../utils/onlinePaymentGuard');
 const Service = require('../../models/Service');
 const Category = require('../../models/Category');
 const Cart = require('../../models/Cart');
@@ -70,6 +71,16 @@ const createBooking = async (req, res) => {
       selectedConsultantProducts: reqSelectedConsultantProducts,
       customerUploadedImages: reqCustomerUploadedImages
     } = req.body;
+
+    // Accounts that may not pay online (Razorpay): no online booking and no online COD advance.
+    const onlinePaymentBlocked = await isOnlinePaymentDisabledFor(req);
+    if (onlinePaymentBlocked && (paymentMethod === 'online' || paymentMethod === 'razorpay')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ONLINE_PAYMENT_DISABLED',
+        message: 'Online payment is not available for this account. Please choose Pay At Home.'
+      });
+    }
 
     let visitingCharges = reqVisitingCharges !== undefined ? reqVisitingCharges : (reqVisitationFee || 0);
 
@@ -1070,7 +1081,7 @@ const createBooking = async (req, res) => {
 
     // Admin-created COD bookings collect the full amount at home — skip the user-app
     // online-advance gate so vendor search starts immediately.
-    if (req.body.adminNoOtp) {
+    if (req.body.adminNoOtp || onlinePaymentBlocked) {
       computedCodAdvanceAmount = 0;
     }
 

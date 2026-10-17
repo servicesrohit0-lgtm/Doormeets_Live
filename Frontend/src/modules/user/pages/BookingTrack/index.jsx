@@ -14,6 +14,7 @@ import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import LogoLoader from '../../../../components/common/LogoLoader';
 import PaymentVerificationModal from '../../components/booking/PaymentVerificationModal';
 import { FaRupeeSign } from 'react-icons/fa';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 
 
 const toAssetUrl = (url) => {
@@ -49,6 +50,8 @@ const defaultCenter = { lat: 20.5937, lng: 78.9629 };
 const libraries = ['places', 'geometry'];
 
 const BookingTrack = () => {
+  // Accounts that may not pay online (e.g. App Store review login): no Razorpay buttons.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const { id } = useParams();
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
@@ -120,7 +123,7 @@ const BookingTrack = () => {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 
   const handleOnlinePayment = async () => {
-    if (paying) return;
+    if (paying || onlineDisabled) return;
 
     try {
       setPaying(true);
@@ -985,12 +988,12 @@ const BookingTrack = () => {
                   >
                     Pay Cash
                   </button>
-                  <button
+                  {!onlineDisabled && (<button
                     onClick={handleOnlinePayment}
                     className="flex-1 py-2.5 bg-white text-indigo-700 rounded-xl font-bold text-[11px] shadow-lg hover:bg-indigo-50 active:scale-95 transition-all flex items-center justify-center gap-1.5"
                   >
                     Pay Online
-                  </button>
+                  </button>)}
                 </div>
               ) : (
                 <div className="w-full mt-1 bg-white/20 backdrop-blur-md px-3 py-2.5 rounded-xl border border-white/30 text-center">

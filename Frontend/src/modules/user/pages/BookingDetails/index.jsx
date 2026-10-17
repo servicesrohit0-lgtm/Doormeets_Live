@@ -23,6 +23,7 @@ import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
 import { getCancelCountdownSeconds, formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import { FaRupeeSign } from 'react-icons/fa';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import QuoteApproval from '../PaintingConsultation/QuoteApproval';
 import { getMyConsultations } from '../../services/paintingConsultationService';
 
@@ -96,6 +97,8 @@ const getPartnerLevelInfo = (booking, levelConfig) => {
 };
 
 const BookingDetails = () => {
+  // Accounts that may not pay online (e.g. App Store review login): no Razorpay buttons.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -661,7 +664,7 @@ const BookingDetails = () => {
   };
 
   const handleOnlinePayment = async () => {
-    if (paying) return;
+    if (paying || onlineDisabled) return;
 
     try {
       setPaying(true);
@@ -1354,14 +1357,14 @@ const BookingDetails = () => {
                 {/* Action Button for Online Payment - Only show if not paid and booking is not completed */}
                 {booking.paymentStatus !== 'success' && booking.status?.toLowerCase() !== 'completed' && (
                   <>
-                    <button
+                    {!onlineDisabled && (<button
                       onClick={handleOnlinePayment}
                       className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
                     >
                       <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
                       Pay Online Now
                       <FiChevronRight className="w-3.5 h-3.5" />
-                    </button>
+                    </button>)}
 
                     {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
                       <div className="flex flex-col items-center mb-2.5">
@@ -2206,13 +2209,13 @@ const BookingDetails = () => {
                 </div>
 
                 <div className="grid grid-cols-1 gap-3">
-                  <button
+                  {!onlineDisabled && (<button
                     onClick={handleOnlinePayment}
                     className="w-full py-3.5 rounded-md font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
                   >
                     <FaRupeeSign className="w-5 h-5" />
                     {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
-                  </button>
+                  </button>)}
 
                   {isAddonPending ? (
                     <button

@@ -47,6 +47,7 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryApiKey,
       cloudinaryApiSecret,
       storageProvider,
+      reviewerKudwaZoneEnabled,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
       platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo, companySignature,
@@ -123,6 +124,7 @@ exports.updateSettings = async (req, res, next) => {
         cloudinaryApiKey,
         cloudinaryApiSecret,
         ...(['cloudinary', 'local'].includes(storageProvider) ? { storageProvider } : {}),
+        ...(typeof reviewerKudwaZoneEnabled === 'boolean' ? { reviewerKudwaZoneEnabled } : {}),
         supportEmail,
         supportPhone,
         supportWhatsapp,
@@ -207,6 +209,7 @@ exports.updateSettings = async (req, res, next) => {
       if (cloudinaryApiKey !== undefined) settings.cloudinaryApiKey = cloudinaryApiKey;
       if (cloudinaryApiSecret !== undefined) settings.cloudinaryApiSecret = cloudinaryApiSecret;
       if (['cloudinary', 'local'].includes(storageProvider)) settings.storageProvider = storageProvider;
+      if (typeof reviewerKudwaZoneEnabled === 'boolean') settings.reviewerKudwaZoneEnabled = reviewerKudwaZoneEnabled;
 
       // Billing update
       if (companyName !== undefined) settings.companyName = companyName;

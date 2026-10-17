@@ -3,9 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiCheck } from 'react-icons/fi';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 
 const CreditPurchase = () => {
   const navigate = useNavigate();
+  // Accounts that may not pay online (e.g. App Store review login) cannot recharge credits.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const [loading, setLoading] = useState(true);
   const [packages, setPackages] = useState([]);
   const [selectedPackage, setSelectedPackage] = useState(null);
@@ -122,7 +125,11 @@ const CreditPurchase = () => {
       <div className="px-3.5 py-4">
         <p className="text-gray-600 mb-4 text-xs md:text-sm font-medium">Recharge amount select karein. Is se aapko platform pe services lene mein madad milegi.</p>
         
-        {loading ? (
+        {onlineDisabled ? (
+          <div className="text-center p-6 bg-white rounded-md border border-gray-100 shadow-2xs">
+            <p className="text-gray-600 text-xs font-medium">Credit recharge is not available for this account.</p>
+          </div>
+        ) : loading ? (
           <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div></div>
         ) : packages.length === 0 ? (
           <div className="text-center p-6 bg-white rounded-md border border-gray-100 shadow-2xs">

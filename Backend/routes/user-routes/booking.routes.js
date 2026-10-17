@@ -3,6 +3,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isUser } = require('../../middleware/roleMiddleware');
+const { blockIfOnlinePaymentDisabled } = require('../../utils/onlinePaymentGuard');
 const {
   createBooking,
   getUserBookings,
@@ -79,7 +80,9 @@ router.get('/', authenticate, isUser, getUserBookings);
 router.get('/:id', authenticate, isUser, getBookingById);
 router.post('/:id/cancel', authenticate, isUser, cancelBookingValidation, cancelBooking);
 // IMAGE_CONSULTANT: order exactly the products the consultant confirmed after the visit.
-router.post('/:id/order-recommended-products', authenticate, isUser, require('../../controllers/bookingControllers/consultantProductFlowController').orderRecommendedProducts);
+// Only the online option is blocked for flagged accounts; cash still works.
+const blockOnlineChoice = (req, res, next) => (req.body && req.body.paymentMethod === 'online' ? blockIfOnlinePaymentDisabled(req, res, next) : next());
+router.post('/:id/order-recommended-products', authenticate, isUser, blockOnlineChoice, require('../../controllers/bookingControllers/consultantProductFlowController').orderRecommendedProducts);
 router.post('/:id/order-recommended-products/verify', authenticate, isUser, require('../../controllers/bookingControllers/consultantProductFlowController').verifyRecommendedProductsPayment);
 router.put('/:id/reschedule', authenticate, isUser, rescheduleBookingValidation, rescheduleBooking);
 router.post('/:id/review', authenticate, isUser, addReviewValidation, addReview);

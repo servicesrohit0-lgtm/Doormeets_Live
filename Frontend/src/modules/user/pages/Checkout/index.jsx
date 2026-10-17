@@ -23,6 +23,7 @@ import { promoService } from '../../../../services/promoService';
 import { voucherService } from '../../../../services/voucherService';
 import { useCart } from '../../../../context/CartContext';
 import { useSocket } from '../../../../context/SocketContext';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import LiveBookingCard from '../../components/booking/LiveBookingCard';
 import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
 
@@ -101,6 +102,8 @@ const Checkout = () => {
   const [searchingVendors, setSearchingVendors] = useState(false);
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'pay_at_home'
+  // Accounts that may not pay online (e.g. App Store review login) only get Pay At Home, with no online advance.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const [bids, setBids] = useState([]); // Array to collect multiple vendor responses
 
   // Promo Code States
@@ -1735,6 +1738,10 @@ const Checkout = () => {
   }, [plan, isUpgrade]);
 
   const handlePlanPayment = async () => {
+    if (onlineDisabled) {
+      toast.error('Online payment is not available for this account.');
+      return;
+    }
     try {
       if (!razorpayLoaded) {
         toast.error('Payment gateway not ready');
@@ -2081,13 +2088,17 @@ const Checkout = () => {
   // If COD was selected but a cart change (or admin disabling it) makes it unavailable,
   // fall back to online payment rather than letting the user submit a disabled method.
   useEffect(() => {
+    if (onlineDisabled) {
+      if (paymentMethod === 'online') setPaymentMethod('pay_at_home');
+      return;
+    }
     if (!isCodAvailable && paymentMethod === 'pay_at_home') {
       setPaymentMethod('online');
     }
-  }, [isCodAvailable, paymentMethod]);
+  }, [isCodAvailable, paymentMethod, onlineDisabled]);
 
   const baseTotalAmount = netAfterLoyalty + pendingPenalty;
-  const baseAdvanceAmount = customCodAdvanceSum;
+  const baseAdvanceAmount = onlineDisabled ? 0 : customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
 
   const finalCodAdvanceAmount = Math.max(0, baseAdvanceAmount - walletDiscount);
@@ -3503,6 +3514,7 @@ const Checkout = () => {
         paymentMethod={paymentMethod}
         setPaymentMethod={setPaymentMethod}
         isCodAvailable={isCodAvailable}
+        onlineDisabled={onlineDisabled}
         finalCodAdvanceAmount={finalCodAdvanceAmount}
         finalCodRemainingAmount={finalCodRemainingAmount}
         onConfirm={handleSearchVendors}

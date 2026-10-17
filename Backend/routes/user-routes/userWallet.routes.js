@@ -3,6 +3,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isUser } = require('../../middleware/roleMiddleware');
+const { blockIfOnlinePaymentDisabled } = require('../../utils/onlinePaymentGuard');
 const {
   getWalletBalance,
   addMoneyToWallet,
@@ -24,7 +25,7 @@ const verifyTopupValidation = [
 
 // Routes
 router.get('/balance', authenticate, isUser, getWalletBalance);
-router.post('/add-money', authenticate, isUser, addMoneyValidation, addMoneyToWallet);
+router.post('/add-money', authenticate, isUser, blockIfOnlinePaymentDisabled, addMoneyValidation, addMoneyToWallet);
 router.post('/verify-topup', authenticate, isUser, verifyTopupValidation, verifyWalletTopup);
 router.get('/transactions', authenticate, isUser, getWalletTransactions);
 

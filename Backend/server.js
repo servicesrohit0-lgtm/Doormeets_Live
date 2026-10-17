@@ -178,6 +178,9 @@ app.use('/uploads', express.static(UPLOAD_DIR, {
 // Rate limiting
 app.use('/api', rateLimiter);
 
+// App Store review mode (admin toggle): the review account is shown the Kudwa zone. No effect on anyone else.
+app.use('/api', require('./utils/reviewerZoneOverride').reviewerZoneOverride);
+
 // Announce platform-wide fixed-OTP mode at startup. This is an intentional setting, but it
 // should never be in effect without being obvious in the logs.
 try {

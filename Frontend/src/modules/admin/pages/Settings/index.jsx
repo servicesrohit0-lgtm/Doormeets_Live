@@ -50,7 +50,8 @@ const AdminSettings = () => {
     slotsEndTime: '09:00 PM',
     slotIntervalGap: 30,
     codAdvancePercentage: 0,
-    storageProvider: 'local'
+    storageProvider: 'local',
+    reviewerKudwaZoneEnabled: false
   });
 
   // Billing Configuration State
@@ -287,6 +288,7 @@ const AdminSettings = () => {
             waveDuration: res.settings.waveDuration || 60,
             isOnlinePaymentEnabled: res.settings.isOnlinePaymentEnabled !== undefined ? res.settings.isOnlinePaymentEnabled : true,
             storageProvider: res.settings.storageProvider || 'local',
+            reviewerKudwaZoneEnabled: !!res.settings.reviewerKudwaZoneEnabled,
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
@@ -945,6 +947,38 @@ const AdminSettings = () => {
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-gray-800">App Store Review Mode</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          When ON, the review account (7879363299) is shown all the categories and services of the Kudwa (Gondia) zone,
+                          wherever it really is. Nobody else is affected. Turn it OFF after the review. The review account may need to
+                          reopen the app after this is changed.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!financialSettings.reviewerKudwaZoneEnabled}
+                        onClick={async () => {
+                          const next = !financialSettings.reviewerKudwaZoneEnabled;
+                          setFinancialSettings(prev => ({ ...prev, reviewerKudwaZoneEnabled: next }));
+                          try {
+                            await updateSettings({ reviewerKudwaZoneEnabled: next });
+                            toast.success(next ? 'Review mode ON: 7879363299 now sees the Kudwa zone' : 'Review mode OFF');
+                          } catch {
+                            setFinancialSettings(prev => ({ ...prev, reviewerKudwaZoneEnabled: !next }));
+                            toast.error('Failed to change review mode');
+                          }
+                        }}
+                        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${financialSettings.reviewerKudwaZoneEnabled ? 'bg-blue-600' : 'bg-gray-300'}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${financialSettings.reviewerKudwaZoneEnabled ? 'translate-x-5' : ''}`} />
+                      </button>
                     </div>
                   </div>
 

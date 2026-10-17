@@ -652,6 +652,9 @@ const Login = () => {
             <p className="mt-2 text-center text-xs text-gray-400 dark:text-zinc-500 font-normal">
               By continuing, you agree to Doormeets' <Link to="/user/terms-and-conditions" className="text-gray-500 dark:text-zinc-400 hover:text-gray-700 dark:hover:text-zinc-200 underline font-medium">Terms & Conditions</Link> & <Link to="/user/privacy-policy" className="text-gray-500 dark:text-zinc-400 hover:text-gray-700 dark:hover:text-zinc-200 underline font-medium">Privacy Policy</Link>
             </p>
+            <p className="mt-2 text-center text-xs text-gray-400 dark:text-zinc-500 font-normal">
+              Need help? <Link to="/user/support" className="text-[#B33A35] dark:text-red-400 hover:underline font-semibold">Contact Support</Link>
+            </p>
             <p className="mt-1.5 text-center text-xs text-gray-400 dark:text-zinc-500 font-normal">
               &copy; {new Date().getFullYear()} Doormeets. All rights reserved.
             </p>

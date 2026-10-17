@@ -108,6 +108,7 @@ const InteriorMasterProductPage = lazyLoad(() => import('../pages/InteriorCatalo
 const InteriorProductPage = lazyLoad(() => import('../pages/InteriorCatalog/ProductPage'));
 const InteriorElementPage = lazyLoad(() => import('../pages/InteriorCatalog/ElementPage'));
 const PrivacyPolicy = lazyLoad(() => import('../pages/PrivacyPolicy'));
+const PublicSupport = lazyLoad(() => import('../../../components/common/PublicSupport'));
 const TermsAndConditions = lazyLoad(() => import('../pages/TermsAndConditions'));
 const SelectLocation = lazyLoad(() => import('../pages/SelectLocation'));
 
@@ -215,6 +216,7 @@ const UserRoutes = () => {
                 <Route path="/about-cleaning-expert" element={<AboutCleaningExpert />} />
                 <Route path="/cancellation-policy" element={<CancellationPolicy />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                <Route path="/support" element={<PublicSupport app="user" />} />
                 <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
                 <Route path="/welcome" element={<PublicRoute userType="user"><Welcome /></PublicRoute>} />
 

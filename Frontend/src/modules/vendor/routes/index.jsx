@@ -101,6 +101,7 @@ const CategoryDetail = lazyLoad(() => import('../pages/Categories/CategoryDetail
 const PaintingConsultations = lazyLoad(() => import('../pages/PaintingConsultation'));
 const OfflineSchedule = lazyLoad(() => import('../pages/OfflineSchedule'));
 const PrivacyPolicy = lazyLoad(() => import('../../user/pages/PrivacyPolicy'));
+const PublicSupport = lazyLoad(() => import('../../../components/common/PublicSupport'));
 const TermsAndConditions = lazyLoad(() => import('../../user/pages/TermsAndConditions'));
 
 // Loading fallback component
@@ -114,6 +115,7 @@ const VendorRoutes = () => {
   // Check if current route should hide bottom nav (auth routes or map)
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||
     location.pathname === '/vendor/signup' ||
+    location.pathname === '/vendor/contact-support' ||
     location.pathname === '/vendor/verification' ||
     location.pathname === '/vendor/policy-consent' ||
     location.pathname === '/vendor/pending-approval' ||
@@ -133,6 +135,7 @@ const VendorRoutes = () => {
               {/* Public routes */}
               <Route path="/login" element={<PublicRoute userType="vendor"><Login /></PublicRoute>} />
               <Route path="/signup" element={<PublicRoute userType="vendor"><Signup /></PublicRoute>} />
+              <Route path="/contact-support" element={<PublicSupport app="vendor" />} />
               <Route path="pending-approval" element={<PendingApproval />} />
               <Route path="subscription" element={<SubscriptionSelection />} />
               <Route path="policy-consent" element={<PrivacyPolicyConsent />} />

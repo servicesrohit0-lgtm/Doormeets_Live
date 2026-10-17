@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { FiCheckCircle, FiShield, FiAlertCircle, FiPackage, FiX, FiInfo } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { configService } from '../../../../services/configService';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 
 const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPayCash }) => {
+  const onlineDisabled = useOnlinePaymentDisabled();
   const [isOnlinePaymentEnabled, setIsOnlinePaymentEnabled] = useState(true);
   const [configLoading, setConfigLoading] = useState(true);
 
@@ -347,7 +349,7 @@ const PaymentVerificationModal = ({ isOpen, onClose, booking, onPayOnline, onPay
               ) : (
                 <>
                   {/* Online Pay - CONDITIONALLY RENDERED */}
-                  {!isCashPayment && !configLoading && isOnlinePaymentEnabled ? (
+                  {!isCashPayment && !configLoading && isOnlinePaymentEnabled && !onlineDisabled ? (
                     <button
                       onClick={onPayOnline}
                       className="w-full py-2.5 md:py-3.5 rounded-md bg-brand text-white font-bold text-xs md:text-sm flex items-center justify-center gap-2 shadow-md active:scale-95 transition-all hover:bg-brand-light"

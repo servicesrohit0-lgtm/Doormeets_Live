@@ -325,6 +325,8 @@ const vendorSchema = new mongoose.Schema({
       default: null
     }
   },
+  // App Store review / special accounts: never allowed to pay online (Razorpay). See utils/onlinePaymentGuard.js
+  onlinePaymentDisabled: { type: Boolean, default: false },
   isActive: {
     type: Boolean,
     default: true

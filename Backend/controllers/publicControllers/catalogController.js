@@ -2377,6 +2377,16 @@ const getPublicServiceDynamicDetails = async (req, res) => {
  */
 const resolveZoneByCoordinates = async (req, res) => {
   try {
+    const forcedZone = require('../../utils/reviewerZoneOverride').getForcedZone();
+    if (forcedZone) {
+      return res.status(200).json({
+        success: true,
+        matched: true,
+        isComingSoon: false,
+        zone: { id: forcedZone._id.toString(), name: forcedZone.name, isActive: forcedZone.isActive, isComingSoon: false }
+      });
+    }
+
     const { lat, lng } = req.query;
     if (!lat || !lng) {
       return res.status(400).json({ success: false, message: 'lat and lng coordinates are required' });

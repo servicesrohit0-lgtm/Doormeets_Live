@@ -136,6 +136,12 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // App Store review mode: while ON, the review account (phone 7879363299) is shown the Kudwa (Gondia) zone's
+  // categories and services wherever it really is. Everyone else is unaffected. See utils/reviewerZoneOverride.js
+  reviewerKudwaZoneEnabled: {
+    type: Boolean,
+    default: false
+  },
   // Where uploaded images/files are stored: Cloudinary, or this server's uploads folder.
   storageProvider: {
     type: String,
@@ -688,6 +694,7 @@ const settingsSchema = new mongoose.Schema({
 // A changed Storage setting (cloudinary <-> local) must apply to the very next upload.
 settingsSchema.post('save', () => {
   try { require('../services/storageService').invalidateProviderCache(); } catch (e) { /* storage service not loaded yet */ }
+  try { require('../utils/reviewerZoneOverride').invalidateCache(); } catch (e) { /* not loaded yet */ }
 });
 
 module.exports = mongoose.model('Settings', settingsSchema);

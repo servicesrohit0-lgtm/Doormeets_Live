@@ -26,6 +26,12 @@ export default defineConfig({
       'Expires': '0',
     },
     proxy: {
+      // uploaded images are stored in the DB as /uploads/<file>; in dev the backend serves them
+      '/uploads': {
+        target: 'http://localhost:5001',
+        changeOrigin: true,
+        secure: false,
+      },
       '/api': {
         target: 'http://localhost:5000',
         changeOrigin: true,

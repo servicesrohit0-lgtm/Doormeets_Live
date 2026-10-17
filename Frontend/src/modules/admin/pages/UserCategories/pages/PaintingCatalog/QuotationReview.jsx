@@ -5,6 +5,13 @@ import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, F
 import * as paintingService from '../../../../services/paintingService';
 import { FaRupeeSign } from 'react-icons/fa';
 
+const STATUS_LABELS = {
+  SUBMITTED_TO_ADMIN: 'Waiting for your review',
+  UNDER_REVIEW: 'Under review',
+  ADMIN_APPROVED: 'Approved',
+  ADMIN_REJECTED: 'Rejected',
+  REVISION_REQUESTED: 'Sent back to vendor'
+};
 const REPAIR_LABELS = { NONE: 'Repaint only', PUTTY: 'Putty prep', PRIMER: 'Primer prep' };
 const WATERPROOFING_LABELS = {
   TILE_GROUTING_HEAVY: 'Tile Grouting + Heavy Waterproofing',
@@ -53,7 +60,7 @@ const RoomBreakdown = ({ rooms }) => {
                   <span className="font-semibold text-emerald-800">
                     {room.pricing.brandName} · {room.pricing.tierName} · ₹{room.pricing.ratePerSqft}/sqft × {room.pricing.area} sqft
                   </span>
-                  <span className="font-black text-emerald-800">₹{(room.pricing.cost || 0).toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-emerald-800">₹{(room.pricing.cost || 0).toLocaleString('en-IN')}</span>
                 </div>
               ) : (room.sqft > 0 && (
                 <div className="mt-2.5 text-xs bg-red-50 border border-red-100 text-red-600 font-semibold rounded-lg px-3 py-2">
@@ -209,6 +216,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
         gstPercentage: updatedState.gst?.gstPercentage || 18,
         remarks: updatedState.remarks,
         attachments: updatedState.attachments,
+        painterDays: updatedState.painterDays,
+        jobStartDate: updatedState.jobStartDate,
         dryRun: true
       };
 
@@ -420,6 +429,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
         gstPercentage: editState.gst?.gstPercentage || 18,
         remarks: editState.remarks,
         attachments: editState.attachments,
+        painterDays: editState.painterDays,
+        jobStartDate: editState.jobStartDate,
         reviewRemarks: adminRemarks,
         internalNotes,
         dryRun: false
@@ -440,8 +451,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
   const handleApprove = async () => {
     // UI Validation Check
-    if (Object.values(checklist).some(v => !v)) {
-      toast.error('Please verify all items in the approval checklist first.');
+    if (!checklistDone || quotation.status === 'SUBMITTED_TO_ADMIN') {
+      toast.error(quotation.status === 'SUBMITTED_TO_ADMIN' ? 'Click Start Review first.' : 'Please tick all the checks first.');
       return;
     }
 
@@ -528,14 +539,29 @@ const QuotationReview = ({ quotationId, onBack }) => {
   // Determine available comparison versions list
   const historyVersions = quotation.versions || [];
 
+  // The simple per-sq-ft quote has no products / labour / photos to tick, so only the checks that exist count.
+  const checklistKeys = Object.keys(checklist).filter((key) => !(quotation?.categoryBreakdown && ['products', 'labour', 'photos', 'charges'].includes(key)));
+  const checklistDone = checklistKeys.every((k) => checklist[k]);
+  const checklistLabel = (key) => (quotation?.categoryBreakdown && key === 'measurements' ? 'Area, rooms and rate are correct' :
+    quotation?.categoryBreakdown && key === 'gst' ? 'GST and total are correct' :
+    key === 'measurements' ? 'Measurements verified' :
+    key === 'products' ? 'Products verified' :
+    key === 'labour' ? 'Labour verified' :
+    key === 'gst' ? 'GST verified' :
+    key === 'charges' ? 'Additional charges verified' : 'Inspection photos reviewed');
+  const approveBlockedReason = quotation.status === 'SUBMITTED_TO_ADMIN'
+    ? 'First click "Start Review" at the top of the page.'
+    : (!checklistDone ? `Tick all ${checklistKeys.length} checks above to unlock Approve.` : '');
+  const inReview = quotation.status === 'SUBMITTED_TO_ADMIN' || quotation.status === 'UNDER_REVIEW';
+
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 relative">
+    <div className="p-6 max-w-7xl mx-auto space-y-6 relative font-sans [&_h1]:!font-sans [&_h2]:!font-sans [&_h3]:!font-sans [&_h4]:!font-sans">
       {/* Read-Only Overlay/Banner */}
       {isApproved && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3">
           <FiCheckSquare className="w-5 h-5 text-emerald-600 flex-shrink-0" />
           <div className="text-sm">
-            <span className="font-extrabold">This quotation is Approved & Locked (Read-Only).</span> No further edits can be saved. If revisions are required, a brand new quotation should be initialized.
+            <span className="font-semibold">This quotation is Approved & Locked (Read-Only).</span> No further edits can be saved. If revisions are required, a brand new quotation should be initialized.
           </div>
         </div>
       )}
@@ -548,8 +574,8 @@ const QuotationReview = ({ quotationId, onBack }) => {
           </button>
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-2xl font-black text-gray-900">Review Quotation</h2>
-              <span className={`px-3 py-1 text-xs font-black tracking-wider uppercase rounded-full ${
+              <h2 className="text-2xl font-bold text-gray-900">Review Quotation</h2>
+              <span className={`px-3 py-1 text-xs font-bold rounded-full ${
                 quotation.status === 'SUBMITTED_TO_ADMIN' ? 'bg-amber-100 text-amber-800' :
                 quotation.status === 'UNDER_REVIEW' ? 'bg-blue-100 text-blue-800 animate-pulse' :
                 quotation.status === 'ADMIN_APPROVED' ? 'bg-emerald-100 text-emerald-800' :
@@ -557,13 +583,13 @@ const QuotationReview = ({ quotationId, onBack }) => {
                 quotation.status === 'REVISION_REQUESTED' ? 'bg-purple-100 text-purple-800' :
                 'bg-gray-100 text-gray-800'
               }`}>
-                {quotation.status.replace(/_/g, ' ')}
+                {STATUS_LABELS[quotation.status] || quotation.status.replace(/_/g, ' ')}
               </span>
               <span className="bg-gray-150 px-2 py-0.5 text-xs text-gray-600 font-bold rounded-lg border border-gray-200">
                 v{quotation.currentVersion}
               </span>
             </div>
-            <p className="text-sm text-gray-500 mt-1">ID: #{quotation._id} | Last updated: {new Date(quotation.updatedAt).toLocaleString()}</p>
+            <p className="text-sm text-gray-500 mt-1">Quotation #{String(quotation._id).slice(-6).toUpperCase()} · Last updated {new Date(quotation.updatedAt).toLocaleString()}</p>
           </div>
         </div>
 
@@ -572,12 +598,32 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <button
             onClick={handleStartReview}
             disabled={actionLoading}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold px-5 py-2.5 rounded-xl cursor-pointer text-sm shadow-md transition-all disabled:opacity-50"
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl cursor-pointer text-sm shadow-md transition-all disabled:opacity-50"
           >
             <FiActivity className="w-4 h-4" /> Start Review
           </button>
         )}
       </div>
+
+      {/* How to approve */}
+      {inReview && (
+        <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
+          <p className="text-sm font-semibold text-blue-900 mb-3">How to approve this quotation</p>
+          <ol className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            {[
+              { t: 'Start review', d: 'Click "Start Review" at the top right.', done: quotation.status !== 'SUBMITTED_TO_ADMIN' },
+              { t: 'Check the quote', d: 'Check area, rate, painter days and start date. Change them if needed, then press Save Changes.', done: false },
+              { t: 'Tick the checks', d: 'Tick the checks in the Summary box on the right.', done: quotation.status !== 'SUBMITTED_TO_ADMIN' && checklistDone },
+              { t: 'Approve', d: 'Press "Approve Quotation" in the same box. The customer then sees the quote on their booking.', done: false }
+            ].map((st, i) => (
+              <li key={st.t} className="flex gap-2.5">
+                <span className={`mt-0.5 w-5 h-5 shrink-0 rounded-full text-[11px] font-bold flex items-center justify-center ${st.done ? 'bg-emerald-500 text-white' : 'bg-white text-blue-700 border border-blue-200'}`}>{st.done ? '✓' : i + 1}</span>
+                <span><span className="block font-semibold text-gray-900">{st.t}</span><span className="text-gray-600">{st.d}</span></span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
       {/* Main Grid Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -593,19 +639,19 @@ const QuotationReview = ({ quotationId, onBack }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Customer Name</p>
-                <p className="font-extrabold text-gray-900 mt-0.5">{quotation.customerName || quotation.customerId?.name || 'N/A'}</p>
+                <p className="font-semibold text-gray-900 mt-0.5">{quotation.customerName || quotation.customerId?.name || 'N/A'}</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Booking ID / Phone</p>
-                <p className="font-extrabold text-gray-900 mt-0.5">{quotation.bookingId ? `#${quotation.bookingId}` : 'N/A'} | {quotation.customerPhone || quotation.customerId?.phone}</p>
+                <p className="font-semibold text-gray-900 mt-0.5">{quotation.bookingId ? `#${quotation.bookingId}` : 'N/A'} | {quotation.customerPhone || quotation.customerId?.phone}</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Property Type</p>
-                <p className="font-extrabold text-gray-900 mt-0.5">{quotation.property?.propertyType || quotation.consultationId?.propertyType || 'N/A'}</p>
+                <p className="font-semibold text-gray-900 mt-0.5">{quotation.property?.propertyType || quotation.consultationId?.propertyType || 'N/A'}</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Address</p>
-                <p className="font-extrabold text-gray-905 mt-0.5">
+                <p className="font-semibold text-gray-905 mt-0.5">
                   {quotation.consultationId?.address?.fullAddress
                     || (quotation.consultationId?.address
                       ? `${quotation.consultationId.address.addressLine || quotation.consultationId.address.street || ''}, ${quotation.consultationId.address.city || ''}`
@@ -623,11 +669,11 @@ const QuotationReview = ({ quotationId, onBack }) => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm mb-4">
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Interior Area (walls + ceiling)</p>
-                <p className="font-extrabold text-gray-905 mt-0.5">{Math.round(((quotation.property?.interiorArea || 0) + (quotation.property?.ceilingArea || 0)) * 100) / 100} sqft</p>
+                <p className="font-semibold text-gray-905 mt-0.5">{Math.round(((quotation.property?.interiorArea || 0) + (quotation.property?.ceilingArea || 0)) * 100) / 100} sqft</p>
               </div>
               <div>
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Exterior Area</p>
-                <p className="font-extrabold text-gray-905 mt-0.5">{quotation.property?.exteriorArea || 0} sqft</p>
+                <p className="font-semibold text-gray-905 mt-0.5">{quotation.property?.exteriorArea || 0} sqft</p>
               </div>
               <div className="sm:col-span-2">
                 <p className="text-gray-400 font-semibold uppercase tracking-wider text-xs">Wall Condition & Notes</p>
@@ -696,7 +742,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                         {/* Brand Select */}
                         <td className="px-3 py-2.5 min-w-[120px]">
                           {isReadOnly ? (
-                            <span className="font-extrabold text-gray-800">
+                            <span className="font-semibold text-gray-800">
                               {brands.find(b => b._id === (item.productId?.brandId || activeProd?.brandId))?.name || 'Brand'}
                             </span>
                           ) : (
@@ -721,7 +767,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                         {/* Product Select */}
                         <td className="px-3 py-2.5 min-w-[150px]">
                           {isReadOnly ? (
-                            <div className="font-extrabold text-gray-800">
+                            <div className="font-semibold text-gray-800">
                               {item.productName}
                               <p className="text-[10px] text-gray-400 font-normal">{item.productCode} ({item.productType})</p>
                             </div>
@@ -794,7 +840,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                         </td>
 
                         {/* Subtotal */}
-                        <td className="px-3 py-2.5 text-right font-extrabold text-gray-900">
+                        <td className="px-3 py-2.5 text-right font-semibold text-gray-900">
                           ₹{item.subtotal}
                         </td>
 
@@ -852,7 +898,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                       {/* Work Type Input */}
                       <td className="px-3 py-2.5">
                         {isReadOnly ? (
-                          <span className="font-extrabold text-gray-850">{item.workType}</span>
+                          <span className="font-semibold text-gray-850">{item.workType}</span>
                         ) : (
                           <input
                             type="text"
@@ -895,7 +941,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                       </td>
 
                       {/* Subtotal */}
-                      <td className="px-3 py-2.5 text-right font-extrabold text-gray-905">
+                      <td className="px-3 py-2.5 text-right font-semibold text-gray-905">
                         ₹{item.subtotal}
                       </td>
 
@@ -943,7 +989,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   {/* Title */}
                   <div className="flex-1 w-full">
                     {isReadOnly ? (
-                      <span className="font-extrabold text-gray-800">{item.title}</span>
+                      <span className="font-semibold text-gray-800">{item.title}</span>
                     ) : (
                       <input
                         type="text"
@@ -973,7 +1019,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   {/* Amount */}
                   <div className="w-full sm:w-36 flex items-center gap-2">
                     {isReadOnly ? (
-                      <span className="font-extrabold text-gray-900 ml-auto">₹{item.amount}</span>
+                      <span className="font-semibold text-gray-900 ml-auto">₹{item.amount}</span>
                     ) : (
                       <>
                         <span className="text-gray-400 font-bold">₹</span>
@@ -1007,7 +1053,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
             
             {/* Discount Card */}
             <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
-              <h3 className="text-md font-extrabold text-gray-850 flex items-center gap-2">
+              <h3 className="text-md font-semibold text-gray-850 flex items-center gap-2">
                 <FiPercent className="text-amber-500" /> Apply Discount
               </h3>
               <div className="flex gap-2">
@@ -1016,7 +1062,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                     key={type}
                     disabled={isReadOnly}
                     onClick={() => handleDiscountChange('type', type)}
-                    className={`flex-1 text-xs font-black py-2 rounded-xl border transition-all ${
+                    className={`flex-1 text-xs font-bold py-2 rounded-xl border transition-all ${
                       editState.discount?.type === type
                         ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
                         : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
@@ -1030,14 +1076,14 @@ const QuotationReview = ({ quotationId, onBack }) => {
               {editState.discount?.type !== 'NONE' && (
                 <div className="space-y-3 pt-2">
                   <div className="flex items-center gap-2 border border-gray-200 rounded-xl px-3 py-1.5 focus-within:border-blue-500">
-                    <span className="font-extrabold text-gray-400">{editState.discount?.type === 'FLAT' ? '₹' : '%'}</span>
+                    <span className="font-semibold text-gray-400">{editState.discount?.type === 'FLAT' ? '₹' : '%'}</span>
                     <input
                       type="number"
                       min="0"
                       disabled={isReadOnly}
                       value={editState.discount?.value || 0}
                       onChange={(e) => handleDiscountChange('value', e.target.value)}
-                      className="w-full bg-transparent outline-none font-extrabold text-gray-800 p-0 text-sm"
+                      className="w-full bg-transparent outline-none font-semibold text-gray-800 p-0 text-sm"
                     />
                   </div>
                   <input
@@ -1055,7 +1101,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
             {/* GST Card */}
             <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4 flex flex-col justify-between">
               <div>
-                <h3 className="text-md font-extrabold text-gray-850 flex items-center gap-2 mb-3">
+                <h3 className="text-md font-semibold text-gray-850 flex items-center gap-2 mb-3">
                   <FaRupeeSign className="text-cyan-500" /> GST Percentage
                 </h3>
                 <p className="text-xs text-gray-400 font-semibold mb-3">Adjust the tax rate percentage applied to the final subtotal amount.</p>
@@ -1069,9 +1115,9 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   disabled={isReadOnly}
                   value={editState.gst?.gstPercentage || 18}
                   onChange={(e) => handleGstChange(e.target.value)}
-                  className="w-full bg-transparent outline-none font-extrabold text-gray-800 p-0 text-sm"
+                  className="w-full bg-transparent outline-none font-semibold text-gray-800 p-0 text-sm"
                 />
-                <span className="font-extrabold text-gray-400">%</span>
+                <span className="font-semibold text-gray-400">%</span>
               </div>
             </div>
           </div>
@@ -1105,38 +1151,6 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </div>
           </div>
 
-          {/* Checklist Card */}
-          {!isReadOnly && (
-            <div className="bg-amber-50/50 border border-amber-100 rounded-2xl p-6 shadow-sm space-y-4">
-              <h3 className="text-lg font-extrabold text-amber-800 flex items-center gap-2">
-                <FiCheckSquare /> Approval Checklist
-              </h3>
-              <p className="text-xs text-amber-700/80 font-bold">You must verify each of the following components before the "Approve" action will be unlocked.</p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {Object.keys(checklist).filter((key) => !(quotation?.categoryBreakdown && ['products', 'labour', 'photos'].includes(key))).map((key) => {
-                  const label = 
-                    key === 'measurements' ? 'Measurements verified' :
-                    key === 'products' ? 'Products verified' :
-                    key === 'labour' ? 'Labour verified' :
-                    key === 'gst' ? 'GST verified' :
-                    key === 'charges' ? 'Additional charges verified' : 'Inspection photos reviewed';
-                  return (
-                    <label key={key} className="flex items-center gap-3 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={checklist[key]}
-                        onChange={(e) => setChecklist(prev => ({ ...prev, [key]: e.target.checked }))}
-                        className="w-5 h-5 rounded-lg border-gray-300 text-amber-600 focus:ring-amber-500"
-                      />
-                      <span className="text-sm font-extrabold text-gray-800">{label}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {/* 8. Version History timeline */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-5">
             <div className="flex justify-between items-center">
@@ -1150,7 +1164,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                     setCompareV2(historyVersions[historyVersions.length - 1]?.version || 2);
                     setShowCompareModal(true);
                   }}
-                  className="text-xs font-extrabold text-blue-600 bg-blue-50 border border-blue-100 px-3.5 py-1.5 rounded-xl hover:bg-blue-100 transition-colors cursor-pointer"
+                  className="text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-3.5 py-1.5 rounded-xl hover:bg-blue-100 transition-colors cursor-pointer"
                 >
                   Compare Versions
                 </button>
@@ -1167,14 +1181,14 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-extrabold text-gray-905">Version {v.version}</span>
-                      <span className="px-2 py-0.5 bg-gray-100 text-[10px] text-gray-500 font-black tracking-wider uppercase rounded-md">
+                      <span className="text-sm font-semibold text-gray-905">Version {v.version}</span>
+                      <span className="px-2 py-0.5 bg-gray-100 text-[10px] text-gray-500 font-bold tracking-wider uppercase rounded-md">
                         {v.changeSummary}
                       </span>
                       <span className="text-[10px] text-gray-400 font-semibold">{new Date(v.createdAt).toLocaleString()}</span>
                     </div>
                     <p className="text-xs text-gray-500 mt-1 font-semibold">
-                      Author: <span className="font-extrabold text-gray-700">{v.changedByName}</span> ({v.changedByType})
+                      Author: <span className="font-semibold text-gray-700">{v.changedByName}</span> ({v.changedByType})
                     </p>
                     <p className="text-xs font-bold text-blue-600 mt-1.5">
                       Grand Total: ₹{v.snapshot?.summary?.grandTotal} | Products: {v.snapshot?.products?.length || 0} items
@@ -1196,7 +1210,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
             
             {/* Sticky summary panel */}
             <div className="bg-white border border-gray-100 rounded-2xl shadow-md p-6 space-y-5">
-              <h3 className="text-md font-black text-gray-900 border-b border-gray-100 pb-3 uppercase tracking-wider">Quotation Summary</h3>
+              <h3 className="text-md font-bold text-gray-900 border-b border-gray-100 pb-3">Quotation Summary</h3>
               
               <div className="space-y-3.5 text-sm">
                 {quotation.categoryBreakdown ? (
@@ -1238,31 +1252,60 @@ const QuotationReview = ({ quotationId, onBack }) => {
                 </div>
 
                 <div className="border-t border-gray-100 pt-4 flex justify-between items-baseline">
-                  <span className="text-md font-black text-gray-800">Grand Total</span>
-                  <span className="text-2xl font-black text-blue-600">₹{editState.summary?.grandTotal || 0}</span>
+                  <span className="text-md font-bold text-gray-800">Grand Total</span>
+                  <span className="text-2xl font-bold text-blue-600">₹{editState.summary?.grandTotal || 0}</span>
                 </div>
               </div>
 
-              {(quotation.painterDays > 0 || quotation.jobStartDate || quotation.painterCategory) && (
-                <div className="border-t border-gray-100 pt-4 space-y-2 text-xs">
-                  {quotation.painterCategory && (
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Painter Category</span>
-                      <span className="text-gray-700">{quotation.painterCategory}</span>
-                    </div>
-                  )}
-                  {quotation.painterDays > 0 && (
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Painter Days</span>
-                      <span className="text-gray-700">{quotation.painterDays}</span>
-                    </div>
-                  )}
-                  {quotation.jobStartDate && (
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Job Start Date</span>
-                      <span className="text-gray-700">{new Date(quotation.jobStartDate).toLocaleDateString('en-IN')}</span>
-                    </div>
-                  )}
+              <div className="border-t border-gray-100 pt-4 space-y-3 text-xs">
+                {quotation.painterCategory && (
+                  <div className="flex justify-between font-semibold">
+                    <span className="text-gray-400">Painter Category</span>
+                    <span className="text-gray-700">{quotation.painterCategory}</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="block text-[11px] font-bold text-gray-400 mb-1">Painter Days</span>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={isReadOnly}
+                      value={editState.painterDays || ''}
+                      onChange={(e) => setEditState({ ...editState, painterDays: Number(e.target.value) || 0 })}
+                      placeholder="e.g. 4"
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 disabled:bg-gray-50"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[11px] font-bold text-gray-400 mb-1">Job Start Date</span>
+                    <input
+                      type="date"
+                      disabled={isReadOnly}
+                      value={editState.jobStartDate ? new Date(editState.jobStartDate).toISOString().split('T')[0] : ''}
+                      onChange={(e) => setEditState({ ...editState, jobStartDate: e.target.value || null })}
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 disabled:bg-gray-50"
+                    />
+                  </label>
+                </div>
+                {!isReadOnly && <p className="text-[10px] font-semibold text-gray-400">Changes here are saved with "Save Changes".</p>}
+              </div>
+
+              {/* Approval checks */}
+              {!isReadOnly && (
+                <div className="border-t border-gray-100 pt-4 space-y-2.5">
+                  <p className="text-xs font-semibold text-gray-500">Before approving, tick:</p>
+                  {checklistKeys.map((key) => (
+                    <label key={key} className="flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={checklist[key]}
+                        onChange={(e) => setChecklist((prev) => ({ ...prev, [key]: e.target.checked }))}
+                        className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className="text-sm font-medium text-gray-800">{checklistLabel(key)}</span>
+                    </label>
+                  ))}
                 </div>
               )}
 
@@ -1273,9 +1316,9 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   <button
                     onClick={handleSaveChanges}
                     disabled={saving || actionLoading}
-                    className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3 rounded-xl cursor-pointer shadow-md transition-all disabled:opacity-50 text-sm"
+                    className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-xl cursor-pointer shadow-md transition-all disabled:opacity-50 text-sm"
                   >
-                    {saving ? 'Saving changes...' : 'Save Draft Changes'}
+                    {saving ? 'Saving changes...' : 'Save Changes'}
                   </button>
                 )}
 
@@ -1284,21 +1327,22 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   <>
                     <button
                       onClick={handleApprove}
-                      disabled={saving || actionLoading || Object.values(checklist).some(v => !v)}
-                      className={`w-full flex items-center justify-center gap-2 text-white font-extrabold py-3 rounded-xl cursor-pointer shadow-md transition-all text-sm ${
-                        Object.values(checklist).some(v => !v)
+                      disabled={saving || actionLoading || !!approveBlockedReason}
+                      className={`w-full flex items-center justify-center gap-2 text-white font-semibold py-3 rounded-xl cursor-pointer shadow-md transition-all text-sm ${
+                        approveBlockedReason
                           ? 'bg-gray-300 cursor-not-allowed shadow-none'
                           : 'bg-emerald-600 hover:bg-emerald-700'
                       }`}
                     >
                       <FiCheck className="w-4 h-4" /> Approve Quotation
                     </button>
+                    {approveBlockedReason && <p className="text-[11px] font-medium text-amber-700 -mt-1">{approveBlockedReason}</p>}
 
                     <div className="grid grid-cols-2 gap-3">
                       <button
                         onClick={() => setShowRevisionModal(true)}
                         disabled={saving || actionLoading}
-                        className="flex items-center justify-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-extrabold py-2.5 rounded-xl cursor-pointer text-xs transition-all disabled:opacity-50"
+                        className="flex items-center justify-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold py-2.5 rounded-xl cursor-pointer text-xs transition-all disabled:opacity-50"
                       >
                         Request Revision
                       </button>
@@ -1306,7 +1350,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                       <button
                         onClick={() => setShowRejectModal(true)}
                         disabled={saving || actionLoading}
-                        className="flex items-center justify-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-extrabold py-2.5 rounded-xl cursor-pointer text-xs transition-all disabled:opacity-50"
+                        className="flex items-center justify-center gap-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold py-2.5 rounded-xl cursor-pointer text-xs transition-all disabled:opacity-50"
                       >
                         Reject Quote
                       </button>
@@ -1318,7 +1362,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
             {/* Audit Log Card */}
             <div className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6 space-y-4">
-              <h3 className="text-xs font-black text-gray-400 uppercase tracking-wider border-b border-gray-50 pb-2">Audit Logs</h3>
+              <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-50 pb-2">Audit Logs</h3>
               <div className="space-y-3.5 text-xs">
                 {quotation.reviewedAt && (
                   <div className="flex justify-between items-start">
@@ -1354,7 +1398,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                 )}
                 <div className="flex justify-between items-start">
                   <span className="font-semibold text-gray-400">Current Status:</span>
-                  <span className="text-right font-black text-blue-600">{quotation.status}</span>
+                  <span className="text-right font-bold text-blue-600">{STATUS_LABELS[quotation.status] || quotation.status}</span>
                 </div>
               </div>
             </div>
@@ -1372,7 +1416,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-white w-full max-w-md rounded-2xl shadow-xl overflow-hidden p-6 space-y-4">
               <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-                <h4 className="text-md font-extrabold text-red-750 flex items-center gap-2"><FiAlertCircle /> Reject Quotation</h4>
+                <h4 className="text-md font-semibold text-red-750 flex items-center gap-2"><FiAlertCircle /> Reject Quotation</h4>
                 <button onClick={() => setShowRejectModal(false)} className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"><FiX className="w-5 h-5 text-gray-500" /></button>
               </div>
 
@@ -1404,7 +1448,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-white w-full max-w-md rounded-2xl shadow-xl overflow-hidden p-6 space-y-4">
               <div className="flex justify-between items-center border-b border-gray-100 pb-3">
-                <h4 className="text-md font-extrabold text-purple-750 flex items-center gap-2"><FiEdit2 /> Request Quotation Revision</h4>
+                <h4 className="text-md font-semibold text-purple-750 flex items-center gap-2"><FiEdit2 /> Request Quotation Revision</h4>
                 <button onClick={() => setShowRevisionModal(false)} className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"><FiX className="w-5 h-5 text-gray-500" /></button>
               </div>
 
@@ -1436,7 +1480,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="bg-white w-full max-w-4xl rounded-2xl shadow-xl overflow-hidden p-6 space-y-4 max-h-[90vh] flex flex-col">
               <div className="flex justify-between items-center border-b border-gray-100 pb-3 flex-shrink-0">
-                <h4 className="text-lg font-black text-gray-900 flex items-center gap-2"><FiClock /> Version Comparison</h4>
+                <h4 className="text-lg font-bold text-gray-900 flex items-center gap-2"><FiClock /> Version Comparison</h4>
                 <button onClick={() => setShowCompareModal(false)} className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"><FiX className="w-5 h-5 text-gray-500" /></button>
               </div>
 
@@ -1583,7 +1627,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
               </div>
 
               <div className="flex justify-end gap-3 border-t border-gray-100 pt-3 flex-shrink-0">
-                <button onClick={() => setShowCompareModal(false)} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black cursor-pointer shadow-md">Close Comparison</button>
+                <button onClick={() => setShowCompareModal(false)} className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer shadow-md">Close Comparison</button>
               </div>
             </motion.div>
           </div>

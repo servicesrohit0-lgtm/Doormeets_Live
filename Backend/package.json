@@ -55,6 +55,7 @@
     "pdfkit": "^0.15.2",
     "qrcode": "^1.5.4",
     "razorpay": "^2.9.6",
+    "sharp": "^0.35.5",
     "socket.io": "^4.8.1",
     "streamifier": "^0.1.1"
   },

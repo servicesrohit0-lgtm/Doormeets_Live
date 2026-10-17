@@ -46,6 +46,7 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryCloudName,
       cloudinaryApiKey,
       cloudinaryApiSecret,
+      storageProvider,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
       platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo, companySignature,
@@ -121,6 +122,7 @@ exports.updateSettings = async (req, res, next) => {
         cloudinaryCloudName,
         cloudinaryApiKey,
         cloudinaryApiSecret,
+        ...(['cloudinary', 'local'].includes(storageProvider) ? { storageProvider } : {}),
         supportEmail,
         supportPhone,
         supportWhatsapp,
@@ -204,6 +206,7 @@ exports.updateSettings = async (req, res, next) => {
       if (cloudinaryCloudName !== undefined) settings.cloudinaryCloudName = cloudinaryCloudName;
       if (cloudinaryApiKey !== undefined) settings.cloudinaryApiKey = cloudinaryApiKey;
       if (cloudinaryApiSecret !== undefined) settings.cloudinaryApiSecret = cloudinaryApiSecret;
+      if (['cloudinary', 'local'].includes(storageProvider)) settings.storageProvider = storageProvider;
 
       // Billing update
       if (companyName !== undefined) settings.companyName = companyName;

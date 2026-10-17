@@ -165,6 +165,16 @@ if (process.env.NODE_ENV !== 'production') {
   }));
 }
 
+// Uploaded images/videos: one flat folder. Dev: Backend/uploads. Production: /var/www/uploads (nginx serves
+// /uploads/ straight from that folder; this route is only the dev / fallback path).
+const UPLOAD_DIR = process.env.UPLOAD_DIR || (process.env.NODE_ENV === 'production' ? '/var/www/uploads' : path.join(__dirname, 'uploads'));
+app.use('/uploads', express.static(UPLOAD_DIR, {
+  index: false,
+  maxAge: '30d',
+  immutable: true,
+  setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+}));
+
 // Rate limiting
 app.use('/api', rateLimiter);
 

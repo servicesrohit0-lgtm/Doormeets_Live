@@ -1,8 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
-const cloudinary = require('../../config/cloudinary');
+const { createStorage } = require('../../middleware/uploadMiddleware');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isVendor } = require('../../middleware/roleMiddleware');
 
@@ -18,16 +17,11 @@ const {
   verifyCompletionOtp
 } = require('../../controllers/vendorControllers/paintingConsultationController');
 
-// ─── Cloudinary storage for inspection photos ─────────────────────
-const inspectionPhotoStorage = new CloudinaryStorage({
-  cloudinary,
-  params: (req, file) => ({
-    folder: `painting_inspections/${req.params.id || 'general'}`,
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-    transformation: [{ quality: 'auto:good', fetch_format: 'auto' }],
-    public_id: `${file.fieldname}-${Date.now()}`
-  })
-});
+// ─── Storage for inspection photos (WebP; Cloudinary or local uploads folder per admin setting) ───
+const inspectionPhotoStorage = createStorage((req, file) => ({
+  folder: `painting_inspections/${req.params.id || 'general'}`,
+  public_id: `${file.fieldname}`
+}));
 
 const uploadInspectionPhoto = multer({
   storage: inspectionPhotoStorage,

@@ -199,6 +199,8 @@ exports.updateQuotation = async (req, res) => {
       attachments,
       reviewRemarks,
       internalNotes,
+      painterDays,
+      jobStartDate,
       dryRun
     } = req.body;
 
@@ -253,7 +255,10 @@ exports.updateQuotation = async (req, res) => {
       summary: calculations.summary,
       remarks: remarks || quotation.remarks,
       attachments: attachments || quotation.attachments,
-      
+      // schedule: the admin can change the painter days / start date the vendor entered
+      painterDays: painterDays !== undefined ? (Number(painterDays) || 0) : quotation.painterDays,
+      jobStartDate: jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate,
+
       // Update execution meta fields
       calculationTimestamp: calculations.audit.calculationTimestamp,
       engineVersion: calculations.audit.engineVersion,
@@ -284,6 +289,8 @@ exports.updateQuotation = async (req, res) => {
     quotation.summary = compiledQuotation.summary;
     quotation.remarks = compiledQuotation.remarks;
     quotation.attachments = compiledQuotation.attachments;
+    quotation.painterDays = compiledQuotation.painterDays;
+    quotation.jobStartDate = compiledQuotation.jobStartDate;
 
     // Apply Review updates
     if (reviewRemarks !== undefined) quotation.review.adminRemarks = reviewRemarks;

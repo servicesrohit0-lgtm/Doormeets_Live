@@ -1,27 +1,51 @@
 const multer = require('multer');
+const storage = require('../services/storageService');
 
-const { CloudinaryStorage } = require('multer-storage-cloudinary');
-const cloudinary = require('../config/cloudinary');
-
-// Configure Cloudinary Storage with optimization
-const cloudinaryStorage = new CloudinaryStorage({
-  cloudinary: cloudinary,
-  params: async (req, file) => {
-    const isPdf = file.mimetype === 'application/pdf' || file.originalname?.toLowerCase().endsWith('.pdf');
-    const name = file.originalname ? file.originalname.split('.')[0] : 'file';
-    return {
-      folder: 'appzeto',
-      resource_type: isPdf ? 'auto' : 'image',
-      allowed_formats: ['jpg', 'png', 'jpeg', 'webp', 'gif', 'pdf'],
-      ...(isPdf ? {} : {
-        transformation: [
-          { quality: 'auto:good', fetch_format: 'auto' }
-        ]
-      }),
-      public_id: `${name}-${Date.now()}`
-    };
+// Multer storage engine that hands the bytes to the storage service: images become WebP, and the file lands
+// in Cloudinary or the local uploads folder depending on the admin's Storage setting. Like the old
+// multer-storage-cloudinary, it sets req.file.path to the final URL.
+class UnifiedStorage {
+  constructor(getOptions) {
+    this.getOptions = getOptions;
   }
-});
+
+  _handleFile(req, file, cb) {
+    const chunks = [];
+    file.stream.on('data', (chunk) => chunks.push(chunk));
+    file.stream.on('error', cb);
+    file.stream.on('end', async () => {
+      try {
+        const options = this.getOptions ? this.getOptions(req, file) : {};
+        const res = await storage.uploadFile(Buffer.concat(chunks), options);
+        if (!res.success) return cb(new Error(res.error || 'Upload failed'));
+        return cb(null, {
+          path: res.url,
+          secure_url: res.url,
+          url: res.url,
+          filename: res.public_id,
+          public_id: res.public_id,
+          size: res.bytes,
+          width: res.width,
+          height: res.height,
+          mimetype: res.format === 'webp' ? 'image/webp' : file.mimetype
+        });
+      } catch (err) {
+        return cb(err);
+      }
+    });
+  }
+
+  _removeFile(req, file, cb) {
+    storage.deleteFile(file.public_id || file.filename).then(() => cb(null), () => cb(null));
+  }
+}
+
+const createStorage = (getOptions) => new UnifiedStorage(getOptions);
+
+const uploadStorage = createStorage((req, file) => ({
+  folder: 'appzeto',
+  public_id: file.originalname ? file.originalname.split('.')[0] : 'file'
+}));
 
 // Configure memory storage (backup/legacy)
 const memoryStorage = multer.memoryStorage();
@@ -53,9 +77,9 @@ const documentFilter = (req, file, cb) => {
   }
 };
 
-// Generic Image Upload (Cloudinary) - Expecting 'file' field
+// Generic Image Upload - Expecting 'file' field
 const uploadImage = multer({
-  storage: cloudinaryStorage,
+  storage: uploadStorage,
   fileFilter: imageFilter,
   limits: {
     fileSize: 5 * 1024 * 1024 // 5MB limit
@@ -64,7 +88,7 @@ const uploadImage = multer({
 
 // Profile photo upload (legacy/specific) - Expecting 'photo' field
 const uploadProfilePhoto = multer({
-  storage: cloudinaryStorage, // Updated to use Cloudinary
+  storage: uploadStorage,
   fileFilter: imageFilter,
   limits: {
     fileSize: 5 * 1024 * 1024
@@ -122,7 +146,7 @@ const videoFilter = (req, file, cb) => {
   }
 };
 
-// Video upload using memory storage + Cloudinary stream (reliable for videos)
+// Video upload using memory storage, then handed to the storage service
 const videoMemoryUpload = multer({
   storage: memoryStorage,
   fileFilter: videoFilter,
@@ -131,45 +155,23 @@ const videoMemoryUpload = multer({
   }
 }).single('file');
 
-// Middleware: upload video buffer to Cloudinary as resource_type: 'video'
+// Middleware: store the video through the storage service (Cloudinary or the local uploads folder)
 const uploadVideo = (req, res, next) => {
   videoMemoryUpload(req, res, async (err) => {
     if (err) return next(err);
     if (!req.file) return next();
 
     try {
-      const { Readable } = require('stream');
-      const publicId = 'welcome-video';
+      const result = await storage.uploadFile(req.file.buffer, { folder: 'appzeto/videos', public_id: 'welcome-video' });
+      if (!result.success) throw new Error(result.error || 'Video upload failed');
 
-      const uploadResult = await new Promise((resolve, reject) => {
-        const uploadStream = cloudinary.uploader.upload_stream(
-          {
-            resource_type: 'video',
-            folder: 'appzeto/videos',
-            public_id: publicId,
-            overwrite: true,
-            invalidate: true
-          },
-          (error, result) => {
-            if (error) reject(error);
-            else resolve(result);
-          }
-        );
-
-        const readable = new Readable();
-        readable.push(req.file.buffer);
-        readable.push(null);
-        readable.pipe(uploadStream);
-      });
-
-      // Attach Cloudinary result to req.file like multer-storage-cloudinary does
-      req.file.path = uploadResult.secure_url;
-      req.file.secure_url = uploadResult.secure_url;
-      req.file.public_id = uploadResult.public_id;
-      console.log('[uploadVideo] Cloudinary result:', uploadResult.secure_url);
+      // Same fields multer-storage-cloudinary used to attach
+      req.file.path = result.url;
+      req.file.secure_url = result.url;
+      req.file.public_id = result.public_id;
       next();
     } catch (uploadErr) {
-      console.error('[uploadVideo] Cloudinary upload failed:', uploadErr);
+      console.error('[uploadVideo] upload failed:', uploadErr);
       next(uploadErr);
     }
   });
@@ -180,5 +182,6 @@ module.exports = {
   uploadProfilePhoto,
   uploadDocuments,
   uploadVideo,
+  createStorage,
   handleMulterError
 };

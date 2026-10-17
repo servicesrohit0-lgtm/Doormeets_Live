@@ -23,6 +23,8 @@ import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
 import { getCancelCountdownSeconds, formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import { FaRupeeSign } from 'react-icons/fa';
+import QuoteApproval from '../PaintingConsultation/QuoteApproval';
+import { getMyConsultations } from '../../services/paintingConsultationService';
 
 
 const toAssetUrl = (url) => {
@@ -196,6 +198,24 @@ const BookingDetails = () => {
   };
 
   const socket = useAppNotifications();
+
+  // Painting: the quotation the partner made after the survey (shown once the admin has approved it)
+  const [paintingConsult, setPaintingConsult] = useState(null);
+  const bookingIdForQuote = booking?._id || booking?.id;
+  const isPaintingBooking = /paint/i.test(booking?.serviceCategory || '');
+  const loadPaintingConsult = React.useCallback(async () => {
+    try {
+      const res = await getMyConsultations();
+      const mine = (res?.data || []).find((c) => String(c.bookingId?._id || c.bookingId) === String(bookingIdForQuote));
+      setPaintingConsult(mine || null);
+    } catch { setPaintingConsult(null); }
+  }, [bookingIdForQuote]);
+  useEffect(() => {
+    if (!isPaintingBooking || !bookingIdForQuote) return undefined;
+    loadPaintingConsult();
+    window.addEventListener('userBookingsUpdated', loadPaintingConsult);
+    return () => window.removeEventListener('userBookingsUpdated', loadPaintingConsult);
+  }, [isPaintingBooking, bookingIdForQuote, booking?.status, loadPaintingConsult]);
 
   // Fetch support settings via centralized cached configService
   useEffect(() => {
@@ -1556,6 +1576,21 @@ const BookingDetails = () => {
 
                 </div>
               </section>
+            )}
+
+            {/* Painting quotation from the partner */}
+            {paintingConsult?.status === 'QUOTE_GENERATED' && (
+              <QuoteApproval consultation={paintingConsult} onActionComplete={() => { loadPaintingConsult(); loadBooking(true); }} />
+            )}
+            {paintingConsult?.status === 'QUOTE_ACCEPTED' && (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
+                You accepted the painting quotation{paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}.
+              </div>
+            )}
+            {isPaintingBooking && paintingConsult?.quotationId && ['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId.status) && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
+                Your painter has made the quotation. It is being checked by our team and will appear here shortly.
+              </div>
             )}
 
             {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}

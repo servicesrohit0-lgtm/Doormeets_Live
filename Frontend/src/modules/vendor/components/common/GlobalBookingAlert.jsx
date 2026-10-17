@@ -134,7 +134,7 @@ export default function GlobalBookingAlert() {
                   serviceType: b.serviceName || b.serviceId?.title,
                   customerName: b.userId?.name || 'Customer',
                   assignedByAdmin: b.assignedByAdmin || false,
-                  expiresAt: b.expiresAt,
+                  expiresAt: b.expiresAt || b.adminAssignExpiresAt,
                   createdAt: b.createdAt
                 }));
 
@@ -262,6 +262,9 @@ export default function GlobalBookingAlert() {
       if (e.detail) {
         setActiveAlertBookings(prev => {
           const bId = String(e.detail.id || e.detail._id);
+          // A fresh offer of a booking this vendor already dismissed/timed out on (admin re-assigning
+          // it, or a re-broadcast) must show again — the old "ignore" entry would kill it on the next sync.
+          ignoredBookingIds.current.delete(bId);
           if (prev.find(b => String(b.id || b._id) === bId)) return prev;
           return [e.detail, ...prev];
         });

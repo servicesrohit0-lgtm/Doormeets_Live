@@ -184,7 +184,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
   const [tierId, setTierId] = useState('');
   const [templateName, setTemplateName] = useState('');
   const [custEstimate, setCustEstimate] = useState(consultation.estimate || null); // what the customer saw and picked
-  const [details, setDetails] = useState({ painterDays: 0, jobStartDate: '', discountType: 'NONE', discountValue: 0 });
+  const [details, setDetails] = useState({ painterDays: 0, jobStartDate: '' });
   const [quote, setQuote] = useState(null);
   const [unpriced, setUnpriced] = useState([]);
   const [pricing, setPricing] = useState(false);
@@ -223,8 +223,6 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
           setDetails({
             painterDays: q.painterDays || 0,
             jobStartDate: q.jobStartDate ? new Date(q.jobStartDate).toISOString().split('T')[0] : '',
-            discountType: q.discount?.type || 'NONE',
-            discountValue: q.discount?.value || 0
           });
         } else {
           const t = await getTemplateForConsultation(consultation._id);
@@ -261,7 +259,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
     const payload = {
       consultationId: consultation._id,
       rooms: stripLocalIds(withPaint(rooms)),
-      discount: { type: details.discountType, value: Number(details.discountValue) || 0, reason: '' },
+      discount: { type: 'NONE', value: 0, reason: '' }, // vendors cannot give a discount; the admin can on review
       painterCategory: 'POD',
       painterDays: Number(details.painterDays) || 0,
       jobStartDate: details.jobStartDate || null
@@ -450,19 +448,6 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
             <div>
               <label className="block text-[11px] font-bold text-gray-500 mb-1">Start date</label>
               <input type="date" min={new Date().toISOString().split('T')[0]} value={details.jobStartDate || ''} onChange={(e) => setDetails({ ...details, jobStartDate: e.target.value })} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold focus:outline-none focus:border-[#B33A35]" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-[11px] font-bold text-gray-500 mb-1">Discount</label>
-            <div className="flex gap-2">
-              <select value={details.discountType} onChange={(e) => setDetails({ ...details, discountType: e.target.value })} className="border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 bg-white">
-                <option value="NONE">No discount</option>
-                <option value="PERCENTAGE">Percent (%)</option>
-                <option value="FLAT">Flat (₹)</option>
-              </select>
-              {details.discountType !== 'NONE' && (
-                <input type="number" min="0" value={details.discountValue || ''} onChange={(e) => setDetails({ ...details, discountValue: Number(e.target.value) || 0 })} placeholder={details.discountType === 'PERCENTAGE' ? '%' : '₹'} className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold focus:outline-none focus:border-[#B33A35]" />
-              )}
             </div>
           </div>
         </section>

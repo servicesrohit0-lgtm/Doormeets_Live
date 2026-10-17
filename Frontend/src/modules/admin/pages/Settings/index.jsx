@@ -49,7 +49,8 @@ const AdminSettings = () => {
     slotsStartTime: '09:00 AM',
     slotsEndTime: '09:00 PM',
     slotIntervalGap: 30,
-    codAdvancePercentage: 0
+    codAdvancePercentage: 0,
+    storageProvider: 'local'
   });
 
   // Billing Configuration State
@@ -285,6 +286,7 @@ const AdminSettings = () => {
             searchRadius: res.settings.searchRadius || 10,
             waveDuration: res.settings.waveDuration || 60,
             isOnlinePaymentEnabled: res.settings.isOnlinePaymentEnabled !== undefined ? res.settings.isOnlinePaymentEnabled : true,
+            storageProvider: res.settings.storageProvider || 'local',
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
@@ -904,6 +906,48 @@ const AdminSettings = () => {
                 </div>
 
                 <div className="space-y-4">
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Image &amp; File Storage</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Where new uploads are saved. Images are always converted to WebP. Files already uploaded stay where they are.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {[
+                        { id: 'local', title: 'Our server (uploads folder)', desc: 'Saved in one folder on this server and served from /uploads.' },
+                        { id: 'cloudinary', title: 'Cloudinary', desc: 'Saved in the Cloudinary account set in the server settings.' }
+                      ].map((opt) => {
+                        const active = (financialSettings.storageProvider || 'local') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={async () => {
+                              if (active) return;
+                              const previous = financialSettings.storageProvider;
+                              setFinancialSettings(prev => ({ ...prev, storageProvider: opt.id }));
+                              try {
+                                await updateSettings({ storageProvider: opt.id });
+                                toast.success(`New uploads will now be saved in ${opt.id === 'local' ? 'the uploads folder' : 'Cloudinary'}`);
+                              } catch {
+                                setFinancialSettings(prev => ({ ...prev, storageProvider: previous }));
+                                toast.error('Failed to change storage');
+                              }
+                            }}
+                            className={`text-left p-3 rounded-lg border transition-colors ${active ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                          >
+                            <span className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+                              <span className={`w-3.5 h-3.5 rounded-full border-2 ${active ? 'border-blue-600 bg-blue-600' : 'border-gray-300'}`} />
+                              {opt.title}
+                            </span>
+                            <span className="block text-xs text-gray-500 mt-1 ml-5">{opt.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* How many hours ahead of "now" a customer's time-slot picker starts showing
                       slots for today — e.g. at 5 PM with this set to 4, today's slots only start
                       from 9 PM. Same value TimeSlotModal/Checkout already read as

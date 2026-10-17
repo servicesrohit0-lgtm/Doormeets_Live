@@ -136,6 +136,12 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // Where uploaded images/files are stored: Cloudinary, or this server's uploads folder.
+  storageProvider: {
+    type: String,
+    enum: ['cloudinary', 'local'],
+    default: 'local'
+  },
   // Cloudinary Settings
   cloudinaryCloudName: {
     type: String,
@@ -678,5 +684,10 @@ const settingsSchema = new mongoose.Schema({
     restoreText: { type: String, default: 'Restore' }
   }
 }, { timestamps: true });
+
+// A changed Storage setting (cloudinary <-> local) must apply to the very next upload.
+settingsSchema.post('save', () => {
+  try { require('../services/storageService').invalidateProviderCache(); } catch (e) { /* storage service not loaded yet */ }
+});
 
 module.exports = mongoose.model('Settings', settingsSchema);

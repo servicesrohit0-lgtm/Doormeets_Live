@@ -1,127 +1,63 @@
-const cloudinary = require('../config/cloudinary');
-const streamifier = require('streamifier');
+const storage = require('../services/storageService');
 
-/**
- * Upload file to Cloudinary
- * @param {Buffer} fileBuffer - File buffer from multer
- * @param {String} folder - Cloudinary folder path (e.g., 'civilconnect/documents')
- * @param {String} resourceType - 'image', 'raw', 'video', 'auto'
- * @returns {Promise<Object>} - Cloudinary upload result
- */
-const uploadToCloudinary = (fileBuffer, folder = 'civilconnect/documents', resourceType = 'auto') => {
-  return new Promise((resolve, reject) => {
-    const uploadStream = cloudinary.uploader.upload_stream(
-      {
-        folder: folder,
-        resource_type: resourceType,
-        allowed_formats: ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'],
-        max_file_size: 5000000 // 5MB
-      },
-      (error, result) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve(result);
-        }
-      }
-    );
+// Thin helpers over the storage service (WebP conversion + Cloudinary/local switch happen there).
+// Function names are unchanged so existing callers keep working.
 
-    streamifier.createReadStream(fileBuffer).pipe(uploadStream);
-  });
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5MB, as before
+
+const store = async (file, options) => {
+  const res = await storage.uploadFile(file, options);
+  if (!res.success) throw new Error(res.error || 'Upload failed');
+  return res;
 };
 
 /**
- * Upload vendor document (Aadhar/PAN)
- * @param {Buffer} fileBuffer - File buffer
- * @param {String} documentType - 'aadhar' or 'pan'
- * @param {String} vendorId - Vendor ID
- * @returns {Promise<String>} - Cloudinary URL
+ * @param {Buffer} fileBuffer - File buffer from multer
+ * @param {String} folder - folder hint (used as the file name prefix when stored locally)
+ * @returns {Promise<Object>} - { secure_url, url, public_id, format, bytes, ... }
  */
+const uploadToCloudinary = async (fileBuffer, folder = 'civilconnect/documents') => {
+  if (Buffer.isBuffer(fileBuffer) && fileBuffer.length > MAX_FILE_BYTES) throw new Error('File is larger than 5MB');
+  return store(fileBuffer, { folder });
+};
+
 const uploadVendorDocument = async (fileBuffer, documentType, vendorId) => {
   try {
-    const folder = `civilconnect/documents/vendors/${vendorId}`;
-    const result = await uploadToCloudinary(fileBuffer, folder, 'auto');
-    return result.secure_url;
+    return (await uploadToCloudinary(fileBuffer, `civilconnect/documents/vendors/${vendorId}`)).secure_url;
   } catch (error) {
     console.error('Error uploading vendor document:', error);
     throw new Error('Failed to upload document');
   }
 };
 
-/**
- * Upload worker document (Aadhar)
- * @param {Buffer} fileBuffer - File buffer
- * @param {String} workerId - Worker ID
- * @returns {Promise<String>} - Cloudinary URL
- */
 const uploadWorkerDocument = async (fileBuffer, workerId) => {
   try {
-    const folder = `civilconnect/documents/workers/${workerId}`;
-    const result = await uploadToCloudinary(fileBuffer, folder, 'auto');
-    return result.secure_url;
+    return (await uploadToCloudinary(fileBuffer, `civilconnect/documents/workers/${workerId}`)).secure_url;
   } catch (error) {
     console.error('Error uploading worker document:', error);
     throw new Error('Failed to upload document');
   }
 };
 
-/**
- * Upload profile photo
- * @param {Buffer} fileBuffer - File buffer
- * @param {String} userType - 'user', 'vendor', 'worker'
- * @param {String} userId - User ID
- * @returns {Promise<String>} - Cloudinary URL
- */
 const uploadProfilePhoto = async (fileBuffer, userType, userId) => {
   try {
-    const folder = `civilconnect/profiles/${userType}s/${userId}`;
-    const result = await uploadToCloudinary(fileBuffer, folder, 'image');
-    return result.secure_url;
+    return (await uploadToCloudinary(fileBuffer, `civilconnect/profiles/${userType}s/${userId}`)).secure_url;
   } catch (error) {
     console.error('Error uploading profile photo:', error);
     throw new Error('Failed to upload profile photo');
   }
 };
 
-/**
- * Delete file from Cloudinary
- * @param {String} publicId - Cloudinary public ID
- * @param {String} resourceType - 'image', 'raw', 'video'
- * @returns {Promise<Object>} - Deletion result
- */
-const deleteFromCloudinary = async (publicId, resourceType = 'image') => {
-  try {
-    const result = await cloudinary.uploader.destroy(publicId, {
-      resource_type: resourceType
-    });
-    return result;
-  } catch (error) {
-    console.error('Error deleting from Cloudinary:', error);
-    throw new Error('Failed to delete file');
-  }
+const deleteFromCloudinary = async (publicId) => {
+  const res = await storage.deleteFile(publicId);
+  if (!res.success) throw new Error('Failed to delete file');
+  return res;
 };
 
-/**
- * Upload payment screenshot (from base64)
- * @param {String} base64Data - Base64 image data
- * @param {String} transactionId - Transaction ID for folder organization
- * @returns {Promise<String>} - Cloudinary URL
- */
+// Payment screenshots are capped at 1200px, like the old Cloudinary transformation.
 const uploadPaymentScreenshot = async (base64Data, transactionId) => {
   try {
-    const folder = `civilconnect/payment_proofs/${transactionId}`;
-
-    const result = await cloudinary.uploader.upload(base64Data, {
-      folder: folder,
-      resource_type: 'image',
-      allowed_formats: ['jpg', 'jpeg', 'png'],
-      transformation: [
-        { width: 1200, height: 1200, crop: 'limit' }, // Limit max dimensions
-        { quality: 'auto:good' } // Auto optimize quality
-      ]
-    });
-
-    return result.secure_url;
+    return (await store(base64Data, { folder: `civilconnect/payment_proofs/${transactionId}`, maxDimension: 1200 })).secure_url;
   } catch (error) {
     console.error('Error uploading payment screenshot:', error);
     throw new Error('Failed to upload payment screenshot');

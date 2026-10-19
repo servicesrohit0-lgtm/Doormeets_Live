@@ -28,6 +28,13 @@ const roleSchema = new mongoose.Schema({
   // Approval Control: ON = vendor/KYC/category/brand approvals by these admins apply at once;
   // OFF (default) = they go to the Super Admin as a proposal (utils/approvalInterceptor.js)
   approvalControlEnabled: { type: Boolean, default: false },
+  // Maker-checker (Phase 2, see utils/adminAccess/approvalRules.js). When ON, the chosen kinds of
+  // action do not run at once: money actions above `financialLimit` (₹) and every rate/plan change
+  // or permanent delete become a request that an admin of `approverRoleId` (or a Super Admin) approves.
+  approvalEnabled: { type: Boolean, default: false },
+  financialLimit: { type: Number, default: 0, min: 0 },
+  approvalActions: [{ type: String }],
+  approverRoleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Role', default: null },
   preset: { type: String, default: 'custom' },
   isTemplate: { type: Boolean, default: false },
   permissions: [permissionSchema],

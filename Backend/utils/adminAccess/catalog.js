@@ -125,7 +125,9 @@ const PAGES = [
   { id: 'reports_revenue', group: 'System Management', parent: 'Reports', child: 'Revenue Report', routes: ['/admin/reports/revenue'], actions: ['view', 'export'], legacyKeys: ['view_reports', 'view_reports_revenue'] },
   { id: 'reports_bookings', group: 'System Management', parent: 'Reports', child: 'Booking Report', routes: ['/admin/reports/bookings'], actions: ['view', 'export'], legacyKeys: ['view_reports', 'view_reports_bookings'] },
   { id: 'settings', group: 'System Management', parent: 'Settings', child: null, routes: ['/admin/settings'], actions: ['view', 'configure'], legacyKeys: ['manage_settings'] },
-  { id: 'admin_management', group: 'System Management', parent: 'Admin Management', child: null, routes: ['/admin/admin-management', '/admin/approvals'], actions: ['view', 'create', 'edit', 'delete', 'approve'], legacyKeys: [], superOnly: true },
+  { id: 'admin_management', group: 'System Management', parent: 'Admin Management', child: null, routes: ['/admin/admin-management'], actions: ['view', 'create', 'edit', 'delete', 'approve'], legacyKeys: [], superOnly: true },
+  // Phase 2: audit trail of admin changes and logins (who sees whose logs: activityLogController)
+  { id: 'activity_logs', group: 'System Management', parent: 'Activity Logs', child: null, routes: ['/admin/activity-logs'], actions: ['view', 'export'], legacyKeys: [] },
   { id: 'dev_settings', group: 'System Management', parent: 'Dev Settings', child: null, routes: ['/admin/dev-settings'], actions: ['view', 'configure'], legacyKeys: ['manage_dev_settings'], superOnly: true },
   { id: 'deleted_accounts', group: 'System Management', parent: 'Deleted Accounts', child: null, routes: ['/admin/settings/deleted-accounts'], actions: ['view'], legacyKeys: ['view_deleted_accounts'] },
 

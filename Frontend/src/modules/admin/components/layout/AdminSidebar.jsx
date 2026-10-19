@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward } from "react-icons/fi";
+import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward, FiCheckSquare, FiActivity } from "react-icons/fi";
+import approvalService from "../../services/approvalService";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
 import useAdminRole from "../../hooks/useAdminRole";
@@ -10,6 +11,8 @@ import { FaRupeeSign } from 'react-icons/fa';
 // Icon mapping for menu items
 const iconMap = {
   Dashboard: FiHome,
+  Approvals: FiCheckSquare,
+  "Activity Logs": FiActivity,
   Users: FiUsers,
   "Zone Management": FiLayers,
   "Coverage Heatmap": FiMap,
@@ -329,6 +332,15 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
     return !!whole && !whole.superOnly && can(whole.id, 'view');
   }, [catalog, can]);
   const [expandedItems, setExpandedItems] = useState({});
+  // maker-checker: requests waiting for this admin's decision
+  const [approvalCount, setApprovalCount] = useState(0);
+  useEffect(() => {
+    if (!isSuperAdmin && !hasRole) return undefined;
+    const load = () => approvalService.count().then((r) => r?.success && setApprovalCount(r.data?.todo || 0)).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [isSuperAdmin, hasRole]);
   const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [counts, setCounts] = useState({
@@ -376,7 +388,8 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
         return true;
       }
 
-      if (hasRole) return roleCanSeeItem(item.title);
+      // Approvals: every role admin (they send requests and/or approve them)
+      if (hasRole) return item.title === 'Approvals' || roleCanSeeItem(item.title);
 
       // For City Admin & Zone Admin & Custom Roles, check dynamic permissions
       if (isCityAdmin || isZoneAdmin) {
@@ -570,7 +583,8 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
       (item.title === "Vendors" && counts.vendors > 0) ||
       (item.title === "Settlements" && (counts.withdrawals + counts.pendingSettlements) > 0) ||
       (item.title === "Scrap Items" && counts.scraps > 0) ||
-      (item.title === "Vendor Requests" && counts.vendorRequests > 0)
+      (item.title === "Vendor Requests" && counts.vendorRequests > 0) ||
+      (item.title === "Approvals" && approvalCount > 0)
     );
 
     return (
@@ -625,6 +639,11 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
           {!isCollapsed && item.title === "Scrap Items" && counts.scraps > 0 && (
             <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm animate-pulse mr-2">
               {counts.scraps > 99 ? '99+' : counts.scraps}
+            </span>
+          )}
+          {!isCollapsed && item.title === "Approvals" && approvalCount > 0 && (
+            <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm animate-pulse mr-2">
+              {approvalCount > 99 ? '99+' : approvalCount}
             </span>
           )}
           {!isCollapsed && item.title === "Vendor Requests" && counts.vendorRequests > 0 && (

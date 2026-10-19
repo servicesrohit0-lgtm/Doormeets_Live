@@ -4,6 +4,7 @@ const Admin = require('../../models/Admin');
 const Zone = require('../../models/Zone');
 const { ACTIONS, PAGES } = require('../../utils/adminAccess/catalog');
 const { sanitizePermissions, syncAdminsForRole } = require('../../utils/adminAccess/roleService');
+const { TYPES: APPROVAL_TYPES, TYPE_IDS } = require('../../utils/adminAccess/approvalRules');
 
 /**
  * Roles & Permissions (Super Admin only — mounted behind isSuperAdmin).
@@ -38,6 +39,13 @@ const readBody = (body, existing) => {
       ? [...new Set((Array.isArray(body.zones) ? body.zones : []).map((z) => String(z && z._id ? z._id : z)))]
       : (existing?.zones || []).map((z) => String(z._id || z)),
     approvalControlEnabled: body.approvalControlEnabled !== undefined ? body.approvalControlEnabled === true : !!existing?.approvalControlEnabled,
+    // Phase 2: maker-checker
+    approvalEnabled: body.approvalEnabled !== undefined ? body.approvalEnabled === true : !!existing?.approvalEnabled,
+    financialLimit: body.financialLimit !== undefined ? Math.max(0, Math.round(Number(body.financialLimit) || 0)) : (existing?.financialLimit || 0),
+    approvalActions: body.approvalActions !== undefined
+      ? [...new Set((Array.isArray(body.approvalActions) ? body.approvalActions : []).filter((a) => TYPE_IDS.includes(a)))]
+      : (existing?.approvalActions || []),
+    approverRoleId: body.approverRoleId !== undefined ? (body.approverRoleId || null) : (existing?.approverRoleId || null),
     preset: body.preset !== undefined ? String(body.preset) : existing?.preset || 'custom',
     isTemplate: body.isTemplate !== undefined ? !!body.isTemplate : !!existing?.isTemplate,
     permissions: body.permissions !== undefined ? sanitizePermissions(body.permissions) : existing?.permissions || []
@@ -48,6 +56,13 @@ const validate = async (data, id) => {
   if (!data.name) return 'Role name is required.';
   if (!data.code) return 'Role code is required.';
   if (!ZONE_SCOPES.includes(data.zoneScope)) return 'Choose a valid zone access.';
+  if (!data.approvalEnabled) { data.approvalActions = []; data.approverRoleId = null; }
+  if (data.approvalEnabled && !data.approvalActions.length) return 'Tick at least one kind of action that needs approval.';
+  if (data.approverRoleId) {
+    if (!mongoose.isValidObjectId(data.approverRoleId)) return 'Choose a valid approver role.';
+    const approver = await Role.findById(data.approverRoleId).select('_id isActive').lean();
+    if (!approver) return 'The approver role no longer exists.';
+  }
   // only "Assigned zones" keeps a zone list; it must name at least one real zone
   if (data.zoneScope !== 'assigned') data.zones = [];
   if (data.zoneScope === 'assigned') {
@@ -68,6 +83,7 @@ exports.getCatalog = async (req, res) => {
     success: true,
     data: {
       zones: zones.map((z) => ({ _id: z._id, name: z.name, isActive: z.isActive !== false })),
+      approvalTypes: APPROVAL_TYPES,
       actions: ACTIONS,
       pages: PAGES.filter((p) => !p.superOnly).map(({ id, group, parent, child, actions }) => ({ id, group, parent, child, actions })),
       roleTypes: ROLE_TYPES,
@@ -84,7 +100,7 @@ exports.getCatalog = async (req, res) => {
 // GET /api/admin/roles
 exports.listRoles = async (req, res) => {
   try {
-    const roles = await Role.find().populate('zones', 'name').sort({ createdAt: -1 }).lean();
+    const roles = await Role.find().populate('zones', 'name').populate('approverRoleId', 'name').sort({ createdAt: -1 }).lean();
     const counts = await Admin.aggregate([{ $match: { roleId: { $ne: null } } }, { $group: { _id: '$roleId', n: { $sum: 1 } } }]);
     const byRole = new Map(counts.map((c) => [String(c._id), c.n]));
     res.json({
@@ -149,6 +165,13 @@ exports.updateRole = async (req, res) => {
     }
     if (data.isActive !== role.isActive) changes.push(data.isActive ? 'activated' : 'deactivated');
     if (data.approvalControlEnabled !== !!role.approvalControlEnabled) changes.push(`approval control ${data.approvalControlEnabled ? 'ON' : 'OFF'}`);
+    if (data.approvalEnabled !== !!role.approvalEnabled) changes.push(`maker-checker ${data.approvalEnabled ? 'ON' : 'OFF'}`);
+    if (data.financialLimit !== (role.financialLimit || 0)) changes.push(`limit ₹${role.financialLimit || 0} → ₹${data.financialLimit}`);
+    if ([...data.approvalActions].sort().join() !== [...(role.approvalActions || [])].sort().join()) changes.push(`needs approval: ${data.approvalActions.join(', ') || 'nothing'}`);
+    if (String(data.approverRoleId || '') !== String(role.approverRoleId || '')) {
+      const ap = data.approverRoleId ? await Role.findById(data.approverRoleId).select('name').lean() : null;
+      changes.push(`approver → ${ap ? ap.name : 'Super Admin'}`);
+    }
     const before = countRights(role.permissions);
     const after = countRights(data.permissions);
     if (JSON.stringify(role.permissions.map((p) => [p.page, p.actions])) !== JSON.stringify(data.permissions.map((p) => [p.page, p.actions]))) {
@@ -200,6 +223,10 @@ exports.duplicateRole = async (req, res) => {
       zoneScope: src.zoneScope,
       zones: src.zones || [],
       approvalControlEnabled: !!src.approvalControlEnabled,
+      approvalEnabled: !!src.approvalEnabled,
+      financialLimit: src.financialLimit || 0,
+      approvalActions: src.approvalActions || [],
+      approverRoleId: src.approverRoleId || null,
       preset: 'custom',
       isTemplate: src.isTemplate,
       permissions: sanitizePermissions(src.permissions),
@@ -219,6 +246,10 @@ exports.deleteRole = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: 'Role not found' });
     const inUse = await Admin.countDocuments({ roleId: req.params.id });
     if (inUse) return res.status(400).json({ success: false, message: `${inUse} admin(s) still have this role. Give them another role first.` });
+    const approverFor = await Role.find({ approverRoleId: req.params.id }).select('name').lean();
+    if (approverFor.length) return res.status(400).json({ success: false, message: `This role approves requests for: ${approverFor.map((r) => r.name).join(', ')}. Choose another approver there first.` });
+    const waiting = await require('../../models/ApprovalRequest').countDocuments({ approverRoleId: req.params.id, status: 'pending' });
+    if (waiting) return res.status(400).json({ success: false, message: `${waiting} approval request(s) are waiting for this role. Decide them first.` });
     const role = await Role.findByIdAndDelete(req.params.id);
     if (!role) return res.status(404).json({ success: false, message: 'Role not found' });
     require('../../utils/adminAccess/guard').invalidateRoleCache(role._id);

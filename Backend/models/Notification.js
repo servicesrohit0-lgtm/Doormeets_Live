@@ -99,6 +99,7 @@ const notificationSchema = new mongoose.Schema({
       'loyalty_points_earned',        // User notified: earned loyalty points on a completed booking
       'referral_earned',              // Referee's signup bonus, or referrer's reward after referee's first booking
       'shop_referral_earned',         // Shop owner/vendor referral reward credited
+      'admin_approval_request',       // Maker-checker: a request needs approval / was decided (Roles & Permissions)
       'admin_booking_requested',      // Admin (zone or super) notified: booking needs manual vendor assignment
       'general',
       'admin_broadcast'               // Admin manually sent broadcast/targeted notification

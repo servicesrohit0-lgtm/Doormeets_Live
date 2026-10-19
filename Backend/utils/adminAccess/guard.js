@@ -5,6 +5,9 @@ const { verifyAccessToken } = require('../tokenService');
 const { findRule, SHARED, SUPER } = require('./routeRules');
 const { PAGE_BY_ID, ACTIONS, pagesForSettingsField } = require('./catalog');
 const { pagesOf } = require('./roleService');
+const ApprovalRequest = require('../../models/ApprovalRequest');
+const { findGate, TYPE_BY_ID } = require('./approvalRules');
+const { needsApproval, createRequest, validSignature } = require('./approvalService');
 
 /**
  * Roles & Permissions API guard (mounted once in server.js, before the admin routes).
@@ -32,27 +35,39 @@ const loadRole = async (id) => {
   const key = String(id);
   const hit = roleCache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
-  const data = await Role.findById(id).select('name isActive permissions').lean();
+  const data = await Role.findById(id).select('name isActive permissions approvalEnabled financialLimit approvalActions approverRoleId').lean();
   roleCache.set(key, { at: Date.now(), data });
   return data;
 };
 
-// Loose equality for a value saved in Mongo vs the same value sent back by a form ("5" vs 5, ids vs strings).
-const normalise = (v) => {
-  if (v === undefined || v === null || v === '') return null;
-  if (Array.isArray(v)) return v.map(normalise);
-  if (v instanceof Date) return v.toISOString();
-  if (typeof v === 'object') {
-    if (typeof v.toHexString === 'function') return v.toHexString();
-    return Object.keys(v).filter((k) => k !== '_id').sort().reduce((o, k) => { o[k] = normalise(v[k]); return o; }, {});
-  }
-  if (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)))) return Number(v);
-  return v;
-};
-const sameValue = (a, b) => JSON.stringify(normalise(a)) === JSON.stringify(normalise(b));
+const { sameValue } = require('./valueCompare');
 
 const actionLabel = (a) => (ACTIONS.find((x) => x.id === a)?.label || a).toLowerCase();
 const deny = (res, message) => res.status(403).json({ success: false, code: 'PERMISSION_DENIED', message });
+
+/**
+ * Maker-checker (Phase 2): when the role puts this kind of action under approval, save it as a request
+ * instead of running it. Returns true when the response was sent.
+ */
+const holdForApproval = async (req, res, adminId, role) => {
+  if (!role.approvalEnabled || !(role.approvalActions || []).length) return false;
+  const hit = findGate(req.method, req.originalUrl);
+  if (!hit || !role.approvalActions.includes(hit.gate.type)) return false;
+  const info = await hit.gate.describe({ method: req.method, params: hit.params, body: req.body || {} });
+  if (!info || !needsApproval(role, hit.gate.type, info.amount)) return false;
+  const admin = await Admin.findById(adminId).select('name email assignedZones').lean();
+  const { request, duplicate } = await createRequest({ req, admin, role, gate: hit.gate, info });
+  const limit = TYPE_BY_ID.get(hit.gate.type)?.money ? ` Your limit is ₹${Number(role.financialLimit || 0).toLocaleString('en-IN')}.` : '';
+  res.status(202).json({
+    success: false,
+    pendingApproval: true,
+    approvalId: String(request._id),
+    message: duplicate
+      ? `This is already waiting for approval by ${request.approverRoleName}.`
+      : `Sent for approval to ${request.approverRoleName}: ${request.title}.${limit}`
+  });
+  return true;
+};
 
 const adminAccessGuard = async (req, res, next) => {
   try {
@@ -64,6 +79,18 @@ const adminAccessGuard = async (req, res, next) => {
     let decoded;
     try { decoded = verifyAccessToken(header.slice(7)); } catch { return next(); }
     if (!decoded || !['ADMIN', 'admin', 'super_admin'].includes(decoded.role)) return next();
+
+    // An approved maker-checker request being run (see approvalService.replay): it was already
+    // checked when it was made and approved by an approver, so let it through once.
+    const approvalId = req.headers['x-approval-id'];
+    if (approvalId) {
+      const path = req.originalUrl.split('?')[0];
+      if (!validSignature(String(approvalId), req.method, path, req.headers['x-approval-sig'])) return deny(res, 'Invalid approval.');
+      const approved = await ApprovalRequest.findOne({ _id: approvalId, status: 'processing', requestedBy: decoded.userId, method: req.method, path }).select('_id').lean();
+      if (!approved) return deny(res, 'This approval is not valid any more.');
+      req.approvalRequestId = String(approved._id);
+      return next();
+    }
 
     const admin = await loadAdmin(String(decoded.userId));
     if (!admin) return next();
@@ -94,10 +121,14 @@ const adminAccessGuard = async (req, res, next) => {
         if (changed.length) return deny(res, `You do not have permission to change: ${changed.join(', ')}.`);
         notAllowed.forEach((k) => delete body[k]);
       }
+      if (await holdForApproval(req, res, admin._id, role)) return;
       return next();
     }
 
-    if (pages.some((p) => granted[p]?.includes(rule.action))) return next();
+    if (pages.some((p) => granted[p]?.includes(rule.action))) {
+      if (await holdForApproval(req, res, admin._id, role)) return;
+      return next();
+    }
 
     const title = PAGE_BY_ID.get(pages[0]);
     const where = title ? (title.child || title.parent) : 'this page';

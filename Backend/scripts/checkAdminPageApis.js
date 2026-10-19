@@ -41,7 +41,8 @@ const ENTRIES = {
   sos: ['SOSAlerts'], user_tickets: ['Settings/UserTicketsSettings'],
   reports_revenue: ['Reports/index', 'Reports/RevenueReport'], reports_bookings: ['Reports/index', 'Reports/BookingReport'],
   settings: ['Settings/index'], deleted_accounts: ['Settings/DeletedAccountsPage'],
-  about_page: ['Settings/AboutPageSettings'], cancellation_policy: ['Settings/CancellationPolicySettings'], privacy: ['Settings/PrivacySettings']
+  about_page: ['Settings/AboutPageSettings'], cancellation_policy: ['Settings/CancellationPolicySettings'], privacy: ['Settings/PrivacySettings'],
+  activity_logs: ['ActivityLogs']
 };
 // AdminLayout's "Approve Cancel" toast button is shown only with can('bookings_all', 'approve').
 const LAYOUT_GATED = ['POST /api/admin/bookings/x1/approve-cancel'];

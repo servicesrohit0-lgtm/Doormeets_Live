@@ -447,6 +447,26 @@
     ]
   },
   {
+    "title": "Approvals",
+    "route": "/admin/approvals",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Activity Logs",
+    "route": "/admin/activity-logs",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
+  },
+  {
     "title": "Dev Settings",
     "route": "/admin/dev-settings",
     "section": "SYSTEM MANAGEMENT",

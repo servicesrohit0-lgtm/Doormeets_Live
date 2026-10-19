@@ -36,6 +36,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
   // ── app with the guard in front of stub handlers ──
   const app = express();
   app.use(express.json());
+  app.use(require('../utils/adminAccess/activityLog').activityLogger);
   app.use(adminAccessGuard);
   app.all(/.*/, (req, res) => res.json({ reached: true }));
   const server = app.listen(0);
@@ -122,6 +123,71 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
   roleAdmin.zoneScopeMode = 'none';
   scope = await getAdminZoneScope(roleAdmin.toObject());
   ok(!scope.isSuperAdmin && scope.zoneIds.length === 0, 'none: admin sees no zone data');
+
+  // ── Phase 2: maker-checker ──
+  const ApprovalRequest = require('../models/ApprovalRequest');
+  const AdminActivity = require('../models/AdminActivity');
+  const svc = require('../utils/adminAccess/approvalService');
+  process.env.PORT = String(server.address().port); // approvals replay against this test server
+
+  const managerRole = await Role.create({
+    name: 'Zone Manager', code: 'ZONE_MANAGER', zoneScope: 'assigned', zones: [zoneId],
+    permissions: sanitizePermissions([{ page: 'vendors_wallets', actions: ['view', 'process'] }]),
+    approvalEnabled: true, financialLimit: 5000, approvalActions: ['wallet'], approverRoleId: null
+  });
+  const makerRole = await Role.create({
+    name: 'Zone Support 2', code: 'ZONE_SUPPORT_2', zoneScope: 'assigned', zones: [zoneId],
+    permissions: sanitizePermissions([{ page: 'vendors_wallets', actions: ['view', 'process'] }, { page: 'users_all', actions: ['view', 'delete'] }, { page: 'plans', actions: ['view', 'edit'] }]),
+    approvalEnabled: true, financialLimit: 1000, approvalActions: ['wallet', 'delete'], approverRoleId: managerRole._id
+  });
+  await makerRole.populate('zones', 'name'); await managerRole.populate('zones', 'name');
+  const maker = applyRoleToAdmin(new Admin({ name: 'Maker', email: 'maker@x.com', password: 'secret123' }), makerRole); await maker.save();
+  const manager = applyRoleToAdmin(new Admin({ name: 'Manager', email: 'mgr@x.com', password: 'secret123' }), managerRole); await manager.save();
+  const otherZoneMgr = applyRoleToAdmin(new Admin({ name: 'Far Manager', email: 'far@x.com', password: 'secret123' }), { ...managerRole.toObject(), zones: [{ _id: zone2, name: 'B' }] }); await otherZoneMgr.save();
+  const MT = tokenFor(maker);
+  const vendorId = new mongoose.Types.ObjectId();
+  const adjust = (amount) => call(MT, 'POST', `/api/admin/vendors/${vendorId}/wallet/adjust`, { amount, type: 'credit', reason: 'test' });
+
+  ok(svc.needsApproval(makerRole, 'wallet', 1500) && !svc.needsApproval(makerRole, 'wallet', 1000), 'money action needs approval only above the limit');
+  ok(svc.needsApproval(makerRole, 'delete', null) && !svc.needsApproval(makerRole, 'rates', null), 'non-money types: only the ticked ones');
+  ok(await adjust(800) === 200, 'within the limit: runs at once');
+  ok(await adjust(1500) === 202, 'above the limit: held for approval (202)');
+  ok(await adjust(1500) === 202 && await ApprovalRequest.countDocuments({ requestedBy: maker._id }) === 1, 'sending it again does not make a second request');
+  ok(await call(MT, 'PUT', '/api/admin/plans/64b000000000000000000001', { name: 'x' }) === 200, 'type not ticked (rates): runs at once');
+  ok(await call(MT, 'DELETE', `/api/admin/users/${new mongoose.Types.ObjectId()}`) === 202, 'permanent delete always held when ticked');
+
+  const del = await ApprovalRequest.findOne({ requestedBy: maker._id, type: 'delete' });
+  ok(del.approverRoleId === null && del.approverRoleName === 'Super Admin', 'approver role without that right itself: request goes to Super Admin');
+  ok(!(await svc.canDecide(manager, del)).ok, 'approver role without the right cannot decide it');
+  const pending = await ApprovalRequest.findOne({ requestedBy: maker._id, type: 'wallet' });
+  ok(pending.amount === 1500 && pending.approverRoleName === 'Zone Manager' && pending.status === 'pending', 'request keeps amount, approver role and status');
+  const forged = await fetch(`${base}/api/admin/vendors/${vendorId}/wallet/adjust`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${MT}`, 'X-Approval-Id': String(pending._id), 'X-Approval-Sig': 'nope' }, body: JSON.stringify({ amount: 1500 }) });
+  ok(forged.status === 403, 'forged approval header refused');
+
+  ok(!(await svc.canDecide(maker, pending)).ok, 'maker cannot approve own request');
+  ok(!(await svc.canDecide(otherZoneMgr, pending)).ok, 'approver of another zone cannot decide');
+  ok((await svc.canDecide(manager, pending)).ok, 'approver role admin of the same zone can decide');
+  ok((await svc.canDecide(superAdmin, pending)).ok, 'Super Admin can always decide');
+
+  const done = await svc.approve(pending._id, manager, 'ok');
+  ok(done.status === 'approved' && done.result.statusCode === 200, 'approve runs the original call (replayed for the maker)');
+  const replayLog = await new Promise((r) => setTimeout(async () => r(await AdminActivity.findOne({ approvalRequestId: pending._id }).lean()), 300));
+
+  ok(replayLog && replayLog.outcome === 'done' && replayLog.adminName === 'Maker', 'activity log records the approved run for the maker');
+
+  // above the manager's own limit -> escalates to Super Admin
+  ok(await adjust(9000) === 202, 'big amount held');
+  const big = await ApprovalRequest.findOne({ requestedBy: maker._id, amount: 9000 });
+  const esc = await svc.approve(big._id, manager, '');
+  ok(esc.status === 'pending' && esc.approverRoleId === null && esc.approverRoleName === 'Super Admin', 'above the approver\'s own limit: sent up to Super Admin');
+  ok(!(await svc.canDecide(manager, esc)).ok, 'after escalation the manager cannot decide it');
+  const rej = await svc.reject(big._id, superAdmin, 'too much');
+  ok(rej.status === 'rejected', 'Super Admin can reject');
+  let threw = false; try { await svc.approve(big._id, superAdmin, ''); } catch { threw = true; }
+  ok(threw, 'a decided request cannot be approved again');
+
+  const heldLog = await new Promise((r) => setTimeout(async () => r(await AdminActivity.findOne({ outcome: 'sent_for_approval' }).lean()), 200));
+  ok(!!heldLog, 'activity log records "sent for approval"');
 
   server.close();
   await mongoose.disconnect();

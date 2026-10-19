@@ -26,7 +26,7 @@ const zoneText = (role) => (role.zoneScope === 'assigned'
   : ZONE_LABEL[role.zoneScope] || role.zoneScope);
 
 const toCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-const emptyRole = () => ({ _id: null, name: '', code: '', description: '', type: 'Zone Admin', isActive: true, zoneScope: 'assigned', zones: [], approvalControlEnabled: false, preset: 'custom', isTemplate: false, permissions: {} });
+const emptyRole = () => ({ _id: null, name: '', code: '', description: '', type: 'Zone Admin', isActive: true, zoneScope: 'assigned', zones: [], approvalControlEnabled: false, approvalEnabled: false, financialLimit: 0, approvalActions: [], approverRoleId: null, preset: 'custom', isTemplate: false, permissions: {} });
 // server list [{page, actions}] <-> editor map {page: Set}
 const toMap = (list) => Object.fromEntries((list || []).map((p) => [p.page, new Set(p.actions)]));
 const toList = (map) => Object.entries(map).filter(([, set]) => set.size).map(([page, set]) => ({ page, actions: [...set] }));
@@ -101,7 +101,13 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
       const res = await roleService.getById(role._id);
       if (!res.success) throw new Error(res.message);
       const r = res.data;
-      setDraft({ ...emptyRole(), ...r, zones: (r.zones || []).map((z) => String(z._id || z)), permissions: toMap(r.permissions) });
+      setDraft({
+        ...emptyRole(), ...r,
+        zones: (r.zones || []).map((z) => String(z._id || z)),
+        approverRoleId: r.approverRoleId ? String(r.approverRoleId._id || r.approverRoleId) : null,
+        approvalActions: r.approvalActions || [],
+        permissions: toMap(r.permissions)
+      });
       setHistory(r.history || []);
       setRoleAdmins(r.admins || []);
     } catch (err) {
@@ -162,10 +168,11 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
     const code = toCode(draft.code || name);
     if (!code) return toast.error('Role code is required.');
     if (draft.zoneScope === 'assigned' && !draft.zones.length) return toast.error('Tick at least one zone in step 2 (Zone access).');
+    if (draft.approvalEnabled && !(draft.approvalActions || []).length) return toast.error('Step 5: tick at least one kind of action that needs approval.');
     if (countMap(draft.permissions) === 0 && !window.confirm('This role has no rights yet, so its admins will see no pages. Save anyway?')) return;
     setSaving(true);
     try {
-      const body = { name, code, description: draft.description, type: draft.type, isActive: draft.isActive, zoneScope: draft.zoneScope, zones: draft.zoneScope === 'assigned' ? draft.zones : [], approvalControlEnabled: !!draft.approvalControlEnabled, preset: draft.preset, isTemplate: draft.isTemplate, permissions: toList(draft.permissions) };
+      const body = { name, code, description: draft.description, type: draft.type, isActive: draft.isActive, zoneScope: draft.zoneScope, zones: draft.zoneScope === 'assigned' ? draft.zones : [], approvalControlEnabled: !!draft.approvalControlEnabled, approvalEnabled: !!draft.approvalEnabled, financialLimit: Number(draft.financialLimit || 0), approvalActions: draft.approvalEnabled ? (draft.approvalActions || []) : [], approverRoleId: draft.approvalEnabled ? (draft.approverRoleId || null) : null, preset: draft.preset, isTemplate: draft.isTemplate, permissions: toList(draft.permissions) };
       const res = draft._id ? await roleService.update(draft._id, body) : await roleService.create(body);
       if (!res.success) throw new Error(res.message);
       toast.success(res.message || 'Role saved');
@@ -257,6 +264,11 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                   <td className="px-4 py-3">
                     <p className="font-semibold text-gray-900">{r.name}</p>
                     <p className="text-[11px] text-gray-400">{r.code}{r.description ? ` · ${r.description}` : ''}</p>
+                    {r.approvalEnabled && (
+                      <p className="text-[11px] text-amber-700 mt-0.5">
+                        Needs approval above ₹{Number(r.financialLimit || 0).toLocaleString('en-IN')} · approver {r.approverRoleId?.name || 'Super Admin'}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-gray-700">{r.type}</td>
                   <td className="px-4 py-3 text-gray-700 max-w-[220px]">{zoneText(r)}</td>
@@ -504,7 +516,67 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
         </div>
       </Section>
 
-      <Section step={5} title="Save role">
+      <Section step={5} title="Approval & limits" hint="Optional. Money and sensitive actions of this role can wait for another role's approval (maker-checker).">
+        <div className="space-y-4">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4 mt-0.5 accent-blue-600" checked={!!draft.approvalEnabled}
+              onChange={(e) => setDraft((d) => ({ ...d, approvalEnabled: e.target.checked }))} />
+            <span>
+              <span className="block text-sm font-semibold text-gray-800">Some actions of this role need approval</span>
+              <span className="block text-xs text-gray-500">The action is not done at once: it goes to the approver below and runs only after they approve it.</span>
+            </span>
+          </label>
+
+          {draft.approvalEnabled && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2">
+                <span className="block text-xs font-semibold text-gray-700 mb-1.5">Which actions need approval *</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {(catalog.approvalTypes || []).map((t) => {
+                    const on = (draft.approvalActions || []).includes(t.id);
+                    return (
+                      <label key={t.id} className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer ${on ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        <input type="checkbox" className="w-4 h-4 mt-0.5 accent-blue-600" checked={on}
+                          onChange={() => setDraft((d) => ({ ...d, approvalActions: on ? d.approvalActions.filter((x) => x !== t.id) : [...(d.approvalActions || []), t.id] }))} />
+                        <span>
+                          <span className="block text-sm font-semibold text-gray-800">{t.label}{t.money ? '' : ' (always)'}</span>
+                          <span className="block text-[11px] text-gray-500">{t.desc}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-3">
+                <label className="block">
+                  <span className="block text-xs font-semibold text-gray-700 mb-1">Money limit (₹)</span>
+                  <input type="number" min="0" step="1" value={draft.financialLimit ?? 0}
+                    onChange={(e) => setDraft((d) => ({ ...d, financialLimit: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <span className="block text-[11px] text-gray-500 mt-1">
+                    Refunds, payouts and wallet changes up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} are done at once; above it they need approval. 0 = every amount needs approval.
+                  </span>
+                </label>
+                <label className="block">
+                  <span className="block text-xs font-semibold text-gray-700 mb-1">Who approves</span>
+                  <select value={draft.approverRoleId || ''} onChange={(e) => setDraft((d) => ({ ...d, approverRoleId: e.target.value || null }))}
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="">Super Admin only</option>
+                    {roles.filter((r) => r._id !== draft._id).map((r) => (
+                      <option key={r._id} value={r._id}>{r.name}{r.isActive ? '' : ' (inactive)'} — {zoneText(r)}</option>
+                    ))}
+                  </select>
+                  <span className="block text-[11px] text-gray-500 mt-1">
+                    An admin of this role in the same zone approves; the Super Admin can always approve. If the amount is above the approver's own limit, it goes one level up.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Section step={6} title="Save role">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-lg bg-blue-50 border border-blue-100 p-4 text-sm text-gray-700 space-y-1">
             <p className="font-bold text-gray-900">{draft.name || 'Unnamed role'}</p>
@@ -514,6 +586,9 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
               : ZONE_LABEL[draft.zoneScope]}</p>
             <p>Pages: <b>{pagesWithAccess}</b> · Rights: <b>{totalRights}</b></p>
             <p>Approvals: {draft.approvalControlEnabled ? 'apply directly' : 'Super Admin review'}</p>
+            <p>Maker-checker: {draft.approvalEnabled
+              ? `${(catalog.approvalTypes || []).filter((t) => (draft.approvalActions || []).includes(t.id)).map((t) => t.label).join(', ') || 'nothing ticked'} · limit ₹${Number(draft.financialLimit || 0).toLocaleString('en-IN')} · approver ${roles.find((r) => r._id === draft.approverRoleId)?.name || 'Super Admin'}`
+              : 'off'}</p>
             {draft._id && <p>Used by {roleAdmins.length} admin(s){roleAdmins.length ? `: ${roleAdmins.map((a) => a.name).join(', ')}` : ''}</p>}
           </div>
           <div className="flex flex-col justify-between gap-3">

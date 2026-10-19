@@ -9,7 +9,11 @@ import { themeColors } from '../../../../theme';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const VendorSubscriptionManagement = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateSub = can('vendor_subscriptions', 'create');
+  const canEditSub = can('vendor_subscriptions', 'edit');
+  const canAssignSub = can('vendor_subscriptions', 'assign');
+  const canSaveSub = canCreateSub || canEditSub;
   const navigate = useNavigate();
   const location = useLocation();
   const [activeTab, setActiveTab] = useState('plans'); // 'plans' or 'transactions'
@@ -122,7 +126,7 @@ const VendorSubscriptionManagement = () => {
   };
 
   const handleOpenModal = (plan = null) => {
-    if (!canEdit) {
+    if (!canSaveSub) {
       toast.error('You do not have permission to create or edit plans (View Only mode)');
       return;
     }
@@ -159,7 +163,7 @@ const VendorSubscriptionManagement = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!canEdit) {
+    if (!canSaveSub) {
       toast.error('You do not have permission to modify plans');
       return;
     }
@@ -203,7 +207,7 @@ const VendorSubscriptionManagement = () => {
 
   const handleToggleStatus = async (plan, e) => {
     if (e) e.stopPropagation();
-    if (!canEdit) {
+    if (!canEditSub) {
       toast.error('You do not have permission to change plan status (View Only mode)');
       return;
     }
@@ -264,7 +268,7 @@ const VendorSubscriptionManagement = () => {
             <p className="text-gray-500">Manage plans and view revenue transactions</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {canEdit && (
+            {canAssignSub && (
               <button
                 type="button"
                 onClick={handleOpenVendorPicker}
@@ -322,7 +326,7 @@ const VendorSubscriptionManagement = () => {
           </div>
         )}
 
-        {activeTab === 'plans' && canEdit ? (
+        {activeTab === 'plans' && canCreateSub ? (
           <div className="flex justify-end mb-6">
             <button
               onClick={() => handleOpenModal()}
@@ -346,7 +350,7 @@ const VendorSubscriptionManagement = () => {
                 <div className="p-6 border-b border-gray-50 bg-gray-50/50">
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="text-lg font-bold text-gray-900">{plan.name}</h3>
-                    {canEdit ? (
+                    {canEditSub ? (
                       <button
                         type="button"
                         onClick={(e) => handleToggleStatus(plan, e)}
@@ -394,9 +398,9 @@ const VendorSubscriptionManagement = () => {
                   </div>
                 </div>
 
-                {(canEdit || canDelete) && (
+                {(canEditSub || canDelete) && (
                   <div className="p-4 bg-gray-50 border-t border-gray-100 flex gap-2">
-                    {canEdit && (
+                    {canEditSub && (
                       <button
                         onClick={() => handleOpenModal(plan)}
                         className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-100 transition-colors text-xs font-bold"

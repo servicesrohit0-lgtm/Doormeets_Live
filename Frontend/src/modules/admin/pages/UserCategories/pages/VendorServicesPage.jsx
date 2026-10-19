@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiSearch } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -20,6 +21,12 @@ const schema = z.object({
 });
 
 const VendorServicesPage = ({ selectedCity }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('addons', 'create');
+  const mayEdit = canDo('addons', 'edit');
+  const mayDelete = canDo('addons', 'delete');
+
   const [services, setServices] = useState([]);
   const [categories, setCategories] = useState([]);
   const [servicesList, setServicesList] = useState([]);
@@ -315,7 +322,7 @@ const VendorServicesPage = ({ selectedCity }) => {
               </select>
             </div>
           </div>
-          <button
+          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
             onClick={() => { reset(); setIsModalOpen(true); }}
             className="px-4 py-2 bg-primary-600 text-white rounded-xl font-semibold hover:bg-primary-700 flex items-center gap-2 shrink-0"
           >
@@ -390,10 +397,10 @@ const VendorServicesPage = ({ selectedCity }) => {
                     <td className="p-3.5 font-bold text-indigo-600">₹{s.vendorPayoutBase || s.price || 0}</td>
                     <td className="p-3.5 text-sm text-gray-500 truncate max-w-xs">{s.description || "—"}</td>
                     <td className="p-3.5 text-right flex justify-end gap-2">
-                      <button onClick={() => openEdit(s)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                      <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => openEdit(s)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
                         <FiEdit2 className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleDelete(s._id || s.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                      <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined} onClick={() => handleDelete(s._id || s.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                         <FiTrash2 className="w-4 h-4" />
                       </button>
                     </td>
@@ -572,9 +579,9 @@ const VendorServicesPage = ({ selectedCity }) => {
             )}
           </div>
 
-          <button
+          <button data-perm-locked={!(mayCreate || mayEdit) || undefined}
             onClick={handleSave}
-            disabled={loading}
+            disabled={!(mayCreate || mayEdit) || (loading)}
             className="w-full py-3 bg-primary-600 text-white rounded-xl font-bold hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-md text-sm"
           >
             {loading ? "Saving..." : "Save Addon Item"}

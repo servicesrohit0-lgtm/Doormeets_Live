@@ -1,4 +1,5 @@
 const Admin = require('../../models/Admin');
+const { accessForAdmin } = require('../../utils/adminAccess/roleService');
 const { generateTokenPair } = require('../../utils/tokenService');
 const { USER_ROLES } = require('../../utils/constants');
 const { validationResult } = require('express-validator');
@@ -80,7 +81,11 @@ const login = async (req, res) => {
         approvalControlEnabled: admin.approvalControlEnabled || false,
         zoneAccessMode: accessMode,
         canEdit: computedCanEdit,
-        canDelete: computedCanDelete
+        canDelete: computedCanDelete,
+        roleId: admin.roleId || null,
+        zoneScopeMode: admin.zoneScopeMode || 'assigned',
+        // Roles & Permissions: page -> allowed actions (null for Super Admin / admins without a role)
+        access: await accessForAdmin(admin)
       },
       ...tokens
     });
@@ -188,7 +193,11 @@ const getProfile = async (req, res) => {
         approvalControlEnabled: admin.approvalControlEnabled || false,
         zoneAccessMode: accessMode,
         canEdit: computedCanEdit,
-        canDelete: computedCanDelete
+        canDelete: computedCanDelete,
+        roleId: admin.roleId || null,
+        zoneScopeMode: admin.zoneScopeMode || 'assigned',
+        // Roles & Permissions: page -> allowed actions (null for Super Admin / admins without a role)
+        access: await accessForAdmin(admin)
       }
     });
   } catch (error) {

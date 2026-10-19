@@ -1,6 +1,21 @@
 const Admin = require('../../models/Admin');
 const { validationResult } = require('express-validator');
 const { PERMISSION_KEYS } = require('../../utils/constants');
+const Role = require('../../models/Role');
+const { applyRoleToAdmin } = require('../../utils/adminAccess/roleService');
+
+// roleId from the request: '' / null clears it. Returns { role } or { error }.
+const resolveRole = async (roleId) => {
+  if (roleId === undefined) return { role: undefined };
+  if (!roleId) return { role: null };
+  if (!require('mongoose').isValidObjectId(roleId)) return { error: 'Choose a valid role.' };
+  const role = await Role.findById(roleId).populate('zones', 'name');
+  if (!role) return { error: 'Selected role was not found.' };
+  if (role.zoneScope === 'assigned' && !(role.zones || []).length) {
+    return { error: `Role "${role.name}" has no zones yet. Pick its zones under Roles & Permissions first.` };
+  }
+  return { role };
+};
 
 const getProtectedEmails = () => {
   const base = ['admin@admin.com', 'admin@doormeets.com'];
@@ -25,6 +40,7 @@ const getAllAdmins = async (req, res) => {
       .populate('zoneId', 'name')
       .populate('assignedZones', 'name')
       .populate('assignedCities', 'name slug')
+      .populate('roleId', 'name code isActive zoneScope')
       .sort({ createdAt: -1 });
 
     res.status(200).json({
@@ -60,8 +76,11 @@ const createAdmin = async (req, res) => {
       canApproveVendors, canApproveWorkers,
       assignedVendors,
       bookingControlEnabled, approvalControlEnabled,
-      zoneAccessMode, canEdit, canDelete
+      zoneAccessMode, canEdit, canDelete, roleId
     } = req.body;
+
+    const picked = await resolveRole(roleId);
+    if (picked.error) return res.status(400).json({ success: false, message: picked.error });
 
     // Check if admin already exists
     const existingAdmin = await Admin.findOne({ email });
@@ -99,7 +118,7 @@ const createAdmin = async (req, res) => {
       .filter(Boolean);
 
     // Create new admin
-    const admin = await Admin.create({
+    const admin = new Admin({
       name,
       email,
       password,
@@ -121,8 +140,11 @@ const createAdmin = async (req, res) => {
       canDelete: deleteAllowed,
       createdBySuperAdmin: true
     });
+    // A Role (Roles & Permissions) replaces the per-admin permission list and access mode.
+    if (picked.role && String(normalizedRole).toUpperCase() !== 'SUPER_ADMIN') applyRoleToAdmin(admin, picked.role);
+    await admin.save();
 
-    await admin.populate(['assignedCities', 'assignedZones', 'zoneId']);
+    await admin.populate(['assignedCities', 'assignedZones', 'zoneId', { path: 'roleId', select: 'name code isActive zoneScope' }]);
 
     res.status(201).json({
       success: true,
@@ -144,7 +166,8 @@ const createAdmin = async (req, res) => {
         approvalControlEnabled: admin.approvalControlEnabled,
         zoneAccessMode: admin.zoneAccessMode,
         canEdit: admin.canEdit,
-        canDelete: admin.canDelete
+        canDelete: admin.canDelete,
+        roleId: admin.roleId
       }
     });
   } catch (error) {
@@ -259,6 +282,9 @@ const updateAdminRole = async (req, res) => {
     if (!admin) {
       return res.status(404).json({ success: false, message: 'Admin not found' });
     }
+    if (admin.roleId && (permissions !== undefined || zoneAccessMode !== undefined || canEdit !== undefined || canDelete !== undefined)) {
+      return res.status(400).json({ success: false, message: 'This admin has a Role. Change the Role instead of individual permissions.' });
+    }
 
     if (permissions !== undefined) {
       // permissions is an array of { key, enabled } OR just string keys with enabled:true
@@ -353,7 +379,10 @@ module.exports = {
   updateAdmin: async (req, res) => {
     try {
       const { id } = req.params;
-      const { name, email, password, role, cityId, cityName, zoneId, zoneName, assignedZones, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled, zoneAccessMode, canEdit, canDelete } = req.body;
+      const { name, email, password, role, cityId, cityName, zoneId, zoneName, assignedZones, assignedCities, canApproveVendors, canApproveWorkers, assignedVendors, bookingControlEnabled, approvalControlEnabled, zoneAccessMode, canEdit, canDelete, roleId } = req.body;
+
+      const picked = await resolveRole(roleId);
+      if (picked.error) return res.status(400).json({ success: false, message: picked.error });
 
       // Find admin
       let admin = await Admin.findById(id);
@@ -419,8 +448,24 @@ module.exports = {
         admin.role = role.trim();
       }
 
+      // Roles & Permissions: a chosen role wins over the fields above; clearing it leaves the admin
+      // on the older per-admin permissions. A Super Admin never carries a role.
+      if (String(admin.role).toUpperCase() === 'SUPER_ADMIN') {
+        admin.roleId = null;
+        admin.zoneScopeMode = 'assigned';
+      } else if (picked.role) {
+        applyRoleToAdmin(admin, picked.role);
+      } else if (picked.role === null && admin.roleId) {
+        admin.roleId = null;
+        admin.zoneScopeMode = 'assigned';
+      } else if (admin.roleId) {
+        const current = await Role.findById(admin.roleId).populate('zones', 'name');
+        if (current) applyRoleToAdmin(admin, current);
+      }
+
       await admin.save();
       await admin.populate('assignedCities', 'name slug');
+      await admin.populate('roleId', 'name code isActive zoneScope');
 
       res.status(200).json({
         success: true,
@@ -443,7 +488,8 @@ module.exports = {
           zoneAccessMode: admin.zoneAccessMode,
           canEdit: admin.canEdit,
           canDelete: admin.canDelete,
-          isActive: admin.isActive
+          isActive: admin.isActive,
+          roleId: admin.roleId
         }
       });
     } catch (error) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiMessageCircle, FiPlus } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -10,6 +11,11 @@ import CreateUserTicketModal from '../../components/support/CreateUserTicketModa
 // service calls, same JSX as before — this view was always fully self-contained (its own ticket
 // fetch, not tied to the global Settings document at all).
 const UserTicketsSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('user_tickets', 'create');
+  const mayEdit = canDo('user_tickets', 'edit');
+
   const [userTickets, setUserTickets] = useState([]);
   const [selectedUserTicket, setSelectedUserTicket] = useState(null);
   const [userTicketReply, setUserTicketReply] = useState('');
@@ -103,7 +109,7 @@ const UserTicketsSettings = () => {
           </div>
         </div>
         <div className="flex gap-2">
-          <button
+          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
             onClick={() => setShowCreateTicket(true)}
             className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
@@ -169,7 +175,7 @@ const UserTicketsSettings = () => {
                   <p className="text-xs text-gray-500">User: {selectedUserTicket.creator?.name} ({selectedUserTicket.creator?.email || 'No email'})</p>
                 </div>
                 <div className="flex gap-2">
-                  <button
+                  <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                     onClick={() => handleUserTicketStatusChange('resolved')}
                     className="px-3 py-1 bg-green-600 text-white rounded text-xs font-semibold hover:bg-green-700 cursor-pointer"
                   >
@@ -219,9 +225,9 @@ const UserTicketsSettings = () => {
                     onChange={(e) => setUserTicketReply(e.target.value)}
                     className="flex-1 px-4 py-2 border border-gray-200 rounded-lg text-sm outline-none focus:border-indigo-500"
                   />
-                  <button
+                  <button data-perm-locked={!(mayEdit) || undefined}
                     type="submit"
-                    disabled={userTicketSending}
+                    disabled={!(mayEdit) || (userTicketSending)}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
                   >
                     {userTicketSending ? 'Sending...' : 'Send'}

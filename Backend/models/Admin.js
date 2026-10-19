@@ -40,6 +40,19 @@ const adminSchema = new mongoose.Schema({
     default: 'ZONE_ADMIN'
   },
 
+  // Roles & Permissions: the admin's Role (page/action rights). When set, permissions/canEdit/canDelete/
+  // zoneScopeMode below are kept in sync from it by utils/adminAccess/roleService.js.
+  roleId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Role',
+    default: null
+  },
+  // Copied from the Role: all = every zone, assigned = assignedZones, none = no zone data
+  zoneScopeMode: {
+    type: String,
+    enum: ['all', 'assigned', 'none'],
+    default: 'assigned'
+  },
   // Zones this admin is assigned to (empty = Super Admin = all zones)
   assignedZones: [{
     type: mongoose.Schema.Types.ObjectId,

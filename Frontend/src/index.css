@@ -611,3 +611,13 @@ input::-ms-clear {
   display: none !important;
 }
 
+
+/* Roles & Permissions: actions the admin's role does not allow (see modules/admin/hooks/useAdminRole) */
+[data-perm-locked="true"],
+fieldset:disabled button,
+fieldset:disabled input,
+fieldset:disabled select,
+fieldset:disabled textarea {
+  opacity: 0.5;
+  cursor: not-allowed !important;
+}

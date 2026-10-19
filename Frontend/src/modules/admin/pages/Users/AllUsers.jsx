@@ -8,7 +8,10 @@ import AddUserModal from './AddUserModal';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllUsers = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateUser = can('users_all', 'create');
+  const canEditUser = can('users_all', 'edit');
+  const canSuspendUser = can('users_all', 'suspend');
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -119,7 +122,7 @@ const AllUsers = () => {
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto">
-          {canEdit && (
+          {canCreateUser && (
             <button
               type="button"
               onClick={() => setIsAddingUser(true)}
@@ -235,7 +238,7 @@ const AllUsers = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">
-                        {canEdit && (
+                        {canEditUser && (
                           <button
                             onClick={() => setEditingUser(user)}
                             className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
@@ -244,7 +247,7 @@ const AllUsers = () => {
                             <FiEdit2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canEdit && (
+                        {canSuspendUser && (
                           <button
                             onClick={() => handleStatusToggle(user._id, user.isActive)}
                             className={`p-1.5 rounded-lg transition-colors ${user.isActive

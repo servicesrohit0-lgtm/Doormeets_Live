@@ -25,7 +25,10 @@ import DocumentViewerModal, { isPdfDocument } from '../../components/DocumentVie
 import useAdminRole from '../../hooks/useAdminRole';
 
 const PoliceVerification = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  const canEditPV = can('vendors_police', 'edit');
+  const canApprovePV = can('vendors_police', 'approve');
+  const canConfigurePV = can('vendors_police', 'configure');
   const fileInputRef = useRef(null);
   const [graceDays, setGraceDays] = useState(7);
   const [isSavingDays, setIsSavingDays] = useState(false);
@@ -169,7 +172,7 @@ const PoliceVerification = () => {
   };
 
   const handleSaveGraceDays = async () => {
-    if (!canEdit) {
+    if (!canConfigurePV) {
       toast.error('You do not have permission to change grace period (View Only mode)');
       return;
     }
@@ -196,7 +199,7 @@ const PoliceVerification = () => {
   };
 
   const handleSaveNewDocument = async () => {
-    if (!canEdit) {
+    if (!canEditPV) {
       toast.error('You do not have permission to edit verification (View Only mode)');
       return;
     }
@@ -239,7 +242,7 @@ const PoliceVerification = () => {
   };
 
   const handleApprovePV = async (vendorId, documentUrl = null) => {
-    if (!canEdit) {
+    if (!canApprovePV) {
       toast.error('You do not have permission to approve verifications (View Only mode)');
       return;
     }
@@ -271,7 +274,7 @@ const PoliceVerification = () => {
   };
 
   const handleRejectPV = async (vendorId) => {
-    if (!canEdit) {
+    if (!canApprovePV) {
       toast.error('You do not have permission to reject verifications (View Only mode)');
       return;
     }
@@ -323,14 +326,14 @@ const PoliceVerification = () => {
             <input
               type="number"
               min="1"
-              disabled={!canEdit}
+              disabled={!canConfigurePV}
               value={graceDays}
               onChange={(e) => setGraceDays(parseInt(e.target.value) || 1)}
               className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-bold text-gray-800 disabled:opacity-75 disabled:cursor-not-allowed"
             />
             <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">Days</span>
           </div>
-          {canEdit && (
+          {canConfigurePV && (
             <button
               onClick={handleSaveGraceDays}
               disabled={isSavingDays}
@@ -418,7 +421,7 @@ const PoliceVerification = () => {
                           >
                             <FiEye className="w-4 h-4" />
                           </button>
-                          {canEdit && (
+                          {canEditPV && (
                             <button
                               onClick={() => openEditModal(vendor)}
                               className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition cursor-pointer"
@@ -427,7 +430,7 @@ const PoliceVerification = () => {
                               <FiEdit className="w-4 h-4" />
                             </button>
                           )}
-                          {canEdit && pv.status !== 'approved' && (
+                          {canApprovePV && pv.status !== 'approved' && (
                             <>
                               <button
                                 onClick={() => {
@@ -494,7 +497,7 @@ const PoliceVerification = () => {
             </div>
 
             {/* Mode Switch Tabs if canEdit */}
-            {canEdit && (
+            {canEditPV && (
               <div className="flex border-b border-gray-100">
                 <button
                   type="button"
@@ -579,7 +582,7 @@ const PoliceVerification = () => {
                         Download
                       </button>
 
-                      {canEdit && (
+                      {canEditPV && (
                         <button
                           type="button"
                           onClick={() => setIsEditMode(true)}
@@ -595,7 +598,7 @@ const PoliceVerification = () => {
                   <div className="py-10 bg-gray-50 text-gray-500 font-medium text-xs border border-dashed border-gray-200 rounded-2xl flex flex-col items-center justify-center gap-3">
                     <FiShield className="text-4xl text-gray-300" />
                     <span>No certificate document has been uploaded yet.</span>
-                    {canEdit && (
+                    {canEditPV && (
                       <button
                         type="button"
                         onClick={() => setIsEditMode(true)}
@@ -609,7 +612,7 @@ const PoliceVerification = () => {
 
                 {/* Footer Buttons for View Mode */}
                 <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-                  {canEdit && selectedVendor.policeVerification?.status !== 'approved' && (
+                  {canApprovePV && selectedVendor.policeVerification?.status !== 'approved' && (
                     <>
                       <button
                         onClick={() => handleRejectPV(selectedVendor._id)}

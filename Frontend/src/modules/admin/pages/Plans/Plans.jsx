@@ -8,7 +8,10 @@ import ImageUploader from '../../components/ImageUploader';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const Plans = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreatePlan = can('plans', 'create');
+  const canEditPlan = can('plans', 'edit');
+  const canConfigurePlans = can('plans', 'configure');
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -317,7 +320,7 @@ const Plans = () => {
             Plans Page Management
           </button>
         </div>
-        {activeTab === 'plans' && canEdit && (
+        {activeTab === 'plans' && canCreatePlan && (
           <button
             onClick={openCreateModal}
             className="px-3 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 flex items-center gap-2 transition-colors shadow-sm"
@@ -435,9 +438,9 @@ const Plans = () => {
                       </div>
                     </div>
 
-                    {(canEdit || canDelete) && (
+                    {(canEditPlan || canDelete) && (
                       <div className={`px-4 py-3 flex justify-end gap-2 border-t ${style.footer}`}>
-                        {canEdit && (
+                        {canEditPlan && (
                           <button
                             onClick={() => handleEdit(plan)}
                             className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-full transition-all duration-300"
@@ -559,9 +562,9 @@ const Plans = () => {
               </div>
             </div>
 
-            {canEdit && (
+            {canConfigurePlans && (
               <div className="flex justify-end pt-4 border-t border-gray-100">
-                <button type="submit" disabled={configLoading || !canEdit}
+                <button type="submit" disabled={configLoading || !canConfigurePlans}
                   className="px-6 py-2.5 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-primary-500/20 text-xs font-bold uppercase tracking-wider">
                   {configLoading ? 'Saving...' : 'Save Configuration'}
                 </button>

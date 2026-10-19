@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiBell, FiRefreshCw, FiCheck, FiCheckCircle, FiTrash2, FiSend, FiUsers, FiUser, FiImage, FiLink, FiSearch, FiX, FiSmartphone, FiClock, FiChevronRight, FiZap, FiUserCheck, FiInfo, FiAlertCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -207,6 +208,11 @@ const ResultBanner = ({ result, onClose }) => (
 
 // ─── Main Notifications Component ─────────────────────────────────────────────
 const Notifications = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const maySend = canDo('notifications', 'create');
+  const mayDelete = canDo('notifications', 'delete');
+
   const [activeTab, setActiveTab] = useState('send'); // 'my' | 'send' | 'history'
 
   // ── My Notifications State ──
@@ -838,9 +844,9 @@ const Notifications = () => {
               </div>
 
               {/* Send Button */}
-              <button
+              <button data-perm-locked={!(maySend) || undefined}
                 onClick={handleSend}
-                disabled={sending || !form.title || !form.body}
+                disabled={!(maySend) || (sending || !form.title || !form.body)}
                 className={`w-full py-4 rounded-2xl font-bold text-base flex items-center justify-center gap-2 transition-all shadow-lg ${
                   sending || !form.title || !form.body
                     ? 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
@@ -1126,7 +1132,7 @@ const Notifications = () => {
                                   </span>
                                 )}
                               </div>
-                              <button
+                              <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined}
                                 onClick={(e) => deleteHistoryNotification(n._id, e)}
                                 className="p-1 hover:bg-red-50 text-red-500 rounded transition-colors flex items-center gap-1"
                                 title="Delete from History"

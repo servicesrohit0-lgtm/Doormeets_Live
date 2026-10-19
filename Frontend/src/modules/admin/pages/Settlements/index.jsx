@@ -24,7 +24,13 @@ const validateTransactionReference = (value) => {
 };
 
 const SettlementManagement = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  // each tab's buttons follow that tab's own rights
+  const canApproveSettlements = can('settlements_pending', 'approve');
+  const canApproveWithdrawals = can('settlements_withdrawals', 'approve');
+  const canClearDue = can('settlements_dues', 'process');
+  const canChangeLimit = can('settlements_dues', 'configure');
+  const canBlockVendor = can('settlements_dues', 'suspend');
   const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('pending');
@@ -675,7 +681,7 @@ const SettlementManagement = () => {
                     View Proof
                   </a>
                 )}
-                {canEdit ? (
+                {canApproveSettlements ? (
                   <>
                     <button
                       onClick={() => openApproveSettlement(settlement)}
@@ -758,7 +764,7 @@ const SettlementManagement = () => {
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex justify-end items-center gap-2">
-                    {canEdit && (vendor.amountDue > 0) && (
+                    {canClearDue && (vendor.amountDue > 0) && (
                       <button
                         onClick={() => openClearDueModal(vendor)}
                         className="px-3 py-1.5 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg text-xs font-bold uppercase transition-all shadow-xs flex items-center gap-1 active:scale-95"
@@ -775,16 +781,16 @@ const SettlementManagement = () => {
                     >
                       <FiEye className="w-4 h-4" />
                     </button>
-                    {canEdit && (
+                    {(canChangeLimit || canBlockVendor) && (
                       <>
-                        <button
+                        {canChangeLimit && <button
                           onClick={() => openUpdateLimit(vendor)}
                           className="p-2 text-gray-500 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
                           title="Update Limit"
                         >
                           <FaRupeeSign className="w-4 h-4" />
-                        </button>
-                        {vendor.isBlocked ? (
+                        </button>}
+                        {!canBlockVendor ? null : vendor.isBlocked ? (
                           <button
                             onClick={() => openUnblockVendor(vendor)}
                             className="px-3 py-1.5 bg-orange-100 text-orange-700 rounded-lg text-xs font-bold uppercase hover:bg-orange-200 transition-colors"
@@ -1116,7 +1122,7 @@ const SettlementManagement = () => {
                 )}
               </div>
 
-              {!isPending ? null : canEdit ? (
+              {!isPending ? null : canApproveWithdrawals ? (
                 <div className="flex gap-2">
                   <button
                     onClick={() => openApproveWithdrawal(request)}

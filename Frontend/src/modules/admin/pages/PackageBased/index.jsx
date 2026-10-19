@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiPackage, FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiChevronDown, FiChevronUp, FiStar, FiSearch, FiPercent, FiCheck, FiClock, FiGrid, FiEye, FiRefreshCw, FiImage, FiLayers, FiList, FiArrowLeft, FiEyeOff, FiFolder, FiPlusCircle, FiChevronRight } from 'react-icons/fi';
 import api from '../../../../services/api';
@@ -101,6 +102,12 @@ const PayoutMatrixPreview = ({ vendorPayout, acceptanceFee, globalSettings }) =>
 };
 
 const PackageBased = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('package_based', 'create');
+  const mayEdit = canDo('package_based', 'edit');
+  const mayDelete = canDo('package_based', 'delete');
+
   // Main Navigation Tabs: 'main_cats' | 'sub_cats' | 'packages' | 'combos'
   const [activeTab, setActiveTab] = useState('main_cats');
   const [loading, setLoading] = useState(true);
@@ -671,7 +678,7 @@ const PackageBased = () => {
               <div className="space-y-4">
                 <div className="flex justify-between items-center">
                   <h2 className="text-sm font-bold text-gray-700">Configure Main Categories (e.g. Salon)</h2>
-                  <button
+                  <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
                     onClick={() => handleOpenMainCat()}
                     className="px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700"
                   >
@@ -696,10 +703,10 @@ const PackageBased = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <button onClick={() => handleOpenMainCat(cat)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-xl transition-colors">
+                        <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => handleOpenMainCat(cat)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-xl transition-colors">
                           <FiEdit2 className="w-4 h-4" />
                         </button>
-                        <button onClick={() => handleDeleteMainCat(cat._id || cat.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-colors">
+                        <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined} onClick={() => handleDeleteMainCat(cat._id || cat.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-colors">
                           <FiTrash2 className="w-4 h-4" />
                         </button>
                       </div>
@@ -723,7 +730,7 @@ const PackageBased = () => {
                       className="bg-transparent text-xs focus:outline-none w-full"
                     />
                   </div>
-                  <button
+                  <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
                     onClick={() => handleOpenSubCat()}
                     className="px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700 shrink-0"
                   >
@@ -759,8 +766,8 @@ const PackageBased = () => {
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${sub.status === 'active' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700'}`}>{sub.status}</span>
                             </td>
                             <td className="p-3.5 flex justify-end gap-2">
-                              <button onClick={() => handleOpenSubCat(sub)} className="p-1.5 text-blue-500 hover:bg-blue-50 rounded-lg"><FiEdit2 className="w-3.5 h-3.5" /></button>
-                              <button onClick={() => handleDeleteSubCat(sub._id)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"><FiTrash2 className="w-3.5 h-3.5" /></button>
+                              <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => handleOpenSubCat(sub)} className="p-1.5 text-blue-500 hover:bg-blue-50 rounded-lg"><FiEdit2 className="w-3.5 h-3.5" /></button>
+                              <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined} onClick={() => handleDeleteSubCat(sub._id)} className="p-1.5 text-red-500 hover:bg-red-50 rounded-lg"><FiTrash2 className="w-3.5 h-3.5" /></button>
                             </td>
                           </tr>
                         );
@@ -811,7 +818,7 @@ const PackageBased = () => {
                           <h3 className="text-sm font-bold text-gray-800">Packages configured for "{activeService.title}"</h3>
                           <p className="text-[11px] text-gray-400 mt-0.5">Manage individual options (like Haircut, Massage) and set their prices below.</p>
                         </div>
-                        <button
+                        <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                           onClick={() => handleOpenGroup()}
                           className="px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700"
                         >
@@ -829,8 +836,8 @@ const PackageBased = () => {
                                 <span className="text-[10px] text-gray-400">({(group.items || []).length} choices)</span>
                               </div>
                               <div className="flex gap-2">
-                                <button onClick={() => handleOpenGroup(idx)} className="p-1.5 text-blue-500 hover:bg-blue-100 rounded-lg"><FiEdit2 className="w-3.5 h-3.5" /></button>
-                                <button onClick={() => handleDeleteGroup(idx)} className="p-1.5 text-red-500 hover:bg-red-100 rounded-lg"><FiTrash2 className="w-3.5 h-3.5" /></button>
+                                <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => handleOpenGroup(idx)} className="p-1.5 text-blue-500 hover:bg-blue-100 rounded-lg"><FiEdit2 className="w-3.5 h-3.5" /></button>
+                                <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => handleDeleteGroup(idx)} className="p-1.5 text-red-500 hover:bg-red-100 rounded-lg"><FiTrash2 className="w-3.5 h-3.5" /></button>
                               </div>
                             </div>
 
@@ -867,7 +874,7 @@ const PackageBased = () => {
                       <p className="text-xs text-gray-400 mt-1.5 max-w-sm mx-auto leading-normal">
                         To add packages, you must initialize the services database mapping for this subcategory first.
                       </p>
-                      <button
+                      <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
                         onClick={handleInitializeService}
                         className="mt-4 px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold shadow-md hover:bg-emerald-700 transition-colors"
                       >
@@ -955,7 +962,7 @@ const PackageBased = () => {
                             <h3 className="text-sm font-bold text-gray-800">Combo Package Groups ({allComboPackages.length})</h3>
                             <p className="text-[11px] text-gray-400 mt-0.5">Combine individual packages, apply discount prices, and manage them.</p>
                           </div>
-                          <button
+                          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
                             onClick={() => handleOpenCombo()}
                             className="px-3.5 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 hover:bg-blue-700"
                           >
@@ -981,8 +988,8 @@ const PackageBased = () => {
                                     </span>
                                   </div>
                                   <div className="flex gap-1.5">
-                                    <button onClick={() => handleOpenCombo(pkg)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-xl transition-colors"><FiEdit2 className="w-4 h-4" /></button>
-                                    <button
+                                    <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => handleOpenCombo(pkg)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-xl transition-colors"><FiEdit2 className="w-4 h-4" /></button>
+                                    <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined}
                                       onClick={async () => {
                                         if (!window.confirm('Delete this combo package?')) return;
                                         try {
@@ -1016,7 +1023,7 @@ const PackageBased = () => {
 
                                 <div className="flex items-center justify-between border-t pt-2 mt-1">
                                   <span className="text-[10px] font-bold text-gray-500 uppercase">Allow User to Edit Options:</span>
-                                  <button
+                                  <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                                     type="button"
                                     onClick={async () => {
                                       const parentSrv = services.find(s => String(s._id) === String(pkg.parentServiceId));

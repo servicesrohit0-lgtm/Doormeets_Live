@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -49,6 +50,11 @@ const filterBookingsByTab = (bookings, tab) => {
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 const Reassignments = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayAssign = canDo('bookings_reassign', 'assign');
+  const mayCancel = canDo('bookings_reassign', 'refund');
+
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -373,7 +379,7 @@ const Reassignments = () => {
 
                               {/* Assign / Reassign */}
                               {active && (
-                                <button
+                                <button disabled={!(mayAssign)} data-perm-locked={!(mayAssign) || undefined}
                                   onClick={() => { setOpenMenuId(null); openAssignModal(booking); }}
                                   className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-orange-600 hover:bg-orange-50"
                                 >
@@ -384,9 +390,9 @@ const Reassignments = () => {
 
                               {/* Cancel */}
                               {active && (
-                                <button
+                                <button data-perm-locked={!(mayCancel) || undefined}
                                   onClick={() => { setOpenMenuId(null); handleCancel(booking._id); }}
-                                  disabled={cancelling === booking._id}
+                                  disabled={!(mayCancel) || (cancelling === booking._id)}
                                   className="w-full flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-red-500 hover:bg-red-50 disabled:opacity-50"
                                 >
                                   {cancelling === booking._id ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiXCircle className="w-3.5 h-3.5" />}

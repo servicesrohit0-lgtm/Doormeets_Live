@@ -14,7 +14,12 @@ import VendorLocationPicker from '../../components/VendorLocationPicker';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllVendors = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateVendor = can('vendors_all', 'create');
+  const canEditVendor = can('vendors_all', 'edit');
+  const canApproveVendor = can('vendors_all', 'approve');
+  const canSuspendVendor = can('vendors_all', 'suspend');
+  const canAssignPlan = can('vendors_all', 'assign');
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
@@ -1008,7 +1013,7 @@ const AllVendors = () => {
               </button>
             ))}
 
-            {canEdit && (
+            {canCreateVendor && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
                 className="px-3.5 py-2 rounded-lg text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2"
@@ -1174,7 +1179,7 @@ const AllVendors = () => {
                               }`}>
                                 {subInfo.timeText}
                               </p>
-                              {canEdit && (
+                              {canAssignPlan && (
                                 <div className="flex items-center gap-1.5 mt-1.5">
                                   <button
                                     type="button"
@@ -1259,7 +1264,7 @@ const AllVendors = () => {
                           </button>
 
                           {/* Edit Vendor */}
-                          {canEdit && (
+                          {canEditVendor && (
                             <button
                               onClick={() => handleEditClick(vendor)}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -1270,7 +1275,7 @@ const AllVendors = () => {
                           )}
 
                           {/* Approve/Reject (Only for pending or training_pending) */}
-                          {canEdit && (vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
+                          {canApproveVendor && (vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
                             <>
                               <button
                                 onClick={() => handleApprove(vendor.id)}
@@ -1290,7 +1295,7 @@ const AllVendors = () => {
                           )}
 
                           {/* Activate / Deactivate account */}
-                          {canEdit && vendor.approvalStatus === 'approved' && (
+                          {canSuspendVendor && vendor.approvalStatus === 'approved' && (
                             <button
                               onClick={() => handleToggleActiveClick(vendor)}
                               disabled={togglingVendorId === vendor.id}
@@ -1567,7 +1572,7 @@ const AllVendors = () => {
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${getSubscriptionInfo(selectedVendor).badgeColor}`}>
                       {getSubscriptionInfo(selectedVendor).planName}
                     </span>
-                    {canEdit && (
+                    {canAssignPlan && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1752,7 +1757,7 @@ const AllVendors = () => {
                 )}
             </div>
 
-            {canEdit && (selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
+            {canApproveVendor && (selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
               <div className="flex gap-3 pt-4 border-t border-gray-200">
                 <button
                   onClick={async () => {

@@ -196,6 +196,10 @@ api.interceptors.response.use(
       } else if (code === 'ACCOUNT_FROZEN') {
         console.error('Account frozen:', error.response.data.message);
         // Don't redirect; let the component handle the frozen state
+      } else if (code === 'PERMISSION_DENIED' && originalRequest?.method && originalRequest.method.toLowerCase() !== 'get') {
+        // Roles & Permissions: tell the admin why a save/action did not go through (one toast at a time)
+        const msg = error.response.data.message || 'You do not have permission for this action.';
+        import('react-hot-toast').then(({ toast }) => toast.error(msg, { id: 'permission-denied' })).catch(() => {});
       } else {
         console.error('Access Denied (403):', error.response?.data?.message || 'Forbidden');
       }

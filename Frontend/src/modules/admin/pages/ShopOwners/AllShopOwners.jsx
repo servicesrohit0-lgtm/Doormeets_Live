@@ -7,7 +7,10 @@ import { FaRupeeSign } from 'react-icons/fa';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllShopOwners = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateShop = can('shop_owners_all', 'create');
+  const canSuspendShop = can('shop_owners_all', 'suspend');
+  const canAdjustShopWallet = can('shop_owners_all', 'process');
   const [shopOwners, setShopOwners] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -207,7 +210,7 @@ const AllShopOwners = () => {
             <option value="inactive">Inactive Only</option>
           </select>
 
-          {canEdit && (
+          {canCreateShop && (
             <button
               onClick={() => setShowAddModal(true)}
               className="px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
@@ -263,7 +266,7 @@ const AllShopOwners = () => {
                       ₹{shop.wallet?.balance || 0}
                     </td>
                     <td className="px-6 py-3.5">
-                      {canEdit ? (
+                      {canSuspendShop ? (
                         <button
                           onClick={() => handleStatusToggle(shop._id, shop.isActive)}
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${shop.isActive
@@ -286,7 +289,7 @@ const AllShopOwners = () => {
                     </td>
                     <td className="px-6 py-3.5">
                       <div className="flex items-center justify-center space-x-1.5">
-                        {canEdit && (
+                        {canAdjustShopWallet && (
                           <button
                             onClick={() => handleOpenWalletModal(shop)}
                             className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-lg transition cursor-pointer"

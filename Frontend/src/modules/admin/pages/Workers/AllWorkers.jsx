@@ -12,7 +12,11 @@ import { categoryService, zoneService } from '../../../../services/catalogServic
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllWorkers = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateWorker = can('workers_all', 'create');
+  const canEditWorker = can('workers_all', 'edit');
+  const canApproveWorker = can('workers_all', 'approve');
+  const canSuspendWorker = can('workers_all', 'suspend');
   const [workers, setWorkers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -539,7 +543,7 @@ const AllWorkers = () => {
           <div className="px-3 py-2 bg-green-50 rounded-lg border border-green-100">
             <span className="text-xs font-bold text-green-700">{totalWorkers} Workers</span>
           </div>
-          {canEdit && (
+          {canCreateWorker && (
             <button
               onClick={handleOpenAddModal}
               className="px-3 py-2 bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg flex items-center gap-1.5 transition text-xs shadow-sm hover:shadow cursor-pointer"
@@ -721,7 +725,7 @@ const AllWorkers = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end items-center gap-1.5">
-                        {canEdit && (
+                        {canEditWorker && (
                           <button
                             onClick={() => handleOpenEditModal(worker)}
                             className="p-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors cursor-pointer"
@@ -730,7 +734,7 @@ const AllWorkers = () => {
                             <FiEdit2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canEdit && worker.approvalStatus !== 'approved' && (
+                        {canApproveWorker && worker.approvalStatus !== 'approved' && (
                           <button
                             onClick={() => handleApprovalAction(worker._id, 'approve')}
                             className="p-1.5 bg-green-50 text-green-600 rounded-lg hover:bg-green-100 transition-colors"
@@ -739,7 +743,7 @@ const AllWorkers = () => {
                             <FiCheckCircle className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canEdit && worker.approvalStatus === 'pending' && (
+                        {canApproveWorker && worker.approvalStatus === 'pending' && (
                           <button
                             onClick={() => handleApprovalAction(worker._id, 'reject')}
                             className="p-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors"
@@ -748,7 +752,7 @@ const AllWorkers = () => {
                             <FiXCircle className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canEdit && (
+                        {canSuspendWorker && (
                           <button
                             onClick={() => handleStatusToggle(worker._id, worker.isActive !== false)}
                             className={`p-1.5 rounded-lg transition-colors ${worker.isActive !== false

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiGift, FiSave, FiInfo, FiTrendingUp, FiSlash, FiAward, FiBarChart2 } from 'react-icons/fi';
 import { FaRupeeSign } from 'react-icons/fa';
@@ -6,6 +7,10 @@ import { getSettings, updateSettings, getLoyaltyAnalytics } from '../../../servi
 import { toast } from 'react-hot-toast';
 
 const LoyaltyPointsConfig = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('home_loyalty', 'configure');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
@@ -322,9 +327,9 @@ const LoyaltyPointsConfig = () => {
 
         {/* Form Action */}
         <div className="flex justify-end">
-          <button
+          <button data-perm-locked={!(mayConfigure) || undefined}
             type="submit"
-            disabled={saving}
+            disabled={!(mayConfigure) || (saving)}
             className="px-8 py-3 bg-violet-600 hover:bg-violet-700 text-white font-semibold rounded-2xl flex items-center gap-2 shadow-lg shadow-violet-200 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
           >
             {saving ? (

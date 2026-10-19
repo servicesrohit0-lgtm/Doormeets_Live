@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward } from "react-icons/fi";
@@ -178,6 +178,7 @@ const getChildRoute = (parentRoute, childName) => {
     },
     "/admin/admin-management": {
       "Zone Admins": "/admin/admin-management",
+      "Roles & Permissions": "/admin/admin-management/roles",
       "Pending Proposals": "/admin/admin-management/proposals"
     },
     "/admin/shop-owners": {
@@ -316,7 +317,17 @@ const childPermissionMap = {
 const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMode }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { admin, role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission } = useAdminRole();
+  const { admin, role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, hasRole, catalog, can } = useAdminRole();
+
+  // Roles & Permissions: for an admin with a Role the sidebar shows exactly the pages the role can view.
+  const roleCanSeeItem = useCallback((title) => (catalog || []).some((p) => p.parent === title && !p.superOnly && can(p.id, 'view')), [catalog, can]);
+  const roleCanSeeChild = useCallback((parent, child) => {
+    const pages = (catalog || []).filter((p) => p.parent === parent);
+    const exact = pages.find((p) => p.child === child);
+    if (exact) return !exact.superOnly && can(exact.id, 'view');
+    const whole = pages.find((p) => p.child === null); // one permission for the whole item
+    return !!whole && !whole.superOnly && can(whole.id, 'view');
+  }, [catalog, can]);
   const [expandedItems, setExpandedItems] = useState({});
   const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -365,6 +376,8 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
         return true;
       }
 
+      if (hasRole) return roleCanSeeItem(item.title);
+
       // For City Admin & Zone Admin & Custom Roles, check dynamic permissions
       if (isCityAdmin || isZoneAdmin) {
         if (item.title === 'Admin Management') return false;
@@ -378,7 +391,7 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
 
       return true;
     });
-  }, [role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, panelMode]);
+  }, [role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, panelMode, hasRole, roleCanSeeItem]);
 
   // Filter menu items by search query
   const searchedMenu = useMemo(() => {
@@ -641,7 +654,9 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
               <div className="ml-4 mt-1 pl-4 border-l-2 border-slate-600 space-y-1">
                 {item.children.map((child, index) => {
                   const childPerm = childPermissionMap[`${item.title}_${child}`] || childPermissionMap[child];
-                  if (childPerm && isCityAdmin && !hasPermission(childPerm)) {
+                  if (hasRole) {
+                    if (!roleCanSeeChild(item.title, child)) return null;
+                  } else if (childPerm && isCityAdmin && !hasPermission(childPerm)) {
                     return null;
                   }
 

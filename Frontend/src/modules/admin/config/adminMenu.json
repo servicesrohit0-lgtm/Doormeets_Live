@@ -442,6 +442,7 @@
     ],
     "children": [
       "Zone Admins",
+      "Roles & Permissions",
       "Pending Proposals"
     ]
   },

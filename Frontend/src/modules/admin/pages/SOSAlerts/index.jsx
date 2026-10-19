@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiAlertTriangle, FiCheck, FiMapPin, FiPhone, FiMail, FiClock, FiFileText, FiSearch, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import api from '../../../../services/api';
 import { toast } from 'react-hot-toast';
 
 const SOSAlerts = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayResolve = canDo('sos', 'edit');
+
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all'); // 'all', 'pending', 'resolved'
@@ -343,9 +348,9 @@ const SOSAlerts = () => {
                   >
                     Cancel
                   </button>
-                  <button
+                  <button data-perm-locked={!(mayResolve) || undefined}
                     type="submit"
-                    disabled={resolving}
+                    disabled={!(mayResolve) || (resolving)}
                     className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                   >
                     {resolving ? (

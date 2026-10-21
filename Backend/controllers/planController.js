@@ -8,13 +8,28 @@ const Service = require('../models/Service');
 exports.createPlan = async (req, res) => {
   try {
     console.log('DEBUG: Create Plan Body:', JSON.stringify(req.body, null, 2));
-    const { name, price, tagline, description, duration, freeCategories, freeBrands, freeServices, bonusServices } = req.body;
+    const { 
+      name, 
+      price, 
+      tagline, 
+      description, 
+      duration, 
+      freeCategories, 
+      freeBrands, 
+      freeServices, 
+      bonusServices,
+      status,
+      isActive 
+    } = req.body;
 
     // Check if plan exists
     const existingPlan = await Plan.findOne({ name });
     if (existingPlan) {
       return res.status(400).json({ success: false, message: 'Plan with this name already exists' });
     }
+
+    const finalStatus = status || (isActive === false ? 'hide' : 'active');
+    const finalIsActive = isActive !== undefined ? Boolean(isActive) : (finalStatus === 'active');
 
     const plan = new Plan({ 
       name, 
@@ -25,7 +40,9 @@ exports.createPlan = async (req, res) => {
       freeCategories, 
       freeBrands, 
       freeServices, 
-      bonusServices 
+      bonusServices,
+      status: finalStatus,
+      isActive: finalIsActive
     });
     await plan.save();
     res.status(201).json({ success: true, data: plan });
@@ -41,7 +58,10 @@ exports.getAllPlans = async (req, res) => {
     // Admin might want to see inactive ones too, but for now let's show all or filter by query
     const filter = {};
     if (req.query.activeOnly === 'true') {
-      filter.isActive = true;
+      filter.$and = [
+        { isActive: { $ne: false } },
+        { status: { $ne: 'hide' } }
+      ];
     }
 
     const plans = await Plan.find(filter)
@@ -95,7 +115,15 @@ exports.updatePlan = async (req, res) => {
   try {
     console.log('DEBUG: Update Plan ID:', req.params.id);
     console.log('DEBUG: Update Plan Body:', JSON.stringify(req.body, null, 2));
-    const plan = await Plan.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    const updateData = { ...req.body };
+
+    if (updateData.status !== undefined) {
+      updateData.isActive = (updateData.status === 'active');
+    } else if (updateData.isActive !== undefined) {
+      updateData.status = updateData.isActive ? 'active' : 'hide';
+    }
+
+    const plan = await Plan.findByIdAndUpdate(req.params.id, updateData, { new: true, runValidators: true });
     if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
     res.status(200).json({ success: true, data: plan });
   } catch (error) {

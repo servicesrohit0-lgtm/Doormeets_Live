@@ -23,7 +23,12 @@ const PRESETS = {
   operations: (p) => p.actions.filter((a) => ['view', 'create', 'edit', 'assign'].includes(a)),
   manager: (p) => p.actions.filter((a) => ['view', 'create', 'edit', 'assign', 'approve', 'export', 'suspend'].includes(a))
 };
-const presetPermissions = (id) => (PRESETS[id] ? PAGES.filter((p) => !p.superOnly).map((p) => ({ page: p.id, actions: PRESETS[id](p) })).filter((x) => x.actions.length) : []);
+// Money and system pages are never part of a preset: they must be ticked by hand, so a role built from a
+// preset cannot open credits, payments, wallets, commission, plans or settings by accident.
+const SENSITIVE_GROUPS = ['Financial Management', 'System Management'];
+const SENSITIVE_PAGES = ['commission', 'plans', 'vendors_wallets', 'vendors_incentives', 'workers_payments', 'vendor_subscriptions', 'level_settings', 'home_loyalty', 'promos', 'vouchers', 'notifications', 'users_referrals', 'shop_referrals', 'settings', 'deleted_accounts'];
+const isSensitive = (p) => SENSITIVE_GROUPS.includes(p.group) || SENSITIVE_PAGES.includes(p.id);
+const presetPermissions = (id) => (PRESETS[id] ? PAGES.filter((p) => !p.superOnly && !isSensitive(p)).map((p) => ({ page: p.id, actions: PRESETS[id](p) })).filter((x) => x.actions.length) : []);
 
 const readBody = (body, existing) => {
   const name = body.name !== undefined ? String(body.name).trim() : existing?.name;
@@ -88,9 +93,9 @@ exports.getCatalog = async (req, res) => {
       pages: PAGES.filter((p) => !p.superOnly).map(({ id, group, parent, child, actions }) => ({ id, group, parent, child, actions })),
       roleTypes: ROLE_TYPES,
       presets: [
-        { id: 'view', name: 'View Only', desc: 'Open every page, change nothing', permissions: presetPermissions('view') },
-        { id: 'operations', name: 'Operations', desc: 'View, create, edit and assign', permissions: presetPermissions('operations') },
-        { id: 'manager', name: 'Manager', desc: 'Operations plus approve, export and suspend', permissions: presetPermissions('manager') },
+        { id: 'view', name: 'View Only', desc: 'Open the operational pages, change nothing. Money and system pages are not included', permissions: presetPermissions('view') },
+        { id: 'operations', name: 'Operations', desc: 'View, create, edit and assign (no money / system pages)', permissions: presetPermissions('operations') },
+        { id: 'manager', name: 'Manager', desc: 'Operations plus approve, export and suspend (no money / system pages)', permissions: presetPermissions('manager') },
         { id: 'custom', name: 'Custom', desc: 'Pick every right yourself', permissions: [] }
       ]
     }

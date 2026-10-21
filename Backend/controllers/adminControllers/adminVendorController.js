@@ -2030,7 +2030,7 @@ const getVendorLeaderboard = async (req, res) => {
     const secondaryField = sortField === 'rating' ? 'completedJobs' : 'rating';
 
     const vendors = await Vendor.find(query)
-      .select('name businessName photo rating totalReviews completedJobs zoneId zoneIds')
+      .select('name businessName photo profilePhoto rating totalReviews completedJobs zoneId zoneIds')
       .populate('zoneId', 'name')
       .populate('zoneIds', 'name')
       .sort({ [sortField]: -1, [secondaryField]: -1 })
@@ -2042,7 +2042,7 @@ const getVendorLeaderboard = async (req, res) => {
       vendorId: v._id,
       name: v.name,
       businessName: v.businessName,
-      photo: v.photo || null,
+      photo: v.profilePhoto || v.photo || null,
       rating: v.rating || 0,
       totalReviews: v.totalReviews || 0,
       completedJobs: v.completedJobs || 0,

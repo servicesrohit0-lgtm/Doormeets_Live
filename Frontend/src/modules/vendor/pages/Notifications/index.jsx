@@ -291,11 +291,11 @@ const Notifications = () => {
 
     // 10. Wallet / Settlements / Payouts / Credits
     if (type.includes('settle') || title.includes('settle')) {
-      navigate(isWorker ? '/worker/wallet' : '/vendor/wallet/settlements');
+      navigate(isWorker ? '/worker/dashboard' : '/vendor/wallet/settlements');
       return;
     }
     if (type.includes('credit') || title.includes('credit')) {
-      navigate(isWorker ? '/worker/wallet' : '/vendor/wallet/credit-history');
+      navigate(isWorker ? '/worker/dashboard' : '/vendor/wallet/credit-history');
       return;
     }
     if (notif.action === 'view_wallet' || ['wallet', 'payment', 'payout', 'refund', 'cash', 'withdraw'].some(t => type.includes(t) || title.includes(t))) {

@@ -2957,12 +2957,20 @@ const completeSelfJob = async (req, res) => {
       booking.markModified('workDoneDetails');
       await booking.save();
 
-      // Notify Vendor
+      // No vendor approve/reject step: the work is approved the moment the worker submits it
+      // (customer gets the bill / OTP, worker is told). Failure here must not lose the submission.
+      try {
+        await applyWorkApproval(booking, req.app.get('io'));
+      } catch (approveErr) {
+        console.error('[WorkerWorkDone] Auto-approval failed:', approveErr);
+      }
+
+      // Tell the vendor (information only)
       createNotification({
         userId: booking.vendorId,
         type: 'work_done_submitted',
-        title: 'Work Done Approval Request',
-        message: `Worker ${req.user.name || 'Worker'} has submitted completion details for booking ${booking.bookingNumber}. Please review and approve.`,
+        title: 'Worker finished the work',
+        message: `Worker ${req.user.name || 'Worker'} finished booking ${booking.bookingNumber}. It was approved automatically.`,
         relatedId: booking._id,
         relatedType: 'booking',
         priority: 'high',
@@ -2979,14 +2987,14 @@ const completeSelfJob = async (req, res) => {
         io.to(`vendor_${booking.vendorId}`).emit('work_done_submitted', {
           bookingId: booking._id,
           status: booking.status,
-          message: 'Worker submitted completion details, approval required',
+          message: 'Worker finished the work (approved automatically)',
           sound: 'alert'
         });
       }
 
       return res.status(200).json({
         success: true,
-        message: 'Completion details submitted for vendor approval successfully',
+        message: 'Work submitted and approved successfully',
         data: {
           booking,
           bill: {
@@ -3472,6 +3480,10 @@ const collectAddonCash = async (req, res) => {
  * Pay Worker (Manual Settlement)
  */
 const payWorker = async (req, res) => {
+  // Worker payout is retired: the job's money settles to the vendor automatically and workers
+  // have no wallet to credit.
+  return res.status(410).json({ success: false, message: 'Worker payout is automatic now. Nothing to pay.' });
+  // eslint-disable-next-line no-unreachable
   try {
     const vendorId = req.user.id;
     const { id } = req.params;
@@ -4223,6 +4235,158 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
 /**
  * Approve Worker's Work Done
  */
+/**
+ * Approves a worker's submitted work: customer gets the bill / OTP, status moves on, worker is told.
+ * Runs automatically the moment the worker submits (no vendor approve/reject step).
+ * Caller guarantees booking.status === WORK_DONE_SUBMITTED. `io` is the socket server (may be null).
+ */
+const applyWorkApproval = async (booking, io) => {
+  const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+  const skipCustomerOtp = isAdminNoOtpBooking(booking);
+  // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
+  // hands, and paymentMethod alone isn't proof of payment (see the comment there).
+  const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
+
+  let payOtp;
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    booking.paymentOtp = undefined;
+    booking.customerConfirmationOTP = undefined;
+  } else {
+    payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+    booking.paymentOtp = payOtp;
+    // See completeSelfJob — the customer's live OTP popup only ever keys off
+    // customerConfirmationOTP, never paymentOtp.
+    booking.customerConfirmationOTP = payOtp;
+  }
+
+  // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
+  // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
+  // action able to move it forward.
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    booking.status = BOOKING_STATUS.COMPLETED;
+    booking.completedAt = new Date();
+    // Same gap as completeSelfJob's identical branch — this online-paid/no-OTP path never
+    // otherwise touches the bill, leaving it at 'generated' forever and invisible to Admin
+    // Revenue's entity==='admin' view (which only reads status:'paid' bills). Nothing left to
+    // collect or verify here, so mark it settled now.
+    try {
+      const VendorBill = require('../../models/VendorBill');
+      const bill = await VendorBill.findOne({ bookingId: booking._id });
+      if (bill && bill.status !== 'paid') {
+        bill.status = 'paid';
+        bill.paidAt = new Date();
+        await bill.save();
+      }
+      // Same gap as completeSelfJob's identical branch, one level up: the daily
+      // PlatformEarning tally behind Admin Revenue's stats cards (Total Revenue/Commission/Net
+      // Income) is only ever updated by recordBookingEarning, which this path never calls.
+      if (bill) {
+        const { recordBookingEarning } = require('../../services/earningTrackerService');
+        recordBookingEarning({
+          date: booking.completedAt,
+          totalRevenue: bill.grandTotal || 0,
+          platformCommission: bill.companyRevenue || 0,
+          vendorEarnings: bill.vendorTotalEarning || 0,
+          totalGST: bill.totalGST || 0
+        }).catch(err => console.error('[approveWorkerWork] Daily tracker failed:', err));
+      }
+    } catch (billErr) {
+      console.error('[approveWorkerWork] Failed to mark bill paid for online-paid completion:', billErr);
+    }
+  } else {
+    booking.status = BOOKING_STATUS.WORK_DONE;
+  }
+  booking.workDoneApprovalStatus = 'approved';
+  booking.workDoneRejectionReason = null;
+  // No separate "pay worker" step any more: the job's money is settled to the vendor by the normal
+  // completion flow, so the worker-payout flag is closed here (no worker wallet credit).
+  booking.isWorkerPaid = true;
+  booking.workerPaymentStatus = 'PAID';
+  booking.workerPaidAt = new Date();
+  await booking.save();
+
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    const { processBookingCompletion } = require('../../services/commissionService');
+    processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+  }
+
+  // ── Notify user and worker ──
+  const { createNotification } = require('../notificationControllers/notificationController');
+
+  // 1. Notify customer that work is approved/completed & ready for payment
+  createNotification({
+    userId: booking.userId,
+    type: 'work_completed',
+    title: 'Work Completed',
+    message: `Work finished! Your bill is being prepared.`,
+    relatedId: booking._id,
+    relatedType: 'booking',
+    priority: 'high',
+    pushData: {
+      type: 'work_completed',
+      bookingId: booking._id.toString(),
+      link: `/user/booking/${booking._id}`
+    }
+  });
+
+  createNotification({
+    userId: booking.userId,
+    type: 'work_done',
+    title: 'Billing Ready',
+    message: (skipCustomerOtp || alreadyPaidOnline)
+      ? `Bill Generated: ₹${booking.finalAmount}.`
+      : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+    relatedId: booking._id,
+    relatedType: 'booking',
+    priority: 'high',
+    pushData: {
+      type: 'work_done',
+      bookingId: booking._id.toString(),
+      ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
+      link: `/user/booking/${booking._id}`
+    }
+  });
+
+  // 2. Notify worker that work is approved
+  if (booking.workerId) {
+    createNotification({
+      userId: booking.workerId,
+      type: 'work_approved',
+      title: 'Work Approved! 🎉',
+      message: `Vendor approved your work for booking ${booking.bookingNumber}. You can now collect payment/OTP.`,
+      relatedId: booking._id,
+      relatedType: 'booking',
+      priority: 'high',
+      pushData: {
+        type: 'work_approved',
+        bookingId: booking._id.toString(),
+        link: `/worker/booking/${booking._id}`
+      }
+    });
+
+    // Emit socket event to worker
+    const io = io;
+    if (io) {
+      io.to(`worker_${booking.workerId}`).emit('work_approved', {
+        bookingId: booking._id,
+        status: booking.status,
+        message: 'Your work has been approved by the vendor',
+        sound: 'play'
+      });
+    }
+  }
+
+  if (io) {
+    io.to(`user_${booking.userId}`).emit('booking_updated', {
+      bookingId: booking._id,
+      status: booking.status,
+      finalAmount: booking.finalAmount,
+      ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
+    });
+  }
+  return booking;
+};
+
 const approveWorkerWork = async (req, res) => {
   try {
     const vendorId = req.user.id;
@@ -4237,145 +4401,7 @@ const approveWorkerWork = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Booking is not in work_done_submitted state' });
     }
 
-    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
-    const skipCustomerOtp = isAdminNoOtpBooking(booking);
-    // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
-    // hands, and paymentMethod alone isn't proof of payment (see the comment there).
-    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
-
-    let payOtp;
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      booking.paymentOtp = undefined;
-      booking.customerConfirmationOTP = undefined;
-    } else {
-      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-      booking.paymentOtp = payOtp;
-      // See completeSelfJob — the customer's live OTP popup only ever keys off
-      // customerConfirmationOTP, never paymentOtp.
-      booking.customerConfirmationOTP = payOtp;
-    }
-
-    // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
-    // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
-    // action able to move it forward.
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      booking.status = BOOKING_STATUS.COMPLETED;
-      booking.completedAt = new Date();
-      // Same gap as completeSelfJob's identical branch — this online-paid/no-OTP path never
-      // otherwise touches the bill, leaving it at 'generated' forever and invisible to Admin
-      // Revenue's entity==='admin' view (which only reads status:'paid' bills). Nothing left to
-      // collect or verify here, so mark it settled now.
-      try {
-        const VendorBill = require('../../models/VendorBill');
-        const bill = await VendorBill.findOne({ bookingId: booking._id });
-        if (bill && bill.status !== 'paid') {
-          bill.status = 'paid';
-          bill.paidAt = new Date();
-          await bill.save();
-        }
-        // Same gap as completeSelfJob's identical branch, one level up: the daily
-        // PlatformEarning tally behind Admin Revenue's stats cards (Total Revenue/Commission/Net
-        // Income) is only ever updated by recordBookingEarning, which this path never calls.
-        if (bill) {
-          const { recordBookingEarning } = require('../../services/earningTrackerService');
-          recordBookingEarning({
-            date: booking.completedAt,
-            totalRevenue: bill.grandTotal || 0,
-            platformCommission: bill.companyRevenue || 0,
-            vendorEarnings: bill.vendorTotalEarning || 0,
-            totalGST: bill.totalGST || 0
-          }).catch(err => console.error('[approveWorkerWork] Daily tracker failed:', err));
-        }
-      } catch (billErr) {
-        console.error('[approveWorkerWork] Failed to mark bill paid for online-paid completion:', billErr);
-      }
-    } else {
-      booking.status = BOOKING_STATUS.WORK_DONE;
-    }
-    booking.workDoneApprovalStatus = 'approved';
-    booking.workDoneRejectionReason = null;
-    await booking.save();
-
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      const { processBookingCompletion } = require('../../services/commissionService');
-      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
-    }
-
-    // ── Notify user and worker ──
-    const { createNotification } = require('../notificationControllers/notificationController');
-
-    // 1. Notify customer that work is approved/completed & ready for payment
-    createNotification({
-      userId: booking.userId,
-      type: 'work_completed',
-      title: 'Work Completed',
-      message: `Work finished! Your bill is being prepared.`,
-      relatedId: booking._id,
-      relatedType: 'booking',
-      priority: 'high',
-      pushData: {
-        type: 'work_completed',
-        bookingId: booking._id.toString(),
-        link: `/user/booking/${booking._id}`
-      }
-    });
-
-    createNotification({
-      userId: booking.userId,
-      type: 'work_done',
-      title: 'Billing Ready',
-      message: (skipCustomerOtp || alreadyPaidOnline)
-        ? `Bill Generated: ₹${booking.finalAmount}.`
-        : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
-      relatedId: booking._id,
-      relatedType: 'booking',
-      priority: 'high',
-      pushData: {
-        type: 'work_done',
-        bookingId: booking._id.toString(),
-        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
-        link: `/user/booking/${booking._id}`
-      }
-    });
-
-    // 2. Notify worker that work is approved
-    if (booking.workerId) {
-      createNotification({
-        userId: booking.workerId,
-        type: 'work_approved',
-        title: 'Work Approved! 🎉',
-        message: `Vendor approved your work for booking ${booking.bookingNumber}. You can now collect payment/OTP.`,
-        relatedId: booking._id,
-        relatedType: 'booking',
-        priority: 'high',
-        pushData: {
-          type: 'work_approved',
-          bookingId: booking._id.toString(),
-          link: `/worker/booking/${booking._id}`
-        }
-      });
-
-      // Emit socket event to worker
-      const io = req.app.get('io');
-      if (io) {
-        io.to(`worker_${booking.workerId}`).emit('work_approved', {
-          bookingId: booking._id,
-          status: booking.status,
-          message: 'Your work has been approved by the vendor',
-          sound: 'play'
-        });
-      }
-    }
-
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`user_${booking.userId}`).emit('booking_updated', {
-        bookingId: booking._id,
-        status: booking.status,
-        finalAmount: booking.finalAmount,
-        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
-      });
-    }
+    await applyWorkApproval(booking, req.app.get('io'));
 
     res.status(200).json({
       success: true,

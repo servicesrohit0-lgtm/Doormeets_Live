@@ -476,7 +476,7 @@ const Wallet = () => {
         </div>
 
         {/* Worker Payout Requests */}
-        {workerWithdrawals.length > 0 && (
+        {false && workerWithdrawals.length > 0 && (
           <div className="bg-white rounded-lg p-4 shadow-sm border border-gray-100">
             <h2 className="text-gray-800 font-bold text-sm mb-3 flex items-center gap-1.5">
               <FiUser className="text-indigo-500" /> Worker Payout Requests

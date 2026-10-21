@@ -1266,7 +1266,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
   const getAvailableStatuses = (currentStatus, booking) => {
     // Check payment status
-    const workerPaymentDone = booking?.workerPaymentStatus === 'PAID';
+    const workerPaymentDone = true; // worker payout is automatic: no pay-worker step
     const finalSettlementDone = booking?.finalSettlementStatus === 'DONE';
     const isSelfJob = isSelfJobBooking(booking);
 
@@ -1288,9 +1288,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // If assigned to self, no worker payment needed
     if (isSelfJobBooking(booking)) return false;
 
-    // Allow payment ONLY if booking is completed (Vendor Approved)
-    const validStatus = booking?.status === 'completed';
-    return validStatus && booking?.workerPaymentStatus !== 'PAID';
+    // Worker payout is automatic now (money settles to the vendor on completion): no Pay Worker step.
+    return false;
   };
 
   const canDoFinalSettlement = (booking) => {
@@ -1304,7 +1303,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // Check worker payment (enforce worker is paid before vendor can finalize unless doing job self)
     // If there is no workerId, it is a self-job done by the vendor itself.
     const isSelfJob = !booking?.workerId || booking?.isSelfJob || isSelfJobBooking(booking);
-    const handleWorkerCheck = isSelfJob || booking?.workerPaymentStatus === 'PAID';
+    const handleWorkerCheck = true; // worker payout is automatic: no pay-worker step
 
     // For a self-job, confirmCashCollection/collectSelfCash already takes the booking all the way
     // to 'completed' the moment the vendor verifies the customer's OTP — there's nothing left to
@@ -2066,7 +2065,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     'work_done': 7,
     'completed': 8,
   };
-  const isActuallyPaid = booking?.isWorkerPaid || booking?.workerPaymentStatus === 'PAID' || booking?.workerPaymentStatus === 'SUCCESS';
+  const isActuallyPaid = true; // worker payout is automatic
   const isSettled = booking?.finalSettlementStatus === 'DONE';
 
   let currentStage = statusMap[booking?.status] || 2;
@@ -3050,7 +3049,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                 )}
 
                                 {/* Vendor Approval Panel */}
-                                {canRunBookingActions && !isWorker && booking.status === 'work_done_submitted' && (
+                                {false && canRunBookingActions && !isWorker && booking.status === 'work_done_submitted' && (
                                   <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-3 shadow-sm">
                                     <div className="text-[10px] font-bold text-gray-700 uppercase tracking-wide">
                                       Review Worker Work Completion
@@ -3474,7 +3473,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
               </div>
 
               {/* Approval/Reject Buttons */}
-              {canRunBookingActions && booking.status === 'work_done' && booking.workerPaymentStatus !== 'PAID' && !isSelfJobBooking(booking) && !isWorker && (
+              {false && canRunBookingActions && booking.status === 'work_done' && booking.workerPaymentStatus !== 'PAID' && !isSelfJobBooking(booking) && !isWorker && (
                 <div className="flex gap-3 mt-4 pt-3 border-t border-gray-100">
                   <button
                     onClick={() => {

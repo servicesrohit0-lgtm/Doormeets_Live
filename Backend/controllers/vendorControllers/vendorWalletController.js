@@ -717,6 +717,8 @@ const getWalletSummary = async (req, res) => {
  * Pay worker for a booking
  */
 const payWorker = async (req, res) => {
+  // Worker payout is retired: the job's money settles to the vendor automatically, workers have no wallet.
+  return res.status(410).json({ success: false, message: 'Worker payout is automatic now. Nothing to pay.' });
   try {
     const vendorId = req.user.id;
     const { bookingId, amount, notes, transactionId, screenshot, paymentMethod = 'cash' } = req.body;

@@ -18,7 +18,8 @@ const withdrawValidation = [
 // All routes are prepended with /api/workers
 router.get('/wallet', authenticate, getWallet);
 router.get('/wallet/transactions', authenticate, getTransactions);
-router.post('/wallet/withdraw', authenticate, withdrawValidation, requestWithdrawal);
+// Workers have no wallet any more, so there is nothing to withdraw
+router.post('/wallet/withdraw', authenticate, (req, res) => res.status(410).json({ success: false, message: 'Workers do not have a wallet any more.' }));
 router.get('/wallet/withdrawals', authenticate, getWithdrawals);
 
 module.exports = router;

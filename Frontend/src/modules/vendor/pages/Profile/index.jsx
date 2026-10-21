@@ -23,7 +23,6 @@ const Profile = () => {
   };
 
   const menuItems = isWorker ? [
-    { id: 2, label: 'Wallet & Payouts', icon: FaWallet, path: '/worker/wallet' },
     { id: 8, label: 'Settings', icon: FiSettings, path: '/worker/settings' },
     { id: 9, label: 'About Doormeets', icon: null, customIcon: 'S', path: '/worker/about-cleaning-expert' },
   ] : [

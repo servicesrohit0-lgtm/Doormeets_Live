@@ -102,7 +102,7 @@ const BookingTimeline = () => {
           'completed': 8,
         };
 
-        const isActuallyPaid = apiData.isWorkerPaid || apiData.workerPaymentStatus === 'PAID' || apiData.workerPaymentStatus === 'SUCCESS';
+        const isActuallyPaid = true; // worker payout is automatic
         const isSettled = apiData.finalSettlementStatus === 'DONE';
 
         // Custom logic for later stages
@@ -172,8 +172,8 @@ const BookingTimeline = () => {
   const handleApproveWork = async () => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Approve Work',
-      message: "Approve worker's work and proceed to settlement?",
+      title: 'Complete Booking',
+      message: 'Mark this booking as completed?',
       type: 'info',
       onConfirm: async () => {
         try {
@@ -440,7 +440,7 @@ const BookingTimeline = () => {
         }
         return null;
       })(),
-      description: booking?.isSelfJob ? 'Collect cash and complete booking' : 'Review and approve worker work',
+      description: booking?.isSelfJob ? 'Collect cash and complete booking' : 'Complete booking',
     },
     {
       id: 8,
@@ -470,8 +470,8 @@ const BookingTimeline = () => {
       if ([4, 5, 7, 8, 9].includes(stage.id)) return false;
     }
 
-    // Hide worker-specific stages for self jobs
-    if (booking?.isSelfJob && stage.id === 8) return false;
+    // The Pay Worker step is gone: worker payout is automatic
+    if (stage.id === 8) return false;
 
     return true;
   });
@@ -855,7 +855,7 @@ const BookingTimeline = () => {
                                       stage.id === 7 ? (
                                         ['success', 'paid', 'completed'].includes(booking?.paymentStatus?.toLowerCase())
                                           ? 'Complete Booking'
-                                          : (booking?.isSelfJob ? 'Collect Cash' : 'Approve Work')
+                                          : (booking?.isSelfJob ? 'Collect Cash' : 'Complete Booking')
                                       ) :
                                         stage.id === 8 ? 'Pay Worker' :
                                           stage.id === 9 ? 'Final Settlement' : 'Continue'}

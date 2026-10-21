@@ -344,7 +344,8 @@ const settleIntermediateVisitPayment = async ({ booking, visit, isCash, grossAmo
   // Same rule as commissionService.processBookingCompletion: a worker who physically collected
   // this visit's cash keeps it in their own wallet instead of it landing as vendor credits.
   const workerId = booking.workerId || null;
-  const isWorkerCashJob = isCash && !!workerId;
+  // Workers have no wallet: cash a worker collects is the vendor's (dues / cash limit as usual).
+  const isWorkerCashJob = false;
 
   if (booking.vendorId) {
     const { applyVendorWalletSettlement, enforceVendorCashLimit } = require('./commissionService');

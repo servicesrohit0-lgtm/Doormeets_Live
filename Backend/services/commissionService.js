@@ -942,12 +942,12 @@ async function processBookingCompletion(bookingId) {
       }
     });
 
-    // A worker (not the vendor) physically collected this cash — the earning goes straight into
-    // the worker's OWN wallet instead of the vendor's. Online payment always still credits the
-    // vendor regardless of who performed the job (the platform holds that money either way, so
-    // there's no cash in a worker's hand to redirect) — only cash actually changes hands.
+    // A worker may physically collect the cash, but workers have no wallet: the cash is the VENDOR's
+    // (same dues / cash-limit handling as when the vendor collects it), and the ledger below only
+    // records which worker collected it.
     const workerId = booking.workerId || null;
-    const isWorkerCashJob = isCash && !!workerId;
+    const isWorkerCashJob = false; // never credit a worker wallet
+    const workerCollectedCash = isCash && !!workerId;
 
     // 6. Update Vendor's wallet balance (Sole source of wallet updates now!)
     let walletVendorShare = vendorShare;
@@ -977,19 +977,6 @@ async function processBookingCompletion(bookingId) {
       }
     }
 
-    // 6b. Cash collected by a worker — credit their own wallet with the same share that would
-    // otherwise have gone to the vendor's credits above (skipped there via skipVendorCredit).
-    if (isWorkerCashJob && walletVendorShare > 0) {
-      const Worker = require('../models/Worker');
-      const worker = await Worker.findById(workerId);
-      if (worker) {
-        if (!worker.wallet) worker.wallet = { balance: 0, totalWithdrawn: 0 };
-        worker.wallet.balance = parseFloat(((worker.wallet.balance || 0) + walletVendorShare).toFixed(2));
-        await worker.save();
-        console.log(`[CommissionService] Credited worker ${workerId} wallet with ₹${walletVendorShare} (cash job, booking #${booking.bookingNumber})`);
-      }
-    }
-
     // 7. Create earnings credit transaction for ledger visibility — tagged with workerId too
     // whenever a worker performed the job, whether or not the money went to their wallet, so the
     // vendor can always see which worker earned what on which booking.
@@ -1010,17 +997,18 @@ async function processBookingCompletion(bookingId) {
         type: 'earnings_credit',
         status: 'completed',
         paymentMethod: 'system',
-        description: isWorkerCashJob
-          ? `Cash earnings ₹${finalWalletCredit} credited to worker's wallet for booking #${booking.bookingNumber}`
+        description: workerCollectedCash
+          ? `Cash earnings ₹${finalWalletCredit} for booking #${booking.bookingNumber} (cash collected by the worker, not added to wallet)`
           : isCash
             ? `Cash earnings ₹${finalWalletCredit} for booking #${booking.bookingNumber} (collected in cash, not added to wallet)`
             : `Earnings ₹${finalWalletCredit} credited for booking #${booking.bookingNumber}`,
         metadata: {
           type: 'earnings_increase',
           vendorShare,
-          creditedTo: isWorkerCashJob ? 'worker' : 'vendor',
+          creditedTo: 'vendor',
+          collectedByWorker: workerCollectedCash,
           isCash: isCash,
-          addedToWallet: isWorkerCashJob ? true : !isCash
+          addedToWallet: !isCash
         }
       });
     }

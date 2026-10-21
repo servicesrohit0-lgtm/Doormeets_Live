@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { fileToDataUrl } from '../../../../utils/imageCompression';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock } from 'react-icons/fi';
@@ -938,18 +939,20 @@ const AllVendors = () => {
 
   // Reads a chosen file as base64 so it can go straight into docEditForm — same pattern
   // VerificationPage/EditProfile use for vendor-side document uploads.
-  const handleDocFileChange = (e, field) => {
+  const handleDocFileChange = async (e, field) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('File size must be less than 5MB');
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('File size must be less than 15MB');
       return;
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setDocEditForm(prev => ({ ...prev, [field]: reader.result }));
-    };
-    reader.readAsDataURL(file);
+    // photos are shrunk in the browser first; the server then saves them as WebP
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      setDocEditForm(prev => ({ ...prev, [field]: dataUrl }));
+    } catch {
+      toast.error('Could not read the file');
+    }
   };
 
   const getStatusBadge = (status) => {

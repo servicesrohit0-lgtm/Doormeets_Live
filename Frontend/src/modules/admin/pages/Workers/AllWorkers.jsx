@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { fileToDataUrl } from '../../../../utils/imageCompression';
 // eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -214,19 +215,14 @@ const AllWorkers = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('File size must be under 5MB');
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('File size must be under 15MB');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setWorkerForm(prev => ({
-        ...prev,
-        [field]: reader.result
-      }));
-    };
-    reader.readAsDataURL(file);
+    fileToDataUrl(file)
+      .then((dataUrl) => setWorkerForm(prev => ({ ...prev, [field]: dataUrl })))
+      .catch(() => toast.error('Could not read the file'));
   };
 
   const handleVendorSelect = async (vendorId) => {

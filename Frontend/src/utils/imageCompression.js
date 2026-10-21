@@ -4,6 +4,19 @@
 // those uploads feel stuck. Downscaling to a reasonable max dimension and re-encoding as JPEG at a
 // still-clearly-readable quality cuts that payload by roughly 10-20x with no visible loss for the
 // purpose (proof-of-work photos), before it ever leaves the device.
+// Any file -> data URL; images are downscaled first (documents like PDF are read as they are).
+export const fileToDataUrl = (file, options = { maxDimension: 1600, quality: 0.8 }) => {
+  if (file && file.type && file.type.startsWith('image/') && file.type !== 'image/gif' && file.type !== 'image/svg+xml') {
+    return compressImageToDataUrl(file, options);
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+};
+
 export const compressImageToDataUrl = (file, { maxDimension = 1280, quality = 0.72 } = {}) => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

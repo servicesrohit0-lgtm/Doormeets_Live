@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { fileToDataUrl } from '../../../utils/imageCompression';
 import { useNavigate } from 'react-router-dom';
 import {
   FiShield,
@@ -294,16 +295,13 @@ const VerificationPage = () => {
     const file = e.target.files[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('File size must be less than 5MB');
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('File size must be less than 15MB');
       return;
     }
 
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+    // photos are shrunk in the browser first; the server then saves them as WebP
+    fileToDataUrl(file).then(setter).catch(() => toast.error('Could not read the file'));
   };
 
   const [fieldErrors, setFieldErrors] = useState({});

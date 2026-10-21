@@ -268,6 +268,7 @@ const AllVendors = () => {
             other4: vendor.otherDocuments?.doc4,
             gstCertificate: vendor.gstCertificate
           },
+          docsOmitted: !!vendor.docsOmitted,
           gstin: vendor.gstin || null,
           vendorType: vendor.vendorType || 'unregistered',
           subscription: vendor.subscription || null,
@@ -595,7 +596,39 @@ const AllVendors = () => {
     );
   };
 
-  const handleEditClick = (vendor) => {
+  // The list leaves out big KYC photos (docsOmitted); fetch them only when a vendor is opened.
+  const withFullDocuments = async (vendor) => {
+    if (!vendor?.docsOmitted) return vendor;
+    try {
+      const res = await adminVendorService.getVendorDetails(vendor.id);
+      const v = res?.data?.vendor;
+      if (!v) return vendor;
+      const isObj = typeof v.aadhar === 'object';
+      return {
+        ...vendor,
+        docsOmitted: false,
+        profilePhoto: v.profilePhoto || vendor.profilePhoto,
+        policeVerification: v.policeVerification || vendor.policeVerification,
+        documents: {
+          profilePhoto: v.profilePhoto,
+          aadhar: isObj ? v.aadhar?.document : v.documents?.aadhar,
+          aadharBack: isObj ? v.aadhar?.backDocument : v.documents?.aadharBack,
+          pan: v.pan?.document,
+          other1: v.otherDocuments?.doc1,
+          other2: v.otherDocuments?.doc2,
+          other3: v.otherDocuments?.doc3,
+          other4: v.otherDocuments?.doc4,
+          gstCertificate: v.gstCertificate
+        }
+      };
+    } catch (e) {
+      toast.error('Could not load the documents. Please try again.');
+      return vendor;
+    }
+  };
+
+  const handleEditClick = async (listVendor) => {
+    const vendor = await withFullDocuments(listVendor);
     setSelectedVendor(vendor);
     const existingZoneIds = Array.isArray(vendor.zoneIds)
       ? vendor.zoneIds.map(z => typeof z === 'object' ? (z._id || z.id) : z)
@@ -894,7 +927,8 @@ const AllVendors = () => {
     }
   };
 
-  const handleViewDetails = (vendor) => {
+  const handleViewDetails = async (listVendor) => {
+    const vendor = await withFullDocuments(listVendor);
     setSelectedVendor({
       ...vendor,
       resolvedService: vendor.resolvedService || resolveServiceNames(vendor)

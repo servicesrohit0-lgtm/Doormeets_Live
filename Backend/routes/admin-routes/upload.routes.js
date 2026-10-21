@@ -28,7 +28,20 @@ router.post('/upload/file', authenticate, (req, res, next) => fileUpload(req, re
 }), uploadFile);
 
 // Upload single image to Cloudinary
-router.post('/upload', authenticate, isAdmin, uploadImage, async (req, res) => {
+// A failure while saving (disk permission, bad file, storage down) is answered with its real reason
+// instead of a bare 500, so it is visible in the admin panel and in the server log.
+const withUploadErrors = (mw) => (req, res, next) => mw(req, res, (err) => {
+  if (!err) return next();
+  console.error('[Upload] failed:', err.code || '', err.message);
+  const denied = err.code === 'EACCES' || err.code === 'EPERM';
+  const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (denied || err.code === 'ENOENT' ? 500 : 400);
+  return res.status(status).json({
+    success: false,
+    message: err.code === 'LIMIT_FILE_SIZE' ? 'File is too large' : (denied ? 'Server cannot write to the uploads folder (permission). Contact the developer.' : (err.message || 'Failed to upload file'))
+  });
+});
+
+router.post('/upload', authenticate, isAdmin, withUploadErrors(uploadImage), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({

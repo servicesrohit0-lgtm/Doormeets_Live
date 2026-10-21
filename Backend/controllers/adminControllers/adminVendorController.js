@@ -15,6 +15,24 @@ const cloudinaryService = require('../../services/cloudinaryService');
 /**
  * Get all vendors with filters and pagination
  */
+// Some vendors have their KYC photos stored INSIDE the vendor record as base64 text (a few MB each),
+// which made the vendor list download ~15 MB. The list leaves those out (and says so with
+// docsOmitted); a vendor's own details call still returns everything.
+const HEAVY_DATA_URI = 20 * 1024;
+const isHeavy = (v) => typeof v === 'string' && v.length > HEAVY_DATA_URI && v.startsWith('data:');
+const HEAVY_PATHS = '-aadhar.document -aadhar.backDocument -pan.document -otherDocuments.doc1 -otherDocuments.doc2 -otherDocuments.doc3 -otherDocuments.doc4 -gstCertificate'.split(' ').map((x) => x.slice(1)).map((x) => '-' + x).join(' ');
+const stripHeavyDocuments = (v) => {
+  let omitted = false;
+  const cut = (obj, key) => { if (obj && isHeavy(obj[key])) { obj[key] = null; omitted = true; } };
+  ['aadhar', 'pan', 'otherDocuments', 'documents'].forEach((group) => {
+    if (v[group] && typeof v[group] === 'object') { v[group] = { ...v[group] }; Object.keys(v[group]).forEach((k) => cut(v[group], k)); }
+  });
+  ['gstCertificate', 'profilePhoto', 'photo'].forEach((k) => cut(v, k));
+  if (v.policeVerification && isHeavy(v.policeVerification.documentUrl)) { v.policeVerification = { ...v.policeVerification, documentUrl: null }; omitted = true; }
+  if (omitted) v.docsOmitted = true;
+  return v;
+};
+
 const getAllVendors = async (req, res) => {
   try {
     const {
@@ -93,8 +111,10 @@ const getAllVendors = async (req, res) => {
 
     // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
     const [vendors, total, zones, professions, plans] = await Promise.all([
+      // The KYC photo fields are left out of the read itself (they can be MBs of base64 each);
+      // docsOmitted is worked out below from their length, inside the database.
       Vendor.find(query)
-        .select('-password')
+        .select(`-password ${HEAVY_PATHS}`)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -112,6 +132,11 @@ const getAllVendors = async (req, res) => {
 
     // Fetch latest TrainingAttempt data for vendors to populate training results
     const vendorIds = vendors.map(v => v._id);
+    const heavyRows = await Vendor.aggregate([
+      { $match: { _id: { $in: vendorIds } } },
+      { $project: { heavy: { $or: HEAVY_PATHS.split(' ').map((p) => ({ $gt: [{ $strLenCP: { $convert: { input: `$${p.replace('-', '')}`, to: 'string', onError: '', onNull: '' } } }, HEAVY_DATA_URI] })) } } }
+    ]);
+    const heavySet = new Set(heavyRows.filter(r => r.heavy).map(r => String(r._id)));
     const attempts = await TrainingAttempt.find({ vendorId: { $in: vendorIds }, completedAt: { $ne: null } })
       .select('vendorId score correctAnswers totalQuestions levelAssigned completedAt')
       .sort({ completedAt: -1 })
@@ -127,7 +152,8 @@ const getAllVendors = async (req, res) => {
     });
 
     const vendorsWithTraining = vendors.map(v => {
-      const vObj = { ...v };
+      const vObj = stripHeavyDocuments({ ...v });
+      if (heavySet.has(String(v._id))) vObj.docsOmitted = true;
 
       // Instant in-memory populate for zoneId
       if (vObj.zoneId) {

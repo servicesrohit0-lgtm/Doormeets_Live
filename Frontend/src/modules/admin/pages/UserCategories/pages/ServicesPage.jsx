@@ -2243,7 +2243,7 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                         maxLength={50}
                         className="w-full p-2.5 border border-gray-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-400"
                         value={formData.title}
-                        onChange={e => setFormData({ ...formData, title: e.target.value.replace(/[^a-zA-Z\s]/g, '').slice(0, 50) })}
+                        onChange={e => setFormData({ ...formData, title: e.target.value.slice(0, 50) })}
                         placeholder="e.g. Room Deep Cleaning"
                       />
                     </div>

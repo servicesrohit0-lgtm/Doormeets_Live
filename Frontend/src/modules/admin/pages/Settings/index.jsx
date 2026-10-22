@@ -1149,7 +1149,7 @@ const AdminSettings = () => {
                         value={financialSettings.vendorStaleJobHours ?? 4}
                         onChange={(e) => setFinancialSettings(prev => ({ ...prev, vendorStaleJobHours: Number(e.target.value) }))}
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
-                        min="0.5"
+                        min="0"
                         step="0.5"
                       />
                       <button

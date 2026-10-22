@@ -388,7 +388,7 @@ const settingsSchema = new mongoose.Schema({
   vendorStaleJobHours: {
     type: Number,
     default: 4,
-    min: 0.5
+    min: 0 // 0 = an in-progress job never keeps a vendor busy (admin choice)
   },
   // How long a vendor has to respond (accept/reject) to a reschedule request before it's
   // auto-treated as a rejection: vendor unassigned, booking re-broadcast to all eligible

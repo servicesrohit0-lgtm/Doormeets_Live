@@ -474,7 +474,21 @@ const acceptBooking = async (req, res) => {
       ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
 
-    if (activeSelfJob) {
+    // The self-job restriction only protects against double-booking the SAME time. If the vendor is free
+    // for this booking's own slot (their other job is at a different time, with the admin's booking
+    // buffer around it), accepting is fine. Instant bookings have no clock slot, so they keep the old rule.
+    let freeForThisSlot = false;
+    if (activeSelfJob && bookingCheck.bookingType !== 'instant' && bookingCheck.scheduledDate && bookingCheck.timeSlot && bookingCheck.timeSlot.start) {
+      try {
+        const { getFreeVendorsForSlot } = require('../../services/slotAvailabilityService');
+        const free = await getFreeVendorsForSlot([String(vendorId)], bookingCheck.scheduledDate, bookingCheck.timeSlot, bookingCheck.scheduledTime);
+        freeForThisSlot = free.length > 0;
+      } catch (slotErr) {
+        console.error('[AcceptBooking] Slot check failed, using the strict rule:', slotErr);
+      }
+    }
+
+    if (activeSelfJob && !freeForThisSlot) {
       // Check if they have at least one online worker who is free
       let hasFreeWorker = false;
       try {

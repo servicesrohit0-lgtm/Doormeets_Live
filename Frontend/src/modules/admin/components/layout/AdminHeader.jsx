@@ -71,7 +71,8 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
       { path: '/admin/settings/credits', title: 'Credit Packages', description: 'Manage platform credit packages' },
       { path: '/admin/settings/levels', title: 'Level Settings', description: 'Configure vendor and partner level rules' },
       { path: '/admin/settings', title: 'Settings', description: 'Configure platform preferences' },
-      { path: '/admin/plans', title: 'Subscription Plans', description: 'Manage service subscription plans' },
+      // Plans are switched off for now
+      // { path: '/admin/plans', title: 'Subscription Plans', description: 'Manage service subscription plans' },
       { path: '/admin/services', title: 'Services', description: 'Manage platform service categories' },
       { path: '/admin/services', title: 'Services', description: 'Manage platform service categories' },
       { path: '/admin/settlements/pending', title: 'Pending Settlements', description: 'Review and approve vendor cash settlements' },

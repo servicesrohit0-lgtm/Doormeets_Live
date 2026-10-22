@@ -359,7 +359,8 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
       ];
     }
 
-    return adminMenu.filter(item => {
+    // Plans are switched off for now (temporarily hidden from the menu)
+    return adminMenu.filter(item => item.title !== 'Plans').filter(item => {
       // Super Admin sees everything
       if (isSuperAdmin) {
         return true;

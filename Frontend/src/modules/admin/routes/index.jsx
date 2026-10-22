@@ -115,7 +115,8 @@ const AdminRoutes = () => {
           <Route path="payments/*" element={<Payments />} />
           <Route path="reports/*" element={<Reports />} />
           <Route path="notifications/*" element={<Notifications />} />
-          <Route path="plans" element={<Plans />} />
+          {/* Plans are switched off for now (temporarily commented out) */}
+          <Route path="plans" element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="reviews" element={<Reviews />} />
           <Route path="settlements/*" element={<Settlements />} />
           <Route path="settings/*" element={<Settings />} />

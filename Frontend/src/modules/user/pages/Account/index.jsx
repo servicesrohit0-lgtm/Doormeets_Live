@@ -396,7 +396,8 @@ const Account = () => {
               </motion.div>
 
               {/* Designer Active Plan Card */}
-              {userProfile.plans && userProfile.plans.isActive && (
+              {/* Plans are switched off for now: active plan card hidden (temporarily) */}
+              {false && userProfile.plans && userProfile.plans.isActive && (
                 <motion.div
                   variants={itemVariants}
                   onClick={() => navigate('/user/my-plan')}
@@ -509,11 +510,13 @@ const Account = () => {
                     label="My Bookings"
                     onClick={() => navigate('/user/my-bookings')}
                   />
+                  {/* Plans are switched off for now (temporarily commented out)
                   <MenuItem
                     icon={FiFileText}
                     label="My Plans"
                     onClick={() => navigate('/user/my-plan')}
                   />
+                  */}
                   <MenuItem
                     icon={FiStar}
                     label="My Ratings"

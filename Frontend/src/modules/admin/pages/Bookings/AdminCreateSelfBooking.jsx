@@ -28,7 +28,7 @@ const fieldOkClass = 'border-gray-200';
 export default function AdminCreateSelfBooking() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { draft, hydrated, patchDraft } = useAdminCreateBookingDraft();
+  const { draft, hydrated, patchDraft, clearDraft } = useAdminCreateBookingDraft();
   const [showAddressModal, setShowAddressModal] = useState(false);
   const [touched, setTouched] = useState({ name: false, phone: false, address: false, pincode: false });
   const [lookup, setLookup] = useState({ status: 'idle', customer: null });
@@ -265,6 +265,20 @@ export default function AdminCreateSelfBooking() {
     }
   };
 
+  // Empties every field of the form (name, phone, address, pincode, zone, selected services) so a new
+  // booking can be started from scratch.
+  const handleClearForm = () => {
+    clearDraft();
+    setTouched({ name: false, phone: false, address: false, pincode: false });
+    setLookup({ status: 'idle', customer: null });
+    setSelectedAddrId(null);
+    setShowAddressModal(false);
+    lookupSeqRef.current += 1; // drop any customer lookup still in flight
+    lastLookedUpRef.current = '';
+    hasLookedUpRef.current = false;
+    autofilledRef.current = false;
+  };
+
   const handleCartChange = (items) => {
     patchDraft({
       cartItems: items,
@@ -312,9 +326,23 @@ export default function AdminCreateSelfBooking() {
   return (
     <div className={`min-h-screen ${isFormReady && cartItems.length > 0 ? 'pb-28' : 'pb-6'}`} style={{ background: '#f8fafc' }}>
       <div className="max-w-5xl mx-auto p-4 md:p-6">
-        <div className="mb-4">
-          <h1 className="text-xl font-bold text-gray-900">Create Booking</h1>
-          <p className="text-sm text-gray-600">Pehle name, phone aur address fill karein, phir services add karke cart me jayein.</p>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-gray-900">Create Booking</h1>
+            <p className="text-sm text-gray-600">Pehle name, phone aur address fill karein, phir services add karke cart me jayein.</p>
+          </div>
+          {(draft.userName || draft.userPhone || draft.addressLine1 || draft.addressLine2 || draft.pincode || cartItems.length > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (cartItems.length > 0 && !window.confirm('Clear the whole form? The selected services will be removed too.')) return;
+                handleClearForm();
+              }}
+              className="shrink-0 text-xs px-3 py-2 rounded-xl font-bold border border-red-200 text-red-600 bg-white hover:bg-red-50"
+            >
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl border border-gray-200 p-4 md:p-6 shadow-sm space-y-4">

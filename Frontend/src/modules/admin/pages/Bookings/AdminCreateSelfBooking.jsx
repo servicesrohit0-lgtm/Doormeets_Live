@@ -329,7 +329,7 @@ export default function AdminCreateSelfBooking() {
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-gray-900">Create Booking</h1>
-            <p className="text-sm text-gray-600">Pehle name, phone aur address fill karein, phir services add karke cart me jayein.</p>
+            <p className="text-sm text-gray-600">Fill in the name, phone and address first, then add services and go to the cart.</p>
           </div>
           {(draft.userName || draft.userPhone || draft.addressLine1 || draft.addressLine2 || draft.pincode || cartItems.length > 0) && (
             <button
@@ -435,7 +435,7 @@ export default function AdminCreateSelfBooking() {
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-gray-800">Address (Location) <span className="text-red-500">*</span></h2>
             <div className="flex items-center justify-between gap-3">
-              <p className="text-[11px] text-gray-500">Map se exact location pin karein — pincode auto fill hoga.</p>
+              <p className="text-[11px] text-gray-500">Pin the exact location on the map — the pincode fills in automatically.</p>
               <button
                 type="button"
                 onClick={() => setShowAddressModal(true)}
@@ -480,7 +480,7 @@ export default function AdminCreateSelfBooking() {
             <h2 className="text-sm font-bold text-gray-800">Select Services</h2>
             {!isFormReady ? (
               <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50 p-4 text-sm text-amber-800">
-                Pehle valid name, phone aur address (with pincode) fill karein — tab services select kar sakte hain.
+                Enter a valid name, phone and address (with pincode) first — then you can select services.
               </div>
             ) : (
               <AdminLocationServicePicker

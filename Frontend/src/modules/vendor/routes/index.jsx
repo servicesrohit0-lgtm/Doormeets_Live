@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import PageTransition from '../components/common/PageTransition';
 import BottomNav from '../components/layout/BottomNav';
@@ -109,8 +109,30 @@ const LoadingFallback = () => (
   <LogoLoader />
 );
 
+// The pages a vendor moves between most are fetched quietly once the app is idle, so tapping a tab opens
+// instantly instead of showing the loading logo while its file downloads. Skipped on data saver / 2G.
+const prefetchMainPages = () => {
+  const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+  if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
+  [
+    () => import('../pages/Dashboard'),
+    () => import('../pages/ActiveJobs'),
+    () => import('../pages/BookingDetails'),
+    () => import('../pages/Wallet'),
+    () => import('../pages/Profile'),
+    () => import('../pages/Notifications'),
+    () => import('../pages/Earnings')
+  ].forEach((load, i) => setTimeout(() => { load().catch(() => {}); }, i * 400));
+};
+
 const VendorRoutes = () => {
   const location = useLocation();
+
+  useEffect(() => {
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+    const handle = idle(prefetchMainPages);
+    return () => { if (window.cancelIdleCallback && typeof handle === 'number') window.cancelIdleCallback(handle); };
+  }, []);
 
   // Check if current route should hide bottom nav (auth routes or map)
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||

@@ -73,8 +73,13 @@ const reviewerZoneOverride = async (req, res, next) => {
     // Answers differ for this one account, so keep them out of shared caches.
     res.setHeader('Vary', 'Authorization');
     res.setHeader('Cache-Control', 'private, no-store');
-    // A zoneId the app remembered from the real location is replaced too.
-    if (req.query && req.query.zoneId) req.query.zoneId = String(zone._id);
+    // The Kudwa zone is used for every lookup, whatever the phone's live location says. Several
+    // endpoints resolve the zone from coordinates FIRST (before looking at zoneId), so the coordinates
+    // (and any city filter) are dropped from the query and zoneId is always set to Kudwa.
+    if (req.query) {
+      ['lat', 'lng', 'latitude', 'longitude', 'lon', 'cityId'].forEach((k) => { delete req.query[k]; });
+      req.query.zoneId = String(zone._id);
+    }
     return als.run({ zone }, next);
   } catch (err) {
     return next();

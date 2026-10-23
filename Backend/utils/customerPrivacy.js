@@ -11,12 +11,23 @@
 // Amit").
 const PHONE_LIKE_NAME_RE = /(?:\+?\d[\s-]?){7,}/;
 
+// Before a vendor has accepted the job only the customer's FIRST name is shown ("Rahul Kumar Sharma" -> "Rahul").
+// A leading title (Mr, Mrs, Dr, Shri ...) is skipped so "Dr. Amit Kumar" gives "Amit", not "Dr.".
+const TITLE_RE = /^(mr|mrs|ms|miss|dr|prof|shri|smt|sri|shrimati|kumari)\.?$/i;
+const firstNameOf = (fullName) => {
+  const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'Customer';
+  const real = parts.find((p, i) => !(TITLE_RE.test(p) && i < parts.length - 1));
+  return real || parts[0];
+};
+
 const sanitizeCustomerNameForVendor = (name) => {
   const trimmed = (name || '').trim();
   if (!trimmed) return 'Customer';
   const digitCount = (trimmed.match(/\d/g) || []).length;
   const looksLikePhone = PHONE_LIKE_NAME_RE.test(trimmed) && digitCount >= trimmed.replace(/\s/g, '').length * 0.6;
-  return looksLikePhone ? 'Customer' : trimmed;
+  if (looksLikePhone) return 'Customer';
+  return firstNameOf(trimmed);
 };
 
-module.exports = { sanitizeCustomerNameForVendor };
+module.exports = { sanitizeCustomerNameForVendor, firstNameOf };

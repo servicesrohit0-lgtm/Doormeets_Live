@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { firstNameOnly } from '../../../../utils/customerName';import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { BookingAlertModal } from '../bookings';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
@@ -132,7 +132,7 @@ export default function GlobalBookingAlert() {
                   ...b,
                   id: b._id || b.id,
                   serviceType: b.serviceName || b.serviceId?.title,
-                  customerName: b.userId?.name || 'Customer',
+                  customerName: firstNameOnly(b.userId?.name),
                   assignedByAdmin: b.assignedByAdmin || false,
                   expiresAt: b.expiresAt || b.adminAssignExpiresAt,
                   createdAt: b.createdAt

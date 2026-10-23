@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
+import { firstNameOnly } from '../../../../utils/customerName';import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
@@ -367,7 +367,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                 </span>
                 <div className="min-w-0">
                   <span className="text-[9px] font-bold text-gray-400 block leading-none">Customer</span>
-                  <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{booking.customerName}</span>
+                  <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{firstNameOnly(booking.customerName)}</span>
                 </div>
               </div>
               {/* Phone number deliberately not shown here — this card is the PRE-ACCEPT alert.

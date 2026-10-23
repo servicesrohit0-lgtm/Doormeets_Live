@@ -1,5 +1,5 @@
 import React from 'react';
-import { FiClock, FiMapPin, FiBell } from 'react-icons/fi';
+import { firstNameOnly } from '../../../../utils/customerName';import { FiClock, FiMapPin, FiBell } from 'react-icons/fi';
 
 // Internal Timer Component for unification
 const CountdownTimer = ({ durationSeconds, createdAt, expiresAt, onExpire }) => {
@@ -122,7 +122,7 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
               </div>
             )}
             <p className="text-xs text-gray-500 font-medium line-clamp-1">
-              {booking.customerName || booking.userId?.name || 'Customer'} • {booking.location?.address || booking.address?.addressLine1 || 'Location'}
+              {firstNameOnly(booking.customerName || booking.userId?.name)} • {booking.location?.address || booking.address?.addressLine1 || 'Location'}
             </p>
           </div>
           <div className="flex flex-col items-center shrink-0">

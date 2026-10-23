@@ -527,6 +527,69 @@ const suspendVendor = async (req, res) => {
 };
 
 /**
+ * Issue a disciplinary strike to a vendor. There is intentionally no vendor-facing write route:
+ * vendors can only read the resulting history from their profile.
+ */
+const addVendorStrike = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0]?.msg || 'Invalid strike reason.',
+        errors: errors.array()
+      });
+    }
+
+    const { id } = req.params;
+    const reason = String(req.body.reason || '').trim();
+    const vendor = await Vendor.findById(id);
+    if (!vendor || vendor.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    const adminFilter = await getVendorQueryFilter(req.user);
+    if (adminFilter._id?.$in && !adminFilter._id.$in.some(v => String(v) === String(vendor._id))) {
+      return res.status(403).json({ success: false, message: 'Access denied to this vendor.' });
+    }
+
+    vendor.strikes.push({
+      reason,
+      issuedAt: new Date(),
+      issuedBy: req.user._id || req.user.id
+    });
+    await vendor.save();
+
+    const strike = vendor.strikes[vendor.strikes.length - 1];
+    createNotification({
+      vendorId: vendor._id,
+      type: 'vendor_strike',
+      title: 'Account Strike Issued',
+      message: reason
+        ? `An admin issued a strike on your account. Reason: ${reason}`
+        : 'An admin issued a strike on your account.',
+      relatedId: vendor._id,
+      relatedType: 'vendor',
+      priority: 'high',
+      pushData: { type: 'vendor_strike', link: '/vendor/profile' }
+    }).catch(error => console.error('Vendor strike notification error:', error));
+
+    return res.status(201).json({
+      success: true,
+      message: 'Strike added successfully',
+      data: {
+        strike,
+        strikeCount: vendor.strikes.length,
+        strikes: vendor.strikes
+      }
+    });
+  } catch (error) {
+    console.error('Add vendor strike error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to add strike. Please try again.' });
+  }
+};
+
+/**
  * View vendor bookings
  */
 const getVendorBookings = async (req, res) => {
@@ -2256,6 +2319,7 @@ module.exports = {
   approveVendor,
   rejectVendor,
   suspendVendor,
+  addVendorStrike,
   getVendorBookings,
   getVendorEarnings,
   getAllVendorBookings,

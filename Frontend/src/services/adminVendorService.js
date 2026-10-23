@@ -51,6 +51,14 @@ const adminVendorService = {
   },
 
   /**
+   * Add a disciplinary strike. This endpoint is admin-only on the server.
+   */
+  addStrike: async (id, reason) => {
+    const response = await api.post(`/admin/vendors/${id}/strikes`, { reason });
+    return response.data;
+  },
+
+  /**
    * Toggle vendor active status
    */
   toggleStatus: async (id, isActive) => {

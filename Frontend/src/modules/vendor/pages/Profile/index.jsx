@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiUser, FiEdit2, FiMapPin, FiPhone, FiMail, FiBriefcase, FiStar, FiArrowRight, FiSettings, FiChevronRight, FiCreditCard, FiLogOut, FiTrash2, FiGrid, FiBox, FiAward } from 'react-icons/fi';
+import { FiUser, FiEdit2, FiMapPin, FiPhone, FiMail, FiBriefcase, FiStar, FiArrowRight, FiSettings, FiChevronRight, FiCreditCard, FiLogOut, FiTrash2, FiGrid, FiBox, FiAward, FiAlertTriangle } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
 import { vendorTheme as themeColors } from '../../../../theme';
@@ -133,7 +133,9 @@ const Profile = () => {
           isPhoneVerified: storedVendorData.isPhoneVerified || false,
           isEmailVerified: storedVendorData.isEmailVerified || false,
           level: storedVendorData.level || 3,
-          currentLevel: storedVendorData.currentLevel || 'L3'
+          currentLevel: storedVendorData.currentLevel || 'L3',
+          strikeCount: storedVendorData.strikeCount || storedVendorData.strikes?.length || 0,
+          strikes: storedVendorData.strikes || []
         });
         setIsLoading(false); // Show content immediately
       }
@@ -165,7 +167,9 @@ const Profile = () => {
             isPhoneVerified: vendorData.isPhoneVerified || false,
             isEmailVerified: vendorData.isEmailVerified || false,
             level: vendorData.level || 3,
-            currentLevel: vendorData.currentLevel || 'L3'
+            currentLevel: vendorData.currentLevel || 'L3',
+            strikeCount: vendorData.strikeCount || vendorData.strikes?.length || 0,
+            strikes: vendorData.strikes || []
           });
           localStorage.setItem(storageKey, JSON.stringify(vendorData));
         } else {
@@ -222,6 +226,11 @@ const Profile = () => {
   if (!profile) {
     return null;
   }
+
+  const strikesWithReasons = (profile.strikes || []).filter((strike) => {
+    const reason = typeof strike.reason === 'string' ? strike.reason.trim() : '';
+    return reason && reason !== 'No reason provided';
+  });
 
   return (
     <div className="min-h-screen pb-20" style={{ background: themeColors.backgroundGradient }}>
@@ -313,6 +322,33 @@ const Profile = () => {
             </div>
           </div>
         </div>
+
+        {/* Admin-issued disciplinary history is read-only for vendors. */}
+        {!isWorker && profile.strikeCount > 0 && (
+          <div className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 shadow-sm">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                <FiAlertTriangle className="w-4 h-4 text-red-600" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-red-900">Account Strikes: {profile.strikeCount}</h3>
+                <p className="text-[10px] text-red-700">These strikes were issued by the administration.</p>
+              </div>
+            </div>
+            {strikesWithReasons.length > 0 && (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {strikesWithReasons.map((strike, index) => (
+                  <div key={strike.id || strike._id || index} className="rounded-lg border border-red-100 bg-white p-2.5">
+                    <p className="text-xs font-semibold text-gray-800 leading-relaxed">{strike.reason}</p>
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      {strike.issuedAt ? new Date(strike.issuedAt).toLocaleString('en-IN') : 'Date unavailable'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Three Cards Section - Horizontal */}
         {!isWorker && (

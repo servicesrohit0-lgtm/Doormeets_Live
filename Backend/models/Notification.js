@@ -74,6 +74,7 @@ const notificationSchema = new mongoose.Schema({
       'review_submitted',
       'vendor_approved',
       'vendor_rejected',
+      'vendor_strike',
       'wallet_topup',
       'payout_requested',
       'payout_processed',

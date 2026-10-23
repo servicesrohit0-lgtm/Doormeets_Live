@@ -153,6 +153,14 @@ const getProfile = async (req, res) => {
         availability: vendor.availability || 'OFFLINE',
         level: vendor.level || 3,
         currentLevel: vendor.currentLevel || 'L3',
+        strikeCount: Array.isArray(vendor.strikes) ? vendor.strikes.length : 0,
+        strikes: (vendor.strikes || [])
+          .map(strike => ({
+            id: strike._id,
+            reason: strike.reason || '',
+            issuedAt: strike.issuedAt
+          }))
+          .sort((a, b) => new Date(b.issuedAt) - new Date(a.issuedAt)),
         createdAt: vendor.createdAt,
         updatedAt: vendor.updatedAt
       }

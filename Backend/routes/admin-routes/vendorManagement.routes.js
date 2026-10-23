@@ -9,6 +9,7 @@ const {
   approveVendor,
   rejectVendor,
   suspendVendor,
+  addVendorStrike,
   getVendorBookings,
   getVendorEarnings,
   getAllVendorBookings,
@@ -76,6 +77,14 @@ router.get('/vendors/:id', authenticate, isAdmin, getVendorDetails);
 router.post('/vendors/:id/approve', authenticate, isAdmin, canApproveVendors, approveVendor);
 router.post('/vendors/:id/reject', authenticate, isAdmin, canApproveVendors, rejectVendorValidation, rejectVendor);
 router.post('/vendors/:id/suspend', authenticate, isAdmin, canApproveVendors, suspendVendor);
+router.post(
+  '/vendors/:id/strikes',
+  authenticate,
+  isAdmin,
+  canZoneEdit,
+  [body('reason').optional({ values: 'falsy' }).trim().isLength({ max: 500 }).withMessage('Strike reason cannot exceed 500 characters.')],
+  addVendorStrike
+);
 router.patch('/vendors/:id/status', authenticate, isAdmin, canZoneEdit, toggleVendorStatus);
 router.delete('/vendors/:id', authenticate, isAdmin, canZoneDelete, deleteVendor);
 router.get('/vendors/:id/bookings', authenticate, isAdmin, getVendorBookings);

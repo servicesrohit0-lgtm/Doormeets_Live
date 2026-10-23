@@ -60,6 +60,25 @@ const vendorSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Disciplinary strikes can only be issued through the protected admin endpoint. Keeping the
+  // history (instead of only a counter) lets the vendor see why and when each strike was added.
+  strikes: [{
+    reason: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500
+    },
+    issuedAt: {
+      type: Date,
+      default: Date.now
+    },
+    issuedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+      required: true
+    }
+  }],
   businessName: {
     type: String,
     trim: true

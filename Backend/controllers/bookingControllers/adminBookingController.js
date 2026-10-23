@@ -1114,12 +1114,13 @@ const rescheduleByAdmin = async (req, res) => {
         message: `A booking that is "${booking.status}" can no longer be rescheduled.`
       });
     }
-    if (booking.visitSummary?.isMultiVisit) {
-      return res.status(400).json({
-        success: false,
-        message: 'Multi-visit bookings keep a separate date per visit and cannot be rescheduled here.'
-      });
-    }
+    // Multi-visit bookings keep the operative date on BookingVisit. `visitSummary` is response
+    // data and is not persisted on Booking, so checking booking.visitSummary here never detected
+    // them: the admin dialog updated Booking.scheduledDate while the vendor gate continued to
+    // read tomorrow's unchanged current-visit date. Resolve the current visit explicitly and move
+    // it together with the booking below.
+    const { isMultiVisitBooking, getCurrentVisit } = require('../../services/visitLifecycleService');
+    const currentVisit = isMultiVisitBooking(booking) ? await getCurrentVisit(booking) : null;
 
     const zoneScope = req.zoneScope;
     if (zoneScope && !zoneScope.isSuperAdmin) {
@@ -1169,7 +1170,7 @@ const rescheduleByAdmin = async (req, res) => {
       at: new Date(),
       by: req.user.id,
       reason: reason || '',
-      previousDate: booking.scheduledDate,
+      previousDate: currentVisit?.scheduledDate || booking.scheduledDate,
       previousTime: booking.scheduledTime,
       previousTimeSlot: booking.timeSlot ? { start: booking.timeSlot.start, end: booking.timeSlot.end } : undefined
     };
@@ -1183,6 +1184,14 @@ const rescheduleByAdmin = async (req, res) => {
       booking.rescheduleRequest.status = 'rejected';
     }
     await booking.save();
+
+    if (currentVisit?._id) {
+      const BookingVisit = require('../../models/BookingVisit');
+      await BookingVisit.updateOne(
+        { _id: currentVisit._id, bookingId: booking._id },
+        { $set: { scheduledDate: newDate, visitReminderSent: false } }
+      );
+    }
 
     const prettyDate = newDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
     const prettyTime = displayTime;

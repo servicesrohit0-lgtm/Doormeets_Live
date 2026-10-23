@@ -349,6 +349,32 @@ const getBookingById = async (req, res) => {
     const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
     await attachVisitContextToBooking(bookingData);
 
+    // Make the unlock decision from the server's canonical schedule. The vendor page used to
+    // rebuild this timestamp in the browser; after an admin reschedule a stale cached date or a
+    // client timezone mismatch could keep Start Journey locked even though the new slot was less
+    // than an hour away. Returning the decision and timestamp also makes a live/admin refresh
+    // deterministic across devices.
+    let journeyStartAllowed = true;
+    let journeyStartAllowedAt = null;
+    const currentVisit = bookingData.visitSummary?.isMultiVisit
+      ? bookingData.visits?.find(v => Number(v.visitNumber) === Number(bookingData.visitSummary.currentVisitNumber))
+      : null;
+    const journeyDate = currentVisit?.scheduledDate || bookingData.scheduledDate;
+    const isLaterVisit = !!currentVisit;
+    const isImmediateBooking = !isLaterVisit && (
+      bookingData.bookingType === 'instant' || bookingData.scheduledTime === 'ASAP'
+    );
+    if (journeyDate && !isImmediateBooking) {
+      const { resolveWindow } = require('../../services/slotAvailabilityService');
+      const scheduledStart = resolveWindow(
+        journeyDate,
+        bookingData.timeSlot,
+        bookingData.scheduledTime
+      ).start;
+      journeyStartAllowedAt = new Date(scheduledStart.getTime() - 60 * 60 * 1000);
+      journeyStartAllowed = Date.now() >= journeyStartAllowedAt.getTime();
+    }
+
     // MINUTE_BASED jobs show the live service timer; serverNow lets the client render the clock
     // against the server's time, not its own (possibly wrong) device clock.
     const isMinuteBased = await require('../../services/minuteTimerService').isMinuteBooking(booking);
@@ -359,6 +385,8 @@ const getBookingById = async (req, res) => {
         ...bookingData,
         isMinuteBased,
         serverNow: Date.now(),
+        journeyStartAllowed,
+        journeyStartAllowedAt,
         hasSubmittedBid: !!existingBid,
         myBid: existingBid,
         isSelfJob: !!(booking.assignedAt && !booking.workerId),

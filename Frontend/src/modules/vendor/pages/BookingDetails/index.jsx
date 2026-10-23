@@ -182,8 +182,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const isSelfJobBooking = (b = booking) => {
     if (!b) return false;
     const vendorSelf = b.isSelfJob === true || (b.assignedAt && !b.workerId);
+    // `assignedTo` is a presentation-only value assembled by this page. Older bookings and
+    // cached responses do not always contain its exact "You (Self)" label, even though the
+    // canonical assignment fields already say that the vendor is doing the job. This used to
+    // hide every self-job action, including Start Journey, after an admin reschedule.
     if (adminMode) return vendorSelf;
-    return b.assignedTo?.name === 'You (Self)' || isWorker;
+    return vendorSelf || b.assignedTo?.name === 'You (Self)' || isWorker;
   };
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -1040,6 +1044,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           date: apiData.scheduledDate ? new Date(apiData.scheduledDate).toLocaleDateString() : 'Today',
           time: formatTimeWithAmPm(apiData.timeSlot?.start ? `${apiData.timeSlot.start}${apiData.timeSlot.end ? ` - ${apiData.timeSlot.end}` : ''}` : (apiData.scheduledTime || 'Flexible'))
         },
+        // Keep the API slot as well. `timeSlot` above is deliberately converted to a display
+        // object, but journey gating needs the canonical start value when scheduledTime is
+        // absent on a legacy/admin-updated booking.
+        scheduledTimeSlot: apiData.timeSlot,
         status: apiData.status,
         description: apiData.description || apiData.notes || 'No description provided',
         assignedTo: apiData.isSelfJob
@@ -1783,10 +1791,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const isStartJourneyDisabled = () => {
     if (!booking) return false;
 
-    // One-off vendor override requested for this booking. Use the route itself
-    // instead of the cached role because an old worker role can remain in localStorage.
-    const isVendorRoute = window.location.pathname.startsWith('/vendor/');
-    if (isVendorRoute && (String(id) === '6ac4a9a91676c0d7efd2834b' || String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2' || String(id) === '6acf1420b3dfc3fc818be765')) return false;
+    // Prefer the backend's canonical calculation. It uses the persisted admin-rescheduled slot
+    // and server clock, so browser cache/timezone differences cannot leave an eligible job locked.
+    if (typeof booking.journeyStartAllowed === 'boolean') {
+      return !booking.journeyStartAllowed;
+    }
 
     // Multi-visit bookings: gate against the CURRENT visit's own scheduledDate, not
     // booking.scheduledDate — that field only ever describes the FIRST visit, so once visit 1
@@ -1812,7 +1821,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
     try {
       const schedDateObj = new Date(schedDateSource);
-      const timeStr = booking.scheduledTime || "";
+      // Admin rescheduling updates scheduledTime and timeSlot together. Prefer the former, then
+      // fall back to the untouched API slot retained while mapping the booking response.
+      const timeStr = booking.scheduledTime || booking.scheduledTimeSlot?.start || "";
       const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
 
       if (timeMatch) {
@@ -2968,10 +2979,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
                             {/* STAGE 4: Journey Started → Start Journey Button */}
                             {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned' || booking.status === 'awaiting_next_visit') && (() => {
-                              // Keep this override at the actual button as well as in the helper so
-                              // stale role/booking state cannot disable this specific vendor job.
-                              const forceEnabled = window.location.pathname.includes('/vendor/booking/6ac4a9a91676c0d7efd2834b') || window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2') || window.location.pathname.includes('/vendor/booking/6acf1420b3dfc3fc818be765');
-                              const disabled = forceEnabled ? false : isStartJourneyDisabled();
+                              const disabled = isStartJourneyDisabled();
                               return (
                                 <div className="mt-2.5">
                                   <button

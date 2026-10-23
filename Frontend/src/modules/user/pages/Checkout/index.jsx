@@ -25,7 +25,7 @@ import { useCart } from '../../../../context/CartContext';
 import { useSocket } from '../../../../context/SocketContext';
 import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import LiveBookingCard from '../../components/booking/LiveBookingCard';
-import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
+import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -2150,23 +2150,10 @@ const Checkout = () => {
       };
     });
 
-    if (!isToday) {
-      return withAvailability(allSlots);
-    }
-
-    // Use instantBookingWindowHours from admin settings as the buffer window
-    // If user is in scheduled mode, add a 1-hour minimum buffer
-    // If user is in instant mode, no need to filter (they book now)
-    // Minute-accurate, the same rule the server uses (utils/slotUtils.buildBookingSlots), so a
-    // slot shown here is one the server also knows about (hour-only compare showed 2:00/2:30 PM
-    // at 10:45 AM although the server's window starts at 2:45 PM).
-    const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
-    const minMinutes = now.getHours() * 60 + now.getMinutes() + bufferHours * 60;
-
-    return withAvailability(allSlots.filter(slot => {
-      const [h, m] = slot.value.split(':');
-      return parseInt(h, 10) * 60 + (parseInt(m, 10) || 0) >= minMinutes;
-    }));
+    // The notice period (instantBookingWindowHours) is counted in OPEN hours only, the same rule the server
+    // uses (utils/slotUtils.buildBookingSlots), so a slot shown here is one the server also offers. It can also
+    // remove the first slots of tomorrow (open 9-5, 4 h notice, at 5 PM: tomorrow's first slot is 1 PM).
+    return withAvailability(filterSlotsByNotice(allSlots, selectedDate || now, instantBookingWindowHours, { start: slotsStartTime, end: slotsEndTime }, now));
   };
 
   const formatDate = (date) => {

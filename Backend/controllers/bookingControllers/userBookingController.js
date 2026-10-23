@@ -1035,7 +1035,8 @@ const createBooking = async (req, res) => {
 
       // Every distinct category actually present across bookedItems — see the
       // allServiceCategories schema comment for why this can't just replace serviceCategory.
-      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter(Boolean))];
+      // 'Service' is only the cart's placeholder for a line without a category title, not a real category
+      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter((c) => c && !/^service$/i.test(String(c).trim())))];
       if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
 

@@ -28,6 +28,9 @@ import QuoteApproval from '../PaintingConsultation/QuoteApproval';
 import { getMyConsultations } from '../../services/paintingConsultationService';
 
 
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
+
 const toAssetUrl = (url) => {
   if (!url) return '';
   const clean = url.replace('/api/upload', '/upload');
@@ -1641,8 +1644,8 @@ const BookingDetails = () => {
                               multi-category booking (e.g. Electrician + Plumber items in one
                               cart) it only ever named the first one. allServiceCategories has
                               the full, distinct list computed from bookedItems. */}
-                          {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                            ? booking.allServiceCategories.join(' + ')
+                          {realCats(booking).length > 1
+                            ? realCats(booking).join(' + ')
                             : (booking.serviceCategory || booking.serviceName || 'Service')}
                         </p>
                       </div>

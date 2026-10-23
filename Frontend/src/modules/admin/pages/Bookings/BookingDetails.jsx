@@ -17,6 +17,9 @@ import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 import { useSocket } from '../../../../context/SocketContext';
 import PaymentTrail from './PaymentTrail';
 
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
+
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
   const map = {
@@ -1178,8 +1181,8 @@ const BookingDetails = () => {
                       zone-dispatch matching field) — for a multi-category booking (e.g.
                       Electrician + Plumber items in one cart) they only ever named the first
                       one. allServiceCategories has the full, distinct list from bookedItems. */}
-                  {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                    ? booking.allServiceCategories.join(' + ')
+                  {realCats(booking).length > 1
+                    ? realCats(booking).join(' + ')
                     : (booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A')}
                 </p>
               </div>

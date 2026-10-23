@@ -175,7 +175,7 @@ const TimeSlotModal = ({
             {bookingType === 'scheduled' && (
               <>
                 <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>
-                  For today, slots available {instantBookingWindowHours}+ hours from now
+                  Bookings need {instantBookingWindowHours}+ hours of notice, counted within our working hours
                 </p>
 
             {/* Date Selection */}

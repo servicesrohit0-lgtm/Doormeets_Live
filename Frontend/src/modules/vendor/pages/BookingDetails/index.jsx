@@ -49,6 +49,9 @@ import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
 import { getWorkers } from '../../services/workerService';
 
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
+
 const getStateCode = (stateName) => {
   if (!stateName) return '00';
   const codes = {
@@ -2655,8 +2658,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           <div>
                                             <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Service Category</p>
                                             <p className="text-xs font-bold text-gray-800">
-                                              {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                                                ? booking.allServiceCategories.join(' + ')
+                                              {realCats(booking).length > 1
+                                                ? realCats(booking).join(' + ')
                                                 : (booking.serviceCategory || booking.serviceType || 'Service')}
                                             </p>
                                           </div>

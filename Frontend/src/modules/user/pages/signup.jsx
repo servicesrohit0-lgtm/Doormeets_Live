@@ -104,7 +104,7 @@ const Signup = () => {
     if (fieldName === 'name') {
       const trimmed = value ? value.trim() : '';
       if (!trimmed) {
-        errorMsg = 'Full name is required';
+        errorMsg = 'Please enter full name';
       } else if (trimmed.length < 2) {
         errorMsg = 'Name must be at least 2 characters';
       } else if (!/^[a-zA-Z\s]+$/.test(trimmed)) {
@@ -123,7 +123,7 @@ const Signup = () => {
       if (!verificationToken) {
         const trimmed = value ? value.trim() : '';
         if (!trimmed) {
-          errorMsg = 'Phone number is required';
+          errorMsg = 'Please enter phone number';
         } else if (!/^[6-9]\d{9}$/.test(trimmed)) {
           errorMsg = 'Please enter a valid 10-digit phone number';
         }

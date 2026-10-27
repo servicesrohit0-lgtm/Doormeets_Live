@@ -122,6 +122,7 @@ const LoadingFallback = () => (
 
 // Import Live Booking Card
 import LiveBookingCard from '../components/booking/LiveBookingCard';
+import LoginReminder from '../components/common/LoginReminder';
 
 const HomeSlugRedirect = () => {
   const { slug } = useParams();
@@ -302,6 +303,7 @@ const UserRoutes = () => {
 
         {/* Components OUTSIDE Suspense */}
         {!isBookingDetailsPage && !isBookingConfirmationPage && !isPublicPage && <LiveBookingCard hasBottomNav={shouldShowBottomNav} />}
+        <LoginReminder />
         {shouldShowBottomNav && <BottomNav />}
         {(location.pathname === '/user/home' || 
           location.pathname === '/user/home/' || 

@@ -16,7 +16,7 @@ import { z } from "zod";
 
 // Zod schema
 const phoneSchema = z.object({
-  phone: z.string().regex(/^[6-9]\d{9}$/, "Please enter a valid 10-digit Indian phone number"),
+  phone: z.string().trim().min(1, "Please enter phone number").regex(/^[6-9]\d{9}$/, "Please enter a valid 10-digit Indian phone number"),
 });
 
 const Login = () => {

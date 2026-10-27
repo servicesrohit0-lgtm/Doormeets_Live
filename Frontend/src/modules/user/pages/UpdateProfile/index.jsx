@@ -12,7 +12,7 @@ import { z } from "zod";
 
 // Zod schema (Email is optional, only validated if provided)
 const profileSchema = z.object({
-  name: z.string().min(2, "Name must be at least 2 characters"),
+  name: z.string().trim().min(1, "Please enter full name").min(2, "Name must be at least 2 characters"),
   email: z.string().optional().refine(val => !val || val.length === 0 || (val.includes('@') && z.string().email().safeParse(val).success), "Please enter a valid email address"),
 });
 

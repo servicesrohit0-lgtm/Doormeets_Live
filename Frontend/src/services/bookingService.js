@@ -112,6 +112,30 @@ export const bookingService = {
     return response.data;
   },
 
+  getRevisitEligibility: async (id, bookedItemId) => {
+    const response = await api.get(`/users/bookings/${id}/revisit-eligibility`, {
+      params: bookedItemId ? { bookedItemId } : undefined
+    });
+    return response.data;
+  },
+
+  getRevisitSlots: async (id, { date, bookedItemId }) => {
+    try {
+      const response = await api.get(`/users/bookings/${id}/revisit-slots`, {
+        params: { date, ...(bookedItemId ? { bookedItemId } : {}) }
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to load revisit slots' };
+    }
+  },
+
+  createRevisit: async (id, revisitData) => {
+    const response = await api.post(`/users/bookings/${id}/revisit`, revisitData);
+    apiCache.clear();
+    return response.data;
+  },
+
   // Cancel booking. cancelGroup: true also cancels every other still-active booking from the
   // same multi-category checkout (bookingGroupId) — see the booking-details cancel dialog.
   cancel: async (id, cancellationReason, { cancelGroup = false } = {}) => {

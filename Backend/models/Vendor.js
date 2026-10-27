@@ -344,6 +344,8 @@ const vendorSchema = new mongoose.Schema({
       default: null
     }
   },
+  // Added atomically with a revisit wallet credit so retries cannot pay twice.
+  revisitPayoutBookingIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Booking' }],
   // App Store review / special accounts: never allowed to pay online (Razorpay). See utils/onlinePaymentGuard.js
   onlinePaymentDisabled: { type: Boolean, default: false },
   isActive: {

@@ -18,6 +18,7 @@ const CashCollectionModal = ({
   const [step, setStep] = useState('summary'); // 'summary' or 'otp'
   const [otp, setOtp] = useState(['', '', '', '']);
   const [submitting, setSubmitting] = useState(false);
+  const isRevisit = booking?.bookingKind === 'revisit';
 
   // Fix potential undefined issue
   const safeExtraItems = Array.isArray(extraItems) ? extraItems : [];
@@ -144,7 +145,7 @@ const CashCollectionModal = ({
       try {
         await onConfirm(finalTotal, extraItems, '');
         onClose();
-        toast.success('Payment recorded successfully');
+        toast.success(isRevisit ? 'Revisit completed successfully' : 'Payment recorded successfully');
       } catch (error) {
         toast.error(error?.response?.data?.message || 'Failed to record payment');
       } finally {
@@ -191,7 +192,7 @@ const CashCollectionModal = ({
     try {
       await onConfirm(finalTotal, extraItems, otpString);
       onClose();
-      toast.success('Payment recorded successfully');
+      toast.success(isRevisit ? 'Revisit completed successfully' : 'Payment recorded successfully');
     } catch (error) {
       toast.error(error?.response?.data?.message || 'Invalid OTP. Please try again.');
     } finally {
@@ -208,9 +209,9 @@ const CashCollectionModal = ({
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 flex-shrink-0">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">{step === 'summary' ? 'Collect Cash' : 'Verify OTP'}</h3>
+            <h3 className="text-lg font-bold text-gray-900">{isRevisit ? 'Complete Revisit' : (step === 'summary' ? 'Collect Cash' : 'Verify OTP')}</h3>
             <p className="text-[10px] text-orange-600 font-bold uppercase tracking-wider mt-0.5">
-              {step === 'summary' ? 'Review Bill & Send OTP' : 'Enter Customer Code'}
+              {isRevisit ? 'No customer payment' : (step === 'summary' ? 'Review Bill & Send OTP' : 'Enter Customer Code')}
             </p>
           </div>
           <button
@@ -225,7 +226,15 @@ const CashCollectionModal = ({
           {step === 'summary' ? (
             <>
               {/* Base Amount Section */}
-              {booking?.paymentMethod === 'plan_benefit' ? (
+              {isRevisit ? (
+                <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-emerald-800">Customer charge</span>
+                    <span className="text-sm font-black text-emerald-700">FREE</span>
+                  </div>
+                  <p className="text-[10px] text-emerald-700 mt-1">Completion OTP confirms the revisit work only.</p>
+                </div>
+              ) : booking?.paymentMethod === 'plan_benefit' ? (
                 <div className="bg-emerald-50/50 rounded-xl p-3 border border-emerald-100/50 relative overflow-hidden">
                   <div className="flex justify-between items-center mb-1">
                     <span className="text-xs font-bold text-emerald-800">Base Service Cost</span>
@@ -255,7 +264,7 @@ const CashCollectionModal = ({
               </div>
               <h4 className="font-bold text-sm text-gray-900 mb-1">Enter Confirmation Code</h4>
               <p className="text-[11px] text-gray-500 mb-4 px-2">
-                Ask customer for 4-digit code sent to their phone for <span className="font-bold text-gray-900">₹{finalTotal.toLocaleString()}</span>.
+                {isRevisit ? 'Ask the customer for the 4-digit revisit completion code. No payment is collected.' : <>Ask customer for 4-digit code sent to their phone for <span className="font-bold text-gray-900">₹{finalTotal.toLocaleString()}</span>.</>}
               </p>
 
               <div className="flex gap-2 justify-center mb-4">
@@ -289,13 +298,13 @@ const CashCollectionModal = ({
           <div className="bg-gray-900 rounded-xl p-3.5 text-white shadow-md relative overflow-hidden group">
             <div className="relative z-10">
               <div className="flex justify-between items-center mb-1 text-gray-400 text-[10px] font-bold uppercase tracking-wider">
-                <span>Payment Summary</span>
-                <span>Total Due</span>
+                <span>{isRevisit ? 'Revisit Summary' : 'Payment Summary'}</span>
+                <span>{isRevisit ? 'Customer Charge' : 'Total Due'}</span>
               </div>
               <div className="flex justify-between items-center">
                 <p className="text-xl font-black tracking-tight">₹{finalTotal.toLocaleString()}</p>
                 <span className="px-2 py-0.5 bg-red-500/20 text-red-400 text-[9px] font-bold rounded border border-red-500/30">
-                  CASH COLLECTION
+                  {isRevisit ? 'COMPLETION OTP' : 'CASH COLLECTION'}
                 </span>
               </div>
             </div>
@@ -335,12 +344,14 @@ const CashCollectionModal = ({
                 boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
               }}
             >
-              {submitting ? 'Verifying...' : 'Verify & Record Cash'}
+              {submitting ? 'Verifying...' : (isRevisit ? 'Verify & Complete Revisit' : 'Verify & Record Cash')}
               <FiCheck className="w-4 h-4" />
             </button>
           )}
           <p className="text-[9px] text-gray-400 text-center italic mt-2">
-            {step === 'summary'
+            {isRevisit
+              ? 'The code confirms completion only; the customer is not charged.'
+              : step === 'summary'
               ? (booking?.paymentMethod === 'plan_benefit' && extraItems.length === 0
                 ? 'No extra charges. Clicking will finalize the bill immediately.'
                 : 'Clicking will finalize the bill and send a 4-digit code to the customer.')

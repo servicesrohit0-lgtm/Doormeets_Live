@@ -112,7 +112,8 @@ const Bookings = () => {
         startDate,
         endDate
       };
-      if (typeFilter) params.serviceType = typeFilter;
+      if (typeFilter === 'revisit') params.bookingKind = 'revisit';
+      else if (typeFilter) params.serviceType = typeFilter;
       if (zoneFilter) params.zoneId = zoneFilter;
       if (statusFilter !== 'All Status') {
         // Booking status is lowercase snake_case everywhere (BOOKING_STATUS in the API's
@@ -256,6 +257,7 @@ const Bookings = () => {
             title="Filter by service type"
           >
             <option value="">All Service Types</option>
+            <option value="revisit">Revisits</option>
             {SERVICE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
 
@@ -327,6 +329,7 @@ const Bookings = () => {
                   <tr key={booking._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-4 py-3">
                       <span className="font-bold text-gray-900 text-xs">#{booking.bookingNumber || booking._id.slice(-6).toUpperCase()}</span>
+                      {booking.bookingKind === 'revisit' && <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 border border-amber-200 text-[9px] font-bold">REVISIT</span>}
                     </td>
                     <td className="px-4 py-3">
                       <div>

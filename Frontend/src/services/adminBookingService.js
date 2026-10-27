@@ -81,6 +81,55 @@ export const adminBookingService = {
     }
   },
 
+  updatePaintingWorkPlan: async (id, data) => {
+    try {
+      const response = await api.put(`/admin/bookings/${id}/painting-work-plan`, data);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to save painting work plan' };
+    }
+  },
+
+  getRevisitEligibility: async (id, bookedItemId) => {
+    try {
+      const response = await api.get(`/admin/bookings/${id}/revisit-eligibility`, {
+        params: bookedItemId ? { bookedItemId } : undefined
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to check revisit eligibility' };
+    }
+  },
+
+  getRevisitSlots: async (id, { date, bookedItemId, vendorId }) => {
+    try {
+      const response = await api.get(`/admin/bookings/${id}/revisit-slots`, {
+        params: { date, ...(bookedItemId ? { bookedItemId } : {}), ...(vendorId ? { vendorId } : {}) }
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to load revisit slots' };
+    }
+  },
+
+  createRevisit: async (id, data) => {
+    try {
+      const response = await api.post(`/admin/bookings/${id}/revisit`, data);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to create revisit' };
+    }
+  },
+
+  assignRevisitVendor: async (id, data) => {
+    try {
+      const response = await api.post(`/admin/bookings/${id}/revisit/assign`, data);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to assign revisit vendor' };
+    }
+  },
+
   // Approve cancellation request
   approveCancelBooking: async (id) => {
     try {

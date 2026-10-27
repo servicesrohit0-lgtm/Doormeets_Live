@@ -53,6 +53,7 @@ const {
 const { getSlotAvailability } = require('../../controllers/bookingControllers/userBookingController');
 const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
 const VendorPartsCatalog = require('../../models/VendorPartsCatalog');
+const { getRevisitEligibility, getRevisitSlots, createRevisit, assignRevisitVendor } = require('../../controllers/bookingControllers/revisitController');
 
 const cancelBookingValidation = [
   body('cancellationReason').optional().trim()
@@ -126,6 +127,10 @@ router.get('/bookings', authenticate, isAdmin, getAllBookings);
 router.get('/bookings/analytics', authenticate, isAdmin, getBookingAnalytics);
 router.get('/bookings/lookup-customer', authenticate, isAdmin, lookupCustomerByPhone);
 router.get('/bookings/eligible-vendors', authenticate, isAdmin, listEligibleVendorsForBooking);
+router.get('/bookings/:id/revisit-eligibility', authenticate, isAdmin, getRevisitEligibility);
+router.get('/bookings/:id/revisit-slots', authenticate, isAdmin, getRevisitSlots);
+router.post('/bookings/:id/revisit', authenticate, isAdmin, createRevisit);
+router.post('/bookings/:id/revisit/assign', authenticate, isAdmin, assignRevisitVendor);
 router.get('/bookings/:id', authenticate, isAdmin, getBookingById);
 router.post('/bookings/:id/cancel', authenticate, isAdmin, cancelBookingValidation, cancelBooking);
 router.post('/bookings/:id/assign', authenticate, isAdmin, assignVendor);

@@ -3,7 +3,7 @@ import { getBookedDuration } from '../../../../utils/bookedDuration';
 import { serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
 import { toast } from 'react-hot-toast';
@@ -618,8 +618,18 @@ const BookingDetails = () => {
   const [penaltyAmount, setPenaltyAmount] = useState('');
   const [penaltyReason, setPenaltyReason] = useState('');
   const [broadcasting, setBroadcasting] = useState(false);
+  const [revisitPayout, setRevisitPayout] = useState('');
+  const [revisitResponseRequired, setRevisitResponseRequired] = useState(true);
+  const [showCreateRevisitModal, setShowCreateRevisitModal] = useState(false);
+  const [revisitEligibility, setRevisitEligibility] = useState(null);
+  const [creatingRevisit, setCreatingRevisit] = useState(false);
+  const [uploadingRevisitPhotos, setUploadingRevisitPhotos] = useState(false);
+  const [revisitForm, setRevisitForm] = useState({
+    bookedItemId: '', date: '', slot: null, vendorId: '', payout: 0,
+    vendorResponseRequired: true, reason: '', description: '', photos: []
+  });
 
-  const fetchVendors = async (categoryId) => {
+  const fetchVendors = async (categoryId, scopeToBooking = true) => {
     try {
       setVendorsLoading(true);
       const params = { limit: 1000 };
@@ -652,6 +662,8 @@ const BookingDetails = () => {
     setPenaltyAmount('');
     setPenaltyReason('');
     setSelectedZoneFilter('booking_zone');
+    setRevisitPayout(booking?.revisit?.vendorPayout ?? 0);
+    setRevisitResponseRequired(booking?.revisit?.vendorResponseRequired !== false);
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
     fetchVendors(categoryId);
     setShowAssignModal(true);
@@ -690,6 +702,127 @@ const BookingDetails = () => {
     setReschedSlots([]);
     setShowRescheduleModal(true);
     loadReschedSlots(date);
+  };
+
+  const loadCreateRevisitSlots = async (date, vendorId, bookedItemId) => {
+    if (!date || !vendorId) {
+      setReschedSlots([]);
+      return;
+    }
+    try {
+      setReschedSlotsLoading(true);
+      const res = await adminBookingService.getRevisitSlots(id, { date, vendorId, bookedItemId: bookedItemId || undefined });
+      setReschedSlots(res.success ? (res.data?.slots || []).filter((slot) => slot.available !== false) : []);
+    } catch (err) {
+      setReschedSlots([]);
+      toast.error(err.message || 'Failed to load revisit slots');
+    } finally {
+      setReschedSlotsLoading(false);
+    }
+  };
+
+  const loadRevisitEligibility = async (bookedItemId) => {
+    const result = await adminBookingService.getRevisitEligibility(id, bookedItemId);
+    setRevisitEligibility(result);
+    return result;
+  };
+
+  const handleOpenCreateRevisit = async () => {
+    try {
+      const itemIds = (booking?.bookedItems || []).map((item) => String(item._id || '')).filter(Boolean);
+      const checks = itemIds.length > 1
+        ? await Promise.all(itemIds.map((itemId) => adminBookingService.getRevisitEligibility(id, itemId)))
+        : [await adminBookingService.getRevisitEligibility(id, itemIds[0] || undefined)];
+      const eligibleIndex = checks.findIndex((result) => result.eligible);
+      const eligibility = eligibleIndex >= 0 ? checks[eligibleIndex] : checks[0];
+      const firstItemId = eligibleIndex >= 0 ? (itemIds[eligibleIndex] || '') : (itemIds[0] || '');
+      setRevisitEligibility(eligibility);
+      if (!eligibility.eligible) {
+        toast.error(eligibility.message || 'Revisit is not available for this service.');
+        return;
+      }
+      const today = toLocalDateInput(new Date());
+      setRevisitForm({
+        bookedItemId: firstItemId,
+        date: today,
+        slot: null,
+        vendorId: String(booking?.vendorId?._id || booking?.vendorId || ''),
+        payout: eligibility.policy?.sameVendorPayout || 0,
+        vendorResponseRequired: eligibility.policy?.vendorResponseRequired !== false,
+        reason: '', description: '', photos: []
+      });
+      const originalVendorId = String(booking?.vendorId?._id || booking?.vendorId || '');
+      await Promise.all([loadCreateRevisitSlots(today, originalVendorId, firstItemId), fetchVendors(booking?.categoryId?._id || booking?.categoryId, false)]);
+      setShowCreateRevisitModal(true);
+    } catch (err) {
+      toast.error(err.message || 'Failed to check revisit availability.');
+    }
+  };
+
+  const changeRevisitItem = async (bookedItemId) => {
+    try {
+      const eligibility = await loadRevisitEligibility(bookedItemId);
+      setRevisitForm((form) => ({
+        ...form,
+        bookedItemId,
+        payout: eligibility.policy?.sameVendorPayout || 0,
+        vendorResponseRequired: eligibility.policy?.vendorResponseRequired !== false
+      }));
+      await loadCreateRevisitSlots(revisitForm.date, revisitForm.vendorId, bookedItemId);
+    } catch (err) {
+      toast.error(err.message || 'Failed to check this service.');
+    }
+  };
+
+  const handleRevisitPhotos = async (event) => {
+    const remaining = 5 - revisitForm.photos.length;
+    const files = Array.from(event.target.files || []).slice(0, remaining);
+    event.target.value = '';
+    if (!files.length) return;
+    try {
+      setUploadingRevisitPhotos(true);
+      const { uploadToCloudinary } = await import('../../../../utils/cloudinaryUpload');
+      const urls = await Promise.all(files.map((file) => uploadToCloudinary(file, 'revisit-requests')));
+      setRevisitForm((form) => ({ ...form, photos: [...form.photos, ...urls].slice(0, 5) }));
+    } catch (err) {
+      toast.error(err.message || 'Photo upload failed.');
+    } finally {
+      setUploadingRevisitPhotos(false);
+    }
+  };
+
+  const submitCreateRevisit = async (forceSlot = false) => {
+    if (!revisitForm.date || !revisitForm.slot || !revisitForm.vendorId) {
+      toast.error('Date, time slot and vendor are required.');
+      return;
+    }
+    try {
+      setCreatingRevisit(true);
+      const result = await adminBookingService.createRevisit(id, {
+        bookedItemId: revisitForm.bookedItemId || undefined,
+        scheduledDate: revisitForm.date,
+        scheduledTime: revisitForm.slot.display,
+        timeSlot: { start: revisitForm.slot.start, end: revisitForm.slot.end },
+        vendorId: revisitForm.vendorId,
+        vendorPayout: Math.max(0, Number(revisitForm.payout) || 0),
+        vendorResponseRequired: revisitForm.vendorResponseRequired,
+        reason: revisitForm.reason,
+        description: revisitForm.description,
+        photos: revisitForm.photos,
+        forceSlot
+      });
+      toast.success(result.message || 'Revisit created.');
+      setShowCreateRevisitModal(false);
+      navigate(`/admin/bookings/${result.data?._id}`);
+    } catch (err) {
+      if (err.code === 'VENDOR_SLOT_CONFLICT' && window.confirm(`${err.message}\n\nCreate this revisit anyway?`)) {
+        setCreatingRevisit(false);
+        return submitCreateRevisit(true);
+      }
+      toast.error(err.message || 'Failed to create revisit.');
+    } finally {
+      setCreatingRevisit(false);
+    }
   };
 
   const submitReschedule = async (force = false) => {
@@ -754,9 +887,9 @@ const BookingDetails = () => {
     }
   };
 
-  const handleAssignVendor = async (vendorId) => {
+  const handleAssignVendor = async (vendorId, forceSlot = false) => {
     const penalty = currentPartnerAccepted ? Math.max(0, Number(penaltyAmount) || 0) : 0;
-    if (currentPartnerAccepted) {
+    if (currentPartnerAccepted && booking?.bookingKind !== 'revisit') {
       const msg = `Replace ${currentPartnerName} on this booking?` +
         (penalty > 0
           ? ` ₹${penalty} penalty will be deducted from ${currentPartnerName}'s wallet.`
@@ -766,7 +899,14 @@ const BookingDetails = () => {
     }
     try {
       setAssigning(true);
-      const res = await adminBookingService.assignVendor(id, vendorId, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
+      const res = booking?.bookingKind === 'revisit'
+        ? await adminBookingService.assignRevisitVendor(id, {
+            vendorId,
+            vendorPayout: Math.max(0, Number(revisitPayout) || 0),
+            vendorResponseRequired: revisitResponseRequired,
+            forceSlot
+          })
+        : await adminBookingService.assignVendor(id, vendorId, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
       if (res.success) {
         toast.success(res.message || 'Vendor assigned successfully. Waiting for vendor response.');
         setShowAssignModal(false);
@@ -776,6 +916,10 @@ const BookingDetails = () => {
       }
     } catch (err) {
       console.error('Error assigning vendor:', err);
+      if (booking?.bookingKind === 'revisit' && err.code === 'VENDOR_SLOT_CONFLICT' && window.confirm(`${err.message}\n\nAssign this vendor anyway?`)) {
+        setAssigning(false);
+        return handleAssignVendor(vendorId, true);
+      }
       toast.error(err.message || 'Error assigning vendor');
     } finally {
       setAssigning(false);
@@ -1084,6 +1228,11 @@ const BookingDetails = () => {
               <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded" title="Full booking number">
                 {booking.bookingNumber || booking._id}
               </span>
+              {booking.bookingKind === 'revisit' && (
+                <span className="text-xs font-bold text-amber-700 px-2 py-0.5 bg-amber-50 rounded border border-amber-200">
+                  Revisit
+                </span>
+              )}
             </div>
             <p className="text-xs text-gray-500">
               Created on {new Date(booking.createdAt).toLocaleString()}
@@ -1108,12 +1257,20 @@ const BookingDetails = () => {
           </button>
           {/* Same tax invoice the customer can already download for this booking (Download Tax
               Invoice on their own Booking Details) — admin had no way to see it at all before. */}
-          {['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
+          {booking.bookingKind !== 'revisit' && ['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
             <button
               onClick={handleDownloadInvoice}
               className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
             >
               <FiFileText className="w-3.5 h-3.5" /> Download Invoice
+            </button>
+          )}
+          {booking.bookingKind !== 'revisit' && booking.status === 'completed' && (
+            <button
+              onClick={handleOpenCreateRevisit}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiRefreshCw className="w-3.5 h-3.5" /> Create Revisit
             </button>
           )}
           {/* Allow Assign/Reassign if status is pending_admin OR requested with admin assignment/pending vendor response */}
@@ -1140,7 +1297,7 @@ const BookingDetails = () => {
               Reschedule
             </button>
           )}
-          {(booking.status === 'pending_admin' || currentPartnerAccepted) && (
+          {booking.bookingKind !== 'revisit' && (booking.status === 'pending_admin' || currentPartnerAccepted) && (
             <button
               onClick={booking.status === 'pending_admin' ? handleBroadcastToZone : handleOpenAssignModal}
               disabled={broadcasting}
@@ -1168,6 +1325,22 @@ const BookingDetails = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Columns: Main Info */}
         <div className="lg:col-span-2 space-y-6">
+          {booking.bookingKind === 'revisit' && (
+            <div className="bg-amber-50 rounded-xl p-4 border border-amber-200 text-sm text-amber-900">
+              <p className="font-bold">Free customer revisit</p>
+              <p className="text-xs mt-1">
+                Original booking: #{booking.revisit?.originalBookingId?.bookingNumber || booking.revisit?.originalBookingId || '—'} · Vendor payout: {money(booking.revisit?.vendorPayout)} · Customer charge: {money(0)}
+              </p>
+              {(booking.revisit?.reason || booking.revisit?.description) && (
+                <p className="text-xs mt-2">{booking.revisit.reason}{booking.revisit.reason && booking.revisit.description ? ' — ' : ''}{booking.revisit.description}</p>
+              )}
+              {booking.revisit?.photos?.length > 0 && (
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={url} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+                </div>
+              )}
+            </div>
+          )}
           {/* Service Details Card */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3 flex items-center gap-2">
@@ -2214,13 +2387,153 @@ const BookingDetails = () => {
         </div>
       )}
 
+      {/* Create Revisit Modal */}
+      {showCreateRevisitModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start border-b pb-3">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Create Free Revisit</h3>
+                <p className="text-xs text-gray-500 mt-1">Customer charge is always ₹0. Configure vendor and payout below.</p>
+              </div>
+              <button onClick={() => setShowCreateRevisitModal(false)} className="text-gray-400 hover:text-gray-700 text-xl">&times;</button>
+            </div>
+
+            {booking?.bookedItems?.length > 1 && (
+              <label className="block text-xs font-bold text-gray-700">
+                Particular booked service
+                <select
+                  value={revisitForm.bookedItemId}
+                  onChange={(event) => changeRevisitItem(event.target.value)}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 bg-white"
+                >
+                  {booking.bookedItems.map((item) => (
+                    <option key={item._id} value={item._id}>{item.serviceName || item.card?.title || 'Service'}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {revisitEligibility && (
+              <div className={`rounded-lg border px-3 py-2 text-xs ${revisitEligibility.eligible ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>
+                {revisitEligibility.message} {revisitEligibility.eligible && `Remaining: ${revisitEligibility.remaining}. Valid until ${new Date(revisitEligibility.expiresAt).toLocaleDateString('en-IN')}.`}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">
+                Date
+                <input
+                  type="date"
+                  min={toLocalDateInput(new Date())}
+                  max={revisitEligibility?.expiresAt ? toLocalDateInput(revisitEligibility.expiresAt) : undefined}
+                  value={revisitForm.date}
+                  onChange={(event) => {
+                    const date = event.target.value;
+                    setRevisitForm((form) => ({ ...form, date, slot: null }));
+                    loadCreateRevisitSlots(date, revisitForm.vendorId, revisitForm.bookedItemId);
+                  }}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5"
+                />
+              </label>
+              <label className="text-xs font-bold text-gray-700">
+                Eligible vendor
+                <select
+                  value={revisitForm.vendorId}
+                  onChange={(event) => {
+                    const vendorId = event.target.value;
+                    const sameVendor = vendorId === String(booking?.vendorId?._id || booking?.vendorId || '');
+                    setRevisitForm((form) => ({
+                      ...form,
+                      vendorId,
+                      payout: sameVendor
+                        ? (revisitEligibility?.policy?.sameVendorPayout || 0)
+                        : (revisitEligibility?.policy?.alternateVendorPayout || 0)
+                    }));
+                    loadCreateRevisitSlots(revisitForm.date, vendorId, revisitForm.bookedItemId);
+                  }}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 bg-white"
+                >
+                  <option value="">Select vendor</option>
+                  {vendors.map((vendor) => (
+                    <option key={vendor._id} value={vendor._id}>
+                      {vendor.businessName || vendor.name}{String(vendor._id) === String(booking?.vendorId?._id || booking?.vendorId || '') ? ' (Original vendor)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-2">Time slot</p>
+              {reschedSlotsLoading ? (
+                <p className="text-xs text-gray-400">Loading slots…</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto">
+                  {reschedSlots.map((slot) => (
+                    <button
+                      key={`${slot.start}-${slot.end}`}
+                      type="button"
+                      onClick={() => setRevisitForm((form) => ({ ...form, slot }))}
+                      className={`rounded-lg border px-2 py-2 text-xs font-semibold ${revisitForm.slot?.start === slot.start ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-amber-300'}`}
+                    >
+                      {slot.display || `${slot.start} - ${slot.end}`}{slot.vendorBusy ? ' · busy' : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">
+                Vendor payout override (₹)
+                <input type="number" min="0" value={revisitForm.payout} onChange={(event) => setRevisitForm((form) => ({ ...form, payout: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" />
+              </label>
+              <label className="flex items-center gap-3 text-xs font-bold text-gray-700 sm:pt-6">
+                <input type="checkbox" checked={revisitForm.vendorResponseRequired} onChange={(event) => setRevisitForm((form) => ({ ...form, vendorResponseRequired: event.target.checked }))} className="h-4 w-4" />
+                Show Accept / Reject to vendor
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">Reason (optional)<input value={revisitForm.reason} maxLength={500} onChange={(event) => setRevisitForm((form) => ({ ...form, reason: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" /></label>
+              <label className="text-xs font-bold text-gray-700">Description (optional)<input value={revisitForm.description} maxLength={2000} onChange={(event) => setRevisitForm((form) => ({ ...form, description: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" /></label>
+            </div>
+
+            <div>
+              <label className="inline-flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg text-xs font-bold cursor-pointer hover:bg-gray-50">
+                <FiUploadCloud /> {uploadingRevisitPhotos ? 'Uploading…' : `Add photos (${revisitForm.photos.length}/5)`}
+                <input type="file" accept="image/*" multiple disabled={uploadingRevisitPhotos || revisitForm.photos.length >= 5} onChange={handleRevisitPhotos} className="hidden" />
+              </label>
+              {revisitForm.photos.length > 0 && (
+                <div className="flex gap-2 mt-2 flex-wrap">
+                  {revisitForm.photos.map((url, index) => (
+                    <div key={url} className="relative">
+                      <img src={url} alt={`Revisit ${index + 1}`} className="h-16 w-16 rounded-lg object-cover border" />
+                      <button type="button" onClick={() => setRevisitForm((form) => ({ ...form, photos: form.photos.filter((_, i) => i !== index) }))} className="absolute -right-1 -top-1 bg-red-500 text-white rounded-full h-5 w-5 text-xs">×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <button onClick={() => setShowCreateRevisitModal(false)} className="px-4 py-2 text-xs font-bold rounded-lg bg-gray-100 text-gray-700">Cancel</button>
+              <button onClick={() => submitCreateRevisit(false)} disabled={creatingRevisit || uploadingRevisitPhotos || !revisitEligibility?.eligible} className="px-4 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50">
+                {creatingRevisit ? 'Creating…' : 'Create Revisit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Assign Vendor Modal */}
       {showAssignModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-4xl w-full p-6 space-y-4 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center border-b border-gray-150 pb-3">
               <div>
-                <h3 className="text-base font-bold text-gray-800">{currentPartnerAccepted ? 'Replace Partner' : 'Assign Vendor Manually'}</h3>
+                <h3 className="text-base font-bold text-gray-800">{booking?.bookingKind === 'revisit' ? 'Assign Revisit Vendor' : (currentPartnerAccepted ? 'Replace Partner' : 'Assign Vendor Manually')}</h3>
                 <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
                   Booking Zone: 
                   <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
@@ -2256,7 +2569,7 @@ const BookingDetails = () => {
               </div>
             )}
 
-            {currentPartnerAccepted && (
+            {currentPartnerAccepted && booking?.bookingKind !== 'revisit' && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
                 <p className="text-xs text-amber-900">
                   <span className="font-bold">{currentPartnerName}</span> has already accepted this booking. Choosing another partner below
@@ -2296,6 +2609,41 @@ const BookingDetails = () => {
                     {broadcasting ? 'Broadcasting...' : 'Broadcast to Zone'}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {booking?.bookingKind === 'revisit' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <label className="text-xs font-bold text-amber-900">
+                  Vendor payout (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    value={revisitPayout}
+                    onChange={(event) => setRevisitPayout(event.target.value)}
+                    className="mt-1 w-full border border-amber-200 bg-white rounded-lg px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="flex items-center gap-3 text-xs font-bold text-amber-900 sm:pt-5">
+                  <input
+                    type="checkbox"
+                    checked={revisitResponseRequired}
+                    onChange={(event) => setRevisitResponseRequired(event.target.checked)}
+                    className="h-4 w-4"
+                  />
+                  Show Accept / Reject to vendor
+                </label>
+                <p className="sm:col-span-2 text-[11px] text-amber-700">Off means the selected vendor is assigned directly. The customer is never charged.</p>
+                {currentHolderId && (
+                  <button
+                    type="button"
+                    onClick={() => handleAssignVendor(currentHolderId, true)}
+                    disabled={assigning}
+                    className="sm:col-span-2 justify-self-start px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {assigning ? 'Saving…' : 'Apply payout / response setting to current vendor'}
+                  </button>
+                )}
               </div>
             )}
 

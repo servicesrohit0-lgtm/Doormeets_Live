@@ -348,6 +348,30 @@ const bookingSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  bookingKind: {
+    type: String,
+    enum: ['standard', 'revisit'],
+    default: 'standard',
+    index: true
+  },
+  revisit: {
+    originalBookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', default: null, index: true },
+    originalBookedItemId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    originalVendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    requestedBy: { type: String, enum: ['user', 'admin', null], default: null },
+    reason: { type: String, trim: true, maxlength: 500, default: '' },
+    description: { type: String, trim: true, maxlength: 2000, default: '' },
+    photos: [{ type: String }],
+    windowDays: { type: Number, default: null },
+    expiresAt: { type: Date, default: null, index: true },
+    maxRevisits: { type: Number, default: 1 },
+    isAlternateVendor: { type: Boolean, default: false },
+    vendorResponseRequired: { type: Boolean, default: true },
+    vendorPayout: { type: Number, default: 0, min: 0 },
+    payoutOverridden: { type: Boolean, default: false },
+    payoutStatus: { type: String, enum: ['not_applicable', 'unpaid', 'processing', 'paid'], default: 'not_applicable' },
+    payoutPaidAt: { type: Date, default: null }
+  },
   // Admin-imposed penalty (User.wallet.penalty) carried by THIS booking. `penalty` is the GST-
   // inclusive amount the customer pays on top of the service; penaltyNet/penaltyGst are its
   // pre-tax and GST parts (net = penalty * 100 / (100 + gst%)). All of it is platform revenue —
@@ -1254,7 +1278,7 @@ bookingSchema.post('save', async function (doc) {
   }
 
   // Handle referral reward for the referrer upon referee's first booking completion
-  if (doc.status === 'completed' && !doc.referralProcessed) {
+  if (doc.bookingKind !== 'revisit' && doc.status === 'completed' && !doc.referralProcessed) {
     try {
       const User = mongoose.model('User');
       const refereeUser = await User.findById(doc.userId);
@@ -1323,6 +1347,7 @@ bookingSchema.index({ vendorId: 1, status: 1, createdAt: -1 });
 bookingSchema.index({ workerId: 1, status: 1, createdAt: -1 });
 bookingSchema.index({ scheduledDate: 1, status: 1 });
 bookingSchema.index({ paymentStatus: 1, status: 1 });
+bookingSchema.index({ 'revisit.originalBookingId': 1, 'revisit.originalBookedItemId': 1, status: 1 });
 
 // ── PERFORMANCE INDEXES (added for wave-scheduler & dashboard queries) ──
 // Scheduler: Booking.find({ status: 'searching', waveStartedAt: { $ne: null } })

@@ -16,6 +16,7 @@ const {
   getSlotAvailability
 } = require('../../controllers/bookingControllers/userBookingController');
 const { createBookingGroup } = require('../../controllers/bookingControllers/bookingGroupController');
+const { getRevisitEligibility, getRevisitSlots, createRevisit } = require('../../controllers/bookingControllers/revisitController');
 
 // Validation rules
 const createBookingValidation = [
@@ -77,6 +78,9 @@ router.post('/', authenticate, isUser, createBookingValidation, createBooking);
 // One checkout spanning several categories -> one booking per category, sharing a bookingGroupId.
 router.post('/group', authenticate, isUser, createBookingGroupValidation, createBookingGroup);
 router.get('/', authenticate, isUser, getUserBookings);
+router.get('/:id/revisit-eligibility', authenticate, isUser, getRevisitEligibility);
+router.get('/:id/revisit-slots', authenticate, isUser, getRevisitSlots);
+router.post('/:id/revisit', authenticate, isUser, createRevisit);
 router.get('/:id', authenticate, isUser, getBookingById);
 router.post('/:id/cancel', authenticate, isUser, cancelBookingValidation, cancelBooking);
 // IMAGE_CONSULTANT: order exactly the products the consultant confirmed after the visit.

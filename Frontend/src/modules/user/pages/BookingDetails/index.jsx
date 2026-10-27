@@ -8,7 +8,7 @@ import useAppNotifications from '../../../../hooks/useAppNotifications';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { themeColors } from '../../../../theme';
 import { MdQrCode } from 'react-icons/md';
-import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText } from 'react-icons/fi';
+import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
@@ -37,6 +37,163 @@ const toAssetUrl = (url) => {
   if (clean.startsWith('http')) return clean;
   const base = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '');
   return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
+};
+
+const dateInputValue = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+};
+
+const RevisitRequestCard = ({ booking, onCreated }) => {
+  const bookingId = booking?._id || booking?.id;
+  const items = Array.isArray(booking?.bookedItems) && booking.bookedItems.length
+    ? booking.bookedItems
+    : [{ _id: '', serviceId: booking?.serviceId?._id || booking?.serviceId, serviceName: booking?.serviceName }];
+  const [bookedItemId, setBookedItemId] = useState(String(items[0]?._id || ''));
+  const [eligibility, setEligibility] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState('');
+  const [slots, setSlots] = useState([]);
+  const [slot, setSlot] = useState(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [reason, setReason] = useState('');
+  const [description, setDescription] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!bookingId || booking?.bookingKind === 'revisit' || booking?.status !== 'completed') return undefined;
+    let active = true;
+    setChecking(true);
+    bookingService.getRevisitEligibility(bookingId, bookedItemId || undefined)
+      .then((res) => { if (active) setEligibility(res); })
+      .catch(() => { if (active) setEligibility(null); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, [bookingId, booking?.bookingKind, booking?.status, bookedItemId]);
+
+  useEffect(() => {
+    if (!date || !open) { setSlots([]); setSlot(null); return undefined; }
+    setLoadingSlots(true);
+    setSlot(null);
+    bookingService.getRevisitSlots(bookingId, {
+      date,
+      bookedItemId: bookedItemId || undefined
+    }).then((res) => setSlots((res?.data?.slots || []).filter((entry) => entry.available !== false)))
+      .catch(() => { setSlots([]); toast.error('Available slots could not be loaded.'); })
+      .finally(() => setLoadingSlots(false));
+  }, [date, open, bookedItemId, bookingId]);
+
+  if (booking?.bookingKind === 'revisit' || booking?.status !== 'completed') return null;
+  if (!checking && !eligibility?.eligible && items.length === 1) return null;
+
+  const uploadPhotos = async (event) => {
+    const chosen = Array.from(event.target.files || []).slice(0, Math.max(0, 5 - photos.length));
+    event.target.value = '';
+    if (!chosen.length) return;
+    setUploading(true);
+    try {
+      const { uploadToCloudinary } = await import('../../../../utils/cloudinaryUpload');
+      const urls = await Promise.all(chosen.map((file) => uploadToCloudinary(file, 'revisit-requests')));
+      setPhotos((prev) => [...prev, ...urls.filter(Boolean)].slice(0, 5));
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Photo upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const submit = async () => {
+    if (!date || !slot) return toast.error('Please select a revisit date and time.');
+    try {
+      setSubmitting(true);
+      const res = await bookingService.createRevisit(bookingId, {
+        bookedItemId: bookedItemId || undefined,
+        scheduledDate: date,
+        scheduledTime: slot.start,
+        timeSlot: { start: slot.start, end: slot.end },
+        reason: reason.trim(),
+        description: description.trim(),
+        photos
+      });
+      toast.success(res.message || 'Revisit requested successfully.');
+      setOpen(false);
+      if (res.data?._id) onCreated?.(res.data._id);
+    } catch (error) {
+      toast.error(error?.message || error?.response?.data?.message || 'Could not create revisit.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const minDate = dateInputValue(new Date());
+  const maxDate = dateInputValue(eligibility?.expiresAt);
+  return (
+    <>
+      <div className="rounded-md border border-amber-200 bg-amber-50/70 p-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><FiRefreshCw /></div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-sm text-gray-900">{eligibility?.eligible ? 'Free revisit available' : 'Select a service for revisit'}</h3>
+            <p className="text-xs text-gray-600 mt-1">
+              {eligibility?.eligible
+                ? `Request within ${eligibility?.policy?.windowDays || 0} days of completion. ${eligibility?.remaining || 0} revisit(s) remaining.`
+                : (eligibility?.message || 'Revisit is not available for the selected service.')}
+            </p>
+            {items.length > 1 && (
+              <select value={bookedItemId} onChange={(e) => setBookedItemId(e.target.value)} className="mt-3 w-full p-2 border border-amber-200 rounded-md bg-white text-xs font-semibold">
+                {items.map((item) => <option key={item._id} value={item._id}>{item.serviceName || item.card?.title || 'Service'}</option>)}
+              </select>
+            )}
+            <button type="button" disabled={checking || !eligibility?.eligible} onClick={() => setOpen(true)} className="mt-3 px-4 py-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50">
+              {checking ? 'Checking…' : 'Request Revisit'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={() => !submitting && setOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between gap-3">
+              <div><h3 className="font-bold text-lg text-gray-900">Request Free Revisit</h3><p className="text-xs text-gray-500 mt-1">No payment will be charged.</p></div>
+              <button type="button" onClick={() => setOpen(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><FiX /></button>
+            </div>
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Revisit date *</label>
+                <input type="date" min={minDate} max={maxDate} value={date} onChange={(e) => setDate(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
+              </div>
+              {date && (
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-2">Available time *</label>
+                  {loadingSlots ? <p className="text-xs text-gray-500">Loading slots…</p> : slots.length ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {slots.map((entry) => <button key={`${entry.start}-${entry.end}`} type="button" onClick={() => setSlot(entry)} className={`p-2 rounded-lg border text-xs font-semibold ${slot?.start === entry.start ? 'bg-amber-600 border-amber-600 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>{entry.start} - {entry.end}</button>)}
+                    </div>
+                  ) : <p className="text-xs text-red-600">No available slots on this date.</p>}
+                </div>
+              )}
+              <div><label className="block text-xs font-bold text-gray-700 mb-1">Reason (optional)</label><input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" placeholder="What needs another visit?" /></div>
+              <div><label className="block text-xs font-bold text-gray-700 mb-1">Description (optional)</label><textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" placeholder="Add more details" /></div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-2">Photos (optional, up to 5)</label>
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((url, index) => <div key={url} className="relative w-16 h-16"><img src={toAssetUrl(url)} alt="Revisit" className="w-full h-full object-cover rounded-lg border" /><button type="button" onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== index))} className="absolute -top-1 -right-1 bg-white rounded-full border p-0.5"><FiX className="w-3 h-3" /></button></div>)}
+                  {photos.length < 5 && <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-[9px] text-gray-500 cursor-pointer"><FiUploadCloud className="w-4 h-4" />{uploading ? 'Uploading' : 'Add'}<input type="file" accept="image/*" multiple disabled={uploading} onChange={uploadPhotos} className="hidden" /></label>}
+                </div>
+              </div>
+            </div>
+            <button type="button" disabled={submitting || uploading || !date || !slot} onClick={submit} className="mt-5 w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50">{submitting ? 'Creating Revisit…' : 'Confirm Revisit'}</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 };
 
 const getPartnerLevelInfo = (booking, levelConfig) => {
@@ -186,6 +343,10 @@ const BookingDetails = () => {
   // Cancellation window real-time timer check
   useEffect(() => {
     if (!booking) return;
+    if (booking.bookingKind === 'revisit') {
+      setShowPaymentModal(false);
+      return;
+    }
 
     const checkTime = () => {
       setCancelCountdown(getCancelCountdownSeconds(booking.createdAt));
@@ -993,6 +1154,22 @@ const BookingDetails = () => {
         <main className="max-w-xl mx-auto px-3 md:px-4 py-3 space-y-4">
           <div className="space-y-4">
 
+            {booking.bookingKind === 'revisit' && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-3.5 flex items-start gap-3">
+                <FiRefreshCw className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-amber-900">Free Service Revisit</p>
+                  <p className="text-xs text-amber-800 mt-1">This visit is linked to booking #{booking.revisit?.originalBookingId ? String(booking.revisit.originalBookingId).slice(-8).toUpperCase() : '—'} and no customer payment is required.</p>
+                  {(booking.revisit?.reason || booking.revisit?.description) && <p className="text-xs text-amber-800 mt-2">{booking.revisit.reason || booking.revisit.description}</p>}
+                  {booking.revisit?.photos?.length > 0 && (
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={toAssetUrl(url)} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Cancelled/Rejected status message */}
             {['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div className="bg-red-50/90 rounded-md p-3.5 border border-red-200/80 space-y-2 text-red-800 shadow-xs">
@@ -1330,7 +1507,19 @@ const BookingDetails = () => {
               )}
 
             {/* Payment Card - Show when work is done AND bill is finalized (OTP exists), paid, if online payment is pending, or if an addon is pending */}
-            {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
+            {booking.bookingKind === 'revisit' && booking.customerConfirmationOTP && booking.status?.toLowerCase() === 'work_done' && (
+              <section className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-center">
+                <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Revisit Completion OTP</p>
+                <div className="flex justify-center gap-2 mt-3">
+                  {String(booking.customerConfirmationOTP).split('').map((digit, index) => (
+                    <span key={index} className="w-10 h-11 rounded-lg bg-white border border-emerald-200 flex items-center justify-center text-xl font-black text-emerald-800">{digit}</span>
+                  ))}
+                </div>
+                <p className="text-[10px] text-emerald-700 mt-3">Share this code only after the revisit work is completed to your satisfaction. No payment is required.</p>
+              </section>
+            )}
+
+            {booking.bookingKind !== 'revisit' && (((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div
                 onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
                 className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
@@ -1849,7 +2038,7 @@ const BookingDetails = () => {
             )}
 
             {/* Payment Summary - Only show if payment is completed/collected, if a payment request is active (Work Done), or if a bill exists (e.g. addons added) */}
-            {(hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
+            {booking.bookingKind !== 'revisit' && (hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
                 <div
                   onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
@@ -2322,6 +2511,11 @@ const BookingDetails = () => {
             <ReviewCard
               booking={booking}
               onWriteReview={() => setShowRatingModal(true)}
+            />
+
+            <RevisitRequestCard
+              booking={booking}
+              onCreated={(revisitId) => navigate(`/user/booking/${revisitId}`)}
             />
           </div>
 

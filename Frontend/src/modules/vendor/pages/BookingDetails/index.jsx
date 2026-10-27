@@ -1031,6 +1031,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         vendorEarnings: parseFloat(
           billData?.vendorTotalEarning ||
           apiData.vendorEarnings ||
+          apiData.revisit?.vendorPayout ||
           (apiData.paymentMethod === 'plan_benefit'
             ? (Number(apiData.basePrice || 0) * 0.7) // Fallback: 70% share from base
             : (apiData.finalAmount ? apiData.finalAmount - (apiData.commission || 0) : 0)
@@ -1038,7 +1039,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         ),
 
         // Display Price (Vendor Earnings by default as requested)
-        price: (parseFloat(apiData.vendorEarnings) || (apiData.finalAmount ? parseFloat(apiData.finalAmount) - (parseFloat(apiData.commission) || 0) : 0)).toFixed(2),
+        price: (parseFloat(apiData.revisit?.vendorPayout) || parseFloat(apiData.vendorEarnings) || (apiData.finalAmount ? parseFloat(apiData.finalAmount) - (parseFloat(apiData.commission) || 0) : 0)).toFixed(2),
 
         timeSlot: {
           date: apiData.scheduledDate ? new Date(apiData.scheduledDate).toLocaleDateString() : 'Today',
@@ -1669,6 +1670,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
     if (!validStatus) return false;
 
+    if (booking?.bookingKind === 'revisit') return booking?.status === 'work_done';
+
     // CRITICAL FIX: Allow bill preparation for Plan Benefit bookings
     // Even if base is pre-paid (SUCCESS), vendor must generate final bill (for extras etc.)
     if (booking?.paymentMethod === 'plan_benefit') {
@@ -2179,6 +2182,24 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       )}
 
       <main className="px-4 py-6">
+        {booking.bookingKind === 'revisit' && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-4 rounded-2xl mb-4 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-bold text-sm">Service Revisit</p>
+                <p className="mt-1">Customer charge: ₹0 · Your payout: ₹{Number(booking.revisit?.vendorPayout || 0).toLocaleString('en-IN')}</p>
+              </div>
+              <span className="bg-amber-100 border border-amber-200 rounded-full px-2 py-1 text-[10px] font-bold">REVISIT</span>
+            </div>
+            {booking.revisit?.reason && <p className="mt-3"><span className="font-bold">Reason:</span> {booking.revisit.reason}</p>}
+            {booking.revisit?.description && <p className="mt-1"><span className="font-bold">Details:</span> {booking.revisit.description}</p>}
+            {booking.revisit?.photos?.length > 0 && (
+              <div className="flex gap-2 mt-3 flex-wrap">
+                {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={url} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+              </div>
+            )}
+          </div>
+        )}
         {/* Reschedule Request Banner */}
         {booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending' && (
           <div className="bg-gradient-to-br from-amber-500/10 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5 mb-6 shadow-sm flex flex-col gap-4">
@@ -3172,15 +3193,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         </div>
                                         <div>
                                           <h5 className="text-xs font-bold text-gray-900 leading-tight">
-                                            {booking.paymentMethod === 'plan_benefit' ? 'Prepare Final Bill' : 'Collect Payment'}
+                                            {booking.bookingKind === 'revisit' ? 'Verify Revisit Completion' : (booking.paymentMethod === 'plan_benefit' ? 'Prepare Final Bill' : 'Collect Payment')}
                                           </h5>
                                           <p className="text-[9px] font-bold text-red-600 uppercase tracking-wider">
-                                            {booking.paymentMethod === 'plan_benefit' ? 'Plan Add-ons' : 'Pending Settlement'}
+                                            {booking.bookingKind === 'revisit' ? 'No customer payment' : (booking.paymentMethod === 'plan_benefit' ? 'Plan Add-ons' : 'Pending Settlement')}
                                           </p>
                                         </div>
                                       </div>
                                       <div className="text-right">
-                                        <span className="text-[9px] text-gray-400 font-semibold block uppercase leading-none">To Collect</span>
+                                        <span className="text-[9px] text-gray-400 font-semibold block uppercase leading-none">{booking.bookingKind === 'revisit' ? 'Customer Charge' : 'To Collect'}</span>
                                         <span className="text-xs font-black text-red-600">
                                           ₹{(() => {
                                             // Multi-visit: bill only this visit's own slice of the booking, not the
@@ -3217,7 +3238,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                       >
                                         <FaRupeeSign className="w-3 h-3 shrink-0" />
                                         <span>
-                                          {booking.paymentMethod === 'plan_benefit'
+                                          {booking.bookingKind === 'revisit'
+                                            ? 'Enter Completion OTP'
+                                            : booking.paymentMethod === 'plan_benefit'
                                             ? 'Prepare/Edit Final Bill'
                                             : (booking?.customerConfirmationOTP || booking?.paymentOtp)
                                               ? 'Enter OTP'

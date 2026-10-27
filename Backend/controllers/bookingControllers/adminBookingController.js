@@ -17,6 +17,7 @@ const getAllBookings = async (req, res) => {
       vendorId,
       workerId,
       serviceType,
+      bookingKind,
       startDate,
       endDate,
       search,
@@ -54,6 +55,7 @@ const getAllBookings = async (req, res) => {
     if (userId) query.userId = userId;
     if (vendorId) query.vendorId = vendorId;
     if (workerId) query.workerId = workerId;
+    if (bookingKind && ['standard', 'revisit'].includes(String(bookingKind))) query.bookingKind = String(bookingKind);
 
     // Filter by the kind of service booked (Service.serviceType: minute_base, package_base, ...).
     // Booking only stores the serviceId, so resolve the matching services first. Normal-service and
@@ -827,6 +829,12 @@ const broadcastToZone = async (req, res) => {
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
+    if (booking.bookingKind === 'revisit') {
+      return res.status(400).json({
+        success: false,
+        message: 'Revisits cannot be broadcast. Select the same or another eligible vendor manually.'
+      });
+    }
     // Awaiting manual assignment, OR a partner already accepted it and admin wants it re-broadcast.
     const replacingAccepted = !!(booking.vendorId && booking.acceptedAt && booking.status !== 'pending_admin');
     if (booking.status !== 'pending_admin' && !replacingAccepted) {
@@ -1144,6 +1152,13 @@ const rescheduleByAdmin = async (req, res) => {
     if (isNaN(newDate.getTime())) {
       return res.status(400).json({ success: false, message: 'Invalid date.' });
     }
+    if (booking.bookingKind === 'revisit') {
+      const lastAllowedDay = new Date(booking.revisit?.expiresAt);
+      lastAllowedDay.setHours(23, 59, 59, 999);
+      if (Number.isNaN(lastAllowedDay.getTime()) || newDate > lastAllowedDay) {
+        return res.status(400).json({ success: false, message: 'The revisit must stay inside its configured revisit window.' });
+      }
+    }
 
     const { resolveWindow } = require('../../services/slotAvailabilityService');
     const win = resolveWindow(newDate, { start: slotStart, end: slotEnd }, slotStart);
@@ -1319,6 +1334,14 @@ const assignVendor = async (req, res) => {
         success: false,
         message: 'Booking not found'
       });
+    }
+
+
+    // Keep revisits out of the normal lead-fee / penalty assignment path. This also protects
+    // older admin screens that still call the generic assign endpoint.
+    if (booking.bookingKind === 'revisit') {
+      const { assignRevisitVendor } = require('./revisitController');
+      return assignRevisitVendor(req, res);
     }
 
     const Vendor = require('../../models/Vendor');

@@ -972,7 +972,15 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
     allCities: true,
     cityIds: [],
     rating: '',
-    reviewCount: ''
+    reviewCount: '',
+    revisitPolicy: {
+      enabled: false,
+      windowDays: 7,
+      maxRevisits: 1,
+      sameVendorPayout: 0,
+      alternateVendorPayout: 0,
+      vendorResponseRequired: true
+    }
   });
 
   const handleImageUpload = async (e) => {
@@ -1152,7 +1160,15 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
         allCities: !srv.cityIds || srv.cityIds.length === 0,
         cityIds: srv.cityIds ? srv.cityIds.map(id => (typeof id === 'object' ? (id._id || id.id || String(id)) : String(id))) : [],
         rating: srv.rating || '',
-        reviewCount: srv.reviewCount || ''
+        reviewCount: srv.reviewCount || '',
+        revisitPolicy: {
+          enabled: srv.revisitPolicy?.enabled === true,
+          windowDays: srv.revisitPolicy?.windowDays || 7,
+          maxRevisits: srv.revisitPolicy?.maxRevisits || 1,
+          sameVendorPayout: srv.revisitPolicy?.sameVendorPayout || 0,
+          alternateVendorPayout: srv.revisitPolicy?.alternateVendorPayout || 0,
+          vendorResponseRequired: srv.revisitPolicy?.vendorResponseRequired !== false
+        }
       });
       // Derive serviceType from category template to make sure it is accurate
       const srvCatId = srv.categoryId?._id || srv.categoryId || '';
@@ -1202,7 +1218,20 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
       const defaultCatId = filterTemplateId
         ? (categories.find(c => String(c.templateId || c.template) === String(filterTemplateId))?._id || categories.find(c => String(c.templateId || c.template) === String(filterTemplateId))?.id || '')
         : '';
-      setFormData({ categoryId: defaultCatId, subCategoryId: '', title: '', description: '', iconUrl: '', status: 'active', templateType: '', allCities: !selectedCity, cityIds: defaultCityIds });
+      setFormData({
+        categoryId: defaultCatId,
+        subCategoryId: '',
+        title: '',
+        description: '',
+        iconUrl: '',
+        status: 'active',
+        templateType: '',
+        allCities: !selectedCity,
+        cityIds: defaultCityIds,
+        rating: '',
+        reviewCount: '',
+        revisitPolicy: { enabled: false, windowDays: 7, maxRevisits: 1, sameVendorPayout: 0, alternateVendorPayout: 0, vendorResponseRequired: true }
+      });
       resetBuilderState();
       setPricingConfigs([]);
       if (defaultCatId) {
@@ -2344,6 +2373,66 @@ const ServicesPage = ({ selectedCity, cities = [], filterTemplateId }) => {
                           This service is configured as <span className="font-extrabold uppercase">{serviceType.replace(/_/g, ' ')}</span>, automatically inherited from its category template.
                         </p>
                       </div>
+                    </div>
+
+                    <div className="border border-amber-200 bg-amber-50/40 rounded-xl p-4 space-y-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h5 className="text-sm font-bold text-gray-900">Free Revisit Policy</h5>
+                          <p className="text-xs text-gray-600 mt-1">Allow customers to request a zero-cost revisit after this service is completed.</p>
+                        </div>
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.revisitPolicy?.enabled === true}
+                            onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, enabled: e.target.checked } }))}
+                            className="w-4 h-4 accent-amber-600"
+                          />
+                          Enable revisit
+                        </label>
+                      </div>
+
+                      {formData.revisitPolicy?.enabled && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Revisit window (days)</label>
+                            <input type="number" min="1" max="365" className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white"
+                              value={formData.revisitPolicy.windowDays}
+                              onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, windowDays: e.target.value } }))} />
+                            <p className="text-[10px] text-gray-500 mt-1">Counted from original booking completion.</p>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Maximum revisits</label>
+                            <input type="number" min="1" max="20" className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white"
+                              value={formData.revisitPolicy.maxRevisits}
+                              onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, maxRevisits: e.target.value } }))} />
+                            <p className="text-[10px] text-gray-500 mt-1">Per particular booked service/item.</p>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Same vendor payout (₹)</label>
+                            <input type="number" min="0" step="0.01" className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white"
+                              value={formData.revisitPolicy.sameVendorPayout}
+                              onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, sameVendorPayout: e.target.value } }))} />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Different vendor payout (₹)</label>
+                            <input type="number" min="0" step="0.01" className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white"
+                              value={formData.revisitPolicy.alternateVendorPayout}
+                              onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, alternateVendorPayout: e.target.value } }))} />
+                          </div>
+                          <div className="sm:col-span-2 flex items-center">
+                            <label className="inline-flex items-start gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                              <input type="checkbox" className="w-4 h-4 mt-0.5 accent-amber-600"
+                                checked={formData.revisitPolicy.vendorResponseRequired !== false}
+                                onChange={e => setFormData(prev => ({ ...prev, revisitPolicy: { ...prev.revisitPolicy, vendorResponseRequired: e.target.checked } }))} />
+                              <span>
+                                Show Accept / Reject to vendor
+                                <span className="block font-normal text-gray-500 mt-0.5">Off means the revisit is directly accepted and the vendor only sees normal job actions.</span>
+                              </span>
+                            </label>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* All pricing is managed in Pricing Matrix tab */}

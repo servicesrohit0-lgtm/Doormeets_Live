@@ -320,6 +320,90 @@ async function processBookingCompletion(bookingId) {
       return { success: true, booking };
     }
 
+    // Revisit bookings are always free to the customer. Their only money movement is the fixed
+    // vendor payout snapshotted by the service policy/admin; no customer collection, GST split,
+    // platform commission, lead fee, or VendorBill participates in this branch.
+    if (booking.bookingKind === 'revisit') {
+      const payout = r2(Math.max(0, Number(booking.revisit?.vendorPayout) || 0));
+      if (!booking.vendorId || payout === 0) {
+        booking.vendorShare = payout;
+        booking.adminCommission = 0;
+        booking.platformCommission = 0;
+        booking.platformProfit = 0;
+        booking.paymentMethod = 'revisit';
+        booking.paymentStatus = 'success';
+        booking.commissionStatus = 'received';
+        booking.revisit.payoutStatus = 'not_applicable';
+        await booking.save();
+        return { success: true, booking };
+      }
+
+      let claimed = await Booking.findOneAndUpdate(
+        { _id: booking._id, 'revisit.payoutStatus': 'unpaid', commissionStatus: 'none' },
+        { $set: { 'revisit.payoutStatus': 'processing' } },
+        { new: true }
+      );
+      if (!claimed) {
+        const fresh = await Booking.findById(booking._id);
+        if (fresh?.revisit?.payoutStatus !== 'processing') {
+          return { success: true, booking: fresh, message: 'Revisit payout already processed.' };
+        }
+        claimed = fresh;
+      }
+
+      try {
+        const { rupeesToCredits } = require('../utils/walletCreditHelper');
+        const credits = await rupeesToCredits(payout);
+        await Vendor.findOneAndUpdate(
+          { _id: claimed.vendorId, revisitPayoutBookingIds: { $ne: claimed._id } },
+          {
+            $inc: { 'wallet.credits': credits, 'wallet.earnings': payout },
+            $addToSet: { revisitPayoutBookingIds: claimed._id }
+          }
+        );
+        const hasPayoutLedger = await Transaction.exists({
+          bookingId: claimed._id,
+          type: 'earnings_credit',
+          'metadata.type': 'revisit_payout'
+        });
+        if (!hasPayoutLedger) await Transaction.create({
+          userId: claimed.userId || null,
+          vendorId: claimed.vendorId,
+          workerId: claimed.workerId || undefined,
+          bookingId: claimed._id,
+          zoneId: claimed.zoneId || null,
+          amount: payout,
+          type: 'earnings_credit',
+          status: 'completed',
+          paymentMethod: 'system',
+          description: `Revisit payout ₹${payout} credited for booking #${claimed.bookingNumber}`,
+          metadata: {
+            type: 'revisit_payout',
+            originalBookingId: claimed.revisit?.originalBookingId,
+            isAlternateVendor: claimed.revisit?.isAlternateVendor === true,
+            addedToWallet: true
+          }
+        });
+        claimed.vendorShare = payout;
+        claimed.adminCommission = 0;
+        claimed.platformCommission = 0;
+        claimed.platformProfit = 0;
+        claimed.paymentMethod = 'revisit';
+        claimed.paymentStatus = 'success';
+        claimed.commissionStatus = 'received';
+        claimed.revisit.payoutStatus = 'paid';
+        claimed.revisit.payoutPaidAt = new Date();
+        await claimed.save();
+        return { success: true, booking: claimed };
+      } catch (error) {
+        await Booking.updateOne(
+          { _id: claimed._id, 'revisit.payoutStatus': 'processing' },
+          { $set: { 'revisit.payoutStatus': 'unpaid' } }
+        );
+        throw error;
+      }
+    }
+
     // 1. Load System Commission Rate from settings
     const settings = await Settings.findOne({ type: 'global' });
     const commissionPct = settings && settings.commissionPercentage !== undefined ? settings.commissionPercentage : 20;

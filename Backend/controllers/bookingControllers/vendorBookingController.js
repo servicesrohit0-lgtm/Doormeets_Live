@@ -410,6 +410,61 @@ function parseScheduledStartTime(scheduledDate, timeStr) {
   return resolveWindow(scheduledDate, { start: timeStr }, timeStr).start;
 }
 
+// Revisits are free for the customer and never carry a lead/acceptance charge. They still use
+// the normal job lifecycle after acceptance, but claiming one must bypass the standard pricing
+// and wallet deductions or the original service's lead fee would be charged a second time.
+const acceptRevisitBooking = async (req, res, booking, vendorId) => {
+  if (!booking.revisit?.vendorResponseRequired) {
+    return res.status(400).json({ success: false, message: 'This revisit is already assigned and does not require a response.' });
+  }
+  if (String(booking.vendorId || '') !== String(vendorId)) {
+    return res.status(403).json({ success: false, message: 'This revisit is assigned to another vendor.' });
+  }
+  if (booking.status !== BOOKING_STATUS.REQUESTED) {
+    return res.status(409).json({ success: false, code: 'BOOKING_ALREADY_TAKEN', message: 'This revisit is no longer awaiting your response.' });
+  }
+
+  const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+  const hasWorkers = await hasEligibleWorkerForBooking(vendorId, booking).catch(() => true);
+  const claimed = await Booking.findOneAndUpdate(
+    { _id: booking._id, vendorId, status: BOOKING_STATUS.REQUESTED },
+    {
+      $set: {
+        status: BOOKING_STATUS.ACCEPTED,
+        acceptedAt: new Date(),
+        adminAssignExpiresAt: null,
+        isSelfJob: !hasWorkers,
+        vendorShare: Math.max(0, Number(booking.revisit?.vendorPayout) || 0)
+      }
+    },
+    { new: true }
+  );
+  if (!claimed) return res.status(409).json({ success: false, message: 'This revisit was already updated.' });
+
+  const BookingRequest = require('../../models/BookingRequest');
+  await BookingRequest.updateMany(
+    { bookingId: booking._id, vendorId, status: { $in: ['PENDING', 'VIEWED'] } },
+    { status: 'ACCEPTED', respondedAt: new Date() }
+  );
+  try {
+    const { createNotification } = require('../notificationControllers/notificationController');
+    await createNotification({
+      userId: claimed.userId,
+      type: 'booking_accepted',
+      title: 'Revisit Accepted',
+      message: `Your revisit #${claimed.bookingNumber} has been accepted.`,
+      relatedId: claimed._id,
+      relatedType: 'booking',
+      pushData: { type: 'booking_accepted', bookingId: String(claimed._id), link: `/user/booking/${claimed._id}` }
+    });
+  } catch (error) {
+    console.error('[Revisit] Acceptance notification failed:', error);
+  }
+  const io = req.app.get('io');
+  if (io) io.to(`user_${claimed.userId}`).emit('booking_updated', { bookingId: claimed._id, status: claimed.status, bookingKind: 'revisit' });
+  return res.status(200).json({ success: true, message: 'Revisit accepted successfully.', data: claimed });
+};
+
 /**
  * Accept booking
  */
@@ -421,6 +476,10 @@ const acceptBooking = async (req, res) => {
     const bookingCheck = await Booking.findById(id);
     if (!bookingCheck) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    if (bookingCheck.bookingKind === 'revisit') {
+      return acceptRevisitBooking(req, res, bookingCheck, vendorId);
     }
 
     // BUG-031 fix: wallet.isBlocked (set when a vendor's cash exposure exceeds their cash limit —
@@ -2377,6 +2436,65 @@ const completeSelfJob = async (req, res) => {
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
 
+    // Revisits have no bill and no customer charge. They still keep both normal OTP checkpoints:
+    // arrival above this stage, then this completion OTP after work photos are submitted.
+    if (booking.bookingKind === 'revisit') {
+      if (!['visited', 'in_progress', 'assigned', 'confirmed', 'accepted'].includes(booking.status)) {
+        return res.status(400).json({ success: false, message: `Cannot complete revisit with status: ${booking.status}` });
+      }
+      if (workPhotos) booking.workPhotos = workPhotos;
+      booking.workDoneDetails = typeof workDoneDetails === 'object' ? workDoneDetails : {};
+      booking.finalAmount = 0;
+      booking.userPayableAmount = 0;
+      booking.totalAmount = 0;
+      if (isWorkerRole) {
+        booking.status = BOOKING_STATUS.WORK_DONE_SUBMITTED;
+        booking.workDoneApprovalStatus = 'pending';
+      } else {
+        const completionOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+        booking.paymentOtp = completionOtp;
+        booking.customerConfirmationOTP = completionOtp;
+        booking.status = BOOKING_STATUS.WORK_DONE;
+      }
+      await booking.save();
+
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          userId: booking.userId,
+          type: 'work_done',
+          title: isWorkerRole ? 'Revisit Work Submitted' : 'Confirm Revisit Completion',
+          message: isWorkerRole
+            ? `Work for revisit #${booking.bookingNumber} has been submitted for approval.`
+            : `Revisit work is done. Your completion OTP is ${booking.customerConfirmationOTP}.`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          priority: 'high',
+          pushData: {
+            type: 'work_done',
+            bookingId: String(booking._id),
+            ...(booking.customerConfirmationOTP ? { paymentOtp: booking.customerConfirmationOTP } : {}),
+            link: `/user/booking/${booking._id}`
+          }
+        });
+      } catch (error) {
+        console.error('[Revisit] Work-done notification failed:', error);
+      }
+      const io = req.app.get('io');
+      if (io) io.to(`user_${booking.userId}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        customerConfirmationOTP: booking.customerConfirmationOTP,
+        paymentOtp: booking.paymentOtp,
+        bookingKind: 'revisit'
+      });
+      return res.status(200).json({
+        success: true,
+        message: isWorkerRole ? 'Revisit work submitted.' : 'Revisit work done. Verify the customer completion OTP.',
+        data: { booking }
+      });
+    }
+
     // MINUTE_BASED job done by the vendor personally: the live service timer must have been run and
     // ended first — its extra time is what gets billed below. (Worker-done jobs have no timer UI.)
     const minuteTimerService = require('../../services/minuteTimerService');
@@ -3293,6 +3411,41 @@ const collectSelfCash = async (req, res) => {
     }
 
     // ── Fetch the VendorBill (single source of truth) ──
+    if (booking.bookingKind === 'revisit') {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.paymentStatus = PAYMENT_STATUS.SUCCESS;
+      booking.paymentMethod = 'revisit';
+      booking.completedAt = new Date();
+      booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
+      if (booking.workerId) booking.workDoneApprovalStatus = 'approved';
+      await booking.save();
+
+      const { processBookingCompletion } = require('../../services/commissionService');
+      await processBookingCompletion(booking._id);
+      try {
+        const Vendor = require('../../models/Vendor');
+        await Vendor.updateWorkStatus(booking.vendorId);
+      } catch (error) {
+        console.error('[Revisit] Failed to refresh vendor work status:', error);
+      }
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          userId: booking.userId,
+          type: 'work_completed',
+          title: 'Revisit Completed',
+          message: `Revisit #${booking.bookingNumber} has been completed successfully.`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: { type: 'work_completed', bookingId: String(booking._id), link: `/user/booking/${booking._id}` }
+        });
+      } catch (error) {
+        console.error('[Revisit] Completion notification failed:', error);
+      }
+      return res.status(200).json({ success: true, message: 'Revisit completion verified.', data: booking });
+    }
+
     const VendorBill = require('../../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
     if (!bill) return res.status(500).json({ success: false, message: 'Bill not found — cannot process payment' });

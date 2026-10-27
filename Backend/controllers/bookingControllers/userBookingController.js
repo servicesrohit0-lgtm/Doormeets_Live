@@ -1795,6 +1795,15 @@ const cancelBooking = async (req, res) => {
       });
     }
 
+    if (booking.bookingKind === 'revisit') {
+      const requestedDate = new Date(scheduledDate);
+      const lastAllowedDay = new Date(booking.revisit?.expiresAt);
+      lastAllowedDay.setHours(23, 59, 59, 999);
+      if (Number.isNaN(requestedDate.getTime()) || Number.isNaN(lastAllowedDay.getTime()) || requestedDate > lastAllowedDay) {
+        return res.status(400).json({ success: false, message: 'The revisit must stay inside its configured revisit window.' });
+      }
+    }
+
     if (booking.status === BOOKING_STATUS.COMPLETED) {
       return res.status(400).json({
         success: false,

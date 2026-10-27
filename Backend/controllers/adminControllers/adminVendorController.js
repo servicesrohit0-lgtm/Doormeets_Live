@@ -20,7 +20,17 @@ const cloudinaryService = require('../../services/cloudinaryService');
 // docsOmitted); a vendor's own details call still returns everything.
 const HEAVY_DATA_URI = 20 * 1024;
 const isHeavy = (v) => typeof v === 'string' && v.length > HEAVY_DATA_URI && v.startsWith('data:');
-const HEAVY_PATHS = '-aadhar.document -aadhar.backDocument -pan.document -otherDocuments.doc1 -otherDocuments.doc2 -otherDocuments.doc3 -otherDocuments.doc4 -gstCertificate'.split(' ').map((x) => x.slice(1)).map((x) => '-' + x).join(' ');
+const OMITTED_DOCUMENT_PATHS = [
+  'aadhar.document',
+  'aadhar.backDocument',
+  'pan.document',
+  'otherDocuments.doc1',
+  'otherDocuments.doc2',
+  'otherDocuments.doc3',
+  'otherDocuments.doc4',
+  'gstCertificate'
+];
+const HEAVY_PATHS = OMITTED_DOCUMENT_PATHS.map((path) => `-${path}`).join(' ');
 const stripHeavyDocuments = (v) => {
   let omitted = false;
   const cut = (obj, key) => { if (obj && isHeavy(obj[key])) { obj[key] = null; omitted = true; } };
@@ -112,7 +122,7 @@ const getAllVendors = async (req, res) => {
     // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
     const [vendors, total, zones, professions, plans] = await Promise.all([
       // The KYC photo fields are left out of the read itself (they can be MBs of base64 each);
-      // docsOmitted is worked out below from their length, inside the database.
+      // docsOmitted is worked out below from whether any excluded field has a value.
       Vendor.find(query)
         .select(`-password ${HEAVY_PATHS}`)
         .sort({ createdAt: -1 })
@@ -132,11 +142,28 @@ const getAllVendors = async (req, res) => {
 
     // Fetch latest TrainingAttempt data for vendors to populate training results
     const vendorIds = vendors.map(v => v._id);
-    const heavyRows = await Vendor.aggregate([
+    // The list query omits every KYC document field above, including lightweight Cloudinary URLs.
+    // Mark a row whenever any omitted field has a value so the frontend knows it must fetch the
+    // full vendor-details endpoint when the admin opens that vendor. Previously this only marked
+    // large base64 values, leaving ordinary URL-backed documents permanently hidden in the modal.
+    const omittedDocumentRows = await Vendor.aggregate([
       { $match: { _id: { $in: vendorIds } } },
-      { $project: { heavy: { $or: HEAVY_PATHS.split(' ').map((p) => ({ $gt: [{ $strLenCP: { $convert: { input: `$${p.replace('-', '')}`, to: 'string', onError: '', onNull: '' } } }, HEAVY_DATA_URI] })) } } }
+      {
+        $project: {
+          docsOmitted: {
+            $or: OMITTED_DOCUMENT_PATHS.map((path) => ({
+              $gt: [
+                { $strLenCP: { $convert: { input: `$${path}`, to: 'string', onError: '', onNull: '' } } },
+                0
+              ]
+            }))
+          }
+        }
+      }
     ]);
-    const heavySet = new Set(heavyRows.filter(r => r.heavy).map(r => String(r._id)));
+    const omittedDocumentSet = new Set(
+      omittedDocumentRows.filter((row) => row.docsOmitted).map((row) => String(row._id))
+    );
     const attempts = await TrainingAttempt.find({ vendorId: { $in: vendorIds }, completedAt: { $ne: null } })
       .select('vendorId score correctAnswers totalQuestions levelAssigned completedAt')
       .sort({ completedAt: -1 })
@@ -153,7 +180,7 @@ const getAllVendors = async (req, res) => {
 
     const vendorsWithTraining = vendors.map(v => {
       const vObj = stripHeavyDocuments({ ...v });
-      if (heavySet.has(String(v._id))) vObj.docsOmitted = true;
+      if (omittedDocumentSet.has(String(v._id))) vObj.docsOmitted = true;
 
       // Instant in-memory populate for zoneId
       if (vObj.zoneId) {

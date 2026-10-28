@@ -13,7 +13,7 @@ import {
 
 // The vendor's whole site survey on ONE page, built from the property template admin made
 // (2BHK -> its rooms, walls, ceiling). Measure each wall, pick the paint brand + tier, and the
-// quotation is priced live by the server (area x the admin's ₹/sq ft). Submit sends it to admin.
+// quotation is priced live by the server (area x the admin's ₹/sq ft). Submit sends it to the customer, who picks add-ons and confirms the final bill before it reaches admin.
 
 const RED = '#B33A35';
 const money = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -306,7 +306,7 @@ const SurveyQuoteForm = ({ consultation, onBack, onComplete }) => {
       if (!priced) return;
       const res = await submitQuotationToAdmin(priced._id);
       if (res.success) {
-        toast.success('Quote sent to admin for approval');
+        toast.success('Quote sent to the customer');
         onComplete?.();
       } else {
         toast.error(res.message || 'Could not submit the quote');

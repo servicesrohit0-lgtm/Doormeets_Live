@@ -13,6 +13,14 @@ const rateCardSchema = new mongoose.Schema({
   key: { type: String, default: 'default', unique: true },
   gstPercentage: { type: Number, default: 18, min: 0 },
   deliveryCharge: { type: Number, default: 0, min: 0 },
+  // Optional extras the customer ticks on the page shown before the final bill (Putty, Primer ...).
+  // Admin owns the list and the price: each is charged per sq ft of the quotation's painted area.
+  addOns: [{
+    name: { type: String, required: true, trim: true },
+    description: { type: String, default: '', trim: true },
+    pricePerSqft: { type: Number, default: 0, min: 0 },
+    isActive: { type: Boolean, default: true }
+  }],
   waterproofing: [{
     _id: false,
     type: { type: String, required: true },

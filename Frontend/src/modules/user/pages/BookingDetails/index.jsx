@@ -25,6 +25,7 @@ import { getCancelCountdownSeconds, formatTimeWithAmPm } from '../../../../utils
 import { FaRupeeSign } from 'react-icons/fa';
 import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import QuoteApproval from '../PaintingConsultation/QuoteApproval';
+import QuotationDetails from '../PaintingConsultation/QuotationDetails';
 import { getMyConsultations } from '../../services/paintingConsultationService';
 
 
@@ -1779,10 +1780,13 @@ const BookingDetails = () => {
             )}
             {paintingConsult?.status === 'QUOTE_ACCEPTED' && (
               <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
-                You accepted the painting quotation{paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}.
+                {['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId?.status)
+                  ? `You confirmed your final bill${paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}. It has been sent to our team for approval.`
+                  : `You accepted the painting quotation${paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}.`}
               </div>
             )}
-            {isPaintingBooking && paintingConsult?.quotationId && ['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId.status) && (
+            {paintingConsult?.status === 'QUOTE_ACCEPTED' && <QuotationDetails consultation={paintingConsult} />}
+            {isPaintingBooking && paintingConsult?.quotationId && ['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId.status) && !paintingConsult.quotationId.customerConfirmedAt && (
               <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
                 Your painter has made the quotation. It is being checked by our team and will appear here shortly.
               </div>

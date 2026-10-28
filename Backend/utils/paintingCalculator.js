@@ -1,5 +1,6 @@
 const PaintProduct = require('../models/PaintProduct');
 const LabourRate = require('../models/LabourRate');
+const Settings = require('../models/Settings');
 
 /**
  * Resolves the optimal combination of available pack sizes to meet or exceed the required quantity.
@@ -139,9 +140,13 @@ const computeQuotationDetails = async (
   // Retrieve GST, buffers, rounding, and coats rules from snapshot with backward-compatible defaults
   const snap = settingsSnapshot || {};
   const defaultGst = snap.gstPercentage !== undefined ? Number(snap.gstPercentage) : 18;
-  const gstPct = gstPercentageOverride !== null && gstPercentageOverride !== undefined
-    ? Number(gstPercentageOverride)
-    : defaultGst;
+  // The GST rate is the platform-wide one set in Admin Settings (the same rate every other service uses).
+  // Only when that is not configured does a quote fall back to the rate it was given / the snapshot.
+  const globalSettings = await Settings.findOne({ type: 'global' }).select('serviceGstPercentage').lean();
+  const globalGst = Number(globalSettings?.serviceGstPercentage);
+  const gstPct = Number.isFinite(globalGst) && globalGst >= 0
+    ? globalGst
+    : (gstPercentageOverride !== null && gstPercentageOverride !== undefined ? Number(gstPercentageOverride) : defaultGst);
 
   // Calculation parameters from snapshot
   const paintBufferPercent = snap.paintBuffer !== undefined ? Number(snap.paintBuffer) : 10;
@@ -412,7 +417,8 @@ const computeQuotationDetails = async (
     return {
       title: item.title,
       amount,
-      remarks: item.remarks || ''
+      remarks: item.remarks || '',
+      ...(item.kind ? { kind: item.kind } : {})
     };
   });
 
@@ -429,12 +435,15 @@ const computeQuotationDetails = async (
     discountAmount = Math.min(baseTotal, discountVal);
   }
 
-  // 5. Calculate GST
-  const taxableAmount = Math.max(0, baseTotal - discountAmount);
-  const gstAmount = parseFloat((taxableAmount * (gstPct / 100)).toFixed(2));
+  // 5. GST is INCLUDED in every price on the quotation (rates per sq ft, add-ons, delivery ...), so the
+  // amount payable is the sum itself and the GST is taken out of it:
+  //   pre-tax = payable x 100 / (100 + rate),  GST = payable - pre-tax
+  const payable = Math.max(0, baseTotal - discountAmount);
+  const grandTotal = parseFloat(payable.toFixed(2));
+  const preTaxAmount = parseFloat(((grandTotal * 100) / (100 + gstPct)).toFixed(2));
+  const gstAmount = parseFloat((grandTotal - preTaxAmount).toFixed(2));
 
-  // 6. Grand Total
-  const grandTotal = parseFloat((taxableAmount + gstAmount).toFixed(2));
+  // 6. Grand Total (what the customer pays — GST is already inside it)
 
   const durationMs = Date.now() - startTime;
 
@@ -460,6 +469,7 @@ const computeQuotationDetails = async (
       additionalCharges: parseFloat(additionalChargesCost.toFixed(2)),
       discount: parseFloat(discountAmount.toFixed(2)),
       gst: parseFloat(gstAmount.toFixed(2)),
+      preTax: parseFloat(preTaxAmount.toFixed(2)),
       grandTotal: parseFloat(grandTotal.toFixed(2))
     },
     paintQuantity: parseFloat(paintQuantity.toFixed(2)),

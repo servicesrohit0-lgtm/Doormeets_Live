@@ -1223,6 +1223,12 @@ const QuotationReview = ({ quotationId, onBack }) => {
                           <span className="text-gray-800">₹{v}</span>
                         </div>
                       ))}
+                    {(quotation.addOns || []).map((a) => (
+                      <div key={a.addOnId} className="flex items-center justify-between gap-4">
+                        <span className="text-gray-500">{a.name} <span className="text-[11px] text-gray-400">(add-on · ₹{a.pricePerSqft}/sq ft)</span></span>
+                        <span className="font-semibold tabular-nums text-gray-900">₹{Number(a.cost).toLocaleString('en-IN')}</span>
+                      </div>
+                    ))}
                   </>
                 ) : (
                   <>
@@ -1246,49 +1252,51 @@ const QuotationReview = ({ quotationId, onBack }) => {
                     <span>-₹{editState.summary.discount}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-semibold">
-                  <span className="text-gray-400">GST ({editState.gst?.gstPercentage || 18}%)</span>
-                  <span className="text-gray-850">₹{editState.summary?.gst || 0}</span>
+                <div className="mt-4 flex items-center justify-between rounded-xl bg-[#B33A35]/[0.07] px-4 py-3.5">
+                  <span className="text-sm font-bold text-gray-800">Grand Total <span className="text-[11px] font-semibold text-gray-500">(incl. GST)</span></span>
+                  <span className="text-xl font-black tabular-nums text-[#B33A35]">₹{Number(editState.summary?.grandTotal || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-gray-500">Pre-tax amount</span>
+                  <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.preTax || ((editState.summary?.grandTotal || 0) - (editState.summary?.gst || 0))).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-gray-500">GST ({editState.gst?.gstPercentage || 18}%) included</span>
+                  <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.gst || 0).toLocaleString('en-IN')}</span>
                 </div>
 
-                <div className="border-t border-gray-100 pt-4 flex justify-between items-baseline">
-                  <span className="text-md font-bold text-gray-800">Grand Total</span>
-                  <span className="text-2xl font-bold text-blue-600">₹{editState.summary?.grandTotal || 0}</span>
-                </div>
-              </div>
-
-              <div className="border-t border-gray-100 pt-4 space-y-3 text-xs">
-                {quotation.painterCategory && (
-                  <div className="flex justify-between font-semibold">
-                    <span className="text-gray-400">Painter Category</span>
-                    <span className="text-gray-700">{quotation.painterCategory}</span>
-                  </div>
+                {quotation.customerConfirmedAt && (
+                  <p className="text-[11px] font-semibold text-emerald-600">
+                    Customer confirmed this bill on {new Date(quotation.customerConfirmedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                    {(quotation.addOns || []).length > 0 ? ` with ${(quotation.addOns || []).map((a) => a.name).join(', ')}` : ' (no add-ons)'}.
+                  </p>
                 )}
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[11px] font-bold text-gray-400 mb-1">Painter Days</span>
-                    <input
-                      type="number"
-                      min="0"
-                      disabled={isReadOnly}
-                      value={editState.painterDays || ''}
-                      onChange={(e) => setEditState({ ...editState, painterDays: Number(e.target.value) || 0 })}
-                      placeholder="e.g. 4"
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 disabled:bg-gray-50"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-[11px] font-bold text-gray-400 mb-1">Job Start Date</span>
-                    <input
-                      type="date"
-                      disabled={isReadOnly}
-                      value={editState.jobStartDate ? new Date(editState.jobStartDate).toISOString().split('T')[0] : ''}
-                      onChange={(e) => setEditState({ ...editState, jobStartDate: e.target.value || null })}
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none focus:border-blue-500 disabled:bg-gray-50"
-                    />
-                  </label>
-                </div>
-                {!isReadOnly && <p className="text-[10px] font-semibold text-gray-400">Changes here are saved with "Save Changes".</p>}
+
+                {/* End of the bill: total size, minus the doors / windows, = the size billed */}
+                {quotation.areaSummary && (() => {
+                  const a = quotation.areaSummary;
+                  const fmt = (n) => `${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')} sq ft`;
+                  const minus = [['doors', a.doors], ['windows', a.windows], ['cupboards', a.cupboards]].filter(([, v]) => v && (v.count > 0 || v.area > 0));
+                  return (
+                    <div className="mt-2 space-y-1.5 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">Area on this bill</p>
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-gray-500">Total area{a.ceilingArea > 0 ? ` (walls ${fmt(a.wallArea)} + ceiling ${fmt(a.ceilingArea)})` : ''}</span>
+                        <span className="font-semibold tabular-nums text-gray-900">{fmt(a.totalArea)}</span>
+                      </div>
+                      {minus.map(([label, v]) => (
+                        <div key={label} className="flex items-center justify-between gap-4">
+                          <span className="text-gray-500">Minus {v.count} {label}</span>
+                          <span className="font-semibold tabular-nums text-gray-900">− {fmt(v.area)}</span>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between gap-4 border-t border-gray-200 pt-1.5 font-bold text-gray-900">
+                        <span>Area billed</span>
+                        <span className="tabular-nums">{fmt(a.netArea)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Approval checks */}

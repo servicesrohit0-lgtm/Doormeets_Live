@@ -572,7 +572,24 @@ const PremiumServiceDetailPage = () => {
         // Pricing is configured per-zone (Zone Admin pricing matrix), not per-city — the zone must
         // be sent or the backend can't tell which zone's price row to use and falls back to an
         // arbitrary one, causing prices from other zones to leak in.
-        const zoneId = localStorage.getItem('user_zone_id');
+        let zoneId = localStorage.getItem('user_zone_id');
+        // Opened straight from a link (never went through Home), so the zone was never saved: work it out
+        // from the saved location, otherwise zone-priced things (e.g. the painting estimate) show as unavailable.
+        if (!zoneId) {
+          const lat = localStorage.getItem('user_lat');
+          const lng = localStorage.getItem('user_lng');
+          if (lat && lng) {
+            try {
+              const { zoneService } = await import('../../../../services/catalogService');
+              const zRes = await zoneService.resolveByCoordinates(lat, lng);
+              if (zRes.success && zRes.zone?.id) {
+                zoneId = zRes.zone.id;
+                localStorage.setItem('user_zone_id', zRes.zone.id);
+                localStorage.setItem('user_zone_name', zRes.zone.name);
+              }
+            } catch { /* no zone: the page falls back to its unavailable message */ }
+          }
+        }
         const params = new URLSearchParams();
         if (zoneId) params.set('zoneId', zoneId);
         if (cityId) params.set('cityId', cityId);

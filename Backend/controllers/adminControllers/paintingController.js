@@ -1273,7 +1273,7 @@ exports.updateRateCard = async (req, res) => {
   try {
     const PaintingRateCard = require('../../models/PaintingRateCard');
     const card = await PaintingRateCard.getCard();
-    const { gstPercentage, deliveryCharge, waterproofing } = req.body || {};
+    const { gstPercentage, deliveryCharge, waterproofing, addOns } = req.body || {};
 
     const num = (v, label) => {
       const n = Number(v);
@@ -1288,6 +1288,18 @@ exports.updateRateCard = async (req, res) => {
         const row = card.waterproofing.find((x) => x.type === w.type);
         if (row) row.pricePerSqft = num(w.pricePerSqft, `${row.label || row.type} rate`);
       }
+    }
+    if (Array.isArray(addOns)) {
+      const cleaned = addOns
+        .filter((a) => String(a?.name || '').trim())
+        .map((a) => ({
+          ...(a._id ? { _id: a._id } : {}),
+          name: String(a.name).trim(),
+          description: String(a.description || '').trim(),
+          pricePerSqft: num(a.pricePerSqft, `${String(a.name).trim()} price`),
+          isActive: a.isActive !== false
+        }));
+      card.addOns = cleaned;
     }
     await card.save();
     res.status(200).json({ success: true, message: 'Rates saved', data: card });

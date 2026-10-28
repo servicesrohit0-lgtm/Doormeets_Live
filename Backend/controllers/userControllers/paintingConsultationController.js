@@ -1,5 +1,7 @@
 const PaintingConsultation = require('../../models/PaintingConsultation');
 const PaintingQuotation = require('../../models/PaintingQuotation');
+const PaintingRateCard = require('../../models/PaintingRateCard');
+const { addOnAreaOf, activeAddOns, selectAddOns, priceWithAddOns, buildAreaSummary } = require('../../utils/paintingAddOns');
 
 exports.requestConsultation = async (req, res) => {
   try {
@@ -135,15 +137,62 @@ exports.getMyConsultations = async (req, res) => {
       ['QUOTE_ACCEPTED', 'QUOTE_DECLINED', 'COMPLETED', 'DECLINED_BY_VENDOR'].includes(c.status)
     );
 
+    const data = consultations.map((c) => {
+      const o = c.toObject();
+      if (o.quotationId && typeof o.quotationId === 'object') o.quotationId.areaSummary = buildAreaSummary(o.quotationId);
+      return o;
+    });
+
     res.status(200).json({
       success: true,
       count: consultations.length,
-      data: consultations,
+      data,
       summary: { pending: pending.length, active: active.length, pendingQuotes: pendingQuotes.length, completed: completed.length }
     });
   } catch (error) {
     console.error('Error fetching consultations:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch consultations', error: error.message });
+  }
+};
+
+// The bill the customer is looking at while they pick add-ons (putty, primer ...). Nothing is saved:
+// every tick re-prices the quotation with the same engine that prices the final bill.
+exports.previewQuote = async (req, res) => {
+  try {
+    const consultation = await PaintingConsultation.findOne({ _id: req.params.id, userId: req.user.id }).populate('quotationId');
+    const quotation = consultation?.quotationId;
+    if (!consultation || !quotation) {
+      return res.status(404).json({ success: false, message: 'Quotation not found' });
+    }
+    if (consultation.status !== 'QUOTE_GENERATED') {
+      return res.status(400).json({ success: false, message: 'No quote is waiting for your confirmation' });
+    }
+
+    const rateCard = await PaintingRateCard.getCard();
+    const area = addOnAreaOf(quotation);
+    const selected = selectAddOns(rateCard, req.body?.addOnIds, area);
+    const calculations = await priceWithAddOns(quotation, selected);
+    if (!calculations.success) {
+      return res.status(400).json({ success: false, message: 'Could not price this quotation', errors: calculations.validationErrors });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        area,
+        addOns: activeAddOns(rateCard, area),
+        selectedIds: selected.map((a) => a.addOnId),
+        selected,
+        additionalCharges: calculations.additionalCharges,
+        discount: calculations.discount,
+        gst: calculations.gst,
+        summary: calculations.summary,
+        areaSummary: buildAreaSummary(quotation)
+      }
+    });
+  } catch (error) {
+    console.error('Error previewing quotation:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the bill', error: error.message });
   }
 };
 
@@ -164,6 +213,84 @@ exports.quoteAction = async (req, res) => {
     }
 
     if (action === 'ACCEPT') {
+      // A quote the vendor just sent: the customer picks add-ons and confirms the final bill, and the
+      // confirmed bill then goes to admin. (A quote admin already approved, from before this order
+      // existed, falls through to the original accept below.)
+      const waiting = consultation.quotationId ? await PaintingQuotation.findById(consultation.quotationId) : null;
+      if (waiting && waiting.status === 'SENT_TO_CUSTOMER') {
+        const rateCard = await PaintingRateCard.getCard();
+        const area = addOnAreaOf(waiting);
+        const selected = selectAddOns(rateCard, req.body.addOnIds, area);
+        const calculations = await priceWithAddOns(waiting, selected);
+        if (!calculations.success) {
+          return res.status(400).json({ success: false, message: 'Could not price this quotation', errors: calculations.validationErrors });
+        }
+
+        waiting.addOns = selected;
+        waiting.additionalCharges = calculations.additionalCharges;
+        waiting.discount = calculations.discount;
+        waiting.gst = calculations.gst;
+        waiting.summary = calculations.summary;
+        waiting.calculation = {
+          ...(waiting.calculation?.toObject ? waiting.calculation.toObject() : waiting.calculation),
+          additionalServicesCost: calculations.summary.additionalCharges,
+          discount: calculations.summary.discount,
+          gst: calculations.summary.gst,
+          grandTotal: calculations.summary.grandTotal
+        };
+        waiting.customerConfirmedAt = new Date();
+        waiting.status = 'SUBMITTED_TO_ADMIN';
+        waiting.review = waiting.review || {};
+        waiting.review.status = 'SUBMITTED_TO_ADMIN';
+        waiting.currentVersion = (waiting.currentVersion || 1) + 1;
+        waiting.versions.push({
+          version: waiting.currentVersion,
+          changedBy: userId,
+          changedByName: 'Customer',
+          changedByType: 'SYSTEM',
+          changeSummary: selected.length
+            ? `Customer confirmed the bill with add-ons: ${selected.map((a) => a.name).join(', ')}`
+            : 'Customer confirmed the bill (no add-ons)',
+          createdAt: new Date(),
+          snapshot: {
+            property: waiting.property,
+            products: waiting.products,
+            labour: waiting.labour,
+            additionalCharges: waiting.additionalCharges,
+            discount: waiting.discount,
+            gst: waiting.gst,
+            summary: waiting.summary,
+            remarks: waiting.remarks,
+            attachments: waiting.attachments
+          }
+        });
+        await waiting.save();
+
+        consultation.status = 'QUOTE_ACCEPTED';
+        await consultation.save();
+
+        // Tell the admins the final bill is waiting (non-blocking)
+        (async () => {
+          try {
+            const { createNotification } = require('../notificationControllers/notificationController');
+            const Admin = require('../../models/Admin');
+            const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'CITY_ADMIN', 'super_admin', 'city_admin', 'admin'] } });
+            await Promise.all(admins.map((admin) => createNotification({
+              adminId: admin._id,
+              type: 'general',
+              title: 'Painting Final Bill Confirmed',
+              message: `The customer confirmed a painting bill of ₹${waiting.summary?.grandTotal}. It is waiting for your approval.`,
+              relatedId: waiting._id,
+              relatedType: 'booking'
+            })));
+          } catch (e) {
+            console.error('Non-blocking admin notification error:', e);
+          }
+        })();
+
+        return res.status(200).json({ success: true, message: 'Final bill sent to admin for approval', data: consultation });
+      }
+
       consultation.status = 'QUOTE_ACCEPTED';
       await consultation.save();
       

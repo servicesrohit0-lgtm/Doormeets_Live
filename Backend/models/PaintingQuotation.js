@@ -239,7 +239,20 @@ const labourSnapshotSchema = new mongoose.Schema({
 const additionalChargeSchema = new mongoose.Schema({
   title: { type: String, required: true }, // e.g. Transportation, Scaffolding, Wall Repair, Texture Work
   amount: { type: Number, required: true, default: 0 },
-  remarks: { type: String, default: '' }
+  remarks: { type: String, default: '' },
+  // 'ADDON' marks a line the customer ticked on the add-ons page, so it can be replaced when they
+  // change their selection without touching the vendor's own lines.
+  kind: { type: String, default: '' }
+}, { _id: false });
+
+// What the customer picked from the admin's add-ons list, priced at the rate card's per-sqft rate
+// at the moment of picking (a later rate change never re-prices a bill the customer already saw).
+const selectedAddOnSchema = new mongoose.Schema({
+  addOnId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  name: { type: String, required: true },
+  pricePerSqft: { type: Number, default: 0 },
+  area: { type: Number, default: 0 },
+  cost: { type: Number, default: 0 }
 }, { _id: false });
 
 const discountDetailsSchema = new mongoose.Schema({
@@ -258,7 +271,8 @@ const summarySchema = new mongoose.Schema({
   labourCost: { type: Number, default: 0 },
   additionalCharges: { type: Number, default: 0 },
   discount: { type: Number, default: 0 },
-  gst: { type: Number, default: 0 },
+  gst: { type: Number, default: 0 }, // the GST contained in grandTotal (prices are GST-inclusive)
+  preTax: { type: Number, default: 0 }, // grandTotal minus that GST
   grandTotal: { type: Number, default: 0 }
 }, { _id: false });
 
@@ -297,6 +311,9 @@ const paintingQuotationSchema = new mongoose.Schema({
 
   // New Pricing Components
   additionalCharges: [additionalChargeSchema],
+  addOns: [selectedAddOnSchema],
+  // Set when the customer confirms the final bill, which is what sends it on to admin.
+  customerConfirmedAt: { type: Date, default: null },
   discount: discountDetailsSchema,
   gst: gstDetailsSchema,
   summary: summarySchema,

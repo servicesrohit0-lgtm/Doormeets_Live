@@ -133,7 +133,14 @@ export const usePaintingEstimate = (service) => {
 // the option cards
 export const PaintingEstimatePanel = ({ painting }) => {
   const { groups, selection, toggle, total, estimate } = painting;
-  if (!painting.enabled) return null;
+  if (!painting.enabled) {
+    // A painting service with no price for the customer's area: say so instead of showing an empty page.
+    return painting.estimate ? (
+      <section className="rounded-2xl border bg-white dark:bg-zinc-900 p-4 sm:p-5 text-sm font-semibold text-gray-500" style={{ borderColor: 'var(--border)' }}>
+        Painting is not available in your area yet. Pick your location on the Home page and try again.
+      </section>
+    ) : null;
+  }
   return (
     <section className="rounded-2xl border bg-white dark:bg-zinc-900 p-4 sm:p-5" style={{ borderColor: 'var(--border)' }}>
       <div className="flex items-end justify-between gap-3 mb-1">

@@ -365,7 +365,25 @@ exports.submitQuotation = async (req, res) => {
     }
 
      const isRevision = quotation.status === 'REVISION_REQUESTED' || quotation.status === 'ADMIN_REJECTED';
-     quotation.status = 'SUBMITTED_TO_ADMIN';
+
+     // A resubmitted quote starts the customer's add-on choice afresh: drop the old ticks and
+     // re-price without them, so a stale selection never rides along on the revised bill.
+     if ((quotation.addOns || []).length || (quotation.additionalCharges || []).some((c) => c.kind === 'ADDON')) {
+       const { priceWithAddOns } = require('../../utils/paintingAddOns');
+       const repriced = await priceWithAddOns(quotation, []);
+       if (repriced.success) {
+         quotation.additionalCharges = repriced.additionalCharges;
+         quotation.discount = repriced.discount;
+         quotation.gst = repriced.gst;
+         quotation.summary = repriced.summary;
+       }
+       quotation.addOns = [];
+     }
+     quotation.customerConfirmedAt = null;
+
+     // The customer sees the quote first (add-ons + final bill); their confirmation is what sends it to admin.
+     quotation.status = 'SENT_TO_CUSTOMER';
+     quotation.customerSharedAt = new Date();
      if (isRevision) {
        quotation.currentVersion = (quotation.currentVersion || 1) + 1;
        await logVersionSnapshot(quotation, vendorId, 'Vendor Revision');
@@ -376,36 +394,45 @@ exports.submitQuotation = async (req, res) => {
      
      // Reset review status to match submission
      quotation.review = quotation.review || {};
-     quotation.review.status = 'SUBMITTED_TO_ADMIN';
-     
+     quotation.review.status = 'SENT_TO_CUSTOMER';
+
      await quotation.save();
 
-    // Notify Admins of New Quotation Submission (Non-blocking)
+    // Make the quote visible to the customer on their painting page
+    let recipientUserId = quotation.customerId;
+    if (quotation.consultationId) {
+      const consultation = await PaintingConsultation.findById(quotation.consultationId);
+      if (consultation) {
+        consultation.status = 'QUOTE_GENERATED';
+        consultation.quotationId = quotation._id;
+        await consultation.save();
+        recipientUserId = recipientUserId || consultation.userId;
+      }
+    }
+
+    // Notify the customer that their quotation is ready (Non-blocking)
     (async () => {
       try {
         const { createNotification } = require('../notificationControllers/notificationController');
-        const Admin = require('../../models/Admin');
-        const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'CITY_ADMIN', 'super_admin', 'city_admin', 'admin'] } });
-        
-        const notificationData = {
-          type: 'general',
-          title: 'New Painting Quotation Submitted',
-          message: `Vendor has submitted a painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} for review.`,
-          relatedId: quotation._id,
-          relatedType: 'booking'
-        };
-
-        await Promise.all(admins.map(admin => 
-          createNotification({ ...notificationData, adminId: admin._id })
-        ));
+        if (recipientUserId) {
+          await createNotification({
+            userId: recipientUserId,
+            type: 'general',
+            title: 'Your Painting Quotation is Ready',
+            message: `Your painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} is ready. Choose add-ons and confirm your final bill.`,
+            relatedId: quotation.consultationId,
+            relatedType: 'booking',
+            data: { isPainting: true, consultationId: quotation.consultationId }
+          });
+        }
       } catch (e) {
-        console.error('Non-blocking admin notification error:', e);
+        console.error('Non-blocking customer notification error:', e);
       }
     })();
 
     res.status(200).json({
       success: true,
-      message: 'Quotation submitted to Admin for approval.',
+      message: 'Quotation sent to the customer.',
       data: quotation
     });
   } catch (error) {
@@ -463,9 +490,9 @@ exports.getSettingsForVendor = async (req, res) => {
 // active tiers (₹/sqft), plus the GST the quote will use.
 exports.getBrandsForVendor = async (req, res) => {
   try {
-    const [brands, card] = await Promise.all([
+    const [brands, globalSettings] = await Promise.all([
       PaintBrand.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean(),
-      PaintingRateCard.getCard()
+      require('../../models/Settings').findOne({ type: 'global' }).select('serviceGstPercentage').lean()
     ]);
     const data = brands
       .map((b) => ({
@@ -478,7 +505,7 @@ exports.getBrandsForVendor = async (req, res) => {
           .map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, description: t.description || '' }))
       }))
       .filter((b) => b.tiers.length > 0);
-    res.status(200).json({ success: true, data, gstPercentage: card.gstPercentage });
+    res.status(200).json({ success: true, data, gstPercentage: Number.isFinite(Number(globalSettings?.serviceGstPercentage)) ? Number(globalSettings.serviceGstPercentage) : 18 });
   } catch (error) {
     console.error('Error fetching painting brands for vendor:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch brands', error: error.message });

@@ -1,22 +1,33 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'react-hot-toast';
-import { quoteAction } from '../../services/paintingConsultationService';
-
-const money = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
-
-const Row = ({ label, value, strong }) => (
-  <div className={`flex justify-between gap-3 text-xs ${strong ? 'font-bold text-dark-text' : 'text-gray-500'}`}>
-    <span>{label}</span>
-    <span className={strong ? '' : 'font-semibold text-dark-text'}>{value}</span>
-  </div>
-);
+import { quoteAction, previewQuote } from '../../services/paintingConsultationService';
+import { money, sqft, Row, AreaSummary } from './quoteParts';
 
 const QuoteApproval = ({ consultation, onActionComplete }) => {
   const [processing, setProcessing] = useState(false);
+  const [picked, setPicked] = useState([]);
+  const [preview, setPreview] = useState(null);
 
   const quotation = consultation?.quotationId || {};
   const vendor = consultation?.vendorId || {};
-  const summary = quotation.summary || {};
+  // A quote the painter just sent: the customer chooses add-ons here and confirms the final bill.
+  // (An older quote admin already approved has no add-on step and keeps the plain accept screen.)
+  const chooseAddOns = quotation.status === 'SENT_TO_CUSTOMER';
+
+  useEffect(() => {
+    if (!chooseAddOns || !consultation?._id) return undefined;
+    let cancelled = false;
+    previewQuote(consultation._id, picked)
+      .then((res) => { if (!cancelled) setPreview(res.data); })
+      .catch(() => { if (!cancelled) toast.error('Could not update the bill. Try again.'); });
+    return () => { cancelled = true; };
+  }, [chooseAddOns, consultation?._id, picked]);
+
+  const summary = (chooseAddOns && preview?.summary) || quotation.summary || {};
+  const gst = (chooseAddOns && preview?.gst) || quotation.gst || {};
+  const selected = chooseAddOns ? (preview?.selected || []) : [];
+  const addOnTotal = selected.reduce((s, a) => s + (Number(a.cost) || 0), 0);
+  const area = (chooseAddOns && preview?.areaSummary) || quotation.areaSummary || null;
   const breakdown = quotation.categoryBreakdown || null;
   const pricedRooms = (quotation.rooms || []).filter((r) => r.pricing?.brandName);
   const brand = pricedRooms[0]?.pricing?.brandName || '';
@@ -27,17 +38,23 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
   // Simple quote: Interiors / Exteriors / Others / Delivery. Older quotes: material / labour / extra charges.
   const lines = breakdown
     ? [['Interiors', breakdown.interiors], ['Exteriors', breakdown.exteriors], ['Waterproofing & others', breakdown.others], ['Delivery', breakdown.delivery]]
-    : [['Paint & materials', summary.materialCost], ['Labour', summary.labourCost], ['Other charges', summary.additionalCharges]];
+    : [['Paint & materials', summary.materialCost], ['Labour', summary.labourCost], ['Other charges', (Number(summary.additionalCharges) || 0) - addOnTotal]];
+
+  const toggle = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const handleAction = async (action) => {
     try {
       setProcessing(true);
-      await quoteAction(consultation._id, action);
-      toast.success(action === 'ACCEPT' ? 'Quotation accepted' : 'Quotation declined');
+      await quoteAction(consultation._id, action, action === 'ACCEPT' && chooseAddOns ? { addOnIds: picked } : {});
+      toast.success(
+        action === 'ACCEPT'
+          ? (chooseAddOns ? 'Final bill confirmed and sent for approval' : 'Quotation accepted')
+          : 'Quotation declined'
+      );
       if (onActionComplete) onActionComplete();
     } catch (err) {
       console.error(err);
-      toast.error('Action failed. Try again.');
+      toast.error(err?.response?.data?.message || 'Action failed. Try again.');
     } finally {
       setProcessing(false);
     }
@@ -47,7 +64,7 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
     <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
       <div className="px-4 py-3 border-b border-border-color flex items-center justify-between gap-2">
         <div>
-          <h3 className="font-bold text-xs md:text-sm text-dark-text">Painting Quotation</h3>
+          <h3 className="font-bold text-xs md:text-sm text-dark-text">{chooseAddOns ? 'Your Painting Bill' : 'Painting Quotation'}</h3>
           <p className="text-[11px] text-gray-500">{vendor.businessName || vendor.name ? `Prepared by ${vendor.businessName || vendor.name}` : 'Prepared by your painter'}</p>
         </div>
         <span className="text-[10px] font-bold text-brand bg-brand/10 px-2 py-0.5 rounded-full">Needs your approval</span>
@@ -73,6 +90,38 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         </div>
         {start && <Row label="Work starts on" value={start} />}
 
+        {chooseAddOns && (
+          <div>
+            <p className="text-xs font-bold text-dark-text mb-1.5">Add to your painting</p>
+            {!preview ? (
+              <p className="text-[11px] text-gray-500">Loading options…</p>
+            ) : preview.addOns.length === 0 ? (
+              <p className="text-[11px] text-gray-500">No extras available. Your bill is below.</p>
+            ) : (
+              <div className="bg-white rounded-md border border-border-color divide-y divide-border-color">
+                {preview.addOns.map((a) => (
+                  <label key={a._id} className="flex items-start gap-3 px-3 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(a._id)}
+                      onChange={() => toggle(a._id)}
+                      className="mt-0.5 w-4 h-4 accent-[#B33A35]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-dark-text">{a.name}</p>
+                      <p className="text-[11px] text-gray-500">
+                        ₹{a.pricePerSqft}/sq ft × {sqft(preview.area)}
+                        {a.description ? ` · ${a.description}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold text-dark-text shrink-0">+ {money(a.cost)}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {pricedRooms.length > 0 && (
           <div>
             <p className="text-xs font-bold text-dark-text mb-1.5">Room-wise price</p>
@@ -91,13 +140,17 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         )}
 
         <div className="space-y-1.5">
-          <p className="text-xs font-bold text-dark-text">Price details</p>
+          <p className="text-xs font-bold text-dark-text">{chooseAddOns ? 'Final bill' : 'Price details'}</p>
           {lines.filter(([, v]) => Number(v) > 0).map(([label, v]) => <Row key={label} label={label} value={money(v)} />)}
-          <Row label={`GST (${quotation.gst?.gstPercentage || 18}%)`} value={money(summary.gst)} />
+          {selected.map((a) => <Row key={a.addOnId} label={`${a.name} (add-on)`} value={money(a.cost)} />)}
+          {Number(summary.discount) > 0 && <Row label="Discount" value={`− ${money(summary.discount)}`} />}
+          <Row label={`GST (${gst.gstPercentage || 18}%) included`} value={money(summary.gst)} />
           <div className="border-t border-border-color pt-2 mt-1">
             <Row label="Total" value={money(grandTotal)} strong />
           </div>
         </div>
+
+        <AreaSummary area={area} />
 
         {quotation.vendorNotes && (
           <p className="text-xs text-gray-600 bg-white border border-border-color rounded-md px-3 py-2">
@@ -108,10 +161,10 @@ const QuoteApproval = ({ consultation, onActionComplete }) => {
         <div className="space-y-2 pt-1">
           <button
             onClick={() => handleAction('ACCEPT')}
-            disabled={processing}
+            disabled={processing || (chooseAddOns && !preview)}
             className="w-full py-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light disabled:opacity-60"
           >
-            {processing ? 'Please wait…' : 'Accept Quotation'}
+            {processing ? 'Please wait…' : (chooseAddOns ? 'Confirm Final Bill' : 'Accept Quotation')}
           </button>
           <button
             onClick={() => handleAction('DECLINE')}

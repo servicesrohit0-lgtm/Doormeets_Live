@@ -302,7 +302,7 @@ const Notifications = () => {
     const selected = categoriesList.find(c => c.id === catId || c._id === catId);
     if (selected) {
       // Auto-set Redirect URL based on category slug
-      const url = `/category/${selected.slug}`;
+      const url = `/user/category/${selected.slug}`;
       setForm(f => ({ ...f, actionUrl: url }));
     }
   };
@@ -317,8 +317,14 @@ const Notifications = () => {
     }
     const selectedSub = subCategoriesList.find(s => s.id === subCatId || s._id === subCatId);
     if (selectedSub) {
-      // Auto-set Redirect URL based on subcategory slug
-      const url = `/subcategory/${selectedSub.slug}`;
+      // User subcategories are shown inside their parent category page, selected by ID.
+      const parentId = selectedSub.categoryId?._id || selectedSub.categoryId?.id || selectedSub.categoryId;
+      const parentCategory = categoriesList.find(c => String(c.id || c._id) === String(parentId));
+      if (!parentCategory?.slug) {
+        toast.error('Could not find this subcategory\'s parent category');
+        return;
+      }
+      const url = `/user/category/${parentCategory.slug}?sub=${encodeURIComponent(selectedSub._id || selectedSub.id)}`;
       setForm(f => ({ ...f, actionUrl: url }));
     }
   };
@@ -784,6 +790,7 @@ const Notifications = () => {
                     <ImageUploader
                       value={form.imageUrl}
                       onChange={val => setForm(f => ({ ...f, imageUrl: val }))}
+                      hint="Recommended: 1200 × 600 px (2:1), JPG/PNG/WebP, max 5MB. Image display depends on the recipient's device/browser."
                     />
                   </div>
 

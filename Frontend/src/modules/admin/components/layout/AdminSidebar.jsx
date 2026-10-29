@@ -180,9 +180,10 @@ const getChildRoute = (parentRoute, childName) => {
       "History": "/admin/settlements/history",
     },
     "/admin/admin-management": {
-      "Zone Admins": "/admin/admin-management",
+      "Administrators": "/admin/admin-management",
       "Roles & Permissions": "/admin/admin-management/roles",
-      "Pending Proposals": "/admin/admin-management/proposals"
+      "Pending Proposals": "/admin/admin-management/proposals",
+      "Activity Logs": "/admin/admin-management/logs"
     },
     "/admin/shop-owners": {
       "All Shop Owners": "/admin/shop-owners/all",
@@ -384,9 +385,9 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
 
     // Plans are switched off for now (temporarily hidden from the menu)
     return adminMenu.filter(item => item.title !== 'Plans').filter(item => {
-      // Super Admin sees everything
+      // Super Admin sees everything (Activity Logs sits under Admin Management for them)
       if (isSuperAdmin) {
-        return true;
+        return item.title !== 'Activity Logs';
       }
 
       // Approvals: every role admin (they send requests and/or approve them)

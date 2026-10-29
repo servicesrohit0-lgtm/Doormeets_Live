@@ -426,9 +426,11 @@ const RULES = [
   // ── activity logs & login history ──
   ['GET', '/api/admin/activity-logs', 'activity_logs', 'view'],
   ['GET', '/api/admin/activity-logs/admins', 'activity_logs', 'view'],
+  ['GET', '/api/admin/activity-logs/people', 'activity_logs', 'view'],
   ['GET', '/api/admin/activity-logs/logins', 'activity_logs', 'view'],
   ['GET', '/api/admin/activity-logs/export', 'activity_logs', 'export'],
   ['GET', '/api/admin/activity-logs/logins/export', 'activity_logs', 'export'],
+  ['POST', '/api/admin/activity-logs/ui-events', SHARED, 'view'], // every admin reports what they open / click
   ['GET', '/api/admin/roles/:rest*', SUPER, 'view'],
   ['GET', '/api/admin/roles', SUPER, 'view'],
   ['POST', '/api/admin/roles/:rest*', SUPER, 'create'],

@@ -7,6 +7,7 @@ const { verifyAccessToken } = require('../tokenService');
 const { findRule, SHARED, SUPER } = require('./routeRules');
 const { PAGE_BY_ID, ACTIONS } = require('./catalog');
 const { sameValue } = require('./valueCompare');
+const { moneyBefore, moneyAfter } = require('./moneyLog');
 
 /**
  * Activity log (Roles & Permissions, Phase 2). Mounted before the access guard so refused and
@@ -16,7 +17,7 @@ const { sameValue } = require('./valueCompare');
  */
 const ADMIN_PATH = /^\/api\/(admin(\/|$)|commissions\/admin|stock\/admin)/;
 // noise that is not a change of platform data
-const SKIP = [/^\/api\/admin\/auth\//, /\/(mark-read|read-all|mark-all-read|read)$/];
+const SKIP = [/^\/api\/admin\/auth\//, /\/(mark-read|read-all|mark-all-read|read)$/, /^\/api\/admin\/activity-logs\/ui-events/];
 const SECRET = /pass(word)?|secret|token|otp|api[-_]?key|private|credential/i;
 
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || req.socket?.remoteAddress || '';
@@ -38,7 +39,7 @@ const sanitize = (v, depth = 0) => {
 const EDITABLE = [
   ['users', 'User'], ['vendors', 'Vendor'], ['workers', 'Worker'], ['plans', 'Plan'], ['credit-packages', 'CreditPackage'],
   ['vendor-subscriptions/plans', 'SubscriptionPlan'], ['pricing', 'PricingConfig'], ['roles', 'Role'], ['admins', 'Admin'],
-  ['categories', 'Category'], ['services', 'Service'], ['brands', 'Brand'], ['zones', 'Zone'], ['promos', 'PromoCode'], ['shop-owners', 'ShopOwner']
+  ['categories', 'Category'], ['services', 'Service'], ['brands', 'Brand'], ['zones', 'Zone'], ['promos', 'PromoCode'], ['vouchers', 'Voucher'], ['shop-owners', 'ShopOwner']
 ].map(([base, model]) => ({ re: new RegExp(`^/api/admin/${base}/([a-f0-9]{24})/?$`, 'i'), model }));
 
 const valuesBefore = async (req) => {
@@ -78,7 +79,49 @@ const adminInfo = async (id) => {
   return data;
 };
 
-const describe = (method, path) => {
+// Settings are one shared document saved through PUT /api/admin/settings, so the part that was changed
+// is named from the fields sent (the panel shows the same names; see admin/utils/activityLabels.js).
+const SETTINGS_SECTIONS = [
+  [/^loginReminder/, 'Login Reminder'],
+  [/^numberMasking/, 'Number Masking'],
+  [/^(minuteSlots|minuteSlotInterval|minuteWholeDay|slots|slotInterval|sameDaySlot)/i, 'Booking Slots'],
+  [/^(razorpay|isOnlinePaymentEnabled|codAdvance)/, 'Payments'],
+  [/^(cloudinary|storageProvider)/, 'File Storage'],
+  [/^reviewerKudwa/, 'App Store Review Mode'],
+  [/^(company|invoice|partnerInvoice|sacCode|platformSacCode)/, 'Company & Invoice'],
+  [/^(serviceGst|partsGst|vendorCgst|vendorSgst|vendorTaxRates|tds)/, 'GST & Tax'],
+  [/^(support|twitterUrl|instagramUrl|youtubeUrl|linkedinUrl)/, 'Support & Social Links'],
+  [/^(privacyPolicy|termsAndConditions)$/, 'Privacy & Terms'],
+  [/^(instantBooking|isInstantBookingEnabled|showArrivalTime)/, 'Instant Booking'],
+  [/^loyaltyPoints/, 'Loyalty Points'],
+  [/^(referral|shopReferral)/, 'Referrals'],
+  [/^(commission|platformFee)/, 'Commission & Platform Fees'],
+  [/^mcq/, 'MCQ Test'],
+  [/^policeVerification/, 'Police Verification'],
+  [/^(cancellationPenalty|visitedCharges)/, 'Cancellation & Visit Charges'],
+  [/^(maxSearchTime|waveDuration|searchRadius)/, 'Vendor Search'],
+  [/^(vendorBusy|vendorStale|vendorCashLimit|walletCredit|maxWalletUsage)/, 'Vendors & Wallet'],
+  [/^(rescheduleResponse|bookingReminder)/, 'Booking Reminders'],
+  [/^levelConfig$/, 'Vendor Levels'],
+  [/^aboutPageConfig$/, 'About Page'],
+  [/^cancellationPageConfig$/, 'Cancellation Policy Page'],
+  [/^userPlanPageConfig$/, 'Plans Page']
+];
+const settingsSections = (body) => {
+  const names = [];
+  Object.keys(body && typeof body === 'object' ? body : {}).forEach((k) => {
+    const name = (SETTINGS_SECTIONS.find(([re]) => re.test(k)) || [null, 'General'])[1];
+    if (!names.includes(name)) names.push(name);
+  });
+  return names;
+};
+
+const describe = (method, path, body) => {
+  if (method === 'PUT' && /^\/api\/admin\/settings\/?$/.test(path)) {
+    const names = settingsSections(body);
+    const label = names.length ? names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3} more` : '') : 'General';
+    return { pageId: 'settings', pageTitle: `Settings › ${label}`, action: 'configure', summary: `Changed settings · ${label}` };
+  }
   const decision = path.match(/^\/api\/admin\/approvals\/[^/]+\/(approve|reject|cancel)$/);
   if (decision) return { pageId: 'approvals', pageTitle: 'Approvals', action: decision[1] === 'cancel' ? 'edit' : 'approve', summary: `${{ approve: 'Approve', reject: 'Reject', cancel: 'Cancel' }[decision[1]]} an approval request` };
   const rule = findRule(method, path);
@@ -105,6 +148,7 @@ const activityLogger = async (req, res, next) => {
     const body = sanitize(req.body && Object.keys(req.body).length ? req.body : null);
     let changes = [];
     try { changes = await valuesBefore(req); } catch { changes = []; }
+    const moneyHit = await moneyBefore(req);
 
     // keep the JSON the handler answers with (outcome + message)
     let answer = null;
@@ -120,11 +164,18 @@ const activityLogger = async (req, res, next) => {
           : code === 403 ? 'denied'
             : code >= 200 && code < 300 && answer?.success !== false ? 'done' : 'failed';
         const approvalId = req.approvalRequestId; // set by the guard only for a verified approved request
+        const money = outcome === 'done' ? await moneyAfter(moneyHit) : moneyHit?.money || null;
+        const described = describe(req.method, path, req.body);
+        if (money) {
+          const rupees = money.amount !== null && money.amount !== undefined ? ` · ₹${Number(money.amount).toLocaleString('en-IN')}` : '';
+          described.summary = `${money.title}${rupees}${money.party ? ` · ${money.party}` : ''}`;
+        }
         await AdminActivity.create({
           ...who,
           method: req.method,
           path,
-          ...describe(req.method, path),
+          ...described,
+          ...(money ? { money } : {}),
           statusCode: code,
           outcome,
           message: String(answer?.message || '').slice(0, 300),
@@ -157,4 +208,4 @@ const recordLogin = (req, { admin = null, email = '', success, reason = '' }) =>
   }).catch((e) => console.error('[LoginHistory] write failed:', e.message));
 };
 
-module.exports = { activityLogger, recordLogin, sanitize };
+module.exports = { activityLogger, recordLogin, sanitize, adminInfo, clientIp, describe, settingsSections };

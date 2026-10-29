@@ -14,6 +14,7 @@ export const activityLogService = {
   list: async (params) => (await api.get('/admin/activity-logs', { params })).data,
   exportAll: async (params) => (await api.get('/admin/activity-logs/export', { params })).data,
   admins: async () => (await api.get('/admin/activity-logs/admins')).data,
+  people: async () => (await api.get('/admin/activity-logs/people')).data,
   logins: async (params) => (await api.get('/admin/activity-logs/logins', { params })).data,
   exportLogins: async (params) => (await api.get('/admin/activity-logs/logins/export', { params })).data
 };

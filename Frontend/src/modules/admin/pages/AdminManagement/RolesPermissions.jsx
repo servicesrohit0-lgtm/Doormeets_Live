@@ -36,10 +36,10 @@ const Section = ({ step, title, hint, children, right }) => (
   <section className="bg-white rounded-xl border border-gray-100 shadow-sm">
     <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-gray-100">
       <div className="flex items-center gap-3 min-w-0">
-        <span className="w-7 h-7 shrink-0 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center">{step}</span>
+        <span className="w-7 h-7 shrink-0 rounded-full bg-blue-600 text-white text-sm font-bold flex items-center justify-center">{step}</span>
         <div className="min-w-0">
-          <h3 className="text-sm font-bold text-gray-900">{title}</h3>
-          {hint && <p className="text-xs text-gray-500 mt-0.5">{hint}</p>}
+          <h3 className="text-base font-bold text-gray-900">{title}</h3>
+          {hint && <p className="text-sm text-gray-500 mt-0.5">{hint}</p>}
         </div>
       </div>
       {right}
@@ -226,8 +226,8 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  if (loading && !catalog) return <div className="text-center py-12 text-gray-500 text-sm">Loading...</div>;
-  if (!catalog) return <div className="text-center py-12 text-gray-500 text-sm">Could not load the permission list. Refresh to try again.</div>;
+  if (loading && !catalog) return <div className="text-center py-12 text-gray-500 text-base">Loading...</div>;
+  if (!catalog) return <div className="text-center py-12 text-gray-500 text-base">Could not load the permission list. Refresh to try again.</div>;
 
   // ───────────────────────────── LIST ─────────────────────────────
   if (!draft) {
@@ -238,17 +238,17 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="relative flex-1 max-w-md">
             <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search roles..." className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search roles..." className="w-full pl-9 pr-3 py-2 text-base border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" />
           </div>
           <div className="flex gap-2 sm:ml-auto">
-            <button onClick={exportCsv} disabled={!roles.length} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50"><FiDownload /> Export CSV</button>
+            <button onClick={exportCsv} disabled={!roles.length} className="flex items-center gap-2 px-3 py-2 text-base font-semibold border border-gray-200 bg-white text-gray-700 rounded-lg hover:bg-gray-50 disabled:opacity-50"><FiDownload /> Export CSV</button>
           </div>
         </div>
 
         <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-x-auto">
-          <table className="w-full min-w-[820px] text-sm">
+          <table className="w-full min-w-[820px] text-base">
             <thead>
-              <tr className="bg-gray-50 text-left text-xs font-semibold text-gray-600">
+              <tr className="bg-gray-50 text-left text-sm font-semibold text-gray-600">
                 <th className="px-4 py-3">Role</th>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Zone access</th>
@@ -281,14 +281,14 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                     <div className="flex items-center justify-end gap-1">
                       <button onClick={() => openEditor(r)} title="Edit" className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"><FiEdit /></button>
                       <button onClick={() => duplicate(r)} title="Copy" className="p-2 text-gray-600 hover:bg-gray-100 rounded-lg"><FiCopy /></button>
-                      <button onClick={() => toggle(r)} className={`text-xs px-2.5 py-1.5 rounded-lg font-medium ${r.isActive ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-green-50 text-green-600 hover:bg-green-100'}`}>{r.isActive ? 'Deactivate' : 'Activate'}</button>
+                      <button onClick={() => toggle(r)} className={`text-sm px-2.5 py-1.5 rounded-lg font-medium ${r.isActive ? 'bg-red-50 text-red-600 hover:bg-red-100' : 'bg-green-50 text-green-600 hover:bg-green-100'}`}>{r.isActive ? 'Deactivate' : 'Activate'}</button>
                       <button onClick={() => remove(r)} disabled={r.adminCount > 0} title={r.adminCount > 0 ? 'Give its admins another role first' : 'Delete'} className="p-2 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent"><FiTrash2 /></button>
                     </div>
                   </td>
                 </tr>
               ))}
               {shown.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400 text-sm">{roles.length ? 'No role matches your search.' : 'No roles yet. Create a role, then give it to admins in the Administrators tab.'}</td></tr>
+                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400 text-base">{roles.length ? 'No role matches your search.' : 'No roles yet. Create a role, then give it to admins in the Administrators tab.'}</td></tr>
               )}
             </tbody>
           </table>
@@ -311,8 +311,8 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
       <div className="flex items-center gap-3">
         <button onClick={closeEditor} className="p-2 border border-gray-200 rounded-lg bg-white hover:bg-gray-50" title="Back to roles"><FiArrowLeft /></button>
         <div>
-          <h2 className="text-lg font-bold text-gray-900">{draft._id ? 'Edit Role' : 'Create Role'}</h2>
-          <p className="text-xs text-gray-500">Pick the zones, the pages this role can open and what it can do on each. Then give the role to an admin in the Administrators tab.</p>
+          <h2 className="text-xl font-bold text-gray-900">{draft._id ? 'Edit Role' : 'Create Role'}</h2>
+          <p className="text-sm text-gray-500">Pick the zones, the pages this role can open and what it can do on each. Then give the role to an admin in the Administrators tab.</p>
         </div>
       </div>
 
@@ -321,39 +321,39 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
           <Section step={1} title="Basic information">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <label className="block">
-                <span className="block text-xs font-semibold text-gray-700 mb-1">Role name *</span>
-                <input value={draft.name} maxLength={80} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value, code: d._id || d.codeTouched ? d.code : toCode(e.target.value) }))} placeholder="Zone Support Executive" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <span className="block text-sm font-semibold text-gray-700 mb-1">Role name *</span>
+                <input value={draft.name} maxLength={80} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value, code: d._id || d.codeTouched ? d.code : toCode(e.target.value) }))} placeholder="Zone Support Executive" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </label>
               <label className="block">
-                <span className="block text-xs font-semibold text-gray-700 mb-1">Role code *</span>
+                <span className="block text-sm font-semibold text-gray-700 mb-1">Role code *</span>
                 <div className="flex gap-2">
-                  <input value={draft.code} maxLength={40} onChange={(e) => setDraft((d) => ({ ...d, code: toCode(e.target.value), codeTouched: true }))} placeholder="ZONE_SUPPORT" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <input value={draft.code} maxLength={40} onChange={(e) => setDraft((d) => ({ ...d, code: toCode(e.target.value), codeTouched: true }))} placeholder="ZONE_SUPPORT" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base font-mono focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <button type="button" title="Make from the name" onClick={() => setDraft((d) => ({ ...d, code: toCode(d.name) }))} className="px-3 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50"><FiRefreshCw className="w-4 h-4" /></button>
                 </div>
               </label>
               <label className="block sm:col-span-2">
-                <span className="block text-xs font-semibold text-gray-700 mb-1">Description</span>
-                <textarea value={draft.description} maxLength={500} rows={2} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} placeholder="What this role is for..." className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <span className="block text-sm font-semibold text-gray-700 mb-1">Description</span>
+                <textarea value={draft.description} maxLength={500} rows={2} onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))} placeholder="What this role is for..." className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
               </label>
               <label className="block">
-                <span className="block text-xs font-semibold text-gray-700 mb-1">Role type</span>
-                <select value={draft.type} onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value }))} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <span className="block text-sm font-semibold text-gray-700 mb-1">Role type</span>
+                <select value={draft.type} onChange={(e) => setDraft((d) => ({ ...d, type: e.target.value }))} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                   {catalog.roleTypes.map((t) => <option key={t}>{t}</option>)}
                 </select>
               </label>
               <div>
-                <span className="block text-xs font-semibold text-gray-700 mb-1">Status</span>
+                <span className="block text-sm font-semibold text-gray-700 mb-1">Status</span>
                 <button type="button" onClick={() => setDraft((d) => ({ ...d, isActive: !d.isActive }))} className="flex items-center gap-2 py-2">
                   <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${draft.isActive ? 'bg-blue-600' : 'bg-gray-300'}`}>
                     <span className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${draft.isActive ? 'translate-x-4' : 'translate-x-1'}`} />
                   </span>
-                  <span className="text-sm text-gray-700">{draft.isActive ? 'Active' : 'Inactive (its admins see nothing)'}</span>
+                  <span className="text-base text-gray-700">{draft.isActive ? 'Active' : 'Inactive (its admins see nothing)'}</span>
                 </button>
               </div>
               <div className="sm:col-span-2 flex items-start justify-between gap-3 p-3 rounded-lg border border-gray-200 bg-gray-50">
                 <div>
-                  <span className="block text-xs font-semibold text-gray-800">Approval Control</span>
-                  <span className="block text-xs text-gray-500 mt-0.5">
+                  <span className="block text-sm font-semibold text-gray-800">Approval Control</span>
+                  <span className="block text-sm text-gray-500 mt-0.5">
                     {draft.approvalControlEnabled
                       ? 'ON — vendor / KYC / category / brand approvals by these admins apply at once, no Super Admin review.'
                       : 'OFF — these approvals go to the Super Admin for review first (Pending Proposals).'}
@@ -376,14 +376,14 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                 <button key={z.id} type="button" onClick={() => setDraft((d) => ({ ...d, zoneScope: z.id }))}
                   className={`w-full text-left flex items-start gap-3 p-3 rounded-lg border transition-colors ${draft.zoneScope === z.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
                   <z.Icon className={`w-4 h-4 mt-0.5 ${draft.zoneScope === z.id ? 'text-blue-600' : 'text-gray-400'}`} />
-                  <span><span className="block text-sm font-semibold text-gray-800">{z.title}</span><span className="block text-xs text-gray-500">{z.desc}</span></span>
+                  <span><span className="block text-base font-semibold text-gray-800">{z.title}</span><span className="block text-sm text-gray-500">{z.desc}</span></span>
                 </button>
               ))}
             </div>
             {draft.zoneScope === 'assigned' && (
               <div className="mt-3">
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-semibold text-gray-700">Zones * <span className="font-normal text-gray-500">({draft.zones.length} selected)</span></span>
+                  <span className="text-sm font-semibold text-gray-700">Zones * <span className="font-normal text-gray-500">({draft.zones.length} selected)</span></span>
                   {(catalog.zones || []).length > 0 && (
                     <button type="button" className="text-[11px] font-semibold text-blue-600 hover:underline"
                       onClick={() => setDraft((d) => ({ ...d, zones: d.zones.length === catalog.zones.length ? [] : catalog.zones.map((z) => String(z._id)) }))}>
@@ -396,7 +396,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                     const id = String(z._id);
                     const on = draft.zones.includes(id);
                     return (
-                      <label key={id} className={`flex items-center gap-2 px-3 py-2 text-sm cursor-pointer ${on ? 'bg-blue-50/60' : 'hover:bg-gray-50'}`}>
+                      <label key={id} className={`flex items-center gap-2 px-3 py-2 text-base cursor-pointer ${on ? 'bg-blue-50/60' : 'hover:bg-gray-50'}`}>
                         <input type="checkbox" checked={on} className="w-4 h-4 accent-blue-600"
                           onChange={() => setDraft((d) => ({ ...d, zones: on ? d.zones.filter((x) => x !== id) : [...d.zones, id] }))} />
                         <span className="text-gray-800">{z.name}</span>
@@ -404,7 +404,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                       </label>
                     );
                   })}
-                  {(catalog.zones || []).length === 0 && <p className="px-3 py-3 text-xs text-red-500">No zones found. Create one under Zone Management first.</p>}
+                  {(catalog.zones || []).length === 0 && <p className="px-3 py-3 text-sm text-red-500">No zones found. Create one under Zone Management first.</p>}
                 </div>
                 <p className="text-[11px] text-gray-500 mt-1.5">Every admin with this role sees only bookings, vendors, users and payments of these zones.</p>
               </div>
@@ -420,8 +420,8 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
             return (
               <button key={p.id} type="button" onClick={() => applyPreset(p)}
                 className={`text-left p-3 rounded-lg border transition-colors ${draft.preset === p.id ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                <span className="flex items-center gap-2 text-sm font-semibold text-gray-800"><Icon className="text-blue-600" /> {p.name}</span>
-                <span className="block text-xs text-gray-500 mt-1">{p.desc}</span>
+                <span className="flex items-center gap-2 text-base font-semibold text-gray-800"><Icon className="text-blue-600" /> {p.name}</span>
+                <span className="block text-sm text-gray-500 mt-1">{p.desc}</span>
               </button>
             );
           })}
@@ -430,7 +430,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
 
       <Section step={4} title="Menu & permissions" hint="Left: the admin sidebar. Right: what this role can do on each page. A dash means the page has no such action."
         right={(
-          <select value="" onChange={(e) => copyFrom(e.target.value)} className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-700 max-w-[180px]">
+          <select value="" onChange={(e) => copyFrom(e.target.value)} className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-700 max-w-[180px]">
             <option value="">Copy from role…</option>
             {roles.filter((r) => r._id !== draft._id).map((r) => <option key={r._id} value={r._id}>{r.name}</option>)}
           </select>
@@ -439,7 +439,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
           <aside className="lg:border-r lg:border-gray-100 lg:pr-3">
             <div className="relative mb-2">
               <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
-              <input value={treeSearch} onChange={(e) => setTreeSearch(e.target.value)} placeholder="Search pages..." className="w-full pl-8 pr-2 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              <input value={treeSearch} onChange={(e) => setTreeSearch(e.target.value)} placeholder="Search pages..." className="w-full pl-8 pr-2 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div className="max-h-[220px] lg:max-h-[520px] overflow-y-auto space-y-3 pr-1">
               {tree.map((g) => {
@@ -453,7 +453,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                       const active = parent?.name === pa.name;
                       return (
                         <button key={pa.name} type="button" onClick={() => setActiveParent(pa.name)}
-                          className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left text-xs ${active ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'}`}>
+                          className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-left text-sm ${active ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-gray-700 hover:bg-gray-50'}`}>
                           <span className="truncate flex-1">{pa.name}</span>
                           {got > 0 && <span className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${got === parentTotal(pa) ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>{got}/{parentTotal(pa)}</span>}
                           <FiChevronRight className="w-3.5 h-3.5 shrink-0 text-gray-300" />
@@ -470,16 +470,16 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
-                  <p className="text-sm font-bold text-gray-900">{parent.name}</p>
-                  <p className="text-xs text-gray-500">{parent.pages.length > 1 || parent.pages[0].child ? `${parent.pages.length} page(s) in this menu` : 'One page'}</p>
+                  <p className="text-base font-bold text-gray-900">{parent.name}</p>
+                  <p className="text-sm text-gray-500">{parent.pages.length > 1 || parent.pages[0].child ? `${parent.pages.length} page(s) in this menu` : 'One page'}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setParentAll(parent, true)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100"><FiCheck /> Select all</button>
-                  <button type="button" onClick={() => setParentAll(parent, false)} className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"><FiMinus /> Clear</button>
+                  <button type="button" onClick={() => setParentAll(parent, true)} className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100"><FiCheck /> Select all</button>
+                  <button type="button" onClick={() => setParentAll(parent, false)} className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200"><FiMinus /> Clear</button>
                 </div>
               </div>
               <div className="overflow-x-auto border border-gray-100 rounded-lg">
-                <table className="w-full text-xs">
+                <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-gray-50 text-gray-600">
                       <th className="text-left font-semibold px-3 py-2.5 min-w-[170px]">Page</th>
@@ -522,15 +522,15 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
             <input type="checkbox" className="w-4 h-4 mt-0.5 accent-blue-600" checked={!!draft.approvalEnabled}
               onChange={(e) => setDraft((d) => ({ ...d, approvalEnabled: e.target.checked }))} />
             <span>
-              <span className="block text-sm font-semibold text-gray-800">Some actions of this role need approval</span>
-              <span className="block text-xs text-gray-500">The action is not done at once: it goes to the approver below and runs only after they approve it.</span>
+              <span className="block text-base font-semibold text-gray-800">Some actions of this role need approval</span>
+              <span className="block text-sm text-gray-500">The action is not done at once: it goes to the approver below and runs only after they approve it.</span>
             </span>
           </label>
 
           {draft.approvalEnabled && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div className="lg:col-span-2">
-                <span className="block text-xs font-semibold text-gray-700 mb-1.5">Which actions need approval *</span>
+                <span className="block text-sm font-semibold text-gray-700 mb-1.5">Which actions need approval *</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(catalog.approvalTypes || []).map((t) => {
                     const on = (draft.approvalActions || []).includes(t.id);
@@ -539,7 +539,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                         <input type="checkbox" className="w-4 h-4 mt-0.5 accent-blue-600" checked={on}
                           onChange={() => setDraft((d) => ({ ...d, approvalActions: on ? d.approvalActions.filter((x) => x !== t.id) : [...(d.approvalActions || []), t.id] }))} />
                         <span>
-                          <span className="block text-sm font-semibold text-gray-800">{t.label}{t.money ? '' : ' (always)'}</span>
+                          <span className="block text-base font-semibold text-gray-800">{t.label}{t.money ? '' : ' (always)'}</span>
                           <span className="block text-[11px] text-gray-500">{t.desc}</span>
                         </span>
                       </label>
@@ -549,18 +549,18 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
               </div>
               <div className="space-y-3">
                 <label className="block">
-                  <span className="block text-xs font-semibold text-gray-700 mb-1">Money limit (₹)</span>
+                  <span className="block text-sm font-semibold text-gray-700 mb-1">Money limit (₹)</span>
                   <input type="number" min="0" step="1" value={draft.financialLimit ?? 0}
                     onChange={(e) => setDraft((d) => ({ ...d, financialLimit: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <span className="block text-[11px] text-gray-500 mt-1">
                     Refunds, payouts and wallet changes up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} are done at once; above it they need approval. 0 = every amount needs approval.
                   </span>
                 </label>
                 <label className="block">
-                  <span className="block text-xs font-semibold text-gray-700 mb-1">Who approves</span>
+                  <span className="block text-sm font-semibold text-gray-700 mb-1">Who approves</span>
                   <select value={draft.approverRoleId || ''} onChange={(e) => setDraft((d) => ({ ...d, approverRoleId: e.target.value || null }))}
-                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                     <option value="">Super Admin only</option>
                     {roles.filter((r) => r._id !== draft._id).map((r) => (
                       <option key={r._id} value={r._id}>{r.name}{r.isActive ? '' : ' (inactive)'} — {zoneText(r)}</option>
@@ -578,7 +578,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
 
       <Section step={6} title="Save role">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-lg bg-blue-50 border border-blue-100 p-4 text-sm text-gray-700 space-y-1">
+          <div className="rounded-lg bg-blue-50 border border-blue-100 p-4 text-base text-gray-700 space-y-1">
             <p className="font-bold text-gray-900">{draft.name || 'Unnamed role'}</p>
             <p>{draft.type} · {draft.isActive ? 'Active' : 'Inactive'}</p>
             <p>Zones: {draft.zoneScope === 'assigned'
@@ -593,14 +593,14 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
           </div>
           <div className="flex flex-col justify-between gap-3">
             {history.length > 0 && (
-              <div className="text-xs text-gray-600 max-h-28 overflow-y-auto space-y-1">
+              <div className="text-sm text-gray-600 max-h-28 overflow-y-auto space-y-1">
                 <p className="font-semibold text-gray-700 flex items-center gap-1"><FiClock /> Recent changes</p>
                 {history.map((h, i) => <p key={i}>{new Date(h.at).toLocaleString()} — {h.byName ? `${h.byName}: ` : ''}{h.change}</p>)}
               </div>
             )}
             <div className="flex gap-2 justify-end">
-              <button type="button" onClick={closeEditor} className="px-4 py-2 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50">Cancel</button>
-              <button type="button" onClick={save} disabled={saving} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-60">{saving ? 'Saving...' : (draft._id ? 'Save changes' : 'Create role')}</button>
+              <button type="button" onClick={closeEditor} className="px-4 py-2 border border-gray-200 text-gray-700 text-base font-medium rounded-lg hover:bg-gray-50">Cancel</button>
+              <button type="button" onClick={save} disabled={saving} className="px-5 py-2 bg-blue-600 text-white text-base font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-60">{saving ? 'Saving...' : (draft._id ? 'Save changes' : 'Create role')}</button>
             </div>
           </div>
         </div>

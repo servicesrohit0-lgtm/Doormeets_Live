@@ -8,6 +8,7 @@ import * as vendorService from '../../services/vendorService';
 import { categoryService, zoneService } from '../../../../services/catalogService';
 import roleService from '../../services/roleService';
 import RolesPermissions from './RolesPermissions';
+import ActivityLogs from '../ActivityLogs';
 
 const ZONE_SCOPE_LABEL = { all: 'All zones', assigned: 'Selected zones', none: 'No zone data' };
 const isSuperRole = (r) => r === 'SUPER_ADMIN' || r === 'super_admin';
@@ -336,7 +337,7 @@ const AdminManagement = () => {
   const [vendors, setVendors] = useState([]);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('admins'); // 'admins' | 'requests' | 'roles'
+  const [activeTab, setActiveTab] = useState('admins'); // 'admins' | 'requests' | 'roles' | 'logs'
   const [roles, setRoles] = useState([]);
   const [roleCreateRequest, setRoleCreateRequest] = useState(0);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -364,6 +365,8 @@ const AdminManagement = () => {
   useEffect(() => {
     if (location.pathname.includes('/roles')) {
       setActiveTab('roles');
+    } else if (location.pathname.includes('/logs')) {
+      setActiveTab('logs');
     } else if (location.pathname.includes('/proposals')) {
       setActiveTab('requests');
     } else {
@@ -735,12 +738,25 @@ const AdminManagement = () => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Admin Management</p>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <FiShield className="text-blue-600" /> Admin Management
+            <FiShield className="text-blue-600" />
+            {activeTab === 'roles' ? `Roles & Permissions (${roles.length})`
+              : activeTab === 'requests' ? 'Pending Proposals'
+                : activeTab === 'logs' ? 'Activity Logs'
+                  : `Administrators (${admins.length})`}
+            {activeTab === 'requests' && pendingRequests.length > 0 && (
+              <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{pendingRequests.length} pending</span>
+            )}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">Manage admins, their roles and what each role can do</p>
+          <p className="text-sm text-gray-500 mt-1">
+            {activeTab === 'roles' ? 'What each role can see and do'
+              : activeTab === 'requests' ? 'Changes zone admins sent for your approval'
+                : activeTab === 'logs' ? 'What each zone admin opened, clicked and changed'
+                  : 'Super Admins and zone admins, their zones and access'}
+          </p>
         </div>
-        {activeTab === 'roles' ? (
+        {activeTab === 'logs' ? null : activeTab === 'roles' ? (
           <button
             onClick={() => setRoleCreateRequest(n => n + 1)}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors"
@@ -757,35 +773,11 @@ const AdminManagement = () => {
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-gray-200">
-        <button
-          onClick={() => navigate('/admin/admin-management')}
-          className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'admins' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-        >
-          Administrators ({admins.length})
-        </button>
-        <button
-          onClick={() => navigate('/admin/admin-management/roles')}
-          className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'roles' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-        >
-          Roles & Permissions ({roles.length})
-        </button>
-        <button
-          onClick={() => navigate('/admin/admin-management/proposals')}
-          className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'requests' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-        >
-          Pending Proposals
-          {pendingRequests.length > 0 && (
-            <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              {pendingRequests.length}
-            </span>
-          )}
-        </button>
-      </div>
 
       {activeTab === 'roles' ? (
         <RolesPermissions editorRequest={roleCreateRequest} onEditorClosed={() => { setRoleCreateRequest(0); loadAll(); }} />
+      ) : activeTab === 'logs' ? (
+        <ActivityLogs embedded />
       ) : loading ? (
         <div className="text-center py-12 text-gray-500 text-sm">Loading...</div>
       ) : activeTab === 'admins' ? (

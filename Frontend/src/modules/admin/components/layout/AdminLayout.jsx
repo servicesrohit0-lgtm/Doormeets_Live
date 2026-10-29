@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { startActivityTracking, trackView } from '../../utils/activityTracker';
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
 import AdminBottomNav from './AdminBottomNav';
@@ -18,8 +19,21 @@ const AdminLayout = () => {
   const navigate = useNavigate();
   const [currentSOS, setCurrentSOS] = useState(null);
   const [panelMode, setPanelMode] = useState('app');
+  const location = useLocation();
   // latest rights, read inside socket handlers that were subscribed earlier
-  const { can } = useAdminRole();
+  const { can, admin, isSuperAdmin } = useAdminRole();
+
+  // Activity log: pages opened and buttons clicked by admins other than the Super Admin
+  const trackPanel = !!admin && !isSuperAdmin;
+  useEffect(() => {
+    if (!trackPanel) return undefined;
+    const stop = startActivityTracking();
+    trackView(window.location.pathname);
+    return stop;
+  }, [trackPanel]);
+  useEffect(() => {
+    if (trackPanel) trackView(location.pathname);
+  }, [trackPanel, location.pathname]);
   const canRef = useRef(can);
   canRef.current = can;
 

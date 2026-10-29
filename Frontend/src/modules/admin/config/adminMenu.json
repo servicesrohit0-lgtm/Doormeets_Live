@@ -441,9 +441,10 @@
       "SUPER_ADMIN"
     ],
     "children": [
-      "Zone Admins",
+      "Administrators",
       "Roles & Permissions",
-      "Pending Proposals"
+      "Pending Proposals",
+      "Activity Logs"
     ]
   },
   {

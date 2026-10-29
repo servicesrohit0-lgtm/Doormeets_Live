@@ -119,7 +119,7 @@ async function sendPushNotification(tokens, payload) {
       });
     }
 
-    // Keep normal pushes data-only so the service worker can build the notification without duplicates. Admin image pushes get native Web Push and Android image payloads below; the service worker skips manual display for those.
+    // Keep pushes data-only so the service worker is the single, reliable notification renderer.
     const message = {
       data: stringData,
       tokens: uniqueTokens,
@@ -159,22 +159,6 @@ async function sendPushNotification(tokens, payload) {
       message.data.actionUrl = payload.actionUrl;
       message.data.link = payload.actionUrl;
       message.data.url = payload.actionUrl;
-    }
-
-    // Let FCM/browser render admin notification images natively in the Android notification
-    // tray. The SW still receives the data fields and owns notification-click navigation.
-    // Other notifications remain data-only and keep their existing custom SW presentation.
-    if (payload.data?.type === 'admin_broadcast' && payload.imageUrl) {
-      message.webpush.notification = {
-        title: message.data.title,
-        body: message.data.body,
-        image: String(payload.imageUrl)
-      };
-      message.android.notification = {
-        title: message.data.title,
-        body: message.data.body,
-        imageUrl: String(payload.imageUrl)
-      };
     }
 
     // Push metadata stays in message.data so the service worker/app can route notification clicks.

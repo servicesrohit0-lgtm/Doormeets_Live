@@ -79,10 +79,6 @@ if (messaging) {
   messaging.onBackgroundMessage((payload) => {
     console.log('[SW] 🔔 Background message received:', payload);
 
-    // FCM already displays messages containing a Web Push notification payload. Admin image
-    // pushes use that path so Android can render the large image; do not show a second bubble.
-    if (payload.notification) return;
-
     const data = payload.data || {};
     const notification = payload.notification || {};
     const notificationType = data.type || 'default';

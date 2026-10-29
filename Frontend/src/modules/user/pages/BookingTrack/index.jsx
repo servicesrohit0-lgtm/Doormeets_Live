@@ -8,6 +8,7 @@ import { FiArrowLeft, FiNavigation, FiMapPin, FiCrosshair, FiPhone, FiUser, FiSt
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { configService } from '../../../../services/configService';
+import { callBookingParty } from '../../../../services/callMaskingService';
 import { toast } from 'react-hot-toast';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
@@ -1075,14 +1076,31 @@ const BookingTrack = () => {
               };
               const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
               const journeyActive = ['journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
-              if (journeyActive && provider.phone) {
+              // With number masking on, the backend never sends the partner's real number, so the
+              // call goes through the masked IVR bridge; with it off, the old direct tel: link is kept.
+              if (journeyActive) {
                 return (
-                  <a
-                    href={`tel:${cleanPhone(provider.phone)}`}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const result = await callBookingParty(booking._id || booking.id || id);
+                        if (result.maskingEnabled) {
+                          toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+                        } else if (provider.phone) {
+                          window.location.href = `tel:${cleanPhone(provider.phone)}`;
+                        } else {
+                          toast.error('Partner number is not available.');
+                        }
+                      } catch (error) {
+                        toast.error(error?.response?.data?.message || 'Call could not be initiated.');
+                      }
+                    }}
                     className="w-8 h-8 bg-green-100 text-green-700 rounded-full flex items-center justify-center active:scale-90 transition-transform shadow-xs"
+                    title="Call"
                   >
                     <FiPhone className="w-3.5 h-3.5" />
-                  </a>
+                  </button>
                 );
               }
               // Show customer care before journey starts

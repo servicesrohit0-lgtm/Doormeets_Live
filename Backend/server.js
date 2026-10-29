@@ -279,6 +279,10 @@ app.get('/api/test/redis', async (req, res) => {
 
 // API Routes
 
+// Shared customer/vendor/worker calling endpoint. Authorization is checked against the booking
+// inside the controller, so one URL can safely serve all three apps.
+app.use('/api/call-masking', require('./routes/callMasking.routes'));
+
 app.use('/api/public/cities', require('./routes/public-routes/city.routes.js'));
 app.use('/api/public/translate', require('./routes/public-routes/translate.routes.js'));
 

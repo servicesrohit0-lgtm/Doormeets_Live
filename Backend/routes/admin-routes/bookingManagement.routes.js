@@ -15,7 +15,8 @@ const {
   rescheduleByAdmin,
   getRescheduleSlots,
   approveCancelBooking,
-  rejectCancelBooking
+  rejectCancelBooking,
+  updatePaintingWorkPlan
 } = require('../../controllers/bookingControllers/adminBookingController');
 const {
   getBookingById: getVendorBookingById,
@@ -80,6 +81,11 @@ const addNotesValidation = [
   body('notes').trim().notEmpty().withMessage('Notes are required')
 ];
 
+const paintingWorkPlanValidation = [
+  body('estimatedWorkDays').isInt({ min: 1, max: 365 }).withMessage('Work days must be between 1 and 365'),
+  body('numberOfPainters').isInt({ min: 1, max: 100 }).withMessage('Number of painters must be between 1 and 100')
+];
+
 // Admin self-booking creation (userPhone-based, COD only)
 const adminCreateSelfBookingValidation = [
   body('userName').trim().notEmpty().withMessage('User name is required').isLength({ min: 2, max: 60 }).withMessage('User name must be 2-60 characters'),
@@ -131,6 +137,7 @@ router.get('/bookings/:id/revisit-eligibility', authenticate, isAdmin, getRevisi
 router.get('/bookings/:id/revisit-slots', authenticate, isAdmin, getRevisitSlots);
 router.post('/bookings/:id/revisit', authenticate, isAdmin, createRevisit);
 router.post('/bookings/:id/revisit/assign', authenticate, isAdmin, assignRevisitVendor);
+router.put('/bookings/:id/painting-work-plan', authenticate, isAdmin, paintingWorkPlanValidation, updatePaintingWorkPlan);
 router.get('/bookings/:id', authenticate, isAdmin, getBookingById);
 router.post('/bookings/:id/cancel', authenticate, isAdmin, cancelBookingValidation, cancelBooking);
 router.post('/bookings/:id/assign', authenticate, isAdmin, assignVendor);

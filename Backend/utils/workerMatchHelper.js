@@ -24,4 +24,37 @@ const hasEligibleWorkerForBooking = async (vendorId, booking) => {
   return (await Worker.countDocuments(query)) > 0;
 };
 
-module.exports = { hasEligibleWorkerForBooking };
+const bookingWindowsConflict = (first, second, busyBufferMs = 0) => {
+  const { resolveWindow } = require('../services/slotAvailabilityService');
+  const firstWindow = resolveWindow(first.scheduledDate, first.timeSlot, first.scheduledTime);
+  const secondWindow = resolveWindow(second.scheduledDate, second.timeSlot, second.scheduledTime);
+  const bufferedSecondStart = new Date(secondWindow.start.getTime() - busyBufferMs);
+  const bufferedSecondEnd = new Date(secondWindow.end.getTime() + busyBufferMs);
+  return firstWindow.start <= bufferedSecondEnd && bufferedSecondStart <= firstWindow.end;
+};
+
+/** Only a genuinely overlapping self-job should block assigning this booking to the owner. */
+const hasConflictingSelfJobForBooking = async (vendorId, booking) => {
+  const Booking = require('../models/Booking');
+  const Settings = require('../models/Settings');
+  const [otherJobs, settings] = await Promise.all([
+    Booking.find({
+      _id: { $ne: booking._id },
+      vendorId,
+      isSelfJob: true,
+      status: { $in: ['accepted', 'assigned', 'journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      'consultantRecommendation.submittedAt': null,
+      ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
+    }).select('scheduledDate scheduledTime timeSlot').lean(),
+    Settings.findOne({ type: 'global' }).select('vendorBusyBufferHours').lean()
+  ]);
+
+  const busyBufferMs = Number(settings?.vendorBusyBufferHours ?? 1) * 60 * 60 * 1000;
+  return otherJobs.some(other => bookingWindowsConflict(booking, other, busyBufferMs));
+};
+
+module.exports = {
+  hasEligibleWorkerForBooking,
+  bookingWindowsConflict,
+  hasConflictingSelfJobForBooking
+};

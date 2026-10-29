@@ -565,6 +565,8 @@ const BookingDetails = () => {
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [paintingWorkPlan, setPaintingWorkPlan] = useState({ estimatedWorkDays: '', numberOfPainters: '' });
+  const [savingPaintingWorkPlan, setSavingPaintingWorkPlan] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -648,7 +650,7 @@ const BookingDetails = () => {
       // Scoping by booking makes the server drop vendors who don't cover every sub-service on
       // this booking — the same rule auto-dispatch uses, so the list can't offer someone the
       // assign call would then reject.
-      params.bookingId = id;
+      if (scopeToBooking) params.bookingId = id;
       const res = await adminVendorService.getAllVendors(params);
       if (res.success) {
         setVendors(res.data || []);
@@ -1036,6 +1038,10 @@ const BookingDetails = () => {
       const res = await adminBookingService.getBookingById(id);
       if (res.success) {
         setBooking(res.data);
+        setPaintingWorkPlan({
+          estimatedWorkDays: res.data?.paintingWorkPlan?.estimatedWorkDays || '',
+          numberOfPainters: res.data?.paintingWorkPlan?.numberOfPainters || ''
+        });
       } else {
         toast.error(res.message || 'Failed to load booking details');
       }
@@ -1044,6 +1050,30 @@ const BookingDetails = () => {
       toast.error(error.message || 'Error fetching booking details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSavePaintingWorkPlan = async (event) => {
+    event.preventDefault();
+    const estimatedWorkDays = Number(paintingWorkPlan.estimatedWorkDays);
+    const numberOfPainters = Number(paintingWorkPlan.numberOfPainters);
+    if (!Number.isInteger(estimatedWorkDays) || estimatedWorkDays < 1 || estimatedWorkDays > 365) {
+      toast.error('Enter work days between 1 and 365');
+      return;
+    }
+    if (!Number.isInteger(numberOfPainters) || numberOfPainters < 1 || numberOfPainters > 100) {
+      toast.error('Enter number of painters between 1 and 100');
+      return;
+    }
+    try {
+      setSavingPaintingWorkPlan(true);
+      const res = await adminBookingService.updatePaintingWorkPlan(id, { estimatedWorkDays, numberOfPainters });
+      toast.success(res.message || 'Painting work plan saved');
+      await fetchBookingDetails();
+    } catch (error) {
+      toast.error(error.message || 'Failed to save painting work plan');
+    } finally {
+      setSavingPaintingWorkPlan(false);
     }
   };
 
@@ -1585,6 +1615,53 @@ const BookingDetails = () => {
                 )}
               </div>
             </div>
+          )}
+
+          {/* Admin confirms the customer-facing duration/team only after the painting visit is complete. */}
+          {booking.isPaintingBooking && booking.status === 'completed' && (
+            <form onSubmit={handleSavePaintingWorkPlan} className="bg-white rounded-xl p-5 shadow-sm border border-emerald-100 space-y-4">
+              <div className="border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Painting Work Plan</h3>
+                <p className="text-[11px] text-gray-500 mt-1">These details will be shown to the customer.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-gray-600">Estimated work days</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    required
+                    value={paintingWorkPlan.estimatedWorkDays}
+                    onChange={(e) => setPaintingWorkPlan((prev) => ({ ...prev, estimatedWorkDays: e.target.value }))}
+                    placeholder="e.g. 5"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-gray-600">Number of painters</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                    required
+                    value={paintingWorkPlan.numberOfPainters}
+                    onChange={(e) => setPaintingWorkPlan((prev) => ({ ...prev, numberOfPainters: e.target.value }))}
+                    placeholder="e.g. 3"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPaintingWorkPlan}
+                className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {savingPaintingWorkPlan ? 'Saving...' : booking.paintingWorkPlan?.updatedAt ? 'Update Work Plan' : 'Save Work Plan'}
+              </button>
+            </form>
           )}
 
           {/* Painting site survey: what the customer picked in "Get an estimate" */}

@@ -272,11 +272,14 @@ const getBookingById = async (req, res) => {
     }
 
     const bookingData = booking.toObject();
+    const callPrivacySettings = await require('../../models/Settings').findOne({ type: 'global' })
+      .select('numberMaskingEnabled')
+      .lean();
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = req.adminBookingOverride || (
+    const canSeePhone = req.adminBookingOverride || (!callPrivacySettings?.numberMaskingEnabled && (
       phoneRevealedStatuses.includes(booking.status) &&
       (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()))
-    );
+    ));
 
     if (!canSeePhone) {
       if (bookingData.userId) {
@@ -354,26 +357,8 @@ const getBookingById = async (req, res) => {
     // client timezone mismatch could keep Start Journey locked even though the new slot was less
     // than an hour away. Returning the decision and timestamp also makes a live/admin refresh
     // deterministic across devices.
-    let journeyStartAllowed = true;
-    let journeyStartAllowedAt = null;
-    const currentVisit = bookingData.visitSummary?.isMultiVisit
-      ? bookingData.visits?.find(v => Number(v.visitNumber) === Number(bookingData.visitSummary.currentVisitNumber))
-      : null;
-    const journeyDate = currentVisit?.scheduledDate || bookingData.scheduledDate;
-    const isLaterVisit = !!currentVisit;
-    const isImmediateBooking = !isLaterVisit && (
-      bookingData.bookingType === 'instant' || bookingData.scheduledTime === 'ASAP'
-    );
-    if (journeyDate && !isImmediateBooking) {
-      const { resolveWindow } = require('../../services/slotAvailabilityService');
-      const scheduledStart = resolveWindow(
-        journeyDate,
-        bookingData.timeSlot,
-        bookingData.scheduledTime
-      ).start;
-      journeyStartAllowedAt = new Date(scheduledStart.getTime() - 60 * 60 * 1000);
-      journeyStartAllowed = Date.now() >= journeyStartAllowedAt.getTime();
-    }
+    const { getJourneyStartGate } = require('../../utils/journeyStartHelper');
+    const { journeyStartAllowed, journeyStartAllowedAt } = getJourneyStartGate(bookingData);
 
     // MINUTE_BASED jobs show the live service timer; serverNow lets the client render the clock
     // against the server's time, not its own (possibly wrong) device clock.
@@ -389,7 +374,9 @@ const getBookingById = async (req, res) => {
         journeyStartAllowedAt,
         hasSubmittedBid: !!existingBid,
         myBid: existingBid,
-        isSelfJob: !!(booking.assignedAt && !booking.workerId),
+        // isSelfJob is the canonical assignment flag. assignedAt is retained as a fallback for
+        // older rows created before that flag existed, but must never overwrite a true flag.
+        isSelfJob: !!(bookingData.isSelfJob || (bookingData.assignedAt && !bookingData.workerId)),
         requiredCredits: requiredCredits,
         deductionAmount: requiredCredits // fallback
       }
@@ -954,6 +941,13 @@ const acceptBooking = async (req, res) => {
     booking.acceptedAt = new Date();
     booking.status = statusToSet;
     booking.isSelfJob = isSelfJobToSet;
+    // A vendor with no eligible worker is fully assigned to self as soon as Accept succeeds.
+    // Leaving assignedAt null made the detail response/UI treat it as unassigned and offer the
+    // redundant "Do it Myself" action even though isSelfJob was already true.
+    if (isSelfJobToSet) {
+      booking.workerId = null;
+      booking.assignedAt = booking.assignedAt || new Date();
+    }
     booking.assignedByAdmin = booking.assignedByAdmin || false;
     booking.vendorShare = calculatedVendorShare;
 
@@ -1696,15 +1690,10 @@ const assignWorker = async (req, res) => {
       if (!booking.isSelfJob) {
         // Same group-sibling exclusion as acceptBooking — a booking from the same multi-category
         // order (bookingGroupId) shouldn't count against the vendor's "one active self-job" limit.
-        const activeSelfJob = await Booking.findOne({
-          vendorId: vendorId,
-          isSelfJob: true,
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] },
-          'consultantRecommendation.submittedAt': null,
-          ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
-        });
+        const { hasConflictingSelfJobForBooking } = require('../../utils/workerMatchHelper');
+        const hasSelfConflict = await hasConflictingSelfJobForBooking(vendorId, booking);
 
-        if (activeSelfJob) {
+        if (hasSelfConflict) {
           return res.status(400).json({
             success: false,
             message: 'You already have an active self-job. Complete it before assigning another to yourself.'

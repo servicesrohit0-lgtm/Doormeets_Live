@@ -1035,7 +1035,7 @@ const createBooking = async (req, res) => {
 
       // Every distinct category actually present across bookedItems — see the
       // allServiceCategories schema comment for why this can't just replace serviceCategory.
-      // 'Service' is only the cart's placeholder for a line without a category title, not a real category
+      // 'Service' is only the cart's placeholder for a line without a category title — not a real category
       const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter((c) => c && !/^service$/i.test(String(c).trim())))];
       if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
@@ -1696,7 +1696,9 @@ const getBookingById = async (req, res) => {
     const showVendorPhoneToUser = globalSettings ? globalSettings.showVendorPhoneToUser !== false : true;
 
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;
+    // With masking enabled, the opposite party's real number must never be serialized to the
+    // browser, even after journey start. Calls are bridged server-side instead.
+    const canSeePhone = !globalSettings?.numberMaskingEnabled && phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;
     
     if (booking.vendorId) {
       if (!showVendorNameToUser) {

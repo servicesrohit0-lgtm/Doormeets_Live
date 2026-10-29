@@ -277,11 +277,13 @@ const getBookingById = async (req, res) => {
     }
 
     // Painting site survey: show the vendor's quotation on the booking
+    bObj.isPaintingBooking = /paint/i.test(String(bObj.serviceCategory || ''));
     if (bObj.isConsultation) {
       try {
         const PaintingQuotation = require('../../models/PaintingQuotation');
         const PaintingConsultation = require('../../models/PaintingConsultation');
         const cons = await PaintingConsultation.findOne({ bookingId: bObj._id }).select('_id propertyType quotationId estimate').lean();
+        if (cons) bObj.isPaintingBooking = true;
         if (cons && cons.estimate) bObj.paintingEstimate = { ...cons.estimate, propertyType: cons.propertyType };
         const q = cons ? await PaintingQuotation.findOne({ consultationId: cons._id }).sort({ createdAt: -1 })
           .select('status summary categoryBreakdown property rooms painterDays jobStartDate discount currentVersion updatedAt').lean() : null;
@@ -1198,6 +1200,7 @@ const rescheduleByAdmin = async (req, res) => {
     if (booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending') {
       booking.rescheduleRequest.status = 'rejected';
     }
+
     await booking.save();
 
     if (currentVisit?._id) {
@@ -1794,6 +1797,75 @@ const rejectCancelBooking = async (req, res) => {
   }
 };
 
+/**
+ * Save the customer-facing work duration and team size for a completed painting booking.
+ */
+const updatePaintingWorkPlan = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0]?.msg || 'Valid painting work plan details are required',
+        errors: errors.array()
+      });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    if (booking.status !== BOOKING_STATUS.COMPLETED) {
+      return res.status(400).json({
+        success: false,
+        message: 'Painting work details can only be added after the booking is completed'
+      });
+    }
+
+    const PaintingConsultation = require('../../models/PaintingConsultation');
+    const isPaintingBooking = /paint/i.test(String(booking.serviceCategory || ''))
+      || Boolean(await PaintingConsultation.exists({ bookingId: booking._id }));
+    if (!isPaintingBooking) {
+      return res.status(400).json({ success: false, message: 'This is not a painting booking' });
+    }
+
+    const estimatedWorkDays = Number(req.body.estimatedWorkDays);
+    const numberOfPainters = Number(req.body.numberOfPainters);
+    booking.paintingWorkPlan = {
+      estimatedWorkDays,
+      numberOfPainters,
+      updatedAt: new Date(),
+      updatedBy: req.user.id
+    };
+    await booking.save();
+
+    const payload = {
+      bookingId: booking._id.toString(),
+      data: { paintingWorkPlan: booking.paintingWorkPlan },
+      message: `Painting work plan updated: ${estimatedWorkDays} day${estimatedWorkDays === 1 ? '' : 's'}, ${numberOfPainters} painter${numberOfPainters === 1 ? '' : 's'}`
+    };
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user_${booking.userId.toString()}`).emit('booking_updated', payload);
+        io.to(`booking_${booking._id.toString()}`).emit('booking_updated', payload);
+      }
+    } catch (socketError) {
+      console.error('Failed to emit painting work plan update:', socketError);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Painting work plan saved successfully',
+      data: booking.paintingWorkPlan
+    });
+  } catch (error) {
+    console.error('Update painting work plan error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to save painting work plan' });
+  }
+};
+
 module.exports = {
   getAllBookings,
   getBookingById,
@@ -1804,6 +1876,7 @@ module.exports = {
   rescheduleByAdmin,
   getRescheduleSlots,
   approveCancelBooking,
-  rejectCancelBooking
+  rejectCancelBooking,
+  updatePaintingWorkPlan
 };
 

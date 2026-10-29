@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { FiPhone, FiArrowRight, FiCheckCircle, FiChevronLeft, FiLock, FiKey, FiEye, FiEyeOff, FiShield, FiX } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
-import { themeColors } from '../../../theme';
 import { userAuthService } from '../../../services/authService';
 import Logo from '../../../components/common/Logo';
 import LogoLoader from '../../../components/common/LogoLoader';
@@ -37,6 +36,10 @@ const Login = () => {
   const [passcode, setPasscodeVal] = useState(['', '', '', '']);
   const [passcodeError, setPasscodeError] = useState('');
   const [showSetPasscodeModal, setShowSetPasscodeModal] = useState(false);
+  // OTP requested from the passcode screen means the user has forgotten the old PIN.
+  // A successful OTP verification must therefore lead to a new PIN, even though the
+  // account still reports hasPasscode=true for the forgotten one.
+  const [isForgotPasscodeFlow, setIsForgotPasscodeFlow] = useState(false);
   const [newPasscode, setNewPasscode] = useState(['', '', '', '']);
   const [confirmPasscode, setConfirmPasscode] = useState(['', '', '', '']);
   const [verifiedUserData, setVerifiedUserData] = useState(null);
@@ -87,6 +90,7 @@ const Login = () => {
 
   const handlePhoneSubmit = async (e) => {
     e.preventDefault();
+    setIsForgotPasscodeFlow(false);
 
     const validationResult = phoneSchema.safeParse({ phone: phoneNumber });
     if (!validationResult.success) {
@@ -209,6 +213,7 @@ const Login = () => {
       const response = await userAuthService.sendOTP(cleanPhone);
       if (response.success) {
         setOtpToken(response.token);
+        setIsForgotPasscodeFlow(true);
         setStep('otp');
         setResendTimer(120);
         setOtp(['', '', '', '', '', '']);
@@ -216,7 +221,7 @@ const Login = () => {
       } else {
         toast.error(response.message || 'Failed to send OTP');
       }
-    } catch (err) {
+    } catch {
       toast.error('Error sending OTP');
     } finally {
       setIsLoading(false);
@@ -293,8 +298,9 @@ const Login = () => {
           });
         } else {
           setVerifiedUserData(response.user);
-          // Check if user has passcode set
-          if (!response.user?.hasPasscode) {
+          // OTP is the identity check for a forgotten passcode. Do not ask for the
+          // forgotten current PIN again; require the user to replace it now.
+          if (isForgotPasscodeFlow || !response.user?.hasPasscode) {
             setIsLoading(false);
             setShowSetPasscodeModal(true);
           } else {
@@ -346,10 +352,11 @@ const Login = () => {
       });
 
       if (res.success) {
-        toast.success('Passcode created successfully!');
+        toast.success(isForgotPasscodeFlow ? 'Passcode reset successfully!' : 'Passcode created successfully!');
         apiCache.clear();
         fetchCart();
         setShowSetPasscodeModal(false);
+        setIsForgotPasscodeFlow(false);
         navigate(returnUrl, { replace: true });
       } else {
         toast.error(res.message || 'Failed to set passcode');
@@ -585,6 +592,7 @@ const Login = () => {
                         e.preventDefault();
                         setOtp(['', '', '', '', '', '']);
                         setOtpToken('');
+                        setIsForgotPasscodeFlow(false);
                         setStep('phone');
                         setResendTimer(0);
                       }}
@@ -605,7 +613,7 @@ const Login = () => {
                             setResendTimer(120);
                             toast.success('OTP resent!');
                           }
-                        } catch (err) {
+                        } catch {
                           toast.error('Error sending OTP');
                         } finally {
                           setIsLoading(false);
@@ -671,9 +679,13 @@ const Login = () => {
               <div className="w-12 h-12 rounded-full bg-[#B33A35]/10 text-[#B33A35] flex items-center justify-center mx-auto mb-3">
                 <FiLock className="w-6 h-6" />
               </div>
-              <h3 className="text-xl font-bold">Set Your Passcode</h3>
+              <h3 className="text-xl font-bold">
+                {isForgotPasscodeFlow ? 'Set New Passcode' : 'Set Your Passcode'}
+              </h3>
               <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1">
-                Create a 4-digit passcode for faster logins next time.
+                {isForgotPasscodeFlow
+                  ? 'OTP verified. Create a new 4-digit passcode for your next login.'
+                  : 'Create a 4-digit passcode for faster logins next time.'}
               </p>
             </div>
 
@@ -775,7 +787,7 @@ const Login = () => {
                 {isLoading ? (
                   <LogoLoader fullScreen={false} inline={true} size="w-5 h-5" />
                 ) : (
-                  <span>Save Passcode & Login</span>
+                  <span>{isForgotPasscodeFlow ? 'Save New Passcode & Login' : 'Save Passcode & Login'}</span>
                 )}
               </button>
             </form>

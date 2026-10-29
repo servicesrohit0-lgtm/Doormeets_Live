@@ -20,6 +20,9 @@ const vendorSchema = new mongoose.Schema({
     unique: true,
     trim: true
   },
+  // Optional BulkSMSPlans member/agent id. The phone is still sent as a fallback for providers
+  // that resolve registered agents by mobile number.
+  callMaskingAgentId: { type: String, trim: true, default: '' },
   // Optional second contact number given at registration. Not OTP-verified, and must never equal
   // the primary `phone` (enforced at registration).
   alternatePhone: {

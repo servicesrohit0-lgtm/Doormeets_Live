@@ -276,6 +276,20 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  // Privacy-safe calling. Provider credentials stay in server environment variables;
+  // the database only stores the admin-controlled feature switch and public DID details.
+  numberMaskingEnabled: {
+    type: Boolean,
+    default: false
+  },
+  numberMaskingIvrNumber: {
+    type: String,
+    default: '7971900043'
+  },
+  numberMaskingIvrId: {
+    type: String,
+    default: '1479'
+  },
   twitterUrl: {
     type: String,
     default: '#'
@@ -318,6 +332,9 @@ const settingsSchema = new mongoose.Schema({
     default: 7, // Vendors have 7 days to complete verification by default
     min: 1
   },
+  // Guest login reminder shown in the user app
+  loginReminderEnabled: { type: Boolean, default: true },
+  loginReminderIntervalSeconds: { type: Number, default: 30, min: 5, max: 3600 },
   mcqTimeLimitMinutes: {
     type: Number,
     default: 30, // 30 minutes default for MCQ test

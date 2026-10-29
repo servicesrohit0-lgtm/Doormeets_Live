@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiPercent, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
+import { FiArrowLeft, FiUser, FiHome, FiCamera, FiPackage, FiActivity, FiPlus, FiTrash2, FiEdit2, FiCheckSquare, FiAlertCircle, FiClock, FiCheck, FiX, FiLayers } from 'react-icons/fi';
 import * as paintingService from '../../../../services/paintingService';
 import { FaRupeeSign } from 'react-icons/fa';
 
@@ -373,22 +373,6 @@ const QuotationReview = ({ quotationId, onBack }) => {
     triggerRecalculate(updatedState);
   };
 
-  // Update Discount
-  const handleDiscountChange = (key, val) => {
-    const updatedDiscount = { ...editState.discount, [key]: key === 'value' ? Number(val) : val };
-    const updatedState = { ...editState, discount: updatedDiscount };
-    setEditState(updatedState);
-    triggerRecalculate(updatedState);
-  };
-
-  // Update GST Percentage
-  const handleGstChange = (val) => {
-    const updatedGst = { ...editState.gst, gstPercentage: Number(val) };
-    const updatedState = { ...editState, gst: updatedGst };
-    setEditState(updatedState);
-    triggerRecalculate(updatedState);
-  };
-
   // --- Actions ---
 
   const handleStartReview = async () => {
@@ -555,7 +539,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
   const inReview = quotation.status === 'SUBMITTED_TO_ADMIN' || quotation.status === 'UNDER_REVIEW';
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6 relative font-sans [&_h1]:!font-sans [&_h2]:!font-sans [&_h3]:!font-sans [&_h4]:!font-sans">
+    <div className="relative w-full space-y-5 px-3 py-4 sm:px-4 lg:px-5 xl:px-6 font-sans [&_h1]:!font-sans [&_h2]:!font-sans [&_h3]:!font-sans [&_h4]:!font-sans">
       {/* Read-Only Overlay/Banner */}
       {isApproved && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-4 rounded-xl flex items-center gap-3">
@@ -612,7 +596,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
           <ol className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
             {[
               { t: 'Start review', d: 'Click "Start Review" at the top right.', done: quotation.status !== 'SUBMITTED_TO_ADMIN' },
-              { t: 'Check the quote', d: 'Check area, rate, painter days and start date. Change them if needed, then press Save Changes.', done: false },
+              { t: 'Check the quote', d: 'Check the measured area, selected products, rates and charges, then press Save Changes.', done: false },
               { t: 'Tick the checks', d: 'Tick the checks in the Summary box on the right.', done: quotation.status !== 'SUBMITTED_TO_ADMIN' && checklistDone },
               { t: 'Approve', d: 'Press "Approve Quotation" in the same box. The customer then sees the quote on their booking.', done: false }
             ].map((st, i) => (
@@ -626,10 +610,10 @@ const QuotationReview = ({ quotationId, onBack }) => {
       )}
 
       {/* Main Grid Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_330px] xl:gap-6">
         
         {/* Left column (Detailed configuration cards) */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 space-y-5 xl:space-y-6">
           
           {/* 1. Customer Information */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
@@ -1048,80 +1032,6 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </div>
           </div>
 
-          {/* 6 & 7. Discount & GST */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            
-            {/* Discount Card */}
-            <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
-              <h3 className="text-md font-semibold text-gray-850 flex items-center gap-2">
-                <FiPercent className="text-amber-500" /> Apply Discount
-              </h3>
-              <div className="flex gap-2">
-                {['NONE', 'FLAT', 'PERCENTAGE'].map((type) => (
-                  <button
-                    key={type}
-                    disabled={isReadOnly}
-                    onClick={() => handleDiscountChange('type', type)}
-                    className={`flex-1 text-xs font-bold py-2 rounded-xl border transition-all ${
-                      editState.discount?.type === type
-                        ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                    }`}
-                  >
-                    {type}
-                  </button>
-                ))}
-              </div>
-
-              {editState.discount?.type !== 'NONE' && (
-                <div className="space-y-3 pt-2">
-                  <div className="flex items-center gap-2 border border-gray-200 rounded-xl px-3 py-1.5 focus-within:border-blue-500">
-                    <span className="font-semibold text-gray-400">{editState.discount?.type === 'FLAT' ? '₹' : '%'}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      disabled={isReadOnly}
-                      value={editState.discount?.value || 0}
-                      onChange={(e) => handleDiscountChange('value', e.target.value)}
-                      className="w-full bg-transparent outline-none font-semibold text-gray-800 p-0 text-sm"
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    disabled={isReadOnly}
-                    value={editState.discount?.reason || ''}
-                    onChange={(e) => handleDiscountChange('reason', e.target.value)}
-                    placeholder="Reason/Coupon code..."
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-blue-500 text-gray-700"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* GST Card */}
-            <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4 flex flex-col justify-between">
-              <div>
-                <h3 className="text-md font-semibold text-gray-850 flex items-center gap-2 mb-3">
-                  <FaRupeeSign className="text-cyan-500" /> GST Percentage
-                </h3>
-                <p className="text-xs text-gray-400 font-semibold mb-3">Adjust the tax rate percentage applied to the final subtotal amount.</p>
-              </div>
-
-              <div className="flex items-center gap-3 border border-gray-200 rounded-xl px-3 py-2.5 focus-within:border-blue-500">
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  disabled={isReadOnly}
-                  value={editState.gst?.gstPercentage || 18}
-                  onChange={(e) => handleGstChange(e.target.value)}
-                  className="w-full bg-transparent outline-none font-semibold text-gray-800 p-0 text-sm"
-                />
-                <span className="font-semibold text-gray-400">%</span>
-              </div>
-            </div>
-          </div>
-
           {/* 9 & 10. Remarks and Notes */}
           <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-4">
             <h3 className="text-lg font-bold text-gray-800">Remarks & Internal Notes</h3>
@@ -1205,22 +1115,26 @@ const QuotationReview = ({ quotationId, onBack }) => {
         </div>
 
         {/* Right column (Sticky Summary Panel) */}
-        <div className="lg:col-span-1">
+        <aside className="min-w-0">
           <div className="sticky top-6 space-y-6">
             
             {/* Sticky summary panel */}
-            <div className="bg-white border border-gray-100 rounded-2xl shadow-md p-6 space-y-5">
-              <h3 className="text-md font-bold text-gray-900 border-b border-gray-100 pb-3">Quotation Summary</h3>
-              
-              <div className="space-y-3.5 text-sm">
+            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+              <div className="border-b border-gray-100 bg-gray-50/80 px-5 py-4">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-400">Cost overview</p>
+                <h3 className="mt-1 text-base font-bold text-gray-900">Quotation Summary</h3>
+              </div>
+
+              <div className="p-5">
+              <div className="space-y-3 text-sm">
                 {quotation.categoryBreakdown ? (
                   <>
                     {[['Interiors', quotation.categoryBreakdown.interiors], ['Exteriors', quotation.categoryBreakdown.exteriors], ['Waterproofing & others', quotation.categoryBreakdown.others], ['Delivery', quotation.categoryBreakdown.delivery]]
                       .filter(([, v]) => Number(v) > 0)
                       .map(([label, v]) => (
-                        <div key={label} className="flex justify-between font-semibold">
-                          <span className="text-gray-400">{label}</span>
-                          <span className="text-gray-800">₹{v}</span>
+                        <div key={label} className="flex items-center justify-between gap-4">
+                          <span className="text-gray-500">{label}</span>
+                          <span className="font-semibold tabular-nums text-gray-900">₹{Number(v).toLocaleString('en-IN')}</span>
                         </div>
                       ))}
                     {(quotation.addOns || []).map((a) => (
@@ -1232,24 +1146,24 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   </>
                 ) : (
                   <>
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Material Cost</span>
-                      <span className="text-gray-800">₹{editState.summary?.materialCost || 0}</span>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-gray-500">Material Cost</span>
+                      <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.materialCost || 0).toLocaleString('en-IN')}</span>
                     </div>
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Labour Cost</span>
-                      <span className="text-gray-800">₹{editState.summary?.labourCost || 0}</span>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-gray-500">Labour Cost</span>
+                      <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.labourCost || 0).toLocaleString('en-IN')}</span>
                     </div>
-                    <div className="flex justify-between font-semibold">
-                      <span className="text-gray-400">Additional Charges</span>
-                      <span className="text-gray-800">₹{editState.summary?.additionalCharges || 0}</span>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-gray-500">Additional Charges</span>
+                      <span className="font-semibold tabular-nums text-gray-900">₹{Number(editState.summary?.additionalCharges || 0).toLocaleString('en-IN')}</span>
                     </div>
                   </>
                 )}
                 {editState.summary?.discount > 0 && (
-                  <div className="flex justify-between font-semibold text-red-600">
+                  <div className="flex items-center justify-between gap-4 font-semibold text-emerald-600">
                     <span>Discount ({editState.discount?.type})</span>
-                    <span>-₹{editState.summary.discount}</span>
+                    <span className="tabular-nums">−₹{Number(editState.summary.discount).toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="mt-4 flex items-center justify-between rounded-xl bg-[#B33A35]/[0.07] px-4 py-3.5">
@@ -1301,7 +1215,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
 
               {/* Approval checks */}
               {!isReadOnly && (
-                <div className="border-t border-gray-100 pt-4 space-y-2.5">
+                <div className="mt-5 border-t border-gray-100 pt-5 space-y-2.5">
                   <p className="text-xs font-semibold text-gray-500">Before approving, tick:</p>
                   {checklistKeys.map((key) => (
                     <label key={key} className="flex items-center gap-2.5 cursor-pointer select-none">
@@ -1318,7 +1232,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
               )}
 
               {/* Action Buttons Panel */}
-              <div className="space-y-3 pt-3">
+              <div className="space-y-3 pt-5">
                 {/* Save Changes button (updates and records a version) */}
                 {!isReadOnly && (
                   <button
@@ -1366,6 +1280,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
                   </>
                 )}
               </div>
+              </div>
             </div>
 
             {/* Audit Log Card */}
@@ -1412,7 +1327,7 @@ const QuotationReview = ({ quotationId, onBack }) => {
             </div>
 
           </div>
-        </div>
+        </aside>
 
       </div>
 

@@ -48,6 +48,7 @@ import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
 import { getWorkers } from '../../services/workerService';
+import { callBookingParty } from '../../../../services/callMaskingService';
 
 // The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
 const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
@@ -1728,15 +1729,33 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     );
   }
 
-  const handleCallUser = () => {
+  const handleCallUser = async () => {
     const phone = booking.user?.phone || booking.customerPhone;
     const isPhoneHidden = !phone || phone === 'Hidden' || phone === 'Phone hidden';
-    if (isPhoneHidden) {
-      // Call customer care when real phone is hidden (journey not started yet)
-      const carePhone = getCleanSupportPhone(supportPhone);
-      window.location.href = `tel:${carePhone}`;
-    } else {
-      window.location.href = `tel:${phone}`;
+    const directCall = () => {
+      if (isPhoneHidden) {
+        const carePhone = getCleanSupportPhone(supportPhone);
+        window.location.href = `tel:${carePhone}`;
+      } else {
+        window.location.href = `tel:${phone}`;
+      }
+    };
+
+    if (adminMode) return directCall();
+    // Masked calling opens only once the journey has started; before that keep the care-number call.
+    if (!['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(String(booking.status || '').toLowerCase())) {
+      return directCall();
+    }
+
+    try {
+      const result = await callBookingParty(booking._id || booking.id || id);
+      if (result.maskingEnabled) {
+        toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+      } else {
+        directCall();
+      }
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Call could not be initiated.');
     }
   };
 
@@ -1771,21 +1790,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         : 'Are you sure you want to do this job yourself?',
       type: 'info',
       onConfirm: async () => {
-        setLoading(true);
         try {
           const response = await assignWorkerApi(id, 'SELF');
           if (response && response.success) {
             toast.success(adminMode ? 'Assigned to vendor (self) successfully' : 'Assigned to yourself successfully');
+            // Drop the pre-assignment snapshot before fetching the canonical updated booking.
+            try { sessionStorage.removeItem(bookingCacheKey); } catch (e) {}
             window.dispatchEvent(new Event('vendorJobsUpdated'));
-            loadBooking(false);
+            await loadBooking(false);
+            return true;
           } else {
             throw new Error(response?.message || 'Failed to assign');
           }
         } catch (error) {
           console.error('Error assigning to self:', error);
           toast.error(error.response?.data?.message || error.message || 'Failed to assign to yourself');
-        } finally {
-          setLoading(false);
+          return false;
         }
       }
     });
@@ -2116,7 +2136,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       id: 3,
       title: 'Assigned',
       icon: FiUser,
-      description: booking?.assignedTo ? `Assigned to ${booking.assignedTo.name}` : 'Waiting for worker assignment',
+      description: isSelfJobBooking(booking)
+        ? 'Assigned to you (self)'
+        : (booking?.assignedTo ? `Assigned to ${booking.assignedTo.name}` : 'Waiting for worker assignment'),
       timestamp: booking?.assignedAt
     },
     {
@@ -2944,9 +2966,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         <div className="flex items-center gap-2">
                                           <FiUser className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                                           <span className="text-xs font-semibold text-gray-800">
-                                            {booking.assignedTo?.name || (booking.isSelfJob ? (adminMode ? 'Vendor (Self)' : 'You (Self)') : 'Not yet assigned')}
+                                            {booking.assignedTo?.name || (isSelfJobBooking(booking) ? (adminMode ? 'Vendor (Self)' : 'You (Self)') : 'Not yet assigned')}
                                           </span>
-                                          {booking.isSelfJob && (
+                                          {isSelfJobBooking(booking) && (
                                             <span className="text-[9px] font-bold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full uppercase">Self</span>
                                           )}
                                         </div>
@@ -2958,7 +2980,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                       </div>
 
                                       {/* Action buttons inside Assignment Details accordion — only show if NOT assigned yet or rejected */}
-                                      {canRunBookingActions && (!booking.assignedTo || booking.workerResponse === 'rejected') && !['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
+                                      {canRunBookingActions && !isSelfJobBooking(booking) && (!booking.assignedTo || booking.workerResponse === 'rejected') && !['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
                                         <div className="pt-2 border-t border-gray-100 space-y-2">
                                           <div className="flex gap-2">
                                             <button

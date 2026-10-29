@@ -50,6 +50,8 @@ export const userAuthService = {
       localStorage.setItem('accessToken', response.data.accessToken);
       localStorage.setItem('refreshToken', response.data.refreshToken);
       localStorage.setItem('userData', JSON.stringify(response.data.user));
+      // The browser may still hold the previous person's zone; it is worked out again from the location
+      try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -78,6 +80,8 @@ export const userAuthService = {
       localStorage.setItem('accessToken', response.data.accessToken);
       localStorage.setItem('refreshToken', response.data.refreshToken);
       localStorage.setItem('userData', JSON.stringify(response.data.user));
+      // The browser may still hold the previous person's zone; it is worked out again from the location
+      try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -91,6 +95,8 @@ export const userAuthService = {
       localStorage.setItem('accessToken', response.data.accessToken);
       localStorage.setItem('refreshToken', response.data.refreshToken);
       localStorage.setItem('userData', JSON.stringify(response.data.user));
+      // The browser may still hold the previous person's zone; it is worked out again from the location
+      try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }
@@ -104,6 +110,8 @@ export const userAuthService = {
       localStorage.setItem('accessToken', response.data.accessToken);
       localStorage.setItem('refreshToken', response.data.refreshToken);
       localStorage.setItem('userData', JSON.stringify(response.data.user));
+      // The browser may still hold the previous person's zone; it is worked out again from the location
+      try { localStorage.removeItem('user_zone_id'); } catch (e) { /* ignore */ }
       notifyFlutterLogin(response.data);
       registerFCMToken('user', true).catch(console.error);
     }

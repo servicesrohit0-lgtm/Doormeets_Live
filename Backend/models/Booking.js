@@ -148,6 +148,15 @@ const bookingSchema = new mongoose.Schema({
     ref: 'PaintingConsultation',
     default: null
   },
+  // Filled by admin after a painting booking is completed. Kept on the booking (instead of
+  // relying on quotation defaults) so the customer only sees values explicitly confirmed by
+  // the admin for this particular job.
+  paintingWorkPlan: {
+    estimatedWorkDays: { type: Number, min: 1, default: null },
+    numberOfPainters: { type: Number, min: 1, default: null },
+    updatedAt: { type: Date, default: null },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, default: null }
+  },
   // IMAGE_CONSULTANT bookings only (service.serviceType === 'image_base'): the ConsultantProduct
   // catalog entries the customer picked while browsing, and photos the customer uploaded of their
   // own space/item — both purely informational for the vendor doing the consultation, not billed

@@ -27,6 +27,7 @@ import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled
 import QuoteApproval from '../PaintingConsultation/QuoteApproval';
 import QuotationDetails from '../PaintingConsultation/QuotationDetails';
 import { getMyConsultations } from '../../services/paintingConsultationService';
+import { callBookingParty } from '../../../../services/callMaskingService';
 
 
 // The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
@@ -1362,13 +1363,30 @@ const BookingDetails = () => {
                     const targetPhone = carePhone || vendorPhone;
 
                     return (
-                      <a
-                        href={`tel:${targetPhone}`}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          // Before the journey starts there is no masked call yet: keep the care-number call.
+                          if (!['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase())) {
+                            window.location.href = `tel:${targetPhone}`;
+                            return;
+                          }
+                          try {
+                            const result = await callBookingParty(booking._id || booking.id);
+                            if (result.maskingEnabled) {
+                              toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+                            } else {
+                              window.location.href = `tel:${targetPhone}`;
+                            }
+                          } catch (error) {
+                            toast.error(error?.response?.data?.message || 'Call could not be initiated.');
+                          }
+                        }}
                         className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-[#FFF7ED] border border-[#FFEDD5] flex items-center justify-center text-[#EA580C] shadow-2xs hover:bg-[#FFEDD5] transition-colors active:scale-95"
                         title="Call"
                       >
                         <FiPhone className="w-3.5 h-3.5 text-[#EA580C]" />
-                      </a>
+                      </button>
                     );
                   })()}
                 </div>
@@ -1790,6 +1808,30 @@ const BookingDetails = () => {
               <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
                 Your painter has made the quotation. It is being checked by our team and will appear here shortly.
               </div>
+            )}
+
+            {booking.paintingWorkPlan?.estimatedWorkDays && booking.paintingWorkPlan?.numberOfPainters && (
+              <section className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-4">
+                <div className="flex items-center gap-2 text-emerald-800">
+                  <FiCheckCircle className="h-4 w-4" />
+                  <h3 className="text-sm font-bold">Painting Work Plan</h3>
+                </div>
+                <p className="mt-1 text-xs text-emerald-700">Confirmed by DoorMeets for your painting work.</p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div className="rounded-md border border-emerald-100 bg-white px-3 py-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-secondary-text">Estimated duration</span>
+                    <strong className="mt-1 block text-sm text-dark-text">
+                      {booking.paintingWorkPlan.estimatedWorkDays} {Number(booking.paintingWorkPlan.estimatedWorkDays) === 1 ? 'day' : 'days'}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border border-emerald-100 bg-white px-3 py-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-secondary-text">Team arriving</span>
+                    <strong className="mt-1 block text-sm text-dark-text">
+                      {booking.paintingWorkPlan.numberOfPainters} {Number(booking.paintingWorkPlan.numberOfPainters) === 1 ? 'painter' : 'painters'}
+                    </strong>
+                  </div>
+                </div>
+              </section>
             )}
 
             {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}

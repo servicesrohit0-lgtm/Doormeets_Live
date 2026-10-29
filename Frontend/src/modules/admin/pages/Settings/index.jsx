@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import useAdminRole from '../../hooks/useAdminRole';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers } from 'react-icons/fi';
+import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
@@ -41,6 +41,8 @@ const AdminSettings = () => {
     searchRadius: 10,
     isOnlinePaymentEnabled: true,
     mcqTimeLimitMinutes: 30,
+    loginReminderEnabled: true,
+    loginReminderIntervalSeconds: 30,
     loyaltyPointsEarningRate: 1,
     loyaltyPointsRedemptionRate: 1,
     vendorBusyBufferHours: 1,
@@ -56,7 +58,11 @@ const AdminSettings = () => {
     slotIntervalGap: 30,
     codAdvancePercentage: 0,
     storageProvider: 'local',
-    reviewerKudwaZoneEnabled: false
+    reviewerKudwaZoneEnabled: false,
+    numberMaskingEnabled: false,
+    numberMaskingProviderConfigured: false,
+    numberMaskingIvrNumber: '7971900043',
+    numberMaskingIvrId: '1479'
   });
 
   // Billing Configuration State
@@ -294,7 +300,13 @@ const AdminSettings = () => {
             isOnlinePaymentEnabled: res.settings.isOnlinePaymentEnabled !== undefined ? res.settings.isOnlinePaymentEnabled : true,
             storageProvider: res.settings.storageProvider || 'local',
             reviewerKudwaZoneEnabled: !!res.settings.reviewerKudwaZoneEnabled,
+            numberMaskingEnabled: !!res.settings.numberMaskingEnabled,
+            numberMaskingProviderConfigured: !!res.settings.numberMaskingProviderConfigured,
+            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '7971900043',
+            numberMaskingIvrId: res.settings.numberMaskingIvrId || '1479',
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
+            loginReminderEnabled: res.settings.loginReminderEnabled !== false,
+            loginReminderIntervalSeconds: res.settings.loginReminderIntervalSeconds || 30,
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
             vendorBusyBufferHours: res.settings.vendorBusyBufferHours !== undefined ? res.settings.vendorBusyBufferHours : 1,
@@ -915,6 +927,86 @@ const AdminSettings = () => {
                 <div className="space-y-4">
                   {/* storage + review mode: Super Admin only (the server refuses these for any role) */}
                   {isSuperAdmin && (<>
+                  {/* Number masking: credentials remain server-side; this only controls the feature. */}
+                  <div className={`p-4 rounded-xl border space-y-4 ${financialSettings.numberMaskingEnabled ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-100'}`}>
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-gray-800">Customer–Professional Number Masking</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          ON: customers and assigned vendors/workers receive an IVR bridged call and neither app receives the other party's mobile number. OFF: the current direct-call behaviour remains unchanged.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!financialSettings.numberMaskingEnabled}
+                        disabled={!financialSettings.numberMaskingProviderConfigured && !financialSettings.numberMaskingEnabled}
+                        onClick={async () => {
+                          const next = !financialSettings.numberMaskingEnabled;
+                          setFinancialSettings(prev => ({ ...prev, numberMaskingEnabled: next }));
+                          try {
+                            await updateSettings({
+                              numberMaskingEnabled: next,
+                              numberMaskingIvrNumber: financialSettings.numberMaskingIvrNumber,
+                              numberMaskingIvrId: financialSettings.numberMaskingIvrId
+                            });
+                            toast.success(next ? 'Number masking enabled' : 'Number masking disabled — direct calling restored');
+                          } catch (error) {
+                            setFinancialSettings(prev => ({ ...prev, numberMaskingEnabled: !next }));
+                            toast.error(error?.response?.data?.message || 'Failed to change number masking');
+                          }
+                        }}
+                        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${financialSettings.numberMaskingEnabled ? 'bg-emerald-600' : 'bg-gray-300'}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${financialSettings.numberMaskingEnabled ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
+                    <p className={`text-[11px] font-semibold ${financialSettings.numberMaskingProviderConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {financialSettings.numberMaskingProviderConfigured ? 'Provider API is configured on the server.' : 'Provider click-to-call API configuration is pending; masking cannot be enabled yet.'}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="text-xs font-medium text-gray-600">
+                        Masked IVR Number
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={financialSettings.numberMaskingIvrNumber || ''}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrNumber: e.target.value.replace(/\D/g, '') }))}
+                          className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-gray-600">
+                        Provider IVR ID
+                        <input
+                          type="text"
+                          value={financialSettings.numberMaskingIvrId || ''}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrId: e.target.value }))}
+                          className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[11px] text-gray-500">Provider API key is stored only on the backend server and is never sent to the browser.</p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await updateSettings({
+                              numberMaskingIvrNumber: financialSettings.numberMaskingIvrNumber,
+                              numberMaskingIvrId: financialSettings.numberMaskingIvrId
+                            });
+                            toast.success('IVR settings saved');
+                          } catch (error) {
+                            toast.error(error?.response?.data?.message || 'Failed to save IVR settings');
+                          }
+                        }}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
                     <div>
                       <p className="font-semibold text-gray-800">Image &amp; File Storage</p>
@@ -1035,6 +1127,56 @@ const AdminSettings = () => {
                         Save
                       </button>
                     </div>
+                  </div>
+
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-gray-800">User Login Reminder</p>
+                        <p className="text-xs text-gray-500 mt-1">Show a login popup to app users who are browsing without logging in, repeating after the interval below</p>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm text-gray-700 whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={financialSettings.loginReminderEnabled !== false}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, loginReminderEnabled: e.target.checked }))}
+                        />
+                        Enabled
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="loginReminderIntervalSeconds"
+                        value={financialSettings.loginReminderIntervalSeconds ?? 30}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, loginReminderIntervalSeconds: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="5"
+                        max="3600"
+                      />
+                      <button
+                        onClick={async () => {
+                          const seconds = Number(financialSettings.loginReminderIntervalSeconds);
+                          if (!Number.isFinite(seconds) || seconds < 5 || seconds > 3600) {
+                            toast.error('Interval must be between 5 and 3600 seconds');
+                            return;
+                          }
+                          try {
+                            await updateSettings({
+                              loginReminderEnabled: financialSettings.loginReminderEnabled !== false,
+                              loginReminderIntervalSeconds: seconds
+                            });
+                            toast.success('Login reminder updated successfully');
+                          } catch (error) {
+                            toast.error('Failed to update login reminder');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-400">Interval in seconds (5 - 3600). Default 30.</p>
                   </div>
 
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">

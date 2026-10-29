@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import api from '../../../../services/api';
 
-const FIRST_DELAY_MS = 45 * 1000;
-const REPEAT_DELAY_MS = 3 * 60 * 1000;
+const DEFAULT_INTERVAL_SECONDS = 30;
 const HIDDEN_PATHS = ['/login', '/signup', '/welcome'];
 
 const isLoggedIn = () => {
@@ -16,26 +16,41 @@ const isLoggedIn = () => {
 
 /**
  * Gently asks guests who are browsing without an account to log in.
- * Shows after a short delay, then again every few minutes until they log in.
+ * The interval (and on/off) is managed from Admin > Settings; it repeats until they log in.
  */
 const LoginReminder = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [round, setRound] = useState(0);
+  const [config, setConfig] = useState({ enabled: true, intervalMs: DEFAULT_INTERVAL_SECONDS * 1000 });
 
   const onAuthPage = HIDDEN_PATHS.some(p => location.pathname.includes(p));
 
   useEffect(() => {
-    if (onAuthPage) {
+    let cancelled = false;
+    api.get('/public/config').then((res) => {
+      const s = res?.data?.settings || res?.settings || {};
+      const seconds = Number(s.loginReminderIntervalSeconds);
+      if (cancelled) return;
+      setConfig({
+        enabled: s.loginReminderEnabled !== false,
+        intervalMs: (Number.isFinite(seconds) && seconds >= 5 ? seconds : DEFAULT_INTERVAL_SECONDS) * 1000
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (onAuthPage || !config.enabled) {
       setOpen(false);
       return undefined;
     }
     const timer = setTimeout(() => {
       if (!isLoggedIn()) setOpen(true);
-    }, round === 0 ? FIRST_DELAY_MS : REPEAT_DELAY_MS);
+    }, config.intervalMs);
     return () => clearTimeout(timer);
-  }, [round, onAuthPage]);
+  }, [round, onAuthPage, config]);
 
   const dismiss = () => {
     setOpen(false);
@@ -49,7 +64,7 @@ const LoginReminder = () => {
 
   return (
     <AnimatePresence>
-      {open && !onAuthPage && (
+      {open && !onAuthPage && config.enabled && (
         <motion.div
           className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center bg-black/40 p-4"
           initial={{ opacity: 0 }}

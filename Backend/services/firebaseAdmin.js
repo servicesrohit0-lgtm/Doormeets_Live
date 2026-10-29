@@ -172,7 +172,7 @@ async function sendPushNotification(tokens, payload) {
     // Log intent
     console.log(`[FCM] Sending standard notification to ${uniqueTokens.length} tokens:`, payload.title);
 
-    const response = await admin.messaging().sendEachForMulticast(message);
+    const response = await sendSplit(uniqueTokens, message, stringData);
 
     console.log(`✅ Push notification sent - Success: ${response.successCount}, Failed: ${response.failureCount}`);
 
@@ -202,6 +202,53 @@ async function sendPushNotification(tokens, payload) {
     console.error('❌ Error sending push notification:', error);
     throw error;
   }
+}
+
+/**
+ * Admin notifications (type admin_broadcast) to the mobile app go as a normal "notification" message:
+ * the phone itself shows the title, text and image (the app's own handler shows data-only pushes as
+ * text only). Web tokens keep the data-only message, which the service worker renders with the image.
+ * Other push types are unchanged. Returns one multicast-style response in the order of `tokens`.
+ */
+async function mobileTokensAmong(tokens) {
+  const mongoose = require('mongoose');
+  const models = ['User', 'Vendor', 'Worker'].filter((m) => mongoose.modelNames().includes(m)).map((m) => mongoose.model(m));
+  const found = await Promise.all(models.map((M) => M.find({ fcmTokenMobile: { $in: tokens } }).select('fcmTokenMobile').lean()));
+  const set = new Set();
+  found.flat().forEach((d) => (d.fcmTokenMobile || []).forEach((t) => { if (tokens.includes(t)) set.add(t); }));
+  return set;
+}
+
+async function sendSplit(tokens, message, data) {
+  const messaging = admin.messaging();
+  if (data.type !== 'admin_broadcast') return messaging.sendEachForMulticast(message);
+
+  const mobile = await mobileTokensAmong(tokens);
+  if (mobile.size === 0) return messaging.sendEachForMulticast(message);
+
+  const webTokens = tokens.filter((t) => !mobile.has(t));
+  const appTokens = tokens.filter((t) => mobile.has(t));
+  const image = data.image || '';
+  const appMessage = {
+    tokens: appTokens,
+    data,
+    notification: { title: data.title, body: data.body, ...(image ? { imageUrl: image } : {}) },
+    android: { priority: 'high', notification: { ...(image ? { imageUrl: image } : {}), clickAction: 'FLUTTER_NOTIFICATION_CLICK' } },
+    apns: { payload: { aps: { 'mutable-content': 1, sound: 'default' } }, ...(image ? { fcmOptions: { imageUrl: image } } : {}) }
+  };
+  const [app, web] = await Promise.all([
+    messaging.sendEachForMulticast(appMessage),
+    webTokens.length ? messaging.sendEachForMulticast({ ...message, tokens: webTokens }) : Promise.resolve({ successCount: 0, failureCount: 0, responses: [] })
+  ]);
+  console.log(`[FCM] admin notification: ${appTokens.length} app token(s) with image, ${webTokens.length} web token(s)`);
+  const byToken = new Map();
+  appTokens.forEach((t, i) => byToken.set(t, app.responses[i]));
+  webTokens.forEach((t, i) => byToken.set(t, web.responses[i]));
+  return {
+    successCount: app.successCount + web.successCount,
+    failureCount: app.failureCount + web.failureCount,
+    responses: tokens.map((t) => byToken.get(t))
+  };
 }
 
 /**

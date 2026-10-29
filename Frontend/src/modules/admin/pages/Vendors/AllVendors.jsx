@@ -1352,7 +1352,7 @@ const AllVendors = () => {
                           )}
 
                           {/* Only admins with vendor edit permission can issue strikes. */}
-                          {canEdit && (
+                          {canEditVendor && (
                             <button
                               onClick={() => handleOpenStrikeModal(vendor)}
                               className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
@@ -1621,7 +1621,7 @@ const AllVendors = () => {
                 <h4 className={`text-sm font-bold flex items-center gap-2 ${selectedVendor.strikeCount > 0 ? 'text-red-800' : 'text-gray-700'}`}>
                   <FiAlertTriangle /> Strikes ({selectedVendor.strikeCount || 0})
                 </h4>
-                {canEdit && (
+                {canEditVendor && (
                   <button
                     type="button"
                     onClick={() => handleOpenStrikeModal(selectedVendor)}

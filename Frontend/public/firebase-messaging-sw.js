@@ -54,7 +54,15 @@ try {
   console.warn('Could not load /firebase-config.js. Push notifications will not work without configuration.', err);
 }
 
-const firebaseConfig = self.firebaseConfig || {};
+// Fallback: the page registers this worker as /firebase-messaging-sw.js?apiKey=...&projectId=...
+// (public web config), so it works when /firebase-config.js is missing on the server.
+const configFromUrl = (() => {
+  const q = new URL(self.location.href).searchParams;
+  const c = {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach((k) => { if (q.get(k)) c[k] = q.get(k); });
+  return c;
+})();
+const firebaseConfig = (self.firebaseConfig && self.firebaseConfig.apiKey) ? self.firebaseConfig : configFromUrl;
 
 // Initialize Firebase only if config is loaded
 if (firebaseConfig.apiKey) {

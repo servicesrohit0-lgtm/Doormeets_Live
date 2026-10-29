@@ -113,7 +113,7 @@ const StatsTab = ({ stats }) => {
 };
 
 // ────────────────────── VIDEOS TAB ──────────────────────
-const VideosTab = ({ canEdit = true, canDelete = true }) => {
+const VideosTab = ({ canCreate = true, canEdit = true, canDelete = true }) => {
   const [videos, setVideos] = useState([]);
   const [zones, setZones] = useState([]);
   const [professions, setProfessions] = useState([]);
@@ -256,7 +256,7 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
     <div>
       <div className="flex justify-between items-center mb-2">
         <p className="text-gray-500 text-sm">{videos.length} training videos</p>
-        {canEdit && (
+        {canCreate && (
           <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
             <FiPlus size={16} /> Add Video
           </button>
@@ -606,7 +606,7 @@ const VideosTab = ({ canEdit = true, canDelete = true }) => {
 };
 
 // ────────────────────── QUESTIONS TAB ──────────────────────
-const QuestionsTab = ({ canEdit = true, canDelete = true }) => {
+const QuestionsTab = ({ canCreate = true, canEdit = true, canDelete = true }) => {
   const [questions, setQuestions] = useState([]);
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -704,7 +704,7 @@ const QuestionsTab = ({ canEdit = true, canDelete = true }) => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <p className="text-gray-500 text-sm font-medium">{questions.length} questions total</p>
-        {canEdit && (
+        {canCreate && (
           <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-white font-semibold text-sm transition-transform hover:scale-105 active:scale-95 shadow-md" style={{ backgroundColor: '#347989' }}>
             <FiPlus size={16} /> Add Question
           </button>
@@ -875,7 +875,7 @@ const QuestionsTab = ({ canEdit = true, canDelete = true }) => {
 };
 
 // ────────────────────── ATTEMPTS TAB ──────────────────────
-const AttemptsTab = ({ canEdit = true, canDelete = true }) => {
+const AttemptsTab = ({ canAssign = true, canSuspend = true }) => {
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [freezeModal, setFreezeModal] = useState(null);
@@ -971,7 +971,7 @@ const AttemptsTab = ({ canEdit = true, canDelete = true }) => {
             placeholder="Reason (optional)"
             className="flex-1 bg-white border border-gray-300 focus:border-[#347989] focus:ring-2 focus:ring-[#347989]/20 rounded-xl px-4 py-2.5 text-gray-900 text-sm outline-none transition-all"
           />
-          {canEdit && (
+          {canAssign && (
             <button
               onClick={handleZoneRetraining}
               disabled={zoneRetraining || !zoneRetrainId}
@@ -1031,15 +1031,15 @@ const AttemptsTab = ({ canEdit = true, canDelete = true }) => {
                 </div>
 
                 {/* Actions */}
-                {canEdit && (
+                {(canAssign || canSuspend) && (
                   <div className="flex flex-row sm:flex-col gap-2">
-                    <button
+                    {canAssign && <button
                       onClick={() => handleRetraining(vendor._id)}
                       className="flex items-center justify-center gap-1.5 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-sm font-bold hover:bg-gray-50 hover:text-[#347989] hover:border-[#347989]/30 transition-colors shadow-sm"
                     >
                       <FiRefreshCw size={14} /> Retrain
-                    </button>
-                    {vendor.isFrozen ? (
+                    </button>}
+                    {!canSuspend ? null : vendor.isFrozen ? (
                       <button
                         onClick={() => handleUnfreeze(vendor._id)}
                         className="flex items-center justify-center gap-1.5 px-4 py-2 bg-green-50 border border-green-200 text-green-700 rounded-xl text-sm font-bold hover:bg-green-100 transition-colors shadow-sm"
@@ -1094,7 +1094,13 @@ const AttemptsTab = ({ canEdit = true, canDelete = true }) => {
 
 // ────────────────────── MAIN PAGE ──────────────────────
 const AdminTrainingPage = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can } = useAdminRole();
+  const canCreate = can('training', 'create');
+  const canEdit = can('training', 'edit');
+  const canDelete = can('training', 'delete');
+  const canAssign = can('training', 'assign');
+  const canSuspend = can('training', 'suspend');
+  const canConfigure = can('training', 'configure');
   const [activeTab, setActiveTab] = useState('stats');
   const [stats, setStats] = useState(null);
   const [timeLimit, setTimeLimit] = useState(30);
@@ -1245,7 +1251,7 @@ const AdminTrainingPage = () => {
             <p className="text-gray-400 text-[10px] font-medium">
               * Vendors scoring below L2 Min Score will be assigned L3 (Basic) and must retake after 24 hrs.
             </p>
-            {canEdit && (
+            {canConfigure && (
               <button
                 onClick={saveMcqSettings}
                 disabled={savingSettings}
@@ -1260,9 +1266,9 @@ const AdminTrainingPage = () => {
         )}
 
         {activeTab === 'stats' && <StatsTab stats={stats} />}
-        {activeTab === 'videos' && <VideosTab canEdit={canEdit} canDelete={canDelete} />}
-        {activeTab === 'questions' && <QuestionsTab canEdit={canEdit} canDelete={canDelete} />}
-        {activeTab === 'attempts' && <AttemptsTab canEdit={canEdit} canDelete={canDelete} />}
+        {activeTab === 'videos' && <VideosTab canCreate={canCreate} canEdit={canEdit} canDelete={canDelete} />}
+        {activeTab === 'questions' && <QuestionsTab canCreate={canCreate} canEdit={canEdit} canDelete={canDelete} />}
+        {activeTab === 'attempts' && <AttemptsTab canAssign={canAssign} canSuspend={canSuspend} />}
       </div>
     </div>
   );

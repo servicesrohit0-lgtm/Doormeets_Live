@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers } from 'react-icons/fi';
@@ -13,6 +14,10 @@ import { toast } from 'react-hot-toast';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const AdminSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const maySettings = canDo('settings', 'configure');
+
   const navigate = useNavigate();
   const [financialSettings, setFinancialSettings] = useState({
     visitedCharges: 0,
@@ -726,8 +731,8 @@ const AdminSettings = () => {
         <p className="text-sm text-gray-500">Manage your personal account details and password</p>
       </div>
 
-      {/* System Settings Card - Super Admin Only */}
-      {isSuperAdmin && (
+      {/* System Settings Card - Super Admin, or a role with the Settings page */}
+      {(isSuperAdmin || canDo('settings', 'view')) && (
         <div onClick={() => setActiveView('system')}
           className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
           <div className="w-12 h-12 bg-purple-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-purple-100 transition-colors">
@@ -908,6 +913,8 @@ const AdminSettings = () => {
                 </div>
 
                 <div className="space-y-4">
+                  {/* storage + review mode: Super Admin only (the server refuses these for any role) */}
+                  {isSuperAdmin && (<>
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
                     <div>
                       <p className="font-semibold text-gray-800">Image &amp; File Storage</p>
@@ -982,6 +989,8 @@ const AdminSettings = () => {
                     </div>
                   </div>
 
+                  </>)}
+
                   {/* How many hours ahead of "now" a customer's time-slot picker starts showing
                       slots for today — e.g. at 5 PM with this set to 4, today's slots only start
                       from 9 PM. Same value TimeSlotModal/Checkout already read as
@@ -1012,7 +1021,7 @@ const AdminSettings = () => {
                         min="0"
                         step="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ instantBookingWindowHours: financialSettings.instantBookingWindowHours });
@@ -1042,7 +1051,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ mcqTimeLimitMinutes: financialSettings.mcqTimeLimitMinutes });
@@ -1081,7 +1090,7 @@ const AdminSettings = () => {
                         min="10"
                         step="10"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ waveDuration: financialSettings.waveDuration });
@@ -1115,7 +1124,7 @@ const AdminSettings = () => {
                         min="0"
                         step="0.5"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ vendorBusyBufferHours: financialSettings.vendorBusyBufferHours });
@@ -1152,7 +1161,7 @@ const AdminSettings = () => {
                         min="0"
                         step="0.5"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ vendorStaleJobHours: financialSettings.vendorStaleJobHours });
@@ -1185,7 +1194,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ rescheduleResponseTimeoutMinutes: financialSettings.rescheduleResponseTimeoutMinutes });
@@ -1218,7 +1227,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ bookingReminderMinutes: financialSettings.bookingReminderMinutes });
@@ -1319,7 +1328,7 @@ const AdminSettings = () => {
                     </div>
                   </div>
                   <div className="flex justify-end pt-2">
-                    <button type="submit" disabled={supportLoading}
+                    <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (supportLoading)}
                       className="px-6 py-2.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-blue-200">
                       {supportLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
                       Save Details
@@ -1359,7 +1368,7 @@ const AdminSettings = () => {
                     </div>
                   </div>
                   <div className="flex justify-end pt-4">
-                    <button type="submit" disabled={loading}
+                    <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (loading)}
                       className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-green-200">
                       {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
                       Save Changes

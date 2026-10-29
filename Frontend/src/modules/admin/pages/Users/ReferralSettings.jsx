@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 import { FiUsers, FiSettings, FiCheckCircle, FiClock, FiAward, FiSave, FiLoader } from 'react-icons/fi';
@@ -7,6 +8,10 @@ import api from '../../../../services/api';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const ReferralSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('users_referrals', 'configure');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [referralsList, setReferralsList] = useState([]);
@@ -309,9 +314,9 @@ const ReferralSettings = () => {
             </div>
 
             <div className="flex justify-end pt-4 border-t border-gray-100">
-              <button
+              <button data-perm-locked={!(mayConfigure) || undefined}
                 type="submit"
-                disabled={saving}
+                disabled={!(mayConfigure) || (saving)}
                 className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl transition-all duration-200 shadow-sm hover:shadow-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? (

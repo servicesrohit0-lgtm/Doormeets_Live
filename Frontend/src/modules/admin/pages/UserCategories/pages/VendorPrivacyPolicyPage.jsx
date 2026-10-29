@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiShield, FiSave } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -6,6 +7,10 @@ import ToggleSwitch from "../components/ToggleSwitch";
 import vendorPrivacyPolicyService from "../../../../../services/vendorPrivacyPolicyService";
 
 const VendorPrivacyPolicyPage = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayEdit = canDo('home_vendor_privacy', 'edit');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(null);
@@ -98,9 +103,9 @@ const VendorPrivacyPolicyPage = () => {
               <p className="text-[10px] text-gray-400 mt-1">Line breaks are kept as typed. Editing the text bumps the policy version.</p>
             </div>
 
-            <button
+            <button data-perm-locked={!(mayEdit) || undefined}
               onClick={save}
-              disabled={saving}
+              disabled={!(mayEdit) || (saving)}
               className="px-6 py-2.5 bg-blue-600 text-white rounded-xl font-bold shadow hover:bg-blue-700 flex items-center gap-2 disabled:opacity-50"
             >
               <FiSave className="w-4 h-4" />

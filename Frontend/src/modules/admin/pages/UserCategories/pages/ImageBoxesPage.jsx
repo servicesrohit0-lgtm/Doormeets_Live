@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiImage, FiPlus, FiEdit2, FiTrash2, FiSave, FiLayers, FiSliders } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -39,6 +40,12 @@ const EMPTY_BANNER_FORM = {
 const idOf = (v) => (v && typeof v === "object" ? String(v._id || v.id) : v ? String(v) : "");
 
 const ImageBoxesPage = ({ zones = [] }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('home_image_boxes', 'create');
+  const mayEdit = canDo('home_image_boxes', 'edit');
+  const mayDelete = canDo('home_image_boxes', 'delete');
+
   const [activeTab, setActiveTab] = useState("boxes"); // 'boxes' | 'banners'
 
   // Image Boxes State
@@ -393,7 +400,7 @@ const ImageBoxesPage = ({ zones = [] }) => {
                 Image-based boxes shown on the user home screen below category boxes. Each box opens its assigned category or Interior Storefront.
               </p>
             </div>
-            <button
+            <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
               onClick={openAddBox}
               className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl font-semibold shadow hover:bg-blue-700 transition-all text-sm"
             >
@@ -449,14 +456,14 @@ const ImageBoxesPage = ({ zones = [] }) => {
                       </td>
                       <td className="py-4 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
-                          <button
+                          <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                             onClick={() => openEditBox(box)}
                             className="p-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition-all"
                             title="Edit"
                           >
                             <FiEdit2 className="w-4 h-4" />
                           </button>
-                          <button
+                          <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined}
                             onClick={() => removeBox(box)}
                             className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-all"
                             title="Delete"
@@ -484,7 +491,7 @@ const ImageBoxesPage = ({ zones = [] }) => {
                 Manage the dynamic luxury hero slider banners shown at the top of the Interior Storefront (/user/interior).
               </p>
             </div>
-            <button
+            <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
               onClick={openAddBanner}
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl font-semibold shadow hover:bg-indigo-700 transition-all text-sm"
             >
@@ -549,14 +556,14 @@ const ImageBoxesPage = ({ zones = [] }) => {
                       </td>
                       <td className="py-4 px-4 text-center">
                         <div className="flex items-center justify-center gap-2">
-                          <button
+                          <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                             onClick={() => openEditBanner(banner)}
                             className="p-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-lg transition-all"
                             title="Edit"
                           >
                             <FiEdit2 className="w-4 h-4" />
                           </button>
-                          <button
+                          <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined}
                             onClick={() => removeBanner(banner)}
                             className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-all"
                             title="Delete"
@@ -675,9 +682,9 @@ const ImageBoxesPage = ({ zones = [] }) => {
           </div>
 
           <div className="flex gap-2 pt-2">
-            <button
+            <button data-perm-locked={!(mayCreate || mayEdit) || undefined}
               onClick={saveBox}
-              disabled={savingBox || uploading}
+              disabled={!(mayCreate || mayEdit) || (savingBox || uploading)}
               className="flex-1 py-2.5 bg-blue-600 text-white rounded-xl font-bold transition-all shadow hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <FiSave className="w-4 h-4" />
@@ -919,9 +926,9 @@ const ImageBoxesPage = ({ zones = [] }) => {
           </div>
 
           <div className="flex gap-2 pt-2">
-            <button
+            <button data-perm-locked={!(mayCreate || mayEdit) || undefined}
               onClick={saveBanner}
-              disabled={savingBanner || uploading}
+              disabled={!(mayCreate || mayEdit) || (savingBanner || uploading)}
               className="flex-1 py-2.5 bg-indigo-600 text-white rounded-xl font-bold transition-all shadow hover:bg-indigo-700 flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <FiSave className="w-4 h-4" />

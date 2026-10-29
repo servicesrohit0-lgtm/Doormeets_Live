@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiFileText, FiSave } from 'react-icons/fi';
 import { FaRupeeSign } from 'react-icons/fa';
@@ -20,6 +21,10 @@ import ImageUploader from '../../components/ImageUploader';
 // own form edits — same visible behavior ("Save Changes" saves what's shown on this form), no
 // invisible side-channel to the fields System & Support owns.
 const FinancialInfo = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('financial_info', 'configure');
+
   const [financialSettings, setFinancialSettings] = useState({
     serviceGstPercentage: 18,
     vendorCashLimit: 10000,
@@ -299,7 +304,7 @@ const FinancialInfo = () => {
 
           </div>
           <div className="flex justify-end pt-2">
-            <button type="submit" disabled={loading}
+            <button data-perm-locked={!(mayConfigure) || undefined} type="submit" disabled={!(mayConfigure) || (loading)}
               className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-green-200">
               {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
               Save Changes
@@ -479,7 +484,7 @@ const FinancialInfo = () => {
           </div>
 
           <div className="flex justify-end pt-2">
-            <button type="submit" disabled={billingLoading}
+            <button data-perm-locked={!(mayConfigure) || undefined} type="submit" disabled={!(mayConfigure) || (billingLoading)}
               className="px-6 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-60">
               {billingLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
               Update Billing

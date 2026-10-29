@@ -67,8 +67,28 @@ const processQueue = (error, token = null) => {
 };
 
 // Response interceptor - Handle token refresh
+// Roles & Permissions (maker-checker): an admin action that needs approval comes back as
+// 202 { pendingApproval, message }. It was NOT done yet, so it is handed to the page as an error
+// (no page may show "saved"), one clear "sent for approval" toast is shown, and the page's own
+// error toast for that same call is held back for a moment.
+let holdErrorToastsUntil = 0;
+import('react-hot-toast').then(({ toast }) => {
+  const showError = toast.error;
+  toast.error = (msg, opts) => (Date.now() < holdErrorToastsUntil ? undefined : showError(msg, opts));
+}).catch(() => {});
+
 api.interceptors.response.use(
   (response) => {
+    if (response?.status === 202 && response.data?.pendingApproval) {
+      const text = response.data.message || 'Sent for approval.';
+      holdErrorToastsUntil = Date.now() + 2000;
+      import('react-hot-toast').then(({ toast }) => toast(text, { id: `pending-approval-${response.data.approvalId || ''}`, icon: '⏳', duration: 7000 })).catch(() => {});
+      const err = new Error(text);
+      err.response = response;
+      err.config = response.config;
+      err.isPendingApproval = true;
+      return Promise.reject(err);
+    }
     return response;
   },
   async (error) => {
@@ -193,6 +213,10 @@ api.interceptors.response.use(
       } else if (code === 'ACCOUNT_FROZEN') {
         console.error('Account frozen:', error.response.data.message);
         // Don't redirect; let the component handle the frozen state
+      } else if (code === 'PERMISSION_DENIED' && originalRequest?.method && originalRequest.method.toLowerCase() !== 'get') {
+        // Roles & Permissions: tell the admin why a save/action did not go through (one toast at a time)
+        const msg = error.response.data.message || 'You do not have permission for this action.';
+        import('react-hot-toast').then(({ toast }) => toast.error(msg, { id: 'permission-denied' })).catch(() => {});
       } else {
         console.error('Access Denied (403):', error.response?.data?.message || 'Forbidden');
       }

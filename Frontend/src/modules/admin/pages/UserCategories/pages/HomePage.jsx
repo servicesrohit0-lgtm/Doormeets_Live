@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { useNavigate } from "react-router-dom";
 import { FiGrid, FiPlus, FiTrash2, FiSave, FiEdit2, FiCheck } from "react-icons/fi";
 import { toast } from "react-hot-toast";
@@ -394,6 +395,10 @@ const EditableSectionTitle = ({
 };
 
 const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
+  // Roles & Permissions: a role without any right to change this page sees it read-only
+  const { can: canDo } = useAdminRole();
+  const mayChange = canDo('home_main', 'create') || canDo('home_main', 'edit') || canDo('home_main', 'delete');
+
   const navigate = useNavigate();
   // `selectedZone` comes from the shared zone picker in UserCategories/index.jsx (same prop
   // every sibling page — CategoriesPage, ServicesPage, etc. — already consumes). This page used
@@ -1370,6 +1375,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
   };
 
   return (
+    <fieldset disabled={!mayChange} className="contents">
     <div className="space-y-4">
       <CardShell icon={FiGrid}>
         <div className="space-y-4">
@@ -3946,6 +3952,7 @@ const HomePage = ({ catalog, setCatalog, selectedCity, selectedZone }) => {
         </div>
       </Modal>
     </div>
+    </fieldset>
   );
 };
 

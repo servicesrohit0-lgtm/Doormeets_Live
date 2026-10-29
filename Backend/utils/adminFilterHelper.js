@@ -25,6 +25,14 @@ const getAdminFilterConfig = async (admin) => {
     return { isScopedAdmin: false, isCityAdmin: false, isZoneAdmin: false, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: true };
   }
 
+  // Roles & Permissions: the admin's role decides the zone rule (see utils/adminAccess).
+  if (admin.roleId && admin.zoneScopeMode === 'all') {
+    return { isScopedAdmin: false, isCityAdmin: false, isZoneAdmin: false, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: true };
+  }
+  if (admin.roleId && admin.zoneScopeMode === 'none') {
+    return { isScopedAdmin: true, isCityAdmin: false, isZoneAdmin: true, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: false };
+  }
+
   const isZoneAdmin = admin.role === 'ZONE_ADMIN' || (admin.assignedZones && admin.assignedZones.length > 0) || !!admin.zoneId;
   const isCityAdmin = admin.role === 'CITY_ADMIN';
 
@@ -44,7 +52,7 @@ const getAdminFilterConfig = async (admin) => {
     if (admin.assignedZones && admin.assignedZones.length > 0) {
       admin.assignedZones.forEach(z => rawZoneIds.push(z._id || z));
     }
-    config.zoneIds = rawZoneIds.map(id => id.toString());
+    config.zoneIds = [...new Set(rawZoneIds.map(id => id.toString()))];
     config.hasAccess = config.zoneIds.length > 0 || config.vendorIds.length > 0;
   }
 

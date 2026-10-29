@@ -6,7 +6,10 @@ import useAdminRole from '../../hooks/useAdminRole';
 import VendorWalletHistoryDrawer from './VendorWalletHistoryDrawer';
 
 const VendorWallets = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  const canFreezeWallet = can('vendors_wallets', 'suspend');
+  const canAdjustWallet = can('vendors_wallets', 'process');
+  const canEdit = canFreezeWallet || canAdjustWallet; // the Action column
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -67,7 +70,7 @@ const VendorWallets = () => {
   }, [fetchVendors]);
 
   const handleFreezeToggle = (vendor) => {
-    if (!canEdit) {
+    if (!canFreezeWallet) {
       toast.error('You do not have permission to freeze/unfreeze wallets (View Only mode)');
       return;
     }
@@ -103,7 +106,7 @@ const VendorWallets = () => {
   };
 
   const handleOpenAdjust = (vendor) => {
-    if (!canEdit) {
+    if (!canAdjustWallet) {
       toast.error('You do not have permission to adjust wallets (View Only mode)');
       return;
     }
@@ -405,7 +408,7 @@ const VendorWallets = () => {
                     </td>
 
                     {/* Action */}
-                    {canEdit && (
+                    {canAdjustWallet && (
                       <td className="px-4 py-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1.5">
                           <button

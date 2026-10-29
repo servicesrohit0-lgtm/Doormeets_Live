@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiFileText, FiSave, FiInfo, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -10,6 +11,10 @@ import ClampedText from '../../../user/pages/Checkout/components/ClampedText';
 // state, same fetch/save calls, same JSX as before; only now fetches its own copy of Settings on
 // mount instead of sharing the parent Settings page's.
 const CancellationPolicySettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('cancellation_policy', 'configure');
+
   const [cancellationSettings, setCancellationSettings] = useState({
     freeCancellationTitle: 'Free Cancellation',
     freeCancellationDesc: 'Until professional is assigned',
@@ -395,7 +400,7 @@ const CancellationPolicySettings = () => {
         </div>
 
         <div className="flex justify-end pt-4 border-t border-gray-100">
-          <button type="submit" disabled={cancellationLoading}
+          <button data-perm-locked={!(mayConfigure) || undefined} type="submit" disabled={!(mayConfigure) || (cancellationLoading)}
             className="px-8 py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-red-100 transition-all">
             {cancellationLoading ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-5 h-5" />}
             Save Policy Settings

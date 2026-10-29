@@ -11,9 +11,17 @@ exports.getSettings = async (req, res, next) => {
       settings = await Settings.create({ type: 'global' });
     }
 
+    // Payment / storage secrets are for the Super Admin only.
+    const isSuper = ['SUPER_ADMIN', 'super_admin'].includes(req.user?.role);
+    let payload = settings;
+    if (!isSuper) {
+      payload = settings.toObject ? settings.toObject() : { ...settings };
+      ['razorpayKeySecret', 'razorpayWebhookSecret', 'cloudinaryApiSecret', 'cloudinaryApiKey'].forEach((k) => delete payload[k]);
+    }
+
     res.status(200).json({
       success: true,
-      settings
+      settings: payload
     });
   } catch (error) {
     console.error('Error fetching settings:', error);

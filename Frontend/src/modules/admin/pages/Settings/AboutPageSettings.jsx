@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiFileText, FiSave } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -9,6 +10,10 @@ import { getSettings, updateSettings } from '../../services/settingsService';
 // fetch/save calls, same JSX as before; only now fetches its own copy of Settings on mount
 // instead of sharing the parent Settings page's.
 const AboutPageSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('about_page', 'configure');
+
   const [aboutSettings, setAboutSettings] = useState({
     title: 'Welcome to Doormeets',
     subtitle: 'Your trusted partner for premium home and personal care services.',
@@ -236,7 +241,7 @@ const AboutPageSettings = () => {
         </div>
 
         <div className="flex justify-end pt-4 border-t border-gray-50">
-          <button type="submit" disabled={aboutLoading}
+          <button data-perm-locked={!(mayConfigure) || undefined} type="submit" disabled={!(mayConfigure) || (aboutLoading)}
             className="px-8 py-3 bg-pink-600 text-white rounded-xl font-semibold hover:bg-pink-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-pink-100 transition-all">
             {aboutLoading ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-5 h-5" />}
             Save Config

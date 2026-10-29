@@ -64,6 +64,8 @@ const ShopOwners = lazy(() => import('../pages/ShopOwners/index'));
 const WebsiteManagement = lazy(() => import('../pages/WebsiteManagement'));
 const VendorDashboardManager = lazy(() => import('../pages/VendorDashboard'));
 const DeveloperSettings = lazy(() => import('../pages/DeveloperSettings'));
+const Approvals = lazy(() => import('../pages/Approvals'));
+const ActivityLogs = lazy(() => import('../pages/ActivityLogs'));
 
 
 
@@ -150,9 +152,9 @@ const AdminRoutes = () => {
           <Route path="admin-management/*" element={
             <SuperAdminRoute><AdminManagement /></SuperAdminRoute>
           } />
-          {/* Approval Dashboard was a duplicate of Admin Management's "Pending Proposals" tab —
-              consolidated into one place. Redirect any old bookmarks/links there. */}
-          <Route path="approvals" element={<Navigate to="/admin/admin-management/proposals" replace />} />
+          {/* Roles & Permissions Phase 2: maker-checker requests (every admin) and the audit log */}
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="activity-logs" element={<ActivityLogs />} />
         </Route>
       </Routes>
     </Suspense>

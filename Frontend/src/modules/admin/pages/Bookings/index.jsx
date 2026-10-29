@@ -26,7 +26,8 @@ const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconB
 );
 
 const Bookings = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  const canCancelBooking = can('bookings_all', 'refund');
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +43,7 @@ const Bookings = () => {
   const [cancelError, setCancelError] = useState('');
 
   const handleCancelBooking = async () => {
-    if (!canEdit) {
+    if (!canCancelBooking) {
       setCancelError('You do not have permission to cancel bookings (View Only mode)');
       return;
     }
@@ -423,7 +424,7 @@ const Bookings = () => {
                             {/* no_vendors already means this pending_admin booking was cancelled by
                                 admin (refunds/notifications already ran) — hiding Cancel here too
                                 stops the "cancel it, still shows an action, cancel it again" loop. */}
-                            {canEdit && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+                            {canCancelBooking && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
                               <button
                                 onClick={() => {
                                   setCancelTarget(booking);

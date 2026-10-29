@@ -16,6 +16,7 @@ import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 import { useSocket } from '../../../../context/SocketContext';
 import PaymentTrail from './PaymentTrail';
+import useAdminRole from '../../hooks/useAdminRole';
 
 // The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
 const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
@@ -552,6 +553,14 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
 };
 
 const BookingDetails = () => {
+  // Roles & Permissions: this page opens from every booking list, so each button follows its own right
+  const { can } = useAdminRole();
+  const canManage = can('bookings_all', 'edit');
+  const canTrack = can('bookings_tracking', 'view');
+  const canAssignVendor = ['bookings_all', 'vendors_manual', 'bookings_reassign'].some((p) => can(p, 'assign'));
+  const canReschedule = can('bookings_all', 'edit');
+  const canCancel = ['bookings_all', 'bookings_reassign'].some((p) => can(p, 'refund'));
+  const canDecideCancel = can('bookings_all', 'approve');
   const { id } = useParams();
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
@@ -1149,7 +1158,7 @@ const BookingDetails = () => {
               </div>
             </div>
           </div>
-          <div className="flex gap-2 justify-end text-xs font-bold pt-1">
+          {canDecideCancel && <div className="flex gap-2 justify-end text-xs font-bold pt-1">
             <button
               onClick={async () => {
                 const confirmed = window.confirm('Are you sure you want to reject this cancellation request? This will keep the booking assigned to the vendor.');
@@ -1196,7 +1205,7 @@ const BookingDetails = () => {
             >
               Approve Request
             </button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1241,7 +1250,7 @@ const BookingDetails = () => {
         </div>
 
         <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
-          {booking.vendorId && !['requested', 'pending_admin'].includes(booking.status) && (
+          {canManage && booking.vendorId && !['requested', 'pending_admin'].includes(booking.status) && (
             <button
               onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -1249,12 +1258,12 @@ const BookingDetails = () => {
               <FiTool className="w-3.5 h-3.5" /> Manage Booking
             </button>
           )}
-          <button
+          {canTrack && <button
             onClick={() => navigate('/admin/bookings/tracking', { state: { selectedOrderId: booking._id } })}
             className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
           >
             <FiActivity className="w-3.5 h-3.5" /> Track Booking
-          </button>
+          </button>}
           {/* Same tax invoice the customer can already download for this booking (Download Tax
               Invoice on their own Booking Details) — admin had no way to see it at all before. */}
           {booking.bookingKind !== 'revisit' && ['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
@@ -1274,7 +1283,7 @@ const BookingDetails = () => {
             </button>
           )}
           {/* Allow Assign/Reassign if status is pending_admin OR requested with admin assignment/pending vendor response */}
-          {(booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt)) || currentPartnerAccepted) && (
+          {canAssignVendor && (booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt)) || currentPartnerAccepted) && (
             <button
               onClick={handleOpenAssignModal}
               className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
@@ -1288,7 +1297,7 @@ const BookingDetails = () => {
                 : 'Assign Vendor'}
             </button>
           )}
-          {['pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin', 'accepted', 'assigned', 'confirmed'].includes(booking.status) && !booking.visitSummary?.isMultiVisit && (
+          {canReschedule && ['pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin', 'accepted', 'assigned', 'confirmed'].includes(booking.status) && !booking.visitSummary?.isMultiVisit && (
             <button
               onClick={handleOpenReschedule}
               className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -1297,7 +1306,7 @@ const BookingDetails = () => {
               Reschedule
             </button>
           )}
-          {booking.bookingKind !== 'revisit' && (booking.status === 'pending_admin' || currentPartnerAccepted) && (
+          {booking.bookingKind !== 'revisit' && canAssignVendor && (booking.status === 'pending_admin' || currentPartnerAccepted) && (
             <button
               onClick={booking.status === 'pending_admin' ? handleBroadcastToZone : handleOpenAssignModal}
               disabled={broadcasting}
@@ -1311,7 +1320,7 @@ const BookingDetails = () => {
               refunds/notifications already ran on that first click. Keeping the Cancel button
               visible for it made admins click Cancel a second time for nothing, which only then
               actually flipped status to 'cancelled'. */}
-          {!['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+          {canCancel && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
             <button
               onClick={() => setShowCancelModal(true)}
               className="px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"

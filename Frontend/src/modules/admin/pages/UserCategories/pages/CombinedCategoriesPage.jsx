@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiGrid, FiPlus, FiEdit2, FiTrash2, FiSave, FiChevronUp, FiChevronDown, FiX } from "react-icons/fi";
 import DynamicIcon from "../../../../../components/DynamicIcon";
 import { toast } from "react-hot-toast";
@@ -8,6 +9,12 @@ import { ensureIds, saveCatalog, slugify } from "../utils";
 import { categoryService, serviceService, publicCatalogService } from "../../../../../services/catalogService";
 
 const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = [] }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('home_combined', 'create');
+  const mayEdit = canDo('home_combined', 'edit');
+  const mayDelete = canDo('home_combined', 'delete');
+
   const [editingId, setEditingId] = useState(null);
   const [fetching, setFetching] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -303,7 +310,7 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
               Create combined category boxes for the home screen (typically 3, 6, or 9 boxes) and combine multiple categories inside each box.
             </p>
           </div>
-          <button
+          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
             onClick={() => {
               setEditingId(null);
               setIsModalOpen(true);
@@ -339,15 +346,15 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
                   <tr key={c.id} className="hover:bg-gray-50 transition-colors">
                     <td className="py-4 px-4">
                       <div className="flex flex-col items-center gap-1">
-                        <button
-                          disabled={index === 0}
+                        <button data-perm-locked={!(mayEdit) || undefined}
+                          disabled={!(mayEdit) || (index === 0)}
                           onClick={() => moveOrder(index, 'up')}
                           className="p-1 hover:bg-gray-100 rounded disabled:opacity-30"
                         >
                           <FiChevronUp className="w-4 h-4" />
                         </button>
-                        <button
-                          disabled={index === filteredCombined.length - 1}
+                        <button data-perm-locked={!(mayEdit) || undefined}
+                          disabled={!(mayEdit) || (index === filteredCombined.length - 1)}
                           onClick={() => moveOrder(index, 'down')}
                           className="p-1 hover:bg-gray-100 rounded disabled:opacity-30"
                         >
@@ -394,7 +401,7 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
                     </td>
                     <td className="py-4 px-4 text-center">
                       <div className="flex items-center justify-center gap-2">
-                        <button
+                        <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined}
                           onClick={() => {
                             setEditingId(c.id);
                             setIsModalOpen(true);
@@ -404,7 +411,7 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
                         >
                           <FiEdit2 className="w-4 h-4" />
                         </button>
-                        <button
+                        <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined}
                           onClick={() => remove(c.id)}
                           className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-all"
                           title="Delete"
@@ -545,9 +552,9 @@ const CombinedCategoriesPage = ({ catalog, setCatalog, selectedCity, cities = []
           </div>
 
           <div className="flex gap-2 pt-2">
-            <button
+            <button data-perm-locked={!(mayCreate || mayEdit) || undefined}
               onClick={upsert}
-              disabled={loading}
+              disabled={!(mayCreate || mayEdit) || (loading)}
               className="flex-1 py-2.5 bg-blue-600 text-white rounded-xl font-bold transition-all shadow hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <FiSave className="w-4 h-4" />

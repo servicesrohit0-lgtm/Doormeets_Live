@@ -1,4 +1,6 @@
 const Admin = require('../../models/Admin');
+const { accessForAdmin } = require('../../utils/adminAccess/roleService');
+const { recordLogin } = require('../../utils/adminAccess/activityLog');
 const { generateTokenPair } = require('../../utils/tokenService');
 const { USER_ROLES } = require('../../utils/constants');
 const { validationResult } = require('express-validator');
@@ -22,6 +24,7 @@ const login = async (req, res) => {
     // Find admin with password
     const admin = await Admin.findOne({ email }).select('+password');
     if (!admin) {
+      recordLogin(req, { email, success: false, reason: 'Unknown email' });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
@@ -30,6 +33,7 @@ const login = async (req, res) => {
 
     // Check if admin is active
     if (!admin.isActive) {
+      recordLogin(req, { admin, email, success: false, reason: 'Account inactive' });
       return res.status(403).json({
         success: false,
         message: 'Your account has been deactivated. Please contact support.'
@@ -39,6 +43,7 @@ const login = async (req, res) => {
     // Verify password
     const isPasswordValid = await admin.comparePassword(password);
     if (!isPasswordValid) {
+      recordLogin(req, { admin, email, success: false, reason: 'Wrong password' });
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password'
@@ -48,6 +53,7 @@ const login = async (req, res) => {
     // Update last login
     admin.lastLogin = new Date();
     await admin.save();
+    recordLogin(req, { admin, email, success: true });
 
     // Generate JWT tokens
     const tokens = generateTokenPair({
@@ -80,7 +86,11 @@ const login = async (req, res) => {
         approvalControlEnabled: admin.approvalControlEnabled || false,
         zoneAccessMode: accessMode,
         canEdit: computedCanEdit,
-        canDelete: computedCanDelete
+        canDelete: computedCanDelete,
+        roleId: admin.roleId || null,
+        zoneScopeMode: admin.zoneScopeMode || 'assigned',
+        // Roles & Permissions: page -> allowed actions (null for Super Admin / admins without a role)
+        access: await accessForAdmin(admin)
       },
       ...tokens
     });
@@ -188,7 +198,11 @@ const getProfile = async (req, res) => {
         approvalControlEnabled: admin.approvalControlEnabled || false,
         zoneAccessMode: accessMode,
         canEdit: computedCanEdit,
-        canDelete: computedCanDelete
+        canDelete: computedCanDelete,
+        roleId: admin.roleId || null,
+        zoneScopeMode: admin.zoneScopeMode || 'assigned',
+        // Roles & Permissions: page -> allowed actions (null for Super Admin / admins without a role)
+        access: await accessForAdmin(admin)
       }
     });
   } catch (error) {

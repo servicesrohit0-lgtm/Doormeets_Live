@@ -181,6 +181,11 @@ app.use('/api', rateLimiter);
 // App Store review mode (admin toggle): the review account is shown the Kudwa zone. No effect on anyone else.
 app.use('/api', require('./utils/reviewerZoneOverride').reviewerZoneOverride);
 
+// Roles & Permissions: page/action check for admins that have a Role (see utils/adminAccess).
+// Activity log first, so refused and "sent for approval" calls are recorded too.
+app.use(require('./utils/adminAccess/activityLog').activityLogger);
+app.use(require('./utils/adminAccess/guard').adminAccessGuard);
+
 // Announce platform-wide fixed-OTP mode at startup. This is an intentional setting, but it
 // should never be in effect without being obvious in the logs.
 try {
@@ -369,6 +374,9 @@ app.use('/api/admin', require('./routes/admin-routes/reviewManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/reportManagement.routes'));
 app.use('/api/admin/settlements', require('./routes/admin-routes/settlementManagement.routes'));
 app.use('/api/admin/admins', require('./routes/admin-routes/adminManagement.routes'));
+app.use('/api/admin/roles', require('./routes/admin-routes/role.routes'));
+app.use('/api/admin/approvals', require('./routes/admin-routes/approval.routes'));
+app.use('/api/admin/activity-logs', require('./routes/admin-routes/activityLog.routes'));
 app.use('/api/admin/promos', require('./routes/admin-routes/promo.routes'));
 app.use('/api/admin/vouchers', require('./routes/admin-routes/voucher.routes'));
 app.use('/api/admin', require('./routes/admin-routes/deletedAccounts.routes'));

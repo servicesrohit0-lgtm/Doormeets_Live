@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FiPlus, FiTrash2, FiEye, FiEyeOff, FiSave, FiChevronUp,
@@ -288,6 +289,10 @@ const SectionCard = ({ section, index, total, availableItemsCache, onUpdate, onD
 
 // ─── Main Manager Component ──────────────────────────────────────────────────
 const FeaturedSectionsManager = ({ cityId }) => {
+  // Roles & Permissions: a role without any right to change this page sees it read-only
+  const { can: canDo } = useAdminRole();
+  const mayChange = canDo('home_featured', 'create') || canDo('home_featured', 'edit') || canDo('home_featured', 'delete');
+
   const [sections, setSections] = useState([]);
   const [isFeaturedSectionsVisible, setIsFeaturedSectionsVisible] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -394,6 +399,7 @@ const FeaturedSectionsManager = ({ cityId }) => {
   }
 
   return (
+    <fieldset disabled={!mayChange} className="contents">
     <div className="space-y-4">
       {/* Header Controls */}
       <div className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm">
@@ -464,6 +470,7 @@ const FeaturedSectionsManager = ({ cityId }) => {
         </button>
       </div>
     </div>
+    </fieldset>
   );
 };
 

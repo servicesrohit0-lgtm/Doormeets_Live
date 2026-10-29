@@ -442,8 +442,29 @@
     ],
     "children": [
       "Zone Admins",
+      "Roles & Permissions",
       "Pending Proposals"
     ]
+  },
+  {
+    "title": "Approvals",
+    "route": "/admin/approvals",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Activity Logs",
+    "route": "/admin/activity-logs",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
   },
   {
     "title": "Dev Settings",

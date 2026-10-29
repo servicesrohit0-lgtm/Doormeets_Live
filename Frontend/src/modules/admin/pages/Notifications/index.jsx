@@ -8,6 +8,42 @@ import api from '../../../../services/api';
 import ImageUploader from '../../components/ImageUploader';
 import { FaRupeeSign } from 'react-icons/fa';
 
+// ─── Push image size check ───────────────────────────────────────────────────
+// Phones show a push image as a wide banner (about 2:1) and skip images over ~1 MB.
+const PUSH_IMG = { width: 1024, height: 512, maxKb: 1024 };
+const PushImageCheck = ({ url }) => {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    if (!url) return undefined;
+    let alive = true;
+    const img = new Image();
+    img.onload = async () => {
+      let kb = null;
+      try {
+        const res = await fetch(url, { method: 'HEAD' });
+        const len = Number(res.headers.get('content-length'));
+        if (len) kb = Math.round(len / 1024);
+      } catch { /* size unknown */ }
+      if (alive) setInfo({ url, w: img.naturalWidth, h: img.naturalHeight, kb });
+    };
+    img.onerror = () => alive && setInfo({ url, error: true });
+    img.src = url;
+    return () => { alive = false; };
+  }, [url]);
+  if (!url || !info || info.url !== url) return null; // result of an older image
+  if (info.error) return <p className="mt-1.5 text-[11px] text-red-600">This image could not be opened. Upload it again.</p>;
+  const ratio = info.w / info.h;
+  const problems = [];
+  if (info.w < 600 || info.h < 300) problems.push('too small, it will look blurry');
+  if (ratio < 1.6 || ratio > 2.4) problems.push(`shape ${ratio.toFixed(1)}:1, phones crop it to 2:1`);
+  if (info.kb && info.kb > PUSH_IMG.maxKb) problems.push(`${info.kb} KB, over 1 MB, phones may not show it`);
+  return (
+    <p className={`mt-1.5 text-[11px] ${problems.length ? 'text-amber-700' : 'text-green-700'}`}>
+      This image: {info.w} × {info.h} px{info.kb ? ` · ${info.kb} KB` : ''} — {problems.length ? problems.join('; ') : 'good for a push notification'}
+    </p>
+  );
+};
+
 // ─── Notification Preview Card (exactly how it looks on phone) ───────────────
 const NotificationPreview = ({ title, body, imageUrl, actionUrl }) => (
   <div className="bg-gray-900 rounded-2xl p-4 shadow-xl">
@@ -787,11 +823,18 @@ const Notifications = () => {
                       <FiImage className="text-gray-400" /> Notification Image
                       <span className="text-gray-400 font-normal">(optional)</span>
                     </label>
+                    <div className="mb-2 rounded-lg border border-purple-100 bg-purple-50/60 px-3 py-2 text-[11px] text-gray-700 leading-relaxed">
+                      <p className="font-semibold text-gray-800">Image size for push notifications</p>
+                      <p>Best: <b>1024 × 512 px</b> (wide, 2:1). Smallest: 600 × 300 px.</p>
+                      <p>File: <b>JPG or PNG, under 1 MB</b>. Bigger files may not show on the phone.</p>
+                      <p>Keep text and faces in the middle. Phones cut the edges, and when the notification is closed only a small thumbnail shows.</p>
+                    </div>
                     <ImageUploader
                       value={form.imageUrl}
                       onChange={val => setForm(f => ({ ...f, imageUrl: val }))}
-                      hint="Recommended: 1200 × 600 px (2:1), JPG/PNG/WebP, max 5MB. Image display depends on the recipient's device/browser."
+                      hint="1024 × 512 px · JPG/PNG · under 1 MB"
                     />
+                    <PushImageCheck url={form.imageUrl} />
                   </div>
 
                    <div>

@@ -50,6 +50,21 @@ if (!isFirebaseReady()) {
   }
 }
 
+// A phone cannot open "/uploads/x.webp" or "/user/category/..." on its own: images and links in a
+// push must be full https URLs. PUBLIC_APP_URL wins; else the first non-localhost FRONTEND_URL.
+const publicBaseUrl = () => {
+  const list = [process.env.PUBLIC_APP_URL, ...String(process.env.FRONTEND_URL || '').split(',')]
+    .map((u) => String(u || '').trim().replace(/\/+$/, ''))
+    .filter((u) => /^https?:\/\//i.test(u));
+  return list.find((u) => !/localhost|127\.0\.0\.1/i.test(u)) || 'https://doormeets.com';
+};
+const absoluteUrl = (u) => {
+  const v = String(u || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  return `${publicBaseUrl()}${v.startsWith('/') ? '' : '/'}${v}`;
+};
+
 // Logged at most once per process so a dead Firebase config cannot flood the log.
 let warnedUninitialized = false;
 
@@ -104,19 +119,19 @@ async function sendPushNotification(tokens, payload) {
       title: payload.title || (payload.body ? 'New Update' : 'App Notification'),
       body: payload.body || ''
     };
-    if (payload.imageUrl) {
-      stringData.imageUrl = String(payload.imageUrl);
-      stringData.image = String(payload.imageUrl);
-    }
-    if (payload.actionUrl) {
-      stringData.actionUrl = String(payload.actionUrl);
-      stringData.link = String(payload.actionUrl);
-      stringData.url = String(payload.actionUrl);
-    }
     if (payload.data) {
       Object.keys(payload.data).forEach(key => {
         stringData[key] = String(payload.data[key]);
       });
+    }
+    if (payload.imageUrl) {
+      stringData.imageUrl = absoluteUrl(payload.imageUrl);
+      stringData.image = stringData.imageUrl;
+    }
+    if (payload.actionUrl) {
+      stringData.actionUrl = String(payload.actionUrl); // as entered (web opens it on the same site)
+      stringData.link = absoluteUrl(payload.actionUrl); // full URL for the mobile app
+      stringData.url = stringData.link;
     }
 
     // Keep pushes data-only so the service worker is the single, reliable notification renderer.
@@ -151,15 +166,6 @@ async function sendPushNotification(tokens, payload) {
     message.data.title = payload.title || 'App Notification';
     message.data.body = payload.body || 'New Update';
     if (payload.icon) message.data.icon = payload.icon;
-    if (payload.imageUrl) {
-      message.data.imageUrl = payload.imageUrl;
-      message.data.image = payload.imageUrl;
-    }
-    if (payload.actionUrl) {
-      message.data.actionUrl = payload.actionUrl;
-      message.data.link = payload.actionUrl;
-      message.data.url = payload.actionUrl;
-    }
 
     // Push metadata stays in message.data so the service worker/app can route notification clicks.
 
@@ -624,6 +630,7 @@ async function dismissVendorBookingAlert(vendorId, bookingId) {
 }
 
 module.exports = {
+  absoluteUrl,
   isFirebaseReady,
   getFirebaseInitError,
   sendPushNotification,

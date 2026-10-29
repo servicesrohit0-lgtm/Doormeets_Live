@@ -24,7 +24,7 @@ const Toggle = ({ label, checked, onChange }) => (
   </label>
 );
 
-const EditUserModal = ({ user, onClose, onSaved }) => {
+const EditUserModal = ({ user, onClose, onSaved, walletLocked = false }) => {
   const [form, setForm] = useState({
     name: user.name || '',
     phone: user.phone || '',
@@ -62,7 +62,7 @@ const EditUserModal = ({ user, onClose, onSaved }) => {
       setSaving(true);
       const res = await adminUserService.updateUser(user._id, {
         ...form,
-        walletBalance: Number(form.walletBalance),
+        walletBalance: walletLocked ? undefined : Number(form.walletBalance),
         walletPenalty: Number(form.walletPenalty),
         loyaltyPoints: Number(form.loyaltyPoints),
         addresses
@@ -109,7 +109,10 @@ const EditUserModal = ({ user, onClose, onSaved }) => {
           <section className="space-y-3">
             <p className="text-[11px] font-extrabold text-gray-800 uppercase tracking-wider">Wallet &amp; Loyalty</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Field label="Wallet balance (₹)"><input type="number" min="0" step="0.01" className={inputCls} value={form.walletBalance} onChange={set('walletBalance')} /></Field>
+              <Field label="Wallet balance (₹)">
+                <input type="number" min="0" step="0.01" className={`${inputCls} ${walletLocked ? 'opacity-60 cursor-not-allowed' : ''}`} value={form.walletBalance} onChange={set('walletBalance')} disabled={walletLocked}
+                  title={walletLocked ? 'Use the Adjust wallet button in the users list' : undefined} />
+              </Field>
               <Field label="Pending penalty (₹)"><input type="number" min="0" step="0.01" className={inputCls} value={form.walletPenalty} onChange={set('walletPenalty')} /></Field>
               <Field label="Loyalty points"><input type="number" min="0" step="1" className={inputCls} value={form.loyaltyPoints} onChange={set('loyaltyPoints')} /></Field>
             </div>

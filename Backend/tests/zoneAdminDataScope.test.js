@@ -26,6 +26,8 @@ const Worker = require('../models/Worker');
 const Booking = require('../models/Booking');
 const Withdrawal = require('../models/Withdrawal');
 const Transaction = require('../models/Transaction');
+require('../models/SubCategory');
+require('../models/Category');
 
 let mongod;
 let app;
@@ -157,8 +159,9 @@ test('Indore zone admin · Indore booking by id opens', async () => {
   assert.ok(text(res).includes('BK-IND'));
 });
 
-test('Indore zone admin · a page the role does not include (Payments) is refused', async () => {
-  const res = await get(W.zaToken, '/api/admin/transactions');
-  assert.strictEqual(res.status, 403, `transactions -> ${res.status}`);
-  assert.ok(!text(res).includes('6666') && !text(res).includes('5555'));
+// Transactions opens with All Bookings (routeRules: PAYMENT_VIEW or bookings_all), but only with Indore money
+test('Indore zone admin · transactions show no Dewas money', async () => {
+  const res = await get(W.zaToken, '/api/admin/transactions?search=Txn');
+  assert.strictEqual(res.status, 200, `transactions -> ${res.status}`);
+  assert.ok(!text(res).includes('6666'), 'no Dewas transaction, even when searching');
 });

@@ -10,8 +10,7 @@ const {
   getVendorQueryFilter,
   getBookingQueryFilter,
   getAggregateMatchFilter,
-  getAdminFilterConfig
-} = require('../../utils/adminFilterHelper');
+  getAdminFilterConfig, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get Financial Dashboard Overview
@@ -163,7 +162,7 @@ const getPaymentTransactions = async (req, res) => {
     if (status) query.status = status;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
@@ -272,7 +271,7 @@ const getGSTRReport = async (req, res) => {
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Fetch bills alongside bookings for GST data
     const bookings = await Booking.find(query)
@@ -370,7 +369,7 @@ const getTDSReport = async (req, res) => {
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Group by Vendor for the period
     const vendorStats = await Booking.aggregate([

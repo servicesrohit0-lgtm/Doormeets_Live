@@ -40,12 +40,20 @@ const getAllAdmins = async (req, res) => {
       .populate('zoneId', 'name')
       .populate('assignedZones', 'name')
       .populate('assignedCities', 'name slug')
-      .populate('roleId', 'name code isActive zoneScope')
+      .populate('roleId', 'name code isActive zoneScope approvalEnabled approvalActions financialLimit walletLimitPeriod')
       .sort({ createdAt: -1 });
+
+    // how much of the wallet limit each role admin has used, and when it fills up again
+    const { budgetFor } = require('../../utils/adminAccess/walletBudget');
+    const data = await Promise.all(admins.map(async (a) => {
+      const o = a.toObject();
+      if (a.roleId && a.role !== 'SUPER_ADMIN') o.walletLimit = await budgetFor(a._id, a.roleId).catch(() => null);
+      return o;
+    }));
 
     res.status(200).json({
       success: true,
-      data: admins
+      data
     });
   } catch (error) {
     console.error('Get all admins error:', error);

@@ -33,6 +33,8 @@ const roleSchema = new mongoose.Schema({
   // or permanent delete become a request that an admin of `approverRoleId` (or a Super Admin) approves.
   approvalEnabled: { type: Boolean, default: false },
   financialLimit: { type: Number, default: 0, min: 0 },
+  // Wallet adjustments under approval: financialLimit is a total over this period (utils/adminAccess/walletBudget.js)
+  walletLimitPeriod: { type: String, enum: ['overall', 'day', 'month'], default: 'overall' },
   approvalActions: [{ type: String }],
   approverRoleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Role', default: null },
   preset: { type: String, default: 'custom' },

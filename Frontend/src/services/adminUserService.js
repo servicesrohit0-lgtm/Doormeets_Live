@@ -61,6 +61,16 @@ export const adminUserService = {
     }
   },
 
+  // Credit / debit a customer's wallet (may come back as "sent for approval")
+  adjustWallet: async (id, payload) => {
+    try {
+      const response = await api.post(`/admin/users/${id}/wallet/adjust`, payload);
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to adjust the wallet' };
+    }
+  },
+
   // Block/Unblock user
   toggleUserStatus: async (id, isActive) => {
     try {

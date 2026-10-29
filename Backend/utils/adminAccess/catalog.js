@@ -29,7 +29,7 @@ const PAGES = [
   { id: 'dashboard', group: 'Main', parent: 'Dashboard', child: null, routes: ['/admin/dashboard'], actions: ['view'], legacyKeys: ['view_dashboard'] },
 
   // USER MANAGEMENT
-  { id: 'users_all', group: 'User Management', parent: 'Users', child: 'All Users', routes: ['/admin/users/all'], actions: ['view', 'create', 'edit', 'delete', 'suspend'], legacyKeys: ['view_users', 'view_users_all'] },
+  { id: 'users_all', group: 'User Management', parent: 'Users', child: 'All Users', routes: ['/admin/users/all'], actions: ['view', 'create', 'edit', 'delete', 'suspend', 'process'], hints: { process: 'Adjust customer wallet' }, legacyKeys: ['view_users', 'view_users_all'] },
   { id: 'users_bookings', group: 'User Management', parent: 'Users', child: 'User Bookings', routes: ['/admin/users/bookings'], actions: ['view'], legacyKeys: ['view_users', 'view_users_bookings'] },
   { id: 'users_analytics', group: 'User Management', parent: 'Users', child: 'User Analytics', routes: ['/admin/users/analytics'], actions: ['view'], legacyKeys: ['view_users', 'view_users_analytics'] },
   { id: 'users_referrals', group: 'User Management', parent: 'Users', child: 'Referral Settings', routes: ['/admin/users/referrals'], actions: ['view', 'configure'], legacyKeys: ['view_users', 'view_users_referrals'] },
@@ -45,7 +45,7 @@ const PAGES = [
   { id: 'vendors_analytics', group: 'Vendor Management', parent: 'Vendors', child: 'Vendor Analytics', routes: ['/admin/vendors/analytics'], actions: ['view'], legacyKeys: ['view_vendors', 'view_vendors_analytics'] },
   { id: 'vendors_police', group: 'Vendor Management', parent: 'Vendors', child: 'Police Verification', routes: ['/admin/vendors/police-verification'], actions: ['view', 'edit', 'approve', 'configure'], legacyKeys: ['view_vendors', 'view_vendors_police', 'view_police_verification'] },
   { id: 'vendors_incentives', group: 'Vendor Management', parent: 'Vendors', child: 'Incentives', routes: ['/admin/vendors/incentives'], actions: ['view', 'create'], legacyKeys: ['view_vendors', 'view_vendors_incentives'] },
-  { id: 'vendors_wallets', group: 'Vendor Management', parent: 'Vendors', child: 'Vendor Wallets', routes: ['/admin/vendor-wallets'], actions: ['view', 'process', 'suspend'], legacyKeys: ['view_vendors', 'view_vendors_wallets'] },
+  { id: 'vendors_wallets', group: 'Vendor Management', parent: 'Vendors', child: 'Vendor Wallets', routes: ['/admin/vendor-wallets'], actions: ['view', 'process', 'suspend'], hints: { process: 'Adjust vendor wallet', suspend: 'Freeze / unfreeze wallet' }, legacyKeys: ['view_vendors', 'view_vendors_wallets'] },
   { id: 'vendor_leaderboard', group: 'Vendor Management', parent: 'Vendor Leaderboard', child: null, routes: ['/admin/vendors/leaderboard'], actions: ['view'], legacyKeys: ['view_vendor_leaderboard'] },
   { id: 'vendor_dashboard', group: 'Vendor Management', parent: 'Vendor Dashboard', child: 'Dashboard Management', routes: ['/admin/vendor-dashboard'], actions: ['view', 'create', 'edit', 'delete'], legacyKeys: ['view_vendor_dashboard'] },
   { id: 'vendor_subscriptions', group: 'Vendor Management', parent: 'Vendor Subscriptions', child: null, routes: ['/admin/vendor-subscriptions'], actions: ['view', 'create', 'edit', 'delete', 'assign'], legacyKeys: ['view_subscriptions'] },
@@ -63,7 +63,7 @@ const PAGES = [
   { id: 'addons', group: 'Centralized Library', parent: 'Add-on Library', child: 'Extra Services', routes: ['/admin/user-categories/vendor-services', '/admin/addon-library'], actions: ['view', 'create', 'edit', 'delete'], legacyKeys: ['view_vendor_services'] },
 
   // SHOP OWNER MANAGEMENT
-  { id: 'shop_owners_all', group: 'Shop Owner Management', parent: 'Shop Owners', child: 'All Shop Owners', routes: ['/admin/shop-owners/all'], actions: ['view', 'create', 'suspend', 'process'], legacyKeys: ['view_shop_owners'] },
+  { id: 'shop_owners_all', group: 'Shop Owner Management', parent: 'Shop Owners', child: 'All Shop Owners', routes: ['/admin/shop-owners/all'], actions: ['view', 'create', 'suspend', 'process'], hints: { process: 'Adjust shop owner wallet' }, legacyKeys: ['view_shop_owners'] },
   { id: 'shop_referrals', group: 'Shop Owner Management', parent: 'Shop Owners', child: 'Referral Settings', routes: ['/admin/shop-owners/referrals'], actions: ['view', 'configure'], legacyKeys: ['view_shop_owners'] },
 
   // BOOKING MANAGEMENT

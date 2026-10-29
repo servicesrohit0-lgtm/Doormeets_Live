@@ -1,7 +1,7 @@
 const User = require('../../models/User');
 const Booking = require('../../models/Booking');
 const { validationResult } = require('express-validator');
-const { getCityOnlyFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const { getCityOnlyFilter, getBookingQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 
 const generateUniqueReferralCode = async () => {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -129,7 +129,7 @@ const getAllUsers = async (req, res) => {
 
     // City Admin filter
     const cityFilter = await getCityOnlyFilter(req.user);
-    Object.assign(query, cityFilter);
+    addScope(query, cityFilter);
 
     // Get users
     const users = await User.find(query)
@@ -238,6 +238,14 @@ const getUserDetails = async (req, res) => {
  * editable here. Wallet/loyalty changes are written to the Transaction ledger so the user's
  * history and running balance stay consistent and the change is auditable.
  */
+// A zone/city admin may only touch customers inside their scope (same rule as the users list).
+const userInScope = async (admin, userId) => {
+  const scope = await getCityOnlyFilter(admin);
+  if (Object.keys(scope).length === 0) return true;
+  return !!(await User.exists({ $and: [{ _id: userId }, scope] }));
+};
+const isSuperAdmin = (req) => !!req.zoneScope?.isSuperAdmin || String(req.user?.role || '').toUpperCase() === 'SUPER_ADMIN';
+
 const updateUserDetails = async (req, res) => {
   try {
     const { id } = req.params;
@@ -246,6 +254,15 @@ const updateUserDetails = async (req, res) => {
     const user = await User.findById(id);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (!(await userInScope(req.user, user._id))) {
+      return res.status(403).json({ success: false, message: 'Access denied' });
+    }
+    // Only the Super Admin sets the wallet balance here. Other admins use "Adjust wallet"
+    // (POST /users/:id/wallet/adjust), which checks their wallet right and their approval limit.
+    if (!isSuperAdmin(req) && body.walletBalance !== undefined && body.walletBalance !== ''
+      && Math.abs(Number(body.walletBalance) - (user.wallet?.balance || 0)) >= 0.005) {
+      return res.status(403).json({ success: false, message: 'Use "Adjust wallet" to change the customer wallet.' });
     }
 
     if (body.name !== undefined) {
@@ -373,6 +390,60 @@ const updateUserDetails = async (req, res) => {
 };
 
 /**
+ * Credit or debit a customer's wallet from Admin > All Users ("Adjust wallet").
+ * Role admins need the "Adjust customer wallet" right; above their money limit the guard sends
+ * the request for approval first (approvalRules.js).
+ */
+const adjustUserWallet = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { type = 'credit' } = req.body || {};
+    const amount = Math.round(Number.parseFloat(req.body?.amount) * 100) / 100;
+    const reason = String(req.body?.reason || '').trim();
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ success: false, message: 'Enter an amount above ₹0.' });
+    if (!['credit', 'debit'].includes(type)) return res.status(400).json({ success: false, message: 'Type must be credit or debit.' });
+    if (!reason) return res.status(400).json({ success: false, message: "Please add a reason (shown in the customer's history)." });
+
+    const user = await User.findById(id).select('name phone wallet');
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (!(await userInScope(req.user, user._id))) return res.status(403).json({ success: false, message: 'Access denied' });
+
+    const before = user.wallet?.balance || 0;
+    // atomic, so two adjustments at the same moment cannot overwrite each other
+    const filter = type === 'debit' ? { _id: user._id, 'wallet.balance': { $gte: amount } } : { _id: user._id };
+    const updated = await User.findOneAndUpdate(filter, { $inc: { 'wallet.balance': type === 'debit' ? -amount : amount } }, { new: true }).select('name phone wallet');
+    if (!updated) return res.status(400).json({ success: false, message: `The customer has only ₹${before.toLocaleString('en-IN')} in the wallet.` });
+    const after = Math.round((updated.wallet?.balance || 0) * 100) / 100;
+
+    try {
+      const Transaction = require('../../models/Transaction');
+      await Transaction.create({
+        userId: user._id,
+        amount,
+        type,
+        paymentMethod: 'system',
+        status: 'completed',
+        description: `Wallet ${type === 'debit' ? 'debited' : 'credited'} by support - ${reason}`,
+        balanceBefore: Math.round((after + (type === 'debit' ? amount : -amount)) * 100) / 100,
+        balanceAfter: after,
+        metadata: { type: 'admin_wallet_adjustment', adminId: req.user?._id || req.user?.id, approvalId: req.approvalRequestId }
+      });
+    } catch (txnErr) {
+      console.error('Customer wallet adjust: failed to write ledger row:', txnErr);
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `₹${amount.toLocaleString('en-IN')} ${type === 'debit' ? 'debited from' : 'credited to'} ${user.name || 'the customer'}'s wallet.`,
+      data: { _id: updated._id, wallet: updated.wallet }
+    });
+  } catch (error) {
+    console.error('Adjust user wallet error:', error);
+    res.status(500).json({ success: false, message: 'Failed to adjust the wallet. Please try again.' });
+  }
+};
+
+/**
  * Block/unblock user
  */
 const toggleUserStatus = async (req, res) => {
@@ -453,7 +524,7 @@ const getUserBookings = async (req, res) => {
       query.status = status;
     }
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -559,7 +630,7 @@ const getAllUserBookings = async (req, res) => {
     }
     
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
@@ -670,6 +741,7 @@ module.exports = {
   deleteUser,
   getUserBookings,
   getUserWalletTransactions,
+  adjustUserWallet,
   getAllUserBookings,
   getReferralStats,
   getReferralsList

@@ -4,6 +4,8 @@ import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import useAdminRole from '../../hooks/useAdminRole';
 import VendorWalletHistoryDrawer from './VendorWalletHistoryDrawer';
+import useWalletLimit from '../../hooks/useWalletLimit';
+import WalletLimitNote from '../../components/WalletLimitNote';
 
 const VendorWallets = () => {
   const { can } = useAdminRole();
@@ -29,6 +31,7 @@ const VendorWallets = () => {
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustLoading, setAdjustLoading] = useState(false);
+  const walletLimit = useWalletLimit(adjustModal?.vendorId);
 
   // Wallet history drawer (the vendor's own Transaction History, read-only)
   const [historyVendor, setHistoryVendor] = useState(null);
@@ -586,6 +589,7 @@ const VendorWallets = () => {
             </div>
 
             <form onSubmit={confirmAdjustWallet} className="space-y-4">
+              <WalletLimitNote limit={walletLimit} />
               {/* Wallet Target */}
               <div>
                 <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 block">

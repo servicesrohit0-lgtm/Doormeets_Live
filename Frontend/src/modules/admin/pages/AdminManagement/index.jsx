@@ -836,6 +836,29 @@ const AdminManagement = () => {
                 </div>
                 <p className="text-xs text-gray-500 mb-2">{admin.email}</p>
 
+                {/* Wallet limit: how much of it this admin used and when it fills up again */}
+                {admin.walletLimit && (() => {
+                  const w = admin.walletLimit;
+                  const pct = w.limit > 0 ? Math.min(100, Math.round((w.used / w.limit) * 100)) : 100;
+                  const rs = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+                  return (
+                    <div className="mb-2 max-w-md">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                        <span className="font-semibold text-gray-700">Wallet limit {rs(w.limit)} <span className="font-normal text-gray-500">({w.periodLabel})</span></span>
+                        <span className={w.left > 0 ? 'text-gray-600' : 'font-semibold text-red-600'}>{rs(w.used)} used · {rs(w.left)} left</span>
+                      </div>
+                      <div className="h-1.5 mt-1 rounded-full bg-gray-100 overflow-hidden">
+                        <div className={`h-full rounded-full ${pct >= 100 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {w.resetsAt
+                          ? `Fills up again to ${rs(w.limit)} on ${new Date(w.resetsAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+                          : 'Overall limit: it does not fill up again. Above what is left, every change needs approval.'}
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 {/* Assigned Zones — the field that actually scopes this admin's data access */}
                 <div className="flex flex-wrap gap-1 mb-2">
                   {(admin.assignedZones || []).map(zone => (

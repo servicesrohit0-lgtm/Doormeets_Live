@@ -3,7 +3,7 @@ const Booking = require('../../models/Booking');
 const Zone = require('../../models/Zone');
 const { validationResult } = require('express-validator');
 const { BOOKING_STATUS } = require('../../utils/constants');
-const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+const { getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all bookings with filters and search
@@ -610,7 +610,7 @@ const getBookingAnalytics = async (req, res) => {
 
     // Zone scoping — merged into every $match below via the dateFilter spread. Super Admin
     // gets {} (no restriction).
-    Object.assign(dateFilter, await getZoneMatchFilter(req.user, 'zoneId'));
+    addScope(dateFilter, await getZoneMatchFilter(req.user, 'zoneId'));
 
     // Total bookings
     const totalBookings = await Booking.countDocuments(dateFilter);

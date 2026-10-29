@@ -345,7 +345,20 @@ const getZoneMatchFilter = async (admin, zoneField = 'zoneId', { includeGlobal =
   return { [zoneField]: { $in: toObjectIds(config.zoneIds) } };
 };
 
+/**
+ * Adds an admin scope filter to a query without losing anything: it always goes into $and.
+ * The scope filters above return a top-level $or, so a plain Object.assign either wiped a search
+ * $or already on the query (search did nothing), or a search $or set afterwards wiped the scope
+ * (a zone admin searching saw every zone).
+ */
+const addScope = (query, filter) => {
+  if (!filter || Object.keys(filter).length === 0) return query;
+  query.$and = [...(query.$and || []), filter];
+  return query;
+};
+
 module.exports = {
+  addScope,
   getAdminFilterConfig,
   getVendorQueryFilter,
   getVendorIdScope,

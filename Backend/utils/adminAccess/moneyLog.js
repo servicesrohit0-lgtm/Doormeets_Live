@@ -67,6 +67,23 @@ const ROUTES = [
     }
   },
   {
+    re: new RegExp(`^/api/admin/users/${ID}/wallet/adjust$`, 'i'),
+    before: async ([id], body) => {
+      const u = await require('../../models/User').findById(id).select('name phone wallet').lean();
+      if (!u) return null;
+      return {
+        title: `Customer wallet ${body?.type === 'debit' ? 'debited' : 'credited'}`,
+        party: u.name || u.phone || 'Customer',
+        amount: num(body?.amount),
+        details: [['Reason', body?.reason], ['Wallet balance before', num(u.wallet?.balance) ?? 0, true]]
+      };
+    },
+    after: async ([id]) => {
+      const u = await require('../../models/User').findById(id).select('wallet').lean();
+      return u ? [['Wallet balance after', num(u.wallet?.balance) ?? 0, true]] : [];
+    }
+  },
+  {
     re: new RegExp(`^/api/admin/vendors/${ID}/wallet/freeze$`, 'i'),
     before: async ([id], body) => {
       const v = await loadVendor(id);

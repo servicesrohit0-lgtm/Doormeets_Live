@@ -6,7 +6,7 @@ const Vendor = require('../../models/Vendor');
 const { resolveTotalVendorPayoutBase, bookingServiceIds } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
-const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
+const { getBookingQueryFilter, getAdminFilterConfig, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all transactions with pagination and filtering
@@ -25,7 +25,7 @@ const getAllTransactions = async (req, res) => {
       };
 
       const bookingFilter = await getBookingQueryFilter(req.user);
-      Object.assign(bookingQuery, bookingFilter);
+      addScope(bookingQuery, bookingFilter);
 
       // Search filter
       if (search) {
@@ -151,7 +151,7 @@ const getAllTransactions = async (req, res) => {
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Apply entity filter
     if (entity) {
@@ -292,7 +292,7 @@ const getTransactionStats = async (req, res) => {
     };
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(matchQuery, bookingFilter);
+    addScope(matchQuery, bookingFilter);
 
     // Apply entity filter
     if (entity) {
@@ -336,7 +336,7 @@ const getTransactionStats = async (req, res) => {
         status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] }
       };
       const bookingFilter = await getBookingQueryFilter(req.user);
-      Object.assign(bookingQuery, bookingFilter);
+      addScope(bookingQuery, bookingFilter);
 
       const bookingsForTaxes = await Booking.find(bookingQuery)
         .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
@@ -435,7 +435,7 @@ const getTransactionStats = async (req, res) => {
     let deductionCount = 0;
     try {
       const deductionMatch = { status: 'completed', type: 'booking_acceptance' };
-      Object.assign(deductionMatch, bookingFilter);
+      addScope(deductionMatch, bookingFilter);
       const deductionStats = await Transaction.aggregate([
         { $match: deductionMatch },
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
@@ -500,7 +500,7 @@ const getEarningsBreakdown = async (req, res) => {
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(bookingQuery, bookingFilter);
+    addScope(bookingQuery, bookingFilter);
 
     if (search) {
       const searchRegex = new RegExp(search, 'i');
@@ -797,7 +797,7 @@ const getGstOverview = async (req, res) => {
       status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] }
     };
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(bookingQuery, bookingFilter);
+    addScope(bookingQuery, bookingFilter);
 
     const bookingsForTaxes = await Booking.find(bookingQuery)
       .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')

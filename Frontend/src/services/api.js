@@ -77,6 +77,36 @@ import('react-hot-toast').then(({ toast }) => {
   toast.error = (msg, opts) => (Date.now() < holdErrorToastsUntil ? undefined : showError(msg, opts));
 }).catch(() => {});
 
+// Wallet limit reached (409 { limitReached }): ask the admin before sending it for approval.
+// Plain DOM so it works on every page that adjusts a wallet without changing those pages.
+const rupee = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const askSendForApproval = (d) => new Promise((resolve) => {
+  const wrap = document.createElement('div');
+  wrap.setAttribute('style', 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit');
+  const resets = d.resetsAt ? `<p style="margin:8px 0 0;font-size:13px;color:#6b7280">The limit fills up again on ${new Date(d.resetsAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.</p>` : '';
+  wrap.innerHTML = `
+    <div role="dialog" aria-modal="true" style="background:#fff;border-radius:16px;max-width:420px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.25);overflow:hidden">
+      <div style="padding:18px 20px 6px">
+        <p style="margin:0;font-size:17px;font-weight:700;color:#b45309">You reached your wallet limit</p>
+        <p style="margin:10px 0 0;font-size:14px;color:#374151">Limit ${rupee(d.limit)} (${d.periodLabel || 'overall'}): <b>${rupee(d.used)}</b> used, <b>${rupee(d.left)}</b> left.</p>
+        <p style="margin:6px 0 0;font-size:14px;color:#374151">This change is <b>${rupee(d.amount)}</b>, so it needs approval. The full ${rupee(d.amount)} is done only after it is approved.</p>
+        ${resets}
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding:16px 20px">
+        <button data-a="no" style="padding:8px 16px;border:1px solid #e5e7eb;border-radius:8px;background:#fff;color:#374151;font-size:14px;cursor:pointer">Cancel</button>
+        <button data-a="yes" style="padding:8px 16px;border:0;border-radius:8px;background:#d97706;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Send for approval</button>
+      </div>
+    </div>`;
+  const done = (yes) => { wrap.remove(); resolve(yes); };
+  wrap.addEventListener('click', (e) => {
+    const a = e.target?.getAttribute?.('data-a');
+    if (a) done(a === 'yes');
+    else if (e.target === wrap) done(false);
+  });
+  document.body.appendChild(wrap);
+  wrap.querySelector('[data-a="yes"]')?.focus();
+});
+
 api.interceptors.response.use(
   (response) => {
     if (response?.status === 202 && response.data?.pendingApproval) {
@@ -93,6 +123,19 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+
+    // Wallet limit reached: ask, then send the same request again marked "send for approval"
+    if (error.response?.status === 409 && error.response.data?.limitReached && originalRequest && !originalRequest._approvalAsked) {
+      originalRequest._approvalAsked = true;
+      const yes = await askSendForApproval(error.response.data);
+      holdErrorToastsUntil = Date.now() + 2000; // the page's own error toast is not needed either way
+      if (yes) {
+        originalRequest.headers = { ...(originalRequest.headers || {}), 'x-confirm-approval': '1' };
+        return api(originalRequest); // comes back 202 -> "Sent for approval" toast above
+      }
+      error.isLimitCancelled = true;
+      return Promise.reject(error);
+    }
 
     // If error is 401
     if (error.response?.status === 401) {

@@ -4,7 +4,7 @@ const Admin = require('../../models/Admin');
 const Zone = require('../../models/Zone');
 const { ACTIONS, PAGES } = require('../../utils/adminAccess/catalog');
 const { sanitizePermissions, syncAdminsForRole } = require('../../utils/adminAccess/roleService');
-const { TYPES: APPROVAL_TYPES, TYPE_IDS } = require('../../utils/adminAccess/approvalRules');
+const { TYPES: APPROVAL_TYPES, TYPE_IDS, WALLET_KINDS } = require('../../utils/adminAccess/approvalRules');
 
 /**
  * Roles & Permissions (Super Admin only — mounted behind isSuperAdmin).
@@ -47,6 +47,7 @@ const readBody = (body, existing) => {
     // Phase 2: maker-checker
     approvalEnabled: body.approvalEnabled !== undefined ? body.approvalEnabled === true : !!existing?.approvalEnabled,
     financialLimit: body.financialLimit !== undefined ? Math.max(0, Math.round(Number(body.financialLimit) || 0)) : (existing?.financialLimit || 0),
+    walletLimitPeriod: ['overall', 'day', 'month'].includes(body.walletLimitPeriod) ? body.walletLimitPeriod : (existing?.walletLimitPeriod || 'overall'),
     approvalActions: body.approvalActions !== undefined
       ? [...new Set((Array.isArray(body.approvalActions) ? body.approvalActions : []).filter((a) => TYPE_IDS.includes(a)))]
       : (existing?.approvalActions || []),
@@ -89,8 +90,9 @@ exports.getCatalog = async (req, res) => {
     data: {
       zones: zones.map((z) => ({ _id: z._id, name: z.name, isActive: z.isActive !== false })),
       approvalTypes: APPROVAL_TYPES,
+      walletKinds: WALLET_KINDS,
       actions: ACTIONS,
-      pages: PAGES.filter((p) => !p.superOnly).map(({ id, group, parent, child, actions }) => ({ id, group, parent, child, actions })),
+      pages: PAGES.filter((p) => !p.superOnly).map(({ id, group, parent, child, actions, hints }) => ({ id, group, parent, child, actions, ...(hints ? { hints } : {}) })),
       roleTypes: ROLE_TYPES,
       presets: [
         { id: 'view', name: 'View Only', desc: 'Open the operational pages, change nothing. Money and system pages are not included', permissions: presetPermissions('view') },
@@ -172,6 +174,7 @@ exports.updateRole = async (req, res) => {
     if (data.approvalControlEnabled !== !!role.approvalControlEnabled) changes.push(`approval control ${data.approvalControlEnabled ? 'ON' : 'OFF'}`);
     if (data.approvalEnabled !== !!role.approvalEnabled) changes.push(`maker-checker ${data.approvalEnabled ? 'ON' : 'OFF'}`);
     if (data.financialLimit !== (role.financialLimit || 0)) changes.push(`limit ₹${role.financialLimit || 0} → ₹${data.financialLimit}`);
+    if (data.walletLimitPeriod !== (role.walletLimitPeriod || 'overall')) changes.push(`wallet limit ${role.walletLimitPeriod || 'overall'} → ${data.walletLimitPeriod}`);
     if ([...data.approvalActions].sort().join() !== [...(role.approvalActions || [])].sort().join()) changes.push(`needs approval: ${data.approvalActions.join(', ') || 'nothing'}`);
     if (String(data.approverRoleId || '') !== String(role.approverRoleId || '')) {
       const ap = data.approverRoleId ? await Role.findById(data.approverRoleId).select('name').lean() : null;
@@ -230,6 +233,7 @@ exports.duplicateRole = async (req, res) => {
       approvalControlEnabled: !!src.approvalControlEnabled,
       approvalEnabled: !!src.approvalEnabled,
       financialLimit: src.financialLimit || 0,
+      walletLimitPeriod: src.walletLimitPeriod || 'overall',
       approvalActions: src.approvalActions || [],
       approverRoleId: src.approverRoleId || null,
       preset: 'custom',

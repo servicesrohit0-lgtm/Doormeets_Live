@@ -19,6 +19,12 @@ const ZONE_SCOPES = [
   { id: 'none', title: 'No zone data', desc: 'Only pages without zone data (content, settings)', Icon: FiSlash }
 ];
 const PRESET_ICONS = { view: FiEye, operations: FiTool, manager: FiBriefcase, custom: FiSliders };
+const WALLET_PERIODS = [
+  { id: 'overall', label: 'Overall', desc: 'never resets' },
+  { id: 'day', label: 'Per day', desc: 'fills up again every midnight' },
+  { id: 'month', label: 'Per month', desc: 'fills up again on the 1st' }
+];
+const PERIOD_TEXT = { overall: 'overall (never resets)', day: 'per day', month: 'per month' };
 const ZONE_LABEL = { all: 'All zones', assigned: 'Selected zones', none: 'No zone data' };
 // "Indore, Dewas" for a selected-zones role, otherwise the rule's label
 const zoneText = (role) => (role.zoneScope === 'assigned'
@@ -26,7 +32,7 @@ const zoneText = (role) => (role.zoneScope === 'assigned'
   : ZONE_LABEL[role.zoneScope] || role.zoneScope);
 
 const toCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-const emptyRole = () => ({ _id: null, name: '', code: '', description: '', type: 'Zone Admin', isActive: true, zoneScope: 'assigned', zones: [], approvalControlEnabled: false, approvalEnabled: false, financialLimit: 0, approvalActions: [], approverRoleId: null, preset: 'custom', isTemplate: false, permissions: {} });
+const emptyRole = () => ({ _id: null, name: '', code: '', description: '', type: 'Zone Admin', isActive: true, zoneScope: 'assigned', zones: [], approvalControlEnabled: false, approvalEnabled: false, financialLimit: 0, walletLimitPeriod: 'overall', approvalActions: [], approverRoleId: null, preset: 'custom', isTemplate: false, permissions: {} });
 // server list [{page, actions}] <-> editor map {page: Set}
 const toMap = (list) => Object.fromEntries((list || []).map((p) => [p.page, new Set(p.actions)]));
 const toList = (map) => Object.entries(map).filter(([, set]) => set.size).map(([page, set]) => ({ page, actions: [...set] }));
@@ -140,6 +146,33 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
       return { ...d, permissions: perms, preset: 'custom' };
     });
   };
+  // ── wallets (step 5): each wallet choice is the real "adjust wallet" right of its page ──
+  const walletKinds = catalog?.walletKinds || [];
+  const walletAvailable = (d) => walletKinds.filter((k) => catalog.pages.some((p) => p.group === k.group && d.permissions[p.id]?.size));
+  const walletPicked = (d) => walletKinds.filter((k) => d.permissions[k.page]?.has(k.action));
+  const setWalletRights = (d, kinds, on) => {
+    const perms = { ...d.permissions };
+    kinds.forEach((k) => {
+      const set = new Set(perms[k.page] || []);
+      if (on) { set.add(k.action); set.add('view'); } else set.delete(k.action);
+      perms[k.page] = set;
+    });
+    return perms;
+  };
+  const toggleApprovalType = (typeId, on) => setDraft((d) => {
+    const approvalActions = on ? (d.approvalActions || []).filter((x) => x !== typeId) : [...(d.approvalActions || []), typeId];
+    if (typeId !== 'wallet') return { ...d, approvalActions };
+    if (on) {
+      // un-ticking "Wallet adjustments" also takes away the wallet rights it gave
+      return { ...d, approvalActions, preset: 'custom', permissions: setWalletRights(d, walletPicked(d), false) };
+    }
+    // only one kind of wallet possible: no need to ask, give it at once
+    const avail = walletAvailable(d);
+    if (avail.length === 1) return { ...d, approvalActions, preset: 'custom', permissions: setWalletRights(d, avail, true) };
+    return { ...d, approvalActions };
+  });
+  const toggleWalletKind = (kind, on) => setDraft((d) => ({ ...d, preset: 'custom', permissions: setWalletRights(d, [kind], on) }));
+
   const setPageAll = (page, on) => setDraft((d) => ({ ...d, preset: 'custom', permissions: { ...d.permissions, [page.id]: new Set(on ? page.actions : []) } }));
   const setParentAll = (parent, on) => setDraft((d) => {
     const perms = { ...d.permissions };
@@ -169,10 +202,15 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
     if (!code) return toast.error('Role code is required.');
     if (draft.zoneScope === 'assigned' && !draft.zones.length) return toast.error('Tick at least one zone in step 2 (Zone access).');
     if (draft.approvalEnabled && !(draft.approvalActions || []).length) return toast.error('Step 5: tick at least one kind of action that needs approval.');
+    if (draft.approvalEnabled && (draft.approvalActions || []).includes('wallet') && !walletPicked(draft).length) {
+      return toast.error(walletAvailable(draft).length
+        ? 'Step 5: pick which wallets this role can adjust (customer / vendor / shop owner).'
+        : 'Step 5: Wallet adjustments needs the Users, Vendors or Shop Owners pages in step 4 first.');
+    }
     if (countMap(draft.permissions) === 0 && !window.confirm('This role has no rights yet, so its admins will see no pages. Save anyway?')) return;
     setSaving(true);
     try {
-      const body = { name, code, description: draft.description, type: draft.type, isActive: draft.isActive, zoneScope: draft.zoneScope, zones: draft.zoneScope === 'assigned' ? draft.zones : [], approvalControlEnabled: !!draft.approvalControlEnabled, approvalEnabled: !!draft.approvalEnabled, financialLimit: Number(draft.financialLimit || 0), approvalActions: draft.approvalEnabled ? (draft.approvalActions || []) : [], approverRoleId: draft.approvalEnabled ? (draft.approverRoleId || null) : null, preset: draft.preset, isTemplate: draft.isTemplate, permissions: toList(draft.permissions) };
+      const body = { name, code, description: draft.description, type: draft.type, isActive: draft.isActive, zoneScope: draft.zoneScope, zones: draft.zoneScope === 'assigned' ? draft.zones : [], approvalControlEnabled: !!draft.approvalControlEnabled, approvalEnabled: !!draft.approvalEnabled, financialLimit: Number(draft.financialLimit || 0), walletLimitPeriod: draft.walletLimitPeriod || 'overall', approvalActions: draft.approvalEnabled ? (draft.approvalActions || []) : [], approverRoleId: draft.approvalEnabled ? (draft.approverRoleId || null) : null, preset: draft.preset, isTemplate: draft.isTemplate, permissions: toList(draft.permissions) };
       const res = draft._id ? await roleService.update(draft._id, body) : await roleService.create(body);
       if (!res.success) throw new Error(res.message);
       toast.success(res.message || 'Role saved');
@@ -493,11 +531,18 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                       const full = p.actions.every((a) => set.has(a));
                       return (
                         <tr key={p.id} className="hover:bg-gray-50/60">
-                          <td className="px-3 py-2.5 font-medium text-gray-800">{p.child || p.parent}</td>
+                          <td className="px-3 py-2.5 font-medium text-gray-800">
+                            {p.child || p.parent}
+                            {p.hints && (
+                              <span className="block text-[11px] font-normal text-gray-500">
+                                {Object.entries(p.hints).map(([a, h]) => `${catalog.actions.find((x) => x.id === a)?.label || a} = ${h}`).join(' · ')}
+                              </span>
+                            )}
+                          </td>
                           {usedActions.map((a) => (
                             <td key={a.id} className="px-2 py-2.5 text-center">
                               {p.actions.includes(a.id)
-                                ? <input type="checkbox" checked={set.has(a.id)} onChange={(e) => setRight(p.id, a.id, e.target.checked)} aria-label={`${p.child || p.parent} ${a.label}`} className="w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" />
+                                ? <input type="checkbox" checked={set.has(a.id)} onChange={(e) => setRight(p.id, a.id, e.target.checked)} aria-label={`${p.child || p.parent} ${a.label}`} title={p.hints?.[a.id]} className="w-4 h-4 text-blue-600 rounded border-gray-300 cursor-pointer" />
                                 : <span className="text-gray-300">—</span>}
                             </td>
                           ))}
@@ -537,7 +582,7 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                     return (
                       <label key={t.id} className={`flex items-start gap-2 p-3 rounded-lg border cursor-pointer ${on ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
                         <input type="checkbox" className="w-4 h-4 mt-0.5 accent-blue-600" checked={on}
-                          onChange={() => setDraft((d) => ({ ...d, approvalActions: on ? d.approvalActions.filter((x) => x !== t.id) : [...(d.approvalActions || []), t.id] }))} />
+                          onChange={() => toggleApprovalType(t.id, on)} />
                         <span>
                           <span className="block text-base font-semibold text-gray-800">{t.label}{t.money ? '' : ' (always)'}</span>
                           <span className="block text-[11px] text-gray-500">{t.desc}</span>
@@ -546,6 +591,43 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                     );
                   })}
                 </div>
+                {(draft.approvalActions || []).includes('wallet') && (() => {
+                  const avail = walletAvailable(draft);
+                  const picked = walletPicked(draft).map((k) => k.id);
+                  return (
+                    <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                      <span className="block text-sm font-semibold text-gray-800">Which wallets can this role adjust? *</span>
+                      {avail.length === 0 && (
+                        <p className="text-sm text-red-600 mt-1">Give this role the Users, Vendors or Shop Owners pages in step 4 first.</p>
+                      )}
+                      {avail.length === 1 && (
+                        <p className="text-sm text-gray-700 mt-1">
+                          <FiCheck className="inline text-green-600 mr-1" />{avail[0].label} (this role only has {avail[0].group.replace(' Management', '').toLowerCase()} pages, so only this wallet)
+                        </p>
+                      )}
+                      {avail.length > 1 && (
+                        <div className="flex flex-wrap gap-2 mt-2">
+                          {walletKinds.map((k) => {
+                            const can = avail.some((a) => a.id === k.id);
+                            const on = picked.includes(k.id);
+                            return (
+                              <label key={k.id} title={can ? '' : `Give the ${k.group.replace(' Management', '')} pages in step 4 first`}
+                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm ${!can ? 'opacity-40 cursor-not-allowed border-gray-200 bg-white' : on ? 'border-blue-500 bg-white font-semibold cursor-pointer' : 'border-gray-200 bg-white cursor-pointer hover:bg-gray-50'}`}>
+                                <input type="checkbox" className="w-4 h-4 accent-blue-600" disabled={!can} checked={on} onChange={() => toggleWalletKind(k, !on)} />
+                                {k.label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {picked.length > 0 && (
+                        <p className="text-[11px] text-gray-500 mt-2">
+                          Its admins get an Adjust wallet button for these. Together they can adjust up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} {PERIOD_TEXT[draft.walletLimitPeriod || 'overall']}; after that each change goes for approval.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <div className="space-y-3">
                 <label className="block">
@@ -554,9 +636,29 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
                     onChange={(e) => setDraft((d) => ({ ...d, financialLimit: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
                     className="w-full border border-gray-200 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <span className="block text-[11px] text-gray-500 mt-1">
-                    Refunds, payouts and wallet changes up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} are done at once; above it they need approval. 0 = every amount needs approval.
+                    Refunds and payouts: each one up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} is done at once, above it needs approval. 0 = every amount needs approval.
                   </span>
                 </label>
+                {(draft.approvalActions || []).includes('wallet') && (
+                  <div>
+                    <span className="block text-sm font-semibold text-gray-700 mb-1">Wallet limit counts</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {WALLET_PERIODS.map((w) => {
+                        const on = (draft.walletLimitPeriod || 'overall') === w.id;
+                        return (
+                          <button key={w.id} type="button" onClick={() => setDraft((d) => ({ ...d, walletLimitPeriod: w.id }))}
+                            className={`px-2 py-2 rounded-lg border text-center ${on ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+                            <span className="block text-sm font-semibold">{w.label}</span>
+                            <span className="block text-[10px] text-gray-500 leading-tight">{w.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span className="block text-[11px] text-gray-500 mt-1">
+                      All wallet changes of one admin (customer + vendor + shop owner) add up to ₹{Number(draft.financialLimit || 0).toLocaleString('en-IN')} {PERIOD_TEXT[draft.walletLimitPeriod || 'overall']}. A change bigger than what is left goes for approval in full.
+                    </span>
+                  </div>
+                )}
                 <label className="block">
                   <span className="block text-sm font-semibold text-gray-700 mb-1">Who approves</span>
                   <select value={draft.approverRoleId || ''} onChange={(e) => setDraft((d) => ({ ...d, approverRoleId: e.target.value || null }))}
@@ -586,6 +688,12 @@ const RolesPermissions = ({ editorRequest, onEditorClosed }) => {
               : ZONE_LABEL[draft.zoneScope]}</p>
             <p>Pages: <b>{pagesWithAccess}</b> · Rights: <b>{totalRights}</b></p>
             <p>Approvals: {draft.approvalControlEnabled ? 'apply directly' : 'Super Admin review'}</p>
+            {walletPicked(draft).length > 0 && (
+              <p>Wallets it can adjust: <b>{walletPicked(draft).map((k) => k.label.replace(' wallet', '')).join(', ')}</b>
+                {draft.approvalEnabled && (draft.approvalActions || []).includes('wallet')
+                  ? ` · ₹${Number(draft.financialLimit || 0).toLocaleString('en-IN')} in total ${PERIOD_TEXT[draft.walletLimitPeriod || 'overall']}, then approval`
+                  : ' · no limit (Wallet adjustments is not under approval)'}</p>
+            )}
             <p>Maker-checker: {draft.approvalEnabled
               ? `${(catalog.approvalTypes || []).filter((t) => (draft.approvalActions || []).includes(t.id)).map((t) => t.label).join(', ') || 'nothing ticked'} · limit ₹${Number(draft.financialLimit || 0).toLocaleString('en-IN')} · approver ${roles.find((r) => r._id === draft.approverRoleId)?.name || 'Super Admin'}`
               : 'off'}</p>

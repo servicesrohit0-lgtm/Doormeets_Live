@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin, FiEdit2, FiPlus } from 'react-icons/fi';
+import { FiSearch, FiUser, FiPhone, FiMail, FiCheckCircle, FiSlash, FiCheck, FiTrash2, FiMapPin, FiEdit2, FiPlus, FiCreditCard } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { adminUserService } from '../../../../services/adminUserService';
 import EditUserModal from './EditUserModal';
 import AddUserModal from './AddUserModal';
+import AdjustUserWalletModal from './AdjustUserWalletModal';
 
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllUsers = () => {
-  const { can, canDelete } = useAdminRole();
+  const { can, canDelete, isSuperAdmin } = useAdminRole();
   const canCreateUser = can('users_all', 'create');
   const canEditUser = can('users_all', 'edit');
   const canSuspendUser = can('users_all', 'suspend');
+  const canAdjustWallet = can('users_all', 'process');
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -20,6 +22,7 @@ const AllUsers = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [totalUsers, setTotalUsers] = useState(0);
   const [editingUser, setEditingUser] = useState(null);
+  const [walletUser, setWalletUser] = useState(null);
   const [isAddingUser, setIsAddingUser] = useState(false);
 
   // Debounce search
@@ -238,6 +241,15 @@ const AllUsers = () => {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">
+                        {canAdjustWallet && (
+                          <button
+                            onClick={() => setWalletUser(user)}
+                            className="p-1.5 rounded-lg text-green-600 hover:bg-green-50 transition-colors"
+                            title="Adjust wallet"
+                          >
+                            <FiCreditCard className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {canEditUser && (
                           <button
                             onClick={() => setEditingUser(user)}
@@ -304,9 +316,21 @@ const AllUsers = () => {
         )}
       </div>
 
+      {walletUser && (
+        <AdjustUserWalletModal
+          user={walletUser}
+          onClose={() => setWalletUser(null)}
+          onDone={(updated) => {
+            setUsers((list) => list.map((u) => (u._id === updated._id ? { ...u, wallet: updated.wallet } : u)));
+            setWalletUser(null);
+          }}
+        />
+      )}
+
       {editingUser && (
         <EditUserModal
           user={editingUser}
+          walletLocked={!isSuperAdmin}
           onClose={() => setEditingUser(null)}
           onSaved={(updated) => {
             setUsers((list) => list.map((u) => (u._id === updated._id ? { ...u, ...updated } : u)));

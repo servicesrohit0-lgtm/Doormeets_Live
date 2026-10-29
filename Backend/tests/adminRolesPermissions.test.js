@@ -41,8 +41,8 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
   app.all(/.*/, (req, res) => res.json({ reached: true }));
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (token, method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const call = async (token, method, url, body, extra = {}) => {
+    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', ...extra, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return r.status;
   };
   const tokenFor = (admin) => generateAccessToken({ userId: String(admin._id), role: 'ADMIN' });
@@ -146,11 +146,12 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
   const otherZoneMgr = applyRoleToAdmin(new Admin({ name: 'Far Manager', email: 'far@x.com', password: 'secret123' }), { ...managerRole.toObject(), zones: [{ _id: zone2, name: 'B' }] }); await otherZoneMgr.save();
   const MT = tokenFor(maker);
   const vendorId = new mongoose.Types.ObjectId();
-  const adjust = (amount) => call(MT, 'POST', `/api/admin/vendors/${vendorId}/wallet/adjust`, { amount, type: 'credit', reason: 'test' });
+  const adjust = (amount, confirm = true) => call(MT, 'POST', `/api/admin/vendors/${vendorId}/wallet/adjust`, { amount, type: 'credit', reason: 'test' }, confirm ? { 'x-confirm-approval': '1' } : {});
 
   ok(svc.needsApproval(makerRole, 'wallet', 1500) && !svc.needsApproval(makerRole, 'wallet', 1000), 'money action needs approval only above the limit');
   ok(svc.needsApproval(makerRole, 'delete', null) && !svc.needsApproval(makerRole, 'rates', null), 'non-money types: only the ticked ones');
   ok(await adjust(800) === 200, 'within the limit: runs at once');
+  ok(await adjust(1500, false) === 409, 'above what is left of the wallet limit: asks first (409)');
   ok(await adjust(1500) === 202, 'above the limit: held for approval (202)');
   ok(await adjust(1500) === 202 && await ApprovalRequest.countDocuments({ requestedBy: maker._id }) === 1, 'sending it again does not make a second request');
   ok(await call(MT, 'PUT', '/api/admin/plans/64b000000000000000000001', { name: 'x' }) === 200, 'type not ticked (rates): runs at once');

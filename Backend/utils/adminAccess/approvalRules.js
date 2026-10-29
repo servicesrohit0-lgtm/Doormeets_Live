@@ -15,9 +15,16 @@ const mongoose = require('mongoose');
 const TYPES = [
   { id: 'refunds', label: 'Refunds', money: true, desc: 'Cancelling a paid booking (money goes back to the customer)' },
   { id: 'payouts', label: 'Vendor payouts', money: true, desc: 'Approving settlements and withdrawals' },
-  { id: 'wallet', label: 'Wallet adjustments', money: true, desc: 'Vendor / shop owner wallet changes, clearing dues, incentives, worker payments' },
+  { id: 'wallet', label: 'Wallet adjustments', money: true, desc: 'Customer, vendor and shop owner wallet changes, clearing dues, incentives, worker payments' },
   { id: 'rates', label: 'Rate & plan changes', money: false, desc: 'Commission & fees, plans, subscriptions, credit packages, pricing' },
   { id: 'delete', label: 'Permanent delete', money: false, desc: 'Deleting a user, vendor or worker' }
+];
+// Which wallets a role may adjust. Each one is a real page right (see catalog.js); the role editor shows
+// a choice only for wallets whose pages the role already has (`group`).
+const WALLET_KINDS = [
+  { id: 'customer', label: 'Customer wallet', page: 'users_all', action: 'process', group: 'User Management' },
+  { id: 'vendor', label: 'Vendor wallet', page: 'vendors_wallets', action: 'process', group: 'Vendor Management' },
+  { id: 'shop', label: 'Shop owner wallet', page: 'shop_owners_all', action: 'process', group: 'Shop Owner Management' }
 ];
 const TYPE_IDS = TYPES.map((t) => t.id);
 const TYPE_BY_ID = new Map(TYPES.map((t) => [t.id, t]));
@@ -101,6 +108,16 @@ const GATES = [
   },
 
   // ── wallet adjustments ──
+  {
+    method: 'POST', path: '/api/admin/users/:id/wallet/adjust', type: 'wallet',
+    describe: async (req) => {
+      const amount = num(req.body?.amount); if (!amount || amount <= 0) return null;
+      const u = await load('User', req.params.id, 'name phone');
+      const name = u?.name || u?.phone || 'Customer';
+      const kind = req.body?.type === 'debit' ? 'Debit' : 'Credit';
+      return { amount, title: `${kind} ${rs(amount)} on customer ${name}'s wallet`, zoneIds: [], details: { Customer: name, Phone: u?.phone || '', Type: kind, Amount: rs(amount), Reason: req.body?.reason || '' } };
+    }
+  },
   {
     method: 'POST', path: '/api/admin/vendors/:id/wallet/adjust', type: 'wallet',
     describe: async (req) => {
@@ -227,4 +244,4 @@ const findGate = (method, url) => {
   return { gate: g, params };
 };
 
-module.exports = { TYPES, TYPE_IDS, TYPE_BY_ID, GATES, findGate, refundOf };
+module.exports = { TYPES, TYPE_IDS, TYPE_BY_ID, WALLET_KINDS, GATES, findGate, refundOf };

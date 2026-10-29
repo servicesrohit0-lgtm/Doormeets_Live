@@ -9,7 +9,7 @@ const TrainingAttempt = require('../../models/TrainingAttempt');
 const { validationResult } = require('express-validator');
 const { VENDOR_STATUS, BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
-const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const { getVendorQueryFilter, getBookingQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 const cloudinaryService = require('../../services/cloudinaryService');
 
 /**
@@ -60,7 +60,7 @@ const getAllVendors = async (req, res) => {
 
     // CITY ADMIN FILTER
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (approvalStatus) {
       query.approvalStatus = approvalStatus;
@@ -71,6 +71,7 @@ const getAllVendors = async (req, res) => {
 
     if (categoryId) {
       query.$and = [
+        ...(query.$and || []),
         {
           $or: [
             { service: categoryId },
@@ -746,7 +747,7 @@ const getAllVendorBookings = async (req, res) => {
 
     // CITY ADMIN FILTER
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -807,7 +808,7 @@ const getVendorPaymentsSummary = async (req, res) => {
 
     // CITY ADMIN FILTER
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     const vendors = await Vendor.find(query)
       .select('name businessName phone wallet email approvalStatus')
@@ -1540,7 +1541,7 @@ const getVendorWallets = async (req, res) => {
     const query = { isDeleted: { $ne: true } };
 
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (frozenOnly === 'true') {
       query['wallet.isBlocked'] = true;
@@ -1558,7 +1559,7 @@ const getVendorWallets = async (req, res) => {
 
     // Global stats filter scoped to admin's zone permissions (across all vendors, not just current page)
     const statsQuery = { isDeleted: { $ne: true } };
-    Object.assign(statsQuery, adminFilter);
+    addScope(statsQuery, adminFilter);
 
     const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
     const [vendors, total, statsAgg, creditRate] = await Promise.all([
@@ -2018,7 +2019,7 @@ const getVendorLeaderboard = async (req, res) => {
 
     // CITY ADMIN FILTER — a scoped admin only ever ranks their own vendors
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (zoneId && zoneId !== 'all') {
       query.$or = [{ zoneIds: zoneId }, { zoneId }];

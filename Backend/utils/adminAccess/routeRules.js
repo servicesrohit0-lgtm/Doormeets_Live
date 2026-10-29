@@ -32,6 +32,7 @@ const RULES = [
   ['POST', '/api/admin/auth/logout', SHARED, 'view'],
   ['GET', '/api/admin/auth/profile', SHARED, 'view'],
   ['PUT', '/api/admin/auth/profile', SHARED, 'view'],
+  ['GET', '/api/admin/auth/wallet-limit', SHARED, 'view'],
   ['GET', '/api/notifications/admin', SHARED, 'view'],
 
   // ── uploads (used by every editing page; the file type is checked by the storage service) ──
@@ -72,6 +73,7 @@ const RULES = [
   ['DELETE', '/api/admin/users/:id', 'users_all', 'delete'],
   ['GET', '/api/admin/users/:id/bookings', USER_VIEW, 'view'],
   ['GET', '/api/admin/users/:id/wallet', USER_VIEW, 'view'],
+  ['POST', '/api/admin/users/:id/wallet/adjust', 'users_all', 'process'],
 
   // ── vendors ────────────────────────────────────────────────────────
   ['GET', '/api/admin/vendors/incentives/stats', 'vendors_incentives', 'view'],

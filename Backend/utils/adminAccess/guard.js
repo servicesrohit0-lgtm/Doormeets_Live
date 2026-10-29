@@ -8,6 +8,7 @@ const { pagesOf } = require('./roleService');
 const ApprovalRequest = require('../../models/ApprovalRequest');
 const { findGate, TYPE_BY_ID } = require('./approvalRules');
 const { needsApproval, createRequest, validSignature } = require('./approvalService');
+const walletBudget = require('./walletBudget');
 
 /**
  * Roles & Permissions API guard (mounted once in server.js, before the admin routes).
@@ -35,13 +36,14 @@ const loadRole = async (id) => {
   const key = String(id);
   const hit = roleCache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.data;
-  const data = await Role.findById(id).select('name isActive permissions approvalEnabled financialLimit approvalActions approverRoleId').lean();
+  const data = await Role.findById(id).select('name isActive permissions approvalEnabled financialLimit walletLimitPeriod approvalActions approverRoleId').lean();
   roleCache.set(key, { at: Date.now(), data });
   return data;
 };
 
 const { sameValue } = require('./valueCompare');
 
+const rs = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const actionLabel = (a) => (ACTIONS.find((x) => x.id === a)?.label || a).toLowerCase();
 const deny = (res, message) => res.status(403).json({ success: false, code: 'PERMISSION_DENIED', message });
 
@@ -54,10 +56,36 @@ const holdForApproval = async (req, res, adminId, role) => {
   const hit = findGate(req.method, req.originalUrl);
   if (!hit || !role.approvalActions.includes(hit.gate.type)) return false;
   const info = await hit.gate.describe({ method: req.method, params: hit.params, body: req.body || {} });
-  if (!info || !needsApproval(role, hit.gate.type, info.amount)) return false;
+  if (!info) return false;
+
+  let limit = '';
+  if (hit.gate.type === 'wallet') {
+    // wallet: the limit is a total over the role's period; a change bigger than what is left goes for approval in full
+    const budget = await walletBudget.budgetFor(adminId, role);
+    const amount = Number(info.amount || 0);
+    if (amount <= budget.left) {
+      const usageId = await walletBudget.reserve({ adminId, roleId: role._id, amount, title: info.title, req });
+      res.on('finish', () => { if (res.statusCode >= 300) walletBudget.release(usageId); });
+      return false;
+    }
+    // ask first: the page shows "limit reached, send for approval?" and sends again with this header
+    if (req.headers['x-confirm-approval'] !== '1') {
+      res.status(409).json({
+        success: false,
+        limitReached: true,
+        amount,
+        ...budget,
+        message: `${walletBudget.limitText(budget)}. ${rs(amount)} is more than what is left, so it needs approval.`
+      });
+      return true;
+    }
+    limit = ` ${walletBudget.limitText(budget)}.`;
+  } else {
+    if (!needsApproval(role, hit.gate.type, info.amount)) return false;
+    if (TYPE_BY_ID.get(hit.gate.type)?.money) limit = ` Your limit is ${rs(role.financialLimit)}.`;
+  }
   const admin = await Admin.findById(adminId).select('name email assignedZones').lean();
   const { request, duplicate } = await createRequest({ req, admin, role, gate: hit.gate, info });
-  const limit = TYPE_BY_ID.get(hit.gate.type)?.money ? ` Your limit is ₹${Number(role.financialLimit || 0).toLocaleString('en-IN')}.` : '';
   res.status(202).json({
     success: false,
     pendingApproval: true,

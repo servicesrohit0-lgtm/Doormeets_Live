@@ -1,5 +1,5 @@
 const Vendor = require('../../models/Vendor');
-const { getVendorQueryFilter } = require('../../utils/adminFilterHelper');
+const { getVendorQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 const { handleCityAdminApproval } = require('../../utils/approvalInterceptor');
 const { createNotification } = require('../notificationControllers/notificationController');
 
@@ -15,7 +15,7 @@ const getPendingVerifications = async (req, res) => {
     };
 
     const vendorFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, vendorFilter);
+    addScope(query, vendorFilter);
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 

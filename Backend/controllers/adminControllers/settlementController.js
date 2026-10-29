@@ -4,7 +4,7 @@ const Settlement = require('../../models/Settlement');
 const Withdrawal = require('../../models/Withdrawal');
 const mongoose = require('mongoose');
 const { recordSettlement, recordWithdrawal } = require('../../services/earningTrackerService');
-const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const { getVendorQueryFilter, getBookingQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all vendors with their wallet balances
@@ -29,7 +29,7 @@ const getVendorBalances = async (req, res) => {
     }
 
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(matchQuery, adminFilter);
+    addScope(matchQuery, adminFilter);
 
     const vendors = await Vendor.find(matchQuery)
       .select('name businessName phone email wallet profilePhoto')
@@ -165,7 +165,7 @@ const getPendingSettlements = async (req, res) => {
 
     const matchQuery = { status: 'pending' };
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(matchQuery, bookingFilter);
+    addScope(matchQuery, bookingFilter);
 
     const settlements = await Settlement.find(matchQuery)
       .populate('vendorId', 'name businessName phone profilePhoto wallet.balance')
@@ -388,7 +388,7 @@ const getSettlementHistory = async (req, res) => {
     if (vendorId) query.vendorId = vendorId;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     if (search && search.trim()) {
       const searchRegex = new RegExp(search.trim(), 'i');
@@ -805,7 +805,7 @@ module.exports = {
       // status === 'all': no status filter at all.
 
       const bookingFilter = await getBookingQueryFilter(req.user);
-      Object.assign(matchQuery, bookingFilter);
+      addScope(matchQuery, bookingFilter);
 
       // Populates the whole wallet object so the admin "Available Earnings" card
       // (Settlements/index.jsx) can read wallet.earnings — real job income only, kept

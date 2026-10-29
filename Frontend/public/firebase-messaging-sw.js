@@ -4,6 +4,45 @@
  * Like Ola/Uber/Rapido - works even when app is closed
  */
 
+// Handle notification clicks before Firebase Messaging installs its own click handler.
+// This keeps FCM from opening its default link (the app home) instead of our admin target.
+self.addEventListener('notificationclick', (event) => {
+  event.stopImmediatePropagation();
+  const data = event.notification.data || {};
+  const action = event.action;
+  event.notification.close();
+
+  let target = data.actionUrl || data.url || data.link || '/';
+  if (action === 'reject' || action === 'decline') return;
+  if (action === 'accept' && data.bookingId) {
+    target = data.notificationType === 'job_assigned'
+      ? `/worker/booking/${data.bookingId}`
+      : `/vendor/booking/${data.bookingId}`;
+  } else if ((action === 'view' || action === 'track') && data.bookingId) {
+    target = data.link || `/user/booking/${data.bookingId}`;
+  } else if (action === 'rate' && data.bookingId) {
+    target = `/user/booking/${data.bookingId}?rate=true`;
+  }
+  if (target && !target.startsWith('http')) target = new URL(target, self.location.origin).href;
+
+  event.waitUntil((async () => {
+    const openClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of openClients) {
+      if (!('focus' in client)) continue;
+      await client.focus();
+      if ('navigate' in client) {
+        try {
+          await client.navigate(target);
+          return;
+        } catch (err) {
+          console.error('[SW] Navigation failed; opening target in a new window:', err);
+        }
+      }
+    }
+    if (clients.openWindow) return clients.openWindow(target);
+  })());
+});
+
 // Import Firebase scripts
 importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js');
@@ -39,6 +78,10 @@ const NOTIFICATION_SOUNDS = {
 if (messaging) {
   messaging.onBackgroundMessage((payload) => {
     console.log('[SW] 🔔 Background message received:', payload);
+
+    // FCM already displays messages containing a Web Push notification payload. Admin image
+    // pushes use that path so Android can render the large image; do not show a second bubble.
+    if (payload.notification) return;
 
     const data = payload.data || {};
     const notification = payload.notification || {};

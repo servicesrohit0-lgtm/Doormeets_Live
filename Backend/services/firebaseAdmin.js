@@ -119,18 +119,7 @@ async function sendPushNotification(tokens, payload) {
       });
     }
 
-    // DATA-ONLY message — deliberately no top-level `notification` block (and no
-    // android.notification / apns.alert / webpush.notification either, see below). This app has
-    // no native Android/iOS client (no android/ or ios/ folder in the repo) — every token is a
-    // browser (desktop or mobile) running firebase-messaging-sw.js, whose onBackgroundMessage
-    // handler already builds and shows a fully-styled notification itself (sound, vibration,
-    // actions, per-type text — see public/firebase-messaging-sw.js). When an FCM payload also
-    // carries a `notification` payload, the browser's own FCM SDK auto-displays it directly from
-    // the raw push event, *in addition to* onBackgroundMessage firing and calling
-    // showNotification() again — that's two separate system-tray notifications for one event
-    // (this was the cause of "2 push notifications" being reported, e.g. on vendor Reached).
-    // Keeping the message data-only means the service worker is the only thing that ever calls
-    // showNotification(), so exactly one notification shows.
+    // Keep normal pushes data-only so the service worker can build the notification without duplicates. Admin image pushes get native Web Push and Android image payloads below; the service worker skips manual display for those.
     const message = {
       data: stringData,
       tokens: uniqueTokens,
@@ -153,9 +142,6 @@ async function sendPushNotification(tokens, payload) {
         headers: {
           Urgency: 'high',
           TTL: '86400'
-        },
-        fcmOptions: {
-          link: payload.data?.link || '/'
         }
       },
       priority: payload.highPriority !== false ? 'high' : 'normal'
@@ -175,9 +161,23 @@ async function sendPushNotification(tokens, payload) {
       message.data.url = payload.actionUrl;
     }
 
-    // Deliberately NOT setting message.notification / message.webpush.notification here — see
-    // the comment on `message` above. All display data (title/body/image/icon/link) is already
-    // in `message.data`, which is what firebase-messaging-sw.js's onBackgroundMessage reads.
+    // Let FCM/browser render admin notification images natively in the Android notification
+    // tray. The SW still receives the data fields and owns notification-click navigation.
+    // Other notifications remain data-only and keep their existing custom SW presentation.
+    if (payload.data?.type === 'admin_broadcast' && payload.imageUrl) {
+      message.webpush.notification = {
+        title: message.data.title,
+        body: message.data.body,
+        image: String(payload.imageUrl)
+      };
+      message.android.notification = {
+        title: message.data.title,
+        body: message.data.body,
+        imageUrl: String(payload.imageUrl)
+      };
+    }
+
+    // Push metadata stays in message.data so the service worker/app can route notification clicks.
 
     // Log intent
     console.log(`[FCM] Sending standard notification to ${uniqueTokens.length} tokens:`, payload.title);

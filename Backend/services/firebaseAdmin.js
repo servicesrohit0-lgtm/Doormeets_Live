@@ -205,7 +205,7 @@ async function sendPushNotification(tokens, payload) {
 }
 
 /**
- * Admin notifications (type admin_broadcast) to the mobile app go as a normal "notification" message:
+ * When FCM_APP_RICH_NOTIFICATIONS=true, admin notifications (type admin_broadcast) to the mobile app go as a normal "notification" message:
  * the phone itself shows the title, text and image (the app's own handler shows data-only pushes as
  * text only). Web tokens keep the data-only message, which the service worker renders with the image.
  * Other push types are unchanged. Returns one multicast-style response in the order of `tokens`.
@@ -221,14 +221,29 @@ async function mobileTokensAmong(tokens) {
 
 async function sendSplit(tokens, message, data) {
   const messaging = admin.messaging();
-  if (data.type !== 'admin_broadcast') return messaging.sendEachForMulticast(message);
+  // ON by default: admin pushes reach the app as a `notification` message so the image shows. Until the
+  // Flutter app stops showing its own copy, the phone shows two (Android's with the image + the app's
+  // plain one). Set FCM_APP_RICH_NOTIFICATIONS=false to go back to one plain, data-only notification.
+  const rich = String(process.env.FCM_APP_RICH_NOTIFICATIONS || 'true').toLowerCase() !== 'false';
+  if (!rich || data.type !== 'admin_broadcast') return messaging.sendEachForMulticast(message);
 
   const mobile = await mobileTokensAmong(tokens);
   if (mobile.size === 0) return messaging.sendEachForMulticast(message);
 
   const webTokens = tokens.filter((t) => !mobile.has(t));
   const appTokens = tokens.filter((t) => mobile.has(t));
-  const image = data.image || '';
+  let image = data.image || '';
+  if (image) {
+    // the phone downloads the image itself: a link that does not open (e.g. a file uploaded from a local
+    // machine is not on the live site) just gives a notification without the picture
+    try {
+      const head = await fetch(image, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
+      if (!head.ok) throw new Error(`HTTP ${head.status}`);
+    } catch (err) {
+      console.warn(`[FCM] image not reachable, sending without it: ${image} (${err.message})`);
+      image = '';
+    }
+  }
   const appMessage = {
     tokens: appTokens,
     data,

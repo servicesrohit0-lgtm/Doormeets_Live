@@ -171,7 +171,8 @@ const BottomNav = React.memo(() => {
           WebkitBackdropFilter: 'blur(20px)',
           boxShadow: '0 -4px 30px rgba(0, 0, 0, 0.15)',
           borderTop: '1px solid var(--border)',
-          paddingBottom: 'max(8px, env(safe-area-inset-bottom, 8px))',
+          // Fixed 10px bottom gap — matches the cart/checkout bottom button bar (p-2.5). No safe-area inset, so no device gets extra space.
+          paddingBottom: '10px',
         }}
       >
         <div ref={navRef} className="flex items-center justify-between w-full max-w-md mx-auto relative px-2">
@@ -186,7 +187,7 @@ const BottomNav = React.memo(() => {
                 whileTap={{ scale: 0.95 }}
                 className={`flex items-center justify-center transition-all duration-300 relative cursor-pointer ${
                   isActive
-                    ? 'bg-[#B33A35] text-white px-3.5 py-2 rounded-full flex-1 max-w-[135px]'
+                    ? 'bg-[#B33A35] text-white h-10 px-3.5 rounded-full flex-1 max-w-[135px]'
                     : 'w-10 h-10 rounded-full flex-shrink-0'
                 }`}
                 style={isActive ? {} : {

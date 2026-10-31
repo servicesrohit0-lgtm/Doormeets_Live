@@ -289,7 +289,8 @@ const UserRoutes = () => {
 
         {/* Components OUTSIDE Suspense */}
         {!isBookingDetailsPage && !isBookingConfirmationPage && !isPublicPage && <LiveBookingCard hasBottomNav={shouldShowBottomNav} />}
-        {shouldShowBottomNav && <BottomNav />}
+        {/* Home renders its own BottomNav (it hides it while its sheets/modals are open), so skip it here to avoid a duplicate */}
+        {shouldShowBottomNav && normalizedPath !== '/user/home' && <BottomNav />}
         {(location.pathname === '/user/home' || 
           location.pathname === '/user/home/' || 
           location.pathname === '/user/about' || 

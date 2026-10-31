@@ -24,7 +24,7 @@ const lazyLoad = (importFunc) => {
       if (isChunkError && !hasReloaded) {
         sessionStorage.setItem('chunk_reload_done', 'true');
         window.location.reload();
-        return new Promise(() => {});
+        return new Promise(() => { });
       }
 
       return Promise.resolve({
@@ -140,7 +140,7 @@ const UserRoutes = () => {
     const handleSOSResolved = (data) => {
       console.log('🚨 SOS Alert Resolved received on User side:', data);
       setResolvedSOSAlert(data);
-      
+
       // Play a positive confirmation tone
       try {
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -148,19 +148,19 @@ const UserRoutes = () => {
         const gain = audioCtx.createGain();
         osc.connect(gain);
         gain.connect(audioCtx.destination);
-        
+
         const now = audioCtx.currentTime;
         osc.frequency.setValueAtTime(523.25, now); // C5
         osc.frequency.setValueAtTime(659.25, now + 0.1); // E5
         osc.frequency.setValueAtTime(783.99, now + 0.2); // G5
-        
+
         gain.gain.setValueAtTime(0, now);
         gain.gain.linearRampToValueAtTime(0.25, now + 0.05);
         gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-        
+
         osc.start(now);
         osc.stop(now + 0.4);
-      } catch (e) {}
+      } catch (e) { }
     };
 
     socket.on('sos_alert_resolved', handleSOSResolved);
@@ -171,10 +171,10 @@ const UserRoutes = () => {
 
   // Pages where BottomNav should be shown
   const bottomNavPages = ['/user/home', '/user/my-bookings', '/user/account'];
-  
+
   // Normalize path by removing trailing slash (except for root /user)
-  const normalizedPath = location.pathname.length > 5 && location.pathname.endsWith('/') 
-    ? location.pathname.slice(0, -1) 
+  const normalizedPath = location.pathname.length > 5 && location.pathname.endsWith('/')
+    ? location.pathname.slice(0, -1)
     : location.pathname;
 
   const shouldShowBottomNav = bottomNavPages.includes(normalizedPath) || location.pathname === '/user/home/';
@@ -278,14 +278,14 @@ const UserRoutes = () => {
                   <p className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider">Emergency Status</p>
                   <h4 className="text-sm font-black text-gray-800 tracking-tight">SOS Alert Resolved</h4>
                 </div>
-                <button 
+                <button
                   onClick={() => setResolvedSOSAlert(null)}
                   className="w-7 h-7 rounded-full bg-gray-50 hover:bg-gray-100 flex items-center justify-center text-gray-400 hover:text-gray-600 transition-colors"
                 >
                   ✕
                 </button>
               </div>
-              
+
               <div className="bg-emerald-50/50 border border-emerald-100/50 rounded-2xl p-3.5">
                 <p className="text-[9px] text-emerald-800/80 font-semibold mb-1 uppercase tracking-widest">Resolution Update</p>
                 <p className="text-xs text-gray-700 font-bold leading-relaxed">{resolvedSOSAlert.notes || 'Our emergency response team has confirmed that you are safe.'}</p>
@@ -305,12 +305,14 @@ const UserRoutes = () => {
         {!isBookingDetailsPage && !isBookingConfirmationPage && !isPublicPage && <LiveBookingCard hasBottomNav={shouldShowBottomNav} />}
         <LoginReminder />
         {shouldShowBottomNav && <BottomNav />}
-        {(location.pathname === '/user/home' || 
-          location.pathname === '/user/home/' || 
-          location.pathname === '/user/about' || 
-          location.pathname === '/user/contact' || 
-          location.pathname.startsWith('/user/category/') || 
-          location.pathname.startsWith('/user/brand/') || 
+        {/* Home renders its own BottomNav (it hides it while its sheets/modals are open), so skip it here to avoid a duplicate */}
+        {shouldShowBottomNav && normalizedPath !== '/user/home' && <BottomNav />}
+        {(location.pathname === '/user/home' ||
+          location.pathname === '/user/home/' ||
+          location.pathname === '/user/about' ||
+          location.pathname === '/user/contact' ||
+          location.pathname.startsWith('/user/category/') ||
+          location.pathname.startsWith('/user/brand/') ||
           location.pathname.startsWith('/user/service/')) && <Footer />}
       </ErrorBoundary>
     </ThemeProvider>

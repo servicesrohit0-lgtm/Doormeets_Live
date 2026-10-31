@@ -425,7 +425,7 @@ const PlanDetails = () => {
       </main>
 
       {/* Fixed Bottom Checkout Action Bar */}
-      <footer className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+      <footer className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 px-4 pt-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]" style={{ paddingBottom: 'var(--bottom-bar-pb)' }}>
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
           <div>
             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Payable</p>

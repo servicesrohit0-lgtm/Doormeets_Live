@@ -236,8 +236,9 @@ const CategoryCart = ({
         {/* Order Summary - Fixed at bottom if items exist */}
         {categoryItems.length > 0 && (
           <div
-            className="fixed left-0 right-0 z-[9997] px-4 pt-4 pb-6 border-t border-gray-200"
+            className="fixed left-0 right-0 z-[9997] px-4 pt-4 border-t border-gray-200"
             style={{
+              paddingBottom: 'var(--bottom-bar-pb)',
               backgroundColor: '#ffffff',
               boxShadow: '0 -4px 20px rgba(0, 0, 0, 0.1)',
               bottom: '0',

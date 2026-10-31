@@ -4,10 +4,11 @@ import PriceTag from './PriceTag';
 const BottomCheckoutBar = ({ total, originalTotal, buttonText = 'Checkout', onClick, note = 'Inclusive of taxes and charges', label = 'Total payable', hasBottomNav = false }) => {
   return (
     <div 
-      className={`fixed inset-x-0 ${hasBottomNav ? 'bottom-[68px] pb-3' : 'bottom-0 pb-[calc(env(safe-area-inset-bottom)+18px)]'} z-30 border-t px-4 pt-3 backdrop-blur-xl`}
+      className={`fixed inset-x-0 ${hasBottomNav ? 'bottom-[68px] pb-3' : 'bottom-0'} z-30 border-t px-4 pt-3 backdrop-blur-xl`}
       style={{
         backgroundColor: 'var(--background)',
-        borderColor: 'var(--border)'
+        borderColor: 'var(--border)',
+        ...(hasBottomNav ? {} : { paddingBottom: 'var(--bottom-bar-pb)' })
       }}
     >
       <div 

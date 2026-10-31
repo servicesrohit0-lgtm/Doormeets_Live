@@ -8,6 +8,11 @@
    LIGHT THEME (default)
    ============================================ */
 :root {
+  /* Bottom padding for every fixed bottom bar (nav bar, checkout/CTA bars).
+     10px normally; on phones whose gesture bar / 3-button back navigation sits over the page,
+     grows to exactly that bar's height so nothing overlaps — max(), not +, so no extra gap. */
+  --bottom-bar-pb: max(10px, env(safe-area-inset-bottom, 0px));
+
   --brand:          #B33A35;
   --primary:        #B33A35;
   --primary-hover:  #9E2E2A;
@@ -610,7 +615,7 @@ input::-ms-reveal,
 input::-ms-clear {
   display: none !important;
 }
-
+
 
 /* Roles & Permissions: actions the admin's role does not allow (see modules/admin/hooks/useAdminRole) */
 [data-perm-locked="true"],

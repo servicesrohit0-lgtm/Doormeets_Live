@@ -11,7 +11,7 @@ import { adminUserService } from '../../../../services/adminUserService';
 import { categoryService } from '../../../../services/catalogService';
 import { getSettings } from '../../services/settingsService';
 import api from '../../../../services/api';
-import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
+import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
 import {
   deriveServiceIdFromCart,
   parseLocationForBooking,
@@ -364,14 +364,8 @@ export default function AdminCreateSelfCheckout() {
       };
     });
 
-    if (!isToday) return withAvailability(allSlots);
-
-    const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
-    const minHour = now.getHours() + bufferHours;
-    return withAvailability(allSlots.filter(slot => {
-      const slotHour = parseInt(slot.value.split(':')[0], 10);
-      return slotHour >= minHour;
-    }));
+    // notice period counted in open hours only (same rule as the customer app and the server)
+    return withAvailability(filterSlotsByNotice(allSlots, selectedDateObj || now, instantBookingWindowHours, { start: slotsStartTime, end: slotsEndTime }, now));
   }, [selectedDateObj, slotAvailability, slotsStartTime, slotsEndTime, slotIntervalGap, instantBookingWindowHours]);
 
   const formatDate = useCallback((date) => {

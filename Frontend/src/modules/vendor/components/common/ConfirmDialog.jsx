@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiAlertCircle, FiX, FiCheck, FiInfo } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -14,6 +14,12 @@ const ConfirmDialog = ({
   cancelLabel = 'Cancel',
   type = 'warning', // warning, danger, info, success
 }) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setIsSubmitting(false);
+  }, [isOpen]);
+
   const typeConfig = {
     warning: {
       icon: <FiAlertCircle className="w-6 h-6" />,
@@ -39,9 +45,20 @@ const ConfirmDialog = ({
 
   const config = typeConfig[type] || typeConfig.warning;
 
-  const handleConfirm = () => {
-    if (onConfirm) onConfirm();
-    onClose();
+  const handleConfirm = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const result = onConfirm ? await onConfirm() : true;
+      // An action can return false when the API rejects it. Keep the dialog open so the error
+      // toast remains understandable instead of briefly blinking back to the unchanged page.
+      if (result !== false) onClose();
+    } catch (error) {
+      // The caller normally shows the API's message. Do not close on failure.
+      console.error('Confirmation action failed:', error);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return createPortal(
@@ -100,18 +117,20 @@ const ConfirmDialog = ({
             <div className="flex flex-col gap-2">
               <button
                 onClick={handleConfirm}
-                className="w-full py-2.5 rounded-xl font-bold text-white text-xs shadow-md transition-all active:scale-[0.98]"
+                disabled={isSubmitting}
+                className="w-full py-2.5 rounded-xl font-bold text-white text-xs shadow-md transition-all active:scale-[0.98] disabled:opacity-70 disabled:cursor-not-allowed"
                 style={{
                   background: type === 'danger' ? 'linear-gradient(135deg, #EF4444, #DC2626)' : `linear-gradient(135deg, ${themeColors.button}, ${themeColors.button}dd)`,
                   boxShadow: `0 6px 12px ${type === 'danger' ? '#EF444420' : themeColors.button + '20'}`
                 }}
               >
-                {confirmLabel}
+                {isSubmitting ? 'Please wait...' : confirmLabel}
               </button>
 
               <button
                 onClick={onClose}
-                className="w-full py-2.5 rounded-xl font-semibold text-gray-400 text-xs hover:text-gray-600 hover:bg-gray-50 transition-all active:scale-[0.98]"
+                disabled={isSubmitting}
+                className="w-full py-2.5 rounded-xl font-semibold text-gray-400 text-xs hover:text-gray-600 hover:bg-gray-50 transition-all active:scale-[0.98] disabled:opacity-50"
               >
                 {cancelLabel}
               </button>

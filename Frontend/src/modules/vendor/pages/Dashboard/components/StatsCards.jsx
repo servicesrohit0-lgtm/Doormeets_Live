@@ -21,13 +21,14 @@ const StatsCards = memo(({ stats }) => {
   const walletCreditsDisplay = stats.isWorkerRole ? toCredits(stats.walletBalance) : (stats.walletCredits || 0);
 
   const cards = [
-    {
+    // Workers have no wallet: only vendors see the Wallet Balance card
+    ...(stats.isWorkerRole ? [] : [{
       title: "Wallet Balance",
       value: `${walletCreditsDisplay.toLocaleString()} Credits`,
       icon: FaWallet,
       subtext: "Available Balance",
       onClick: () => navigate('/vendor/wallet')
-    },
+    }]),
     {
       title: "Today's Earnings",
       value: `${toCredits(stats.todayEarnings).toLocaleString()} Credits`,

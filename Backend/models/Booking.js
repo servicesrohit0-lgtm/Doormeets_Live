@@ -148,16 +148,72 @@ const bookingSchema = new mongoose.Schema({
     ref: 'PaintingConsultation',
     default: null
   },
+  // Filled by admin after a painting booking is completed. Kept on the booking (instead of
+  // relying on quotation defaults) so the customer only sees values explicitly confirmed by
+  // the admin for this particular job.
+  paintingWorkPlan: {
+    estimatedWorkDays: { type: Number, min: 1, default: null },
+    numberOfPainters: { type: Number, min: 1, default: null },
+    updatedAt: { type: Date, default: null },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, default: null }
+  },
   // IMAGE_CONSULTANT bookings only (service.serviceType === 'image_base'): the ConsultantProduct
   // catalog entries the customer picked while browsing, and photos the customer uploaded of their
   // own space/item — both purely informational for the vendor doing the consultation, not billed
   // line items. Snapshotting name/price alongside the id (like bookedItems below) so this still
   // renders correctly if the product is later edited or deleted from the catalog.
+  // IMAGE_CONSULTANT flow, step 2: after the consultation visit the consultant confirms which catalog
+  // products suit the customer's home. Prices are snapshotted from the catalog (zone price) at that
+  // moment. The customer can then order exactly this list; `order` tracks that order. See
+  // controllers/bookingControllers/consultantProductFlowController.js.
+  consultantRecommendation: {
+    // '' = the older flow (customer confirms and pays the items). 'final_bill' = the consultant
+    // billed catalog elements (Master Product -> Product -> Element) and just marks Work Done; the
+    // bill is shown to the customer and admin, nobody tracks an order. See consultantProductFlowController.
+    mode: { type: String, enum: ['', 'final_bill'], default: '' },
+    items: [{
+      productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' }, // the element
+      // final_bill lines: where the element was picked from
+      masterProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'InteriorMasterProduct', default: null },
+      masterTitle: { type: String, default: '' },
+      interiorProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'InteriorProduct', default: null },
+      productTitle: { type: String, default: '' },
+      priceUnit: { type: String, default: '' },
+      isSet: { type: Boolean, default: false },
+      name: { type: String },
+      image: { type: String, default: '' },
+      price: { type: Number, default: 0 },
+      quantity: { type: Number, default: 1, min: 1 }
+    }],
+    itemsTotal: { type: Number, default: 0 },
+    note: { type: String, default: '' },
+    submittedAt: { type: Date, default: null },
+    order: {
+      status: {
+        type: String,
+        enum: ['none', 'billed', 'awaiting_customer', 'awaiting_payment', 'cash_pending', 'paid', 'cash_collected', 'declined', 'cancelled', 'placed', 'confirmed', 'delivered'],
+        default: 'none'
+      },
+      placedAt: { type: Date, default: null },
+      confirmedAt: { type: Date, default: null },
+      deliveredAt: { type: Date, default: null },
+      cancelledAt: { type: Date, default: null },
+      declinedAt: { type: Date, default: null },
+      cashCollectedAt: { type: Date, default: null },
+      // Collected in cash by the consultant on delivery — not routed through the platform wallet.
+      paymentMethod: { type: String, enum: ['', 'cash', 'online'], default: '' },
+      paymentStatus: { type: String, enum: ['pending', 'paid', 'cash_pending', 'cash_collected', 'not_applicable'], default: 'pending' },
+      total: { type: Number, default: 0 },
+      razorpayOrderId: { type: String, default: null },
+      razorpayPaymentId: { type: String, default: null }
+    }
+  },
   selectedConsultantProducts: [{
     productId: { type: mongoose.Schema.Types.ObjectId, ref: 'ConsultantProduct' },
     name: { type: String, default: '' },
     price: { type: Number, default: 0 },
     image: { type: String, default: '' },
+    quantity: { type: Number, default: 1, min: 1, max: 99 },
     // true = the customer picked the category's complete set (ConsultantPage.setPrice); no productId
     isSet: { type: Boolean, default: false }
   }],
@@ -300,6 +356,30 @@ const bookingSchema = new mongoose.Schema({
     type: String,
     default: null,
     index: true
+  },
+  bookingKind: {
+    type: String,
+    enum: ['standard', 'revisit'],
+    default: 'standard',
+    index: true
+  },
+  revisit: {
+    originalBookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', default: null, index: true },
+    originalBookedItemId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    originalVendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    requestedBy: { type: String, enum: ['user', 'admin', null], default: null },
+    reason: { type: String, trim: true, maxlength: 500, default: '' },
+    description: { type: String, trim: true, maxlength: 2000, default: '' },
+    photos: [{ type: String }],
+    windowDays: { type: Number, default: null },
+    expiresAt: { type: Date, default: null, index: true },
+    maxRevisits: { type: Number, default: 1 },
+    isAlternateVendor: { type: Boolean, default: false },
+    vendorResponseRequired: { type: Boolean, default: true },
+    vendorPayout: { type: Number, default: 0, min: 0 },
+    payoutOverridden: { type: Boolean, default: false },
+    payoutStatus: { type: String, enum: ['not_applicable', 'unpaid', 'processing', 'paid'], default: 'not_applicable' },
+    payoutPaidAt: { type: Date, default: null }
   },
   // Admin-imposed penalty (User.wallet.penalty) carried by THIS booking. `penalty` is the GST-
   // inclusive amount the customer pays on top of the service; penaltyNet/penaltyGst are its
@@ -1207,7 +1287,7 @@ bookingSchema.post('save', async function (doc) {
   }
 
   // Handle referral reward for the referrer upon referee's first booking completion
-  if (doc.status === 'completed' && !doc.referralProcessed) {
+  if (doc.bookingKind !== 'revisit' && doc.status === 'completed' && !doc.referralProcessed) {
     try {
       const User = mongoose.model('User');
       const refereeUser = await User.findById(doc.userId);
@@ -1276,6 +1356,7 @@ bookingSchema.index({ vendorId: 1, status: 1, createdAt: -1 });
 bookingSchema.index({ workerId: 1, status: 1, createdAt: -1 });
 bookingSchema.index({ scheduledDate: 1, status: 1 });
 bookingSchema.index({ paymentStatus: 1, status: 1 });
+bookingSchema.index({ 'revisit.originalBookingId': 1, 'revisit.originalBookedItemId': 1, status: 1 });
 
 // ── PERFORMANCE INDEXES (added for wave-scheduler & dashboard queries) ──
 // Scheduler: Booking.find({ status: 'searching', waveStartedAt: { $ne: null } })

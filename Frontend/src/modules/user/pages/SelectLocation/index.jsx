@@ -7,6 +7,7 @@ import LocationPicker from '../Checkout/components/LocationPicker';
 import { useCity } from '../../../../context/CityContext';
 import { toast } from 'react-hot-toast';
 import { addressHelper } from '../../../../utils/addressHelper';
+import { biasAutocomplete, savedSearchCenter, savedZoneName } from '../../../../utils/placesBias';
 
 const libraries = ['places', 'geometry'];
 
@@ -20,6 +21,7 @@ const SelectLocationPage = () => {
   const [houseNumber, setHouseNumber] = useState('');
   const [autocomplete, setAutocomplete] = useState(null);
   const [savedAddresses] = useState(() => addressHelper.getCached());
+  const [nearZone] = useState(() => savedZoneName());
 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
@@ -53,6 +55,15 @@ const SelectLocationPage = () => {
   const onAutocompleteLoad = (autocompleteInstance) => {
     setAutocomplete(autocompleteInstance);
   };
+
+  // Look around the customer first: the pin they have moved to, else where they were last. Without
+  // this Google answers for the whole country and nearby colonies never make the list.
+  useEffect(() => {
+    const center = (selectedLocation?.lat && selectedLocation?.lng)
+      ? { lat: selectedLocation.lat, lng: selectedLocation.lng }
+      : savedSearchCenter();
+    biasAutocomplete(autocomplete, center);
+  }, [autocomplete, selectedLocation]);
 
   const handleSaveAndApply = async (selectedHouseNum = houseNumber, locObj = selectedLocation) => {
     const targetLoc = locObj || { address: mapAddress };
@@ -169,6 +180,11 @@ const SelectLocationPage = () => {
           <label className="block text-[10px] font-black uppercase tracking-widest ml-1" style={{ color: 'var(--text-muted)' }}>
             Search Area or Landmark
           </label>
+          {nearZone && (
+            <p className="text-[10px] font-semibold ml-1 -mt-1" style={{ color: 'var(--text-muted)' }}>
+              Showing places near {nearZone} first. You can still search anywhere.
+            </p>
+          )}
           {isLoaded ? (
             <Autocomplete
               onLoad={onAutocompleteLoad}

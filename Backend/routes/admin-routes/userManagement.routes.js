@@ -12,6 +12,7 @@ const {
   deleteUser,
   getUserBookings,
   getUserWalletTransactions,
+  adjustUserWallet,
   getAllUserBookings,
   getReferralStats,
   getReferralsList
@@ -41,6 +42,7 @@ router.put('/users/:id/status', authenticate, isAdmin, canZoneEdit, toggleStatus
 router.delete('/users/:id', authenticate, isAdmin, canZoneDelete, deleteUser);
 router.get('/users/:id/bookings', authenticate, isAdmin, getUserBookings);
 router.get('/users/:id/wallet', authenticate, isAdmin, getUserWalletTransactions);
+router.post('/users/:id/wallet/adjust', authenticate, isAdmin, canZoneEdit, adjustUserWallet);
 
 module.exports = router;
 

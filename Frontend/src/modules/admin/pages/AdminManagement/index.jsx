@@ -6,6 +6,12 @@ import { toast } from 'react-hot-toast';
 import adminManagementService from '../../../../services/adminManagementService';
 import * as vendorService from '../../services/vendorService';
 import { categoryService, zoneService } from '../../../../services/catalogService';
+import roleService from '../../services/roleService';
+import RolesPermissions from './RolesPermissions';
+import ActivityLogs from '../ActivityLogs';
+
+const ZONE_SCOPE_LABEL = { all: 'All zones', assigned: 'Selected zones', none: 'No zone data' };
+const isSuperRole = (r) => r === 'SUPER_ADMIN' || r === 'super_admin';
 
 const MODULE_SECTIONS = [
   {
@@ -288,7 +294,9 @@ const REQUEST_TYPE_ICONS = {
 
 const emptyForm = {
   name: '', email: '', password: '',
-  role: 'CITY_ADMIN',
+  role: 'ZONE_ADMIN',
+  // Roles & Permissions: the Role decides pages/actions and the zone rule; zones are picked below
+  roleId: '',
   assignedCities: [],
   assignedZones: [],
   permissions: [],
@@ -329,7 +337,9 @@ const AdminManagement = () => {
   const [vendors, setVendors] = useState([]);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('admins'); // 'admins' | 'requests'
+  const [activeTab, setActiveTab] = useState('admins'); // 'admins' | 'requests' | 'roles' | 'logs'
+  const [roles, setRoles] = useState([]);
+  const [roleCreateRequest, setRoleCreateRequest] = useState(0);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingAdmin, setEditingAdmin] = useState(null);
   const [formData, setFormData] = useState(emptyForm);
@@ -353,7 +363,11 @@ const AdminManagement = () => {
 
   // Sync tab with URL
   useEffect(() => {
-    if (location.pathname.includes('/proposals')) {
+    if (location.pathname.includes('/roles')) {
+      setActiveTab('roles');
+    } else if (location.pathname.includes('/logs')) {
+      setActiveTab('logs');
+    } else if (location.pathname.includes('/proposals')) {
       setActiveTab('requests');
     } else {
       setActiveTab('admins');
@@ -370,6 +384,14 @@ const AdminManagement = () => {
     } catch (err) {
       console.error('Error loading admins:', err);
       toast.error('Error loading admins: ' + (err.message || 'Unknown'));
+    }
+
+    // Load Roles
+    try {
+      const roleRes = await roleService.getAll();
+      if (roleRes.success) setRoles(roleRes.data || []);
+    } catch (err) {
+      console.error('Error loading roles:', err);
     }
 
     // Load Zones
@@ -401,16 +423,14 @@ const AdminManagement = () => {
 
   const openCreate = () => {
     setFormData(emptyForm);
-    setRolePreset('CITY_ADMIN');
+    setRolePreset('ZONE_ADMIN');
     setEditingAdmin(null);
     setShowCreateModal(true);
   };
 
   const openEdit = (admin) => {
     setEditingAdmin(admin);
-    const presets = ['SUPER_ADMIN', 'CITY_ADMIN', 'ZONE_ADMIN', 'SUPPORT_ADMIN'];
-    const isPreset = presets.includes(admin.role);
-    setRolePreset(isPreset ? admin.role : 'CUSTOM');
+    setRolePreset(isSuperRole(admin.role) ? 'SUPER_ADMIN' : 'ZONE_ADMIN');
     
     // Derive mode if not explicitly saved
     const derivedMode = admin.zoneAccessMode || (
@@ -424,6 +444,7 @@ const AdminManagement = () => {
       email: admin.email,
       password: '',
       role: admin.role,
+      roleId: admin.roleId ? (typeof admin.roleId === 'object' ? admin.roleId._id : admin.roleId) : '',
       assignedCities: (admin.assignedCities || []).map(c => typeof c === 'object' ? c._id : c),
       assignedZones: (admin.assignedZones || []).map(z => typeof z === 'object' ? z._id : z),
       // Load exactly what's saved — do NOT auto-expand to children. A parent key being present
@@ -451,9 +472,14 @@ const AdminManagement = () => {
       toast.error('Password is required for new admins.');
       return;
     }
+    if (!isSuperRole(formData.role) && !formData.roleId && !(editingAdmin && !editingAdmin.roleId)) {
+      toast.error('Choose a role for this admin.');
+      return;
+    }
 
     setSaving(true);
     try {
+      const withRole = !isSuperRole(formData.role) && !!formData.roleId;
       const payload = {
         name: formData.name,
         email: formData.email,
@@ -474,8 +500,14 @@ const AdminManagement = () => {
         canEdit: formData.zoneAccessMode === 'VIEW' ? false : (formData.zoneAccessMode === 'EDIT' || formData.zoneAccessMode === 'FULL'),
         canDelete: formData.zoneAccessMode === 'VIEW' ? false : (formData.zoneAccessMode === 'DELETE' || formData.zoneAccessMode === 'FULL'),
         bookingControlEnabled: formData.bookingControlEnabled,
-        approvalControlEnabled: formData.approvalControlEnabled
+        approvalControlEnabled: formData.approvalControlEnabled,
+        roleId: isSuperRole(formData.role) ? null : (formData.roleId || null)
       };
+      // with a role, zones and rights come from the role — don't send the old per-admin fields
+      if (withRole) {
+        ['assignedCities', 'assignedZones', 'zoneId', 'assignedVendors', 'permissions', 'canApproveVendors', 'canApproveWorkers',
+          'zoneAccessMode', 'canEdit', 'canDelete', 'bookingControlEnabled', 'approvalControlEnabled'].forEach(k => { delete payload[k]; });
+      }
       if (formData.password) payload.password = formData.password;
 
       let res;
@@ -692,47 +724,61 @@ const AdminManagement = () => {
   };
 
   const pendingRequests = requests.filter(r => r.status === 'pending');
+  const formRole = roles.find(r => r._id === formData.roleId);
+  // Zones now live on the Role. Zones / vendors are picked here only for an older admin kept without a role.
+  const pickZones = !isSuperRole(formData.role) && !formData.roleId && !!editingAdmin && !editingAdmin.roleId;
+  const roleZoneText = (r) => (r.zoneScope === 'assigned'
+    ? ((r.zones || []).map(z => z.name || z).join(', ') || 'no zone picked')
+    : ZONE_SCOPE_LABEL[r.zoneScope]);
+  // the old per-admin switches only apply to an admin without a role
+  const oldPermissions = pickZones;
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Admin Management</p>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <FiShield className="text-blue-600" /> Admin Management
+            <FiShield className="text-blue-600" />
+            {activeTab === 'roles' ? `Roles & Permissions (${roles.length})`
+              : activeTab === 'requests' ? 'Pending Proposals'
+                : activeTab === 'logs' ? 'Activity Logs'
+                  : `Administrators (${admins.length})`}
+            {activeTab === 'requests' && pendingRequests.length > 0 && (
+              <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{pendingRequests.length} pending</span>
+            )}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">Manage Zone Admins and their permissions</p>
+          <p className="text-sm text-gray-500 mt-1">
+            {activeTab === 'roles' ? 'What each role can see and do'
+              : activeTab === 'requests' ? 'Changes zone admins sent for your approval'
+                : activeTab === 'logs' ? 'What each zone admin opened, clicked and changed'
+                  : 'Super Admins and zone admins, their zones and access'}
+          </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors"
-        >
-          <FiPlus /> Create Zone Admin
-        </button>
+        {activeTab === 'logs' ? null : activeTab === 'roles' ? (
+          <button
+            onClick={() => setRoleCreateRequest(n => n + 1)}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors"
+          >
+            <FiPlus /> Create Role
+          </button>
+        ) : (
+          <button
+            onClick={openCreate}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition-colors"
+          >
+            <FiPlus /> Create Admin
+          </button>
+        )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-gray-200">
-        <button
-          onClick={() => navigate('/admin/admin-management')}
-          className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors ${activeTab === 'admins' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-        >
-          Administrators ({admins.length})
-        </button>
-        <button
-          onClick={() => navigate('/admin/admin-management/proposals')}
-          className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${activeTab === 'requests' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
-        >
-          Pending Proposals
-          {pendingRequests.length > 0 && (
-            <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-              {pendingRequests.length}
-            </span>
-          )}
-        </button>
-      </div>
 
-      {loading ? (
+      {activeTab === 'roles' ? (
+        <RolesPermissions editorRequest={roleCreateRequest} onEditorClosed={() => { setRoleCreateRequest(0); loadAll(); }} />
+      ) : activeTab === 'logs' ? (
+        <ActivityLogs embedded />
+      ) : loading ? (
         <div className="text-center py-12 text-gray-500 text-sm">Loading...</div>
       ) : activeTab === 'admins' ? (
         /* Admin List */
@@ -755,7 +801,12 @@ const AdminManagement = () => {
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${admin.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
                     {admin.isActive ? 'Active' : 'Inactive'}
                   </span>
-                  {admin.role !== 'SUPER_ADMIN' && admin.role !== 'super_admin' && (
+                  {!isSuperRole(admin.role) && admin.roleId && typeof admin.roleId === 'object' && (
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${admin.roleId.isActive === false ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-200'}`}>
+                      <FiShield className="w-3 h-3" /> {admin.roleId.name}{admin.roleId.isActive === false ? ' (inactive)' : ''}{admin.roleId.zoneScope && admin.roleId.zoneScope !== 'assigned' ? ` · ${ZONE_SCOPE_LABEL[admin.roleId.zoneScope]}` : ''}
+                    </span>
+                  )}
+                  {!isSuperRole(admin.role) && !admin.roleId && (
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
                       admin.zoneAccessMode === 'VIEW' || (admin.canEdit === false && admin.canDelete === false)
                         ? 'bg-purple-100 text-purple-700 border border-purple-200'
@@ -785,6 +836,29 @@ const AdminManagement = () => {
                 </div>
                 <p className="text-xs text-gray-500 mb-2">{admin.email}</p>
 
+                {/* Wallet limit: how much of it this admin used and when it fills up again */}
+                {admin.walletLimit && (() => {
+                  const w = admin.walletLimit;
+                  const pct = w.limit > 0 ? Math.min(100, Math.round((w.used / w.limit) * 100)) : 100;
+                  const rs = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
+                  return (
+                    <div className="mb-2 max-w-md">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
+                        <span className="font-semibold text-gray-700">Wallet limit {rs(w.limit)} <span className="font-normal text-gray-500">({w.periodLabel})</span></span>
+                        <span className={w.left > 0 ? 'text-gray-600' : 'font-semibold text-red-600'}>{rs(w.used)} used · {rs(w.left)} left</span>
+                      </div>
+                      <div className="h-1.5 mt-1 rounded-full bg-gray-100 overflow-hidden">
+                        <div className={`h-full rounded-full ${pct >= 100 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-green-500'}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        {w.resetsAt
+                          ? `Fills up again to ${rs(w.limit)} on ${new Date(w.resetsAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+                          : 'Overall limit: it does not fill up again. Above what is left, every change needs approval.'}
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 {/* Assigned Zones — the field that actually scopes this admin's data access */}
                 <div className="flex flex-wrap gap-1 mb-2">
                   {(admin.assignedZones || []).map(zone => (
@@ -793,7 +867,7 @@ const AdminManagement = () => {
                       {typeof zone === 'object' ? zone.name : zone}
                     </span>
                   ))}
-                  {(!admin.assignedZones || admin.assignedZones.length === 0) && (
+                  {(!admin.assignedZones || admin.assignedZones.length === 0) && !isSuperRole(admin.role) && !(admin.roleId && typeof admin.roleId === 'object' && admin.roleId.zoneScope !== 'assigned') && (
                     <span className="text-[10px] text-red-400 italic">No zones assigned — this admin will see no data</span>
                   )}
                   {admin.assignedVendors && admin.assignedVendors.length > 0 && (
@@ -814,9 +888,11 @@ const AdminManagement = () => {
                   {admin.canApproveWorkers && (
                     <span className="text-[10px] bg-purple-50 text-purple-700 px-2 py-0.5 rounded-full">Can Approve Workers</span>
                   )}
-                  <span className="text-[10px] text-gray-400">
-                    {(admin.permissions || []).filter(p => p.enabled).length} permissions enabled
-                  </span>
+                  {!admin.roleId && !isSuperRole(admin.role) && (
+                    <span className="text-[10px] text-amber-600">
+                      No role yet · {(admin.permissions || []).filter(p => p.enabled).length} old permissions — edit to give a role
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1010,7 +1086,7 @@ const AdminManagement = () => {
               <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 sticky top-0 bg-white z-10">
                 <h2 className="font-bold text-gray-900 text-lg flex items-center gap-2">
                   <FiShield className="text-blue-600" />
-                  {editingAdmin ? 'Edit Zone Admin' : 'Create Zone Admin'}
+                  {editingAdmin ? 'Edit Admin' : 'Create Admin'}
                 </h2>
                 <button onClick={() => setShowCreateModal(false)} className="p-2 text-gray-400 hover:bg-gray-100 rounded-lg">
                   <FiX />
@@ -1059,40 +1135,70 @@ const AdminManagement = () => {
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-700 mb-1">Role *</label>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Account type *</label>
                     <select
                       value={rolePreset}
                       onChange={e => {
                         const val = e.target.value;
                         setRolePreset(val);
-                        if (val !== 'CUSTOM') {
-                          setFormData(p => ({ ...p, role: val }));
-                        }
+                        setFormData(p => ({ ...p, role: val === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : (isSuperRole(p.role) ? 'ZONE_ADMIN' : p.role) }));
                       }}
                       className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
                     >
-                      <option value="ZONE_ADMIN">Zone Admin</option>
-                      <option value="SUPPORT_ADMIN">Support Admin</option>
-                      <option value="CITY_ADMIN">City Admin</option>
-                      <option value="SUPER_ADMIN">Super Admin</option>
-                      <option value="CUSTOM">Custom Role / Title...</option>
+                      <option value="ZONE_ADMIN">Admin (rights from a Role)</option>
+                      <option value="SUPER_ADMIN">Super Admin (everything)</option>
                     </select>
-                    {rolePreset === 'CUSTOM' && (
-                      <input
-                        type="text"
-                        value={formData.role}
-                        onChange={e => setFormData(p => ({ ...p, role: e.target.value }))}
-                        placeholder="e.g. Support Admin, Operations Lead"
-                        className="mt-2 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
-                      />
-                    )}
                   </div>
                 </div>
+
+                {/* Roles & Permissions: the role decides which pages and actions this admin gets */}
+                {!isSuperRole(formData.role) && (() => {
+                  const selectedRole = formRole;
+                  return (
+                    <div className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/40">
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5"><FiShield className="text-indigo-600" /> Role *</label>
+                        <button type="button" onClick={() => { setShowCreateModal(false); navigate('/admin/admin-management/roles'); }} className="text-[11px] font-semibold text-indigo-700 hover:underline">Manage roles</button>
+                      </div>
+                      <select
+                        value={formData.roleId}
+                        onChange={e => setFormData(p => ({ ...p, roleId: e.target.value }))}
+                        className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                      >
+                        <option value="">{editingAdmin && !editingAdmin.roleId ? 'No role — keep old permissions' : 'Select a role'}</option>
+                        {roles.map(r => (
+                          <option key={r._id} value={r._id}>{r.name}{r.isActive ? '' : ' (inactive)'} — {roleZoneText(r)}</option>
+                        ))}
+                      </select>
+                      {selectedRole ? (
+                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                          <div className="flex items-start gap-1.5 bg-white border border-gray-100 rounded-lg px-2.5 py-2">
+                            <FiMapPin className="text-emerald-500 mt-0.5 shrink-0" />
+                            <span><span className="block text-gray-500">Zones</span><span className="font-semibold text-gray-800">{roleZoneText(selectedRole)}</span></span>
+                          </div>
+                          <div className="flex items-start gap-1.5 bg-white border border-gray-100 rounded-lg px-2.5 py-2">
+                            <FiShield className="text-indigo-500 mt-0.5 shrink-0" />
+                            <span><span className="block text-gray-500">Rights</span><span className="font-semibold text-gray-800">{selectedRole.rights} rights{selectedRole.isActive ? '' : ' · role inactive'}</span>
+                              <span className="block text-gray-500 mt-0.5">Approvals: {selectedRole.approvalControlEnabled ? 'apply directly' : 'Super Admin review'}</span></span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-gray-600 mt-1.5">
+                          {roles.length === 0
+                            ? 'No roles yet. Create a role (with its zones and rights) under Roles & Permissions first.'
+                            : editingAdmin && !editingAdmin.roleId
+                              ? 'This admin still uses the old permissions below. Pick a role to switch.'
+                              : 'The role decides the zones this admin works on, the pages they can open and what they can do there.'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Assigned Zones — this is the field that actually scopes a Zone Admin's data
                     access; the backend never trusts a client-supplied zoneId, it always derives
                     scope from these assignments on the authenticated admin. */}
-                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                {pickZones && (
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-2 flex items-center gap-1.5">
                     <FiMapPin className="text-emerald-500" /> Assigned Zones
@@ -1118,7 +1224,7 @@ const AdminManagement = () => {
                 )}
 
                 {/* Assigned Vendors */}
-                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                {pickZones && (
                 <div>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
                     <label className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
@@ -1214,8 +1320,8 @@ const AdminManagement = () => {
                 </div>
                 )}
 
-                {/* Zone Admin Action Permission Mode (3 Options: View Only, Edit Only, Delete Only) */}
-                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                {/* Zone Admin Action Permission Mode (3 Options: View Only, Edit Only, Delete Only) — old admins without a role */}
+                {oldPermissions && (
                 <div>
                   <label className="block text-xs font-bold text-gray-800 mb-2 flex items-center gap-1.5">
                     <FiShield className="text-indigo-600" /> Action Permission Mode *
@@ -1295,8 +1401,9 @@ const AdminManagement = () => {
                 </div>
                 )}
 
-                {/* Booking Control / Approval Control toggles */}
-                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                {/* Booking Control / Approval Control toggles — older admins without a role only
+                    (for a role, Approval Control is set on the role) */}
+                {oldPermissions && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="p-3 border border-gray-100 rounded-xl bg-gray-50">
                     <div className="flex items-center justify-between">
@@ -1329,7 +1436,8 @@ const AdminManagement = () => {
                 </div>
                 )}
 
-                {/* Special Approval Flags */}
+                {/* Special Approval Flags — old admins without a role (a role carries approve rights itself) */}
+                {oldPermissions && (
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-2">Approval Permissions</label>
                   <div className="flex gap-4">
@@ -1353,9 +1461,10 @@ const AdminManagement = () => {
                     </label>
                   </div>
                 </div>
+                )}
 
-                {/* Module Permissions — Professional section cards matching reference UI */}
-                {formData.role !== 'SUPER_ADMIN' && formData.role !== 'super_admin' && (
+                {/* Module Permissions — old admins without a role */}
+                {oldPermissions && (
                   <div className="space-y-3 pt-1">
                     <div className="flex items-center justify-between">
                       <div>

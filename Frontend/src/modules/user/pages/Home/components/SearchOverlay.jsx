@@ -314,12 +314,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
       if (typeof onCategoryClick === 'function') {
         onCategoryClick(item);
       } else {
-        const isPainting = item.slug === 'painting' || (item.title && item.title.toLowerCase() === 'painting');
-        if (isPainting) {
-          navigate('/user/painting');
-        } else {
-          navigate(`/user/category/${item.slug || item._id || item.id}`, { state: { category: item } });
-        }
+        navigate(`/user/category/${item.slug || item._id || item.id}`, { state: { category: item } });
       }
       return;
     }
@@ -348,12 +343,7 @@ const SearchOverlay = ({ isOpen, onClose, categories = [], onCategoryClick }) =>
       if (typeof onCategoryClick === 'function') {
         onCategoryClick(category);
       } else {
-        const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
-        if (isPainting) {
-          navigate('/user/painting');
-        } else {
-          navigate(`/user/category/${category.slug || category._id || category.id}`, { state: { category } });
-        }
+        navigate(`/user/category/${category.slug || category._id || category.id}`, { state: { category } });
       }
     }
   };

@@ -160,7 +160,8 @@ const createService = async (req, res) => {
       steps,
       variants,
       rating,
-      reviewCount
+      reviewCount,
+      revisitPolicy
     } = req.body;
 
     const cleanedCategoryId = (categoryId === '' || !categoryId) ? null : categoryId;
@@ -186,7 +187,15 @@ const createService = async (req, res) => {
       serviceGroups: serviceType === 'package_base' && Array.isArray(serviceGroups) ? serviceGroups : [],
       quoteInstructions: serviceType === 'image_base' ? (quoteInstructions || null) : null,
       maxImageUploads: serviceType === 'image_base' ? (Number(maxImageUploads) || 5) : 5,
-      variants: Array.isArray(variants) ? variants : []
+      variants: Array.isArray(variants) ? variants : [],
+      revisitPolicy: {
+        enabled: revisitPolicy?.enabled === true,
+        windowDays: Math.min(365, Math.max(1, Number(revisitPolicy?.windowDays) || 7)),
+        maxRevisits: Math.min(20, Math.max(1, Number(revisitPolicy?.maxRevisits) || 1)),
+        sameVendorPayout: Math.max(0, Number(revisitPolicy?.sameVendorPayout) || 0),
+        alternateVendorPayout: Math.max(0, Number(revisitPolicy?.alternateVendorPayout) || 0),
+        vendorResponseRequired: revisitPolicy?.vendorResponseRequired !== false
+      }
     });
 
     // basePrice and gstPercentage handling removed. Prices are strictly managed from Pricing Matrix.
@@ -363,6 +372,18 @@ const updateService = async (req, res) => {
     if (updates.serviceGroups !== undefined) {
       service.serviceGroups = Array.isArray(updates.serviceGroups) ? updates.serviceGroups : [];
       service.markModified('serviceGroups');
+    }
+    if (updates.revisitPolicy !== undefined) {
+      const policy = updates.revisitPolicy || {};
+      service.revisitPolicy = {
+        enabled: policy.enabled === true,
+        windowDays: Math.min(365, Math.max(1, Number(policy.windowDays) || 7)),
+        maxRevisits: Math.min(20, Math.max(1, Number(policy.maxRevisits) || 1)),
+        sameVendorPayout: Math.max(0, Number(policy.sameVendorPayout) || 0),
+        alternateVendorPayout: Math.max(0, Number(policy.alternateVendorPayout) || 0),
+        vendorResponseRequired: policy.vendorResponseRequired !== false
+      };
+      service.markModified('revisitPolicy');
     }
 
     await service.save();

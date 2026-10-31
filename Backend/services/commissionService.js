@@ -306,9 +306,102 @@ async function processBookingCompletion(bookingId) {
       return { success: false, message: 'Booking is not completed' };
     }
 
+    // Work is done: hand the vendor's frozen lead-acceptance fee back. Runs before the idempotency
+    // guard below so a booking settled earlier still releases; the release itself is idempotent.
+    try {
+      const { releaseLeadFeeHold } = require('./leadFeeHoldService');
+      await releaseLeadFeeHold(booking._id, 'work_done');
+    } catch (holdErr) {
+      console.error('[CommissionService] Lead fee release failed:', holdErr);
+    }
+
     if (booking.commissionStatus && booking.commissionStatus !== 'none') {
       console.log(`[CommissionService] Booking #${bookingId} commission already processed.`);
       return { success: true, booking };
+    }
+
+    // Revisit bookings are always free to the customer. Their only money movement is the fixed
+    // vendor payout snapshotted by the service policy/admin; no customer collection, GST split,
+    // platform commission, lead fee, or VendorBill participates in this branch.
+    if (booking.bookingKind === 'revisit') {
+      const payout = r2(Math.max(0, Number(booking.revisit?.vendorPayout) || 0));
+      if (!booking.vendorId || payout === 0) {
+        booking.vendorShare = payout;
+        booking.adminCommission = 0;
+        booking.platformCommission = 0;
+        booking.platformProfit = 0;
+        booking.paymentMethod = 'revisit';
+        booking.paymentStatus = 'success';
+        booking.commissionStatus = 'received';
+        booking.revisit.payoutStatus = 'not_applicable';
+        await booking.save();
+        return { success: true, booking };
+      }
+
+      let claimed = await Booking.findOneAndUpdate(
+        { _id: booking._id, 'revisit.payoutStatus': 'unpaid', commissionStatus: 'none' },
+        { $set: { 'revisit.payoutStatus': 'processing' } },
+        { new: true }
+      );
+      if (!claimed) {
+        const fresh = await Booking.findById(booking._id);
+        if (fresh?.revisit?.payoutStatus !== 'processing') {
+          return { success: true, booking: fresh, message: 'Revisit payout already processed.' };
+        }
+        claimed = fresh;
+      }
+
+      try {
+        const { rupeesToCredits } = require('../utils/walletCreditHelper');
+        const credits = await rupeesToCredits(payout);
+        await Vendor.findOneAndUpdate(
+          { _id: claimed.vendorId, revisitPayoutBookingIds: { $ne: claimed._id } },
+          {
+            $inc: { 'wallet.credits': credits, 'wallet.earnings': payout },
+            $addToSet: { revisitPayoutBookingIds: claimed._id }
+          }
+        );
+        const hasPayoutLedger = await Transaction.exists({
+          bookingId: claimed._id,
+          type: 'earnings_credit',
+          'metadata.type': 'revisit_payout'
+        });
+        if (!hasPayoutLedger) await Transaction.create({
+          userId: claimed.userId || null,
+          vendorId: claimed.vendorId,
+          workerId: claimed.workerId || undefined,
+          bookingId: claimed._id,
+          zoneId: claimed.zoneId || null,
+          amount: payout,
+          type: 'earnings_credit',
+          status: 'completed',
+          paymentMethod: 'system',
+          description: `Revisit payout ₹${payout} credited for booking #${claimed.bookingNumber}`,
+          metadata: {
+            type: 'revisit_payout',
+            originalBookingId: claimed.revisit?.originalBookingId,
+            isAlternateVendor: claimed.revisit?.isAlternateVendor === true,
+            addedToWallet: true
+          }
+        });
+        claimed.vendorShare = payout;
+        claimed.adminCommission = 0;
+        claimed.platformCommission = 0;
+        claimed.platformProfit = 0;
+        claimed.paymentMethod = 'revisit';
+        claimed.paymentStatus = 'success';
+        claimed.commissionStatus = 'received';
+        claimed.revisit.payoutStatus = 'paid';
+        claimed.revisit.payoutPaidAt = new Date();
+        await claimed.save();
+        return { success: true, booking: claimed };
+      } catch (error) {
+        await Booking.updateOne(
+          { _id: claimed._id, 'revisit.payoutStatus': 'processing' },
+          { $set: { 'revisit.payoutStatus': 'unpaid' } }
+        );
+        throw error;
+      }
     }
 
     // 1. Load System Commission Rate from settings
@@ -385,10 +478,15 @@ async function processBookingCompletion(bookingId) {
       let basePayout = 0;
       let acceptanceFee = 0;
 
+      // Lines of several DIFFERENT services in one booking: each priced on its own service
+      // (utils/bookingPayout.js). null for a single-service booking — the logic below is unchanged.
+      const { resolveMultiServicePayout } = require('../utils/bookingPayout');
+      const multiServicePayout = await resolveMultiServicePayout(booking, { activeOnly: true });
+
       // Check Combo Package Payout / Options Group Payout in Service Model for ALL booked items!
       try {
         const Service = require('../models/Service');
-        const serviceDoc = await Service.findById(booking.serviceId).select('serviceType packages serviceGroups').lean();
+        const serviceDoc = multiServicePayout ? null : await Service.findById(booking.serviceId).select('serviceType packages serviceGroups').lean();
         if (serviceDoc && Array.isArray(booking.bookedItems)) {
           for (const bookedItem of booking.bookedItems) {
             const bookedTitle = bookedItem.card?.title;
@@ -446,7 +544,11 @@ async function processBookingCompletion(bookingId) {
       // at the end of this block doesn't overwrite it.
       let variantPayoutResolved = false;
 
-      if (basePayout === 0 && booking.serviceId) {
+      if (multiServicePayout) {
+        pricing = multiServicePayout.pricing;
+        basePayout = multiServicePayout.totalPayoutBase;
+        acceptanceFee = pricing && pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
+      } else if (basePayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId, isActive: { $ne: false } }).lean();
 
         if (pricings.length > 0) {
@@ -494,9 +596,12 @@ async function processBookingCompletion(bookingId) {
             let matched = 0;
             const unpriced = [];
 
+            // A variant quantity counts only when the line's card price includes it (some cart
+            // flows copy the line count into it) — see pricingResolver.js#effectiveLineVariants.
+            const { effectiveLineVariants } = require('../utils/pricingResolver');
             for (const item of booking.bookedItems || []) {
               const lineQty = Number(item.quantity) || 1;
-              for (const { variantId, quantity } of lineVariants(item)) {
+              for (const { variantId, quantity } of effectiveLineVariants(item, pricings, booking)) {
                 const row = rowForVariant(variantId);
                 if (!row) {
                   unpriced.push(String(variantId));
@@ -541,7 +646,7 @@ async function processBookingCompletion(bookingId) {
             // the one path still paying a single unit for a multi-unit booking.
             const { bookedQuantityForRow } = require('../utils/pricingResolver');
             const perUnitPayoutBase = pricing.vendorPayoutBase !== undefined && pricing.vendorPayoutBase !== null ? pricing.vendorPayoutBase : 0;
-            basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing)).toFixed(2));
+            basePayout = parseFloat((perUnitPayoutBase * bookedQuantityForRow(booking, pricing, pricings)).toFixed(2));
           }
           acceptanceFee = pricing.vendorAcceptanceFee !== undefined && pricing.vendorAcceptanceFee !== null ? pricing.vendorAcceptanceFee : 0;
         }
@@ -921,12 +1026,12 @@ async function processBookingCompletion(bookingId) {
       }
     });
 
-    // A worker (not the vendor) physically collected this cash — the earning goes straight into
-    // the worker's OWN wallet instead of the vendor's. Online payment always still credits the
-    // vendor regardless of who performed the job (the platform holds that money either way, so
-    // there's no cash in a worker's hand to redirect) — only cash actually changes hands.
+    // A worker may physically collect the cash, but workers have no wallet: the cash is the VENDOR's
+    // (same dues / cash-limit handling as when the vendor collects it), and the ledger below only
+    // records which worker collected it.
     const workerId = booking.workerId || null;
-    const isWorkerCashJob = isCash && !!workerId;
+    const isWorkerCashJob = false; // never credit a worker wallet
+    const workerCollectedCash = isCash && !!workerId;
 
     // 6. Update Vendor's wallet balance (Sole source of wallet updates now!)
     let walletVendorShare = vendorShare;
@@ -956,19 +1061,6 @@ async function processBookingCompletion(bookingId) {
       }
     }
 
-    // 6b. Cash collected by a worker — credit their own wallet with the same share that would
-    // otherwise have gone to the vendor's credits above (skipped there via skipVendorCredit).
-    if (isWorkerCashJob && walletVendorShare > 0) {
-      const Worker = require('../models/Worker');
-      const worker = await Worker.findById(workerId);
-      if (worker) {
-        if (!worker.wallet) worker.wallet = { balance: 0, totalWithdrawn: 0 };
-        worker.wallet.balance = parseFloat(((worker.wallet.balance || 0) + walletVendorShare).toFixed(2));
-        await worker.save();
-        console.log(`[CommissionService] Credited worker ${workerId} wallet with ₹${walletVendorShare} (cash job, booking #${booking.bookingNumber})`);
-      }
-    }
-
     // 7. Create earnings credit transaction for ledger visibility — tagged with workerId too
     // whenever a worker performed the job, whether or not the money went to their wallet, so the
     // vendor can always see which worker earned what on which booking.
@@ -989,17 +1081,18 @@ async function processBookingCompletion(bookingId) {
         type: 'earnings_credit',
         status: 'completed',
         paymentMethod: 'system',
-        description: isWorkerCashJob
-          ? `Cash earnings ₹${finalWalletCredit} credited to worker's wallet for booking #${booking.bookingNumber}`
+        description: workerCollectedCash
+          ? `Cash earnings ₹${finalWalletCredit} for booking #${booking.bookingNumber} (cash collected by the worker, not added to wallet)`
           : isCash
             ? `Cash earnings ₹${finalWalletCredit} for booking #${booking.bookingNumber} (collected in cash, not added to wallet)`
             : `Earnings ₹${finalWalletCredit} credited for booking #${booking.bookingNumber}`,
         metadata: {
           type: 'earnings_increase',
           vendorShare,
-          creditedTo: isWorkerCashJob ? 'worker' : 'vendor',
+          creditedTo: 'vendor',
+          collectedByWorker: workerCollectedCash,
           isCash: isCash,
-          addedToWallet: isWorkerCashJob ? true : !isCash
+          addedToWallet: !isCash
         }
       });
     }

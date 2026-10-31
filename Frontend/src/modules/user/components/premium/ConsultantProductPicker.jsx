@@ -5,7 +5,7 @@ import ConsultantPageRenderer from '../../../../components/consultant/Consultant
 // IMAGE_CONSULTANT (serviceType 'image_base') set/product browse — shown on
 // PremiumServiceDetailPage for this service type. Lets the customer pick the complete set and/or
 // products from the admin's catalog (see admin ConsultantProductsPage.jsx) as reference for the
-// consultant — only the consultation fee is charged, not the picked items (see Booking.js's
+// consultant — (customers no longer pick products: the consultant builds the final bill at the visit) only the consultation fee is charged, not the picked items (see Booking.js's
 // selectedConsultantProducts).
 const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelectedProducts, onConsultation }) => {
   const [products, setProducts] = useState([]);
@@ -49,7 +49,7 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
     } else {
       onChangeSelectedProducts([
         ...selectedProducts,
-        { productId: product._id, name: product.name, price: product.price || 0, image: product.images?.[0]?.url || '' }
+        { productId: product._id, name: product.name, price: product.price || 0, image: product.images?.[0]?.url || '', quantity: 1 }
       ]);
     }
   };
@@ -62,9 +62,21 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
     } else {
       onChangeSelectedProducts([
         ...selectedProducts,
-        { isSet: true, name: page?.setTitle || 'Complete set', price: page?.setPrice || 0, image: page?.setImages?.[0] || '' }
+        { isSet: true, name: page?.setTitle || 'Complete set', price: page?.setPrice || 0, image: page?.setImages?.[0] || '', quantity: 1 }
       ]);
     }
+  };
+
+  const updateProductQuantity = (productId, delta) => {
+    onChangeSelectedProducts(selectedProducts
+      .map((p) => String(p.productId) === String(productId) ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+      .filter((p) => p.isSet || (p.quantity || 0) > 0));
+  };
+
+  const updateSetQuantity = (delta) => {
+    onChangeSelectedProducts(selectedProducts
+      .map((p) => p.isSet ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+      .filter((p) => !p.isSet || (p.quantity || 0) > 0));
   };
 
   if (loading) return null;
@@ -74,11 +86,14 @@ const ConsultantProductPicker = ({ categoryId, selectedProducts, onChangeSelecte
       <ConsultantPageRenderer
         page={page}
         products={products}
-        interactive
+        interactive={false}
+        showHowItWorks
         selectedProducts={selectedProducts}
         onToggleProduct={toggleProduct}
+        onUpdateProductQuantity={updateProductQuantity}
         setSelected={setSelected}
         onToggleSet={toggleSet}
+        onUpdateSetQuantity={updateSetQuantity}
       />
     </div>
   );

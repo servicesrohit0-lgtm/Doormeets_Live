@@ -26,7 +26,8 @@ const BookingStatsCard = ({ title, count, icon: Icon, colorClass, bgClass, iconB
 );
 
 const Bookings = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  const canCancelBooking = can('bookings_all', 'refund');
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +43,7 @@ const Bookings = () => {
   const [cancelError, setCancelError] = useState('');
 
   const handleCancelBooking = async () => {
-    if (!canEdit) {
+    if (!canCancelBooking) {
       setCancelError('You do not have permission to cancel bookings (View Only mode)');
       return;
     }
@@ -112,7 +113,8 @@ const Bookings = () => {
         startDate,
         endDate
       };
-      if (typeFilter) params.serviceType = typeFilter;
+      if (typeFilter === 'revisit') params.bookingKind = 'revisit';
+      else if (typeFilter) params.serviceType = typeFilter;
       if (zoneFilter) params.zoneId = zoneFilter;
       if (statusFilter !== 'All Status') {
         // Booking status is lowercase snake_case everywhere (BOOKING_STATUS in the API's
@@ -205,23 +207,41 @@ const Bookings = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col lg:flex-row gap-3 justify-between items-center">
-        <div className="relative w-full lg:w-80">
+      <div className="bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+        <div className="relative flex-1">
           <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
           <input
             type="text"
             placeholder="Search bookings..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 transition-all text-xs"
+            className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500/20 focus:border-green-500 transition-all text-xs"
           />
         </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+              type="button"
+            onClick={() => navigate('/admin/bookings/create-self')}
+            className="h-10 px-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
+          >
+            <FiPlus className="w-4 h-4" /> Create Booking
+          </button>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <button
+            onClick={handleExport}
+            className="h-10 px-4 bg-green-500 hover:bg-green-600 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm shadow-green-200"
+          >
+            <FiDownload className="w-4 h-4" /> Export
+          </button>
+        </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 items-center">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
+            className="h-10 w-full px-3 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
           >
             <option>All Status</option>
             <option value="pending">Pending</option>
@@ -234,37 +254,38 @@ const Bookings = () => {
           <select
             value={typeFilter}
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
+            className="h-10 w-full px-3 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
             title="Filter by service type"
           >
             <option value="">All Service Types</option>
+            <option value="revisit">Revisits</option>
             {SERVICE_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
 
           <select
             value={zoneFilter}
             onChange={(e) => { setZoneFilter(e.target.value); setPage(1); }}
-            className="px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer max-w-[180px]"
+            className="h-10 w-full px-3 bg-white border border-gray-200 rounded-lg text-xs text-gray-600 focus:outline-none focus:border-green-500 cursor-pointer"
             title="Filter by zone"
           >
             <option value="">All Zones</option>
             {zones.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
           </select>
 
-          <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">
+          <div className="col-span-2 md:col-span-1 flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2 h-10">
             <FiCalendar className="text-gray-400 w-3.5 h-3.5" />
             <input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="bg-transparent text-[11px] text-gray-600 focus:outline-none w-[105px]"
+              className="bg-transparent text-[11px] text-gray-600 focus:outline-none min-w-0 flex-1"
             />
             <span className="text-gray-400 text-[10px]">to</span>
             <input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="bg-transparent text-[11px] text-gray-600 focus:outline-none w-[105px]"
+              className="bg-transparent text-[11px] text-gray-600 focus:outline-none min-w-0 flex-1"
             />
             {(startDate || endDate) && (
               <button
@@ -276,21 +297,6 @@ const Bookings = () => {
               </button>
             )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/admin/bookings/create-self')}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
-          >
-            <FiPlus className="w-4 h-4" /> Create Booking
-          </button>
-
-          <button
-            onClick={handleExport}
-            className="px-4 py-2 bg-green-500 hover:bg-green-600 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors shadow-sm shadow-green-200"
-          >
-            <FiDownload className="w-4 h-4" /> Export
-          </button>
         </div>
       </div>
 
@@ -324,6 +330,7 @@ const Bookings = () => {
                   <tr key={booking._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-4 py-3">
                       <span className="font-bold text-gray-900 text-xs">#{booking.bookingNumber || booking._id.slice(-6).toUpperCase()}</span>
+                      {booking.bookingKind === 'revisit' && <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 border border-amber-200 text-[9px] font-bold">REVISIT</span>}
                     </td>
                     <td className="px-4 py-3">
                       <div>
@@ -417,7 +424,7 @@ const Bookings = () => {
                             {/* no_vendors already means this pending_admin booking was cancelled by
                                 admin (refunds/notifications already ran) — hiding Cancel here too
                                 stops the "cancel it, still shows an action, cancel it again" loop. */}
-                            {canEdit && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+                            {canCancelBooking && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
                               <button
                                 onClick={() => {
                                   setCancelTarget(booking);

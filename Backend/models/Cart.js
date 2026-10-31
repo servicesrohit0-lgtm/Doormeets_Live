@@ -153,6 +153,7 @@ const cartItemSchema = new mongoose.Schema({
     name: { type: String, default: '' },
     price: { type: Number, default: 0 },
     image: { type: String, default: '' },
+    quantity: { type: Number, default: 1, min: 1, max: 99 },
     isSet: { type: Boolean, default: false }
   }],
   customerUploadedImages: [{

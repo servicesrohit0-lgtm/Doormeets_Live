@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
+import { firstNameOnly } from '../../../../utils/customerName';import { FiX, FiMapPin, FiClock, FiArrowRight, FiBell, FiAlertCircle, FiMinimize2, FiUsers, FiCheck, FiClipboard, FiUser, FiShield } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
 import { playAlertRing, stopAlertRing, playNotificationSound } from '../../../../utils/notificationSound';
@@ -245,7 +245,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
         </div>
         <div className="relative z-10">
           <h2 className="text-white text-lg font-black tracking-tight leading-none">
-            {isWaiting ? 'User Is Waiting' : (booking.assignedByAdmin ? 'Admin Assigned!' : 'New Order!')}
+            {booking.bookingKind === 'revisit' || booking.isRevisit ? 'Revisit Request' : (isWaiting ? 'User Is Waiting' : (booking.assignedByAdmin ? 'Admin Assigned!' : 'New Order!'))}
           </h2>
           <p className="text-[11px] font-semibold text-white/60 mt-1">
             {isWaiting ? 'Comparing quotes...' : (booking.assignedByAdmin ? 'Manual assignment required' : 'Action required immediately')}
@@ -287,6 +287,14 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
           <div className="mb-3 bg-blue-50 border border-blue-100 p-2.5 rounded-2xl">
             <p className="text-[10px] font-black text-blue-700 uppercase tracking-widest text-center">
               🛡️ Assigned by Admin (1 min to respond)
+            </p>
+          </div>
+        )}
+
+        {(booking.bookingKind === 'revisit' || booking.isRevisit) && (
+          <div className="mb-3 bg-amber-50 border border-amber-200 p-2.5 rounded-2xl">
+            <p className="text-[10px] font-black text-amber-700 uppercase tracking-widest text-center">
+              Free customer revisit · Your payout ₹{Number(booking.vendorEarnings || booking.revisit?.vendorPayout || 0).toLocaleString('en-IN')}
             </p>
           </div>
         )}
@@ -367,7 +375,7 @@ const BookingAlertCard = ({ booking, onAccept, onReject, onAssign, maxSearchTime
                 </span>
                 <div className="min-w-0">
                   <span className="text-[9px] font-bold text-gray-400 block leading-none">Customer</span>
-                  <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{booking.customerName}</span>
+                  <span className="text-[11px] font-black text-gray-800 truncate block mt-0.5">{firstNameOnly(booking.customerName)}</span>
                 </div>
               </div>
               {/* Phone number deliberately not shown here — this card is the PRE-ACCEPT alert.

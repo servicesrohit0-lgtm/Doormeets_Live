@@ -25,6 +25,14 @@ const getAdminFilterConfig = async (admin) => {
     return { isScopedAdmin: false, isCityAdmin: false, isZoneAdmin: false, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: true };
   }
 
+  // Roles & Permissions: the admin's role decides the zone rule (see utils/adminAccess).
+  if (admin.roleId && admin.zoneScopeMode === 'all') {
+    return { isScopedAdmin: false, isCityAdmin: false, isZoneAdmin: false, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: true };
+  }
+  if (admin.roleId && admin.zoneScopeMode === 'none') {
+    return { isScopedAdmin: true, isCityAdmin: false, isZoneAdmin: true, cityNames: [], zoneIds: [], vendorIds: [], hasAccess: false };
+  }
+
   const isZoneAdmin = admin.role === 'ZONE_ADMIN' || (admin.assignedZones && admin.assignedZones.length > 0) || !!admin.zoneId;
   const isCityAdmin = admin.role === 'CITY_ADMIN';
 
@@ -44,7 +52,7 @@ const getAdminFilterConfig = async (admin) => {
     if (admin.assignedZones && admin.assignedZones.length > 0) {
       admin.assignedZones.forEach(z => rawZoneIds.push(z._id || z));
     }
-    config.zoneIds = rawZoneIds.map(id => id.toString());
+    config.zoneIds = [...new Set(rawZoneIds.map(id => id.toString()))];
     config.hasAccess = config.zoneIds.length > 0 || config.vendorIds.length > 0;
   }
 
@@ -287,6 +295,9 @@ const getCityOnlyFilter = async (admin, cityField = 'addresses.city') => {
     const userIds = await resolveZoneUserIds(assignedZonesDocs);
     const or = [{ [cityField]: { $in: zoneNames } }];
     if (userIds.length > 0) or.push({ _id: { $in: userIds } });
+    //   4. the admin / the Excel import put them in this zone by hand (Admin > Users, crm.zoneId):
+    //      a person added for support calls may have no address and no booking yet.
+    or.push({ 'crm.zoneId': { $in: toObjectIds(config.zoneIds) } });
     return { $or: or };
   }
 
@@ -337,7 +348,20 @@ const getZoneMatchFilter = async (admin, zoneField = 'zoneId', { includeGlobal =
   return { [zoneField]: { $in: toObjectIds(config.zoneIds) } };
 };
 
+/**
+ * Adds an admin scope filter to a query without losing anything: it always goes into $and.
+ * The scope filters above return a top-level $or, so a plain Object.assign either wiped a search
+ * $or already on the query (search did nothing), or a search $or set afterwards wiped the scope
+ * (a zone admin searching saw every zone).
+ */
+const addScope = (query, filter) => {
+  if (!filter || Object.keys(filter).length === 0) return query;
+  query.$and = [...(query.$and || []), filter];
+  return query;
+};
+
 module.exports = {
+  addScope,
   getAdminFilterConfig,
   getVendorQueryFilter,
   getVendorIdScope,

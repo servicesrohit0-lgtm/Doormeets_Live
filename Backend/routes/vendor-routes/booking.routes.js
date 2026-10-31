@@ -59,6 +59,12 @@ router.get('/ratings', authenticate, isVendor, getVendorRatings);
 router.get('/', authenticate, isVendor, getVendorBookings);
 router.get('/:id', authenticate, isVendor, getBookingById);
 router.post('/:id/accept', authenticate, isVendor, acceptBooking);
+// IMAGE_CONSULTANT: consultant confirms products after the visit, then runs the customer's order.
+const consultantProductFlow = require('../../controllers/bookingControllers/consultantProductFlowController');
+router.post('/:id/consultant-products', authenticate, isVendor, consultantProductFlow.recommendProducts);
+router.get('/:id/final-bill/catalog', authenticate, isVendor, consultantProductFlow.getFinalBillCatalog);
+router.post('/:id/final-bill/work-done', authenticate, isVendor, consultantProductFlow.completeFinalBill);
+router.put('/:id/product-order/status', authenticate, isVendor, consultantProductFlow.updateProductOrderStatus);
 router.post('/:id/reject', authenticate, isVendor, rejectBookingValidation, rejectBooking);
 router.post('/:id/cancel-accepted', authenticate, isVendor, cancelAcceptedBooking);
 router.post('/:id/request-cancel', authenticate, isVendor, requestCancelBooking);

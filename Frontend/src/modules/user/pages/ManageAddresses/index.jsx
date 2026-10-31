@@ -11,11 +11,11 @@ import { z } from "zod";
 
 // Zod schema for Address validation
 const addressSchema = z.object({
-  addressLine1: z.string().min(5, "Address location is too short"),
+  addressLine1: z.string().trim().min(1, "Please enter address").min(5, "Address location is too short"),
   addressLine2: z.string().optional(), // House Number
-  city: z.string().min(2, "City name is required"),
-  state: z.string().min(2, "State is required"),
-  pincode: z.string().regex(/^\d{6}$/, "Invalid Pincode format"),
+  city: z.string().trim().min(1, "Please enter city"),
+  state: z.string().trim().min(1, "Please enter state"),
+  pincode: z.string().trim().min(1, "Please enter pincode").regex(/^\d{6}$/, "Please enter a valid 6-digit pincode"),
 });
 
 const ManageAddresses = () => {

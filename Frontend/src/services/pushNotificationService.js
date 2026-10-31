@@ -3,7 +3,7 @@
  * Handles FCM token registration and notification handling
  */
 
-import { messaging, getToken, onMessage } from '../firebase';
+import { messaging, getToken, onMessage, firebaseConfig } from '../firebase';
 import api from './api';
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY;
@@ -31,7 +31,11 @@ function getPlatformType() {
 async function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     try {
-      const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      // public/firebase-config.js is not in git, so it is missing on the server: the service worker
+      // gets the (public) Firebase web config from its own URL instead.
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+      const params = new URLSearchParams(keys.filter((k) => firebaseConfig[k]).map((k) => [k, firebaseConfig[k]]));
+      const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${params.toString()}`);
       // console.log('✅ Service Worker registered:', registration.scope);
       return registration;
     } catch (error) {

@@ -12,7 +12,8 @@ exports.getProducts = async (req, res) => {
     const limit = parseInt(req.query.limit) || 20;
     const skip = (page - 1) * limit;
 
-    const match = { isDeleted: false };
+    // Interior catalog elements are managed in Image based -> Elements, not in this old list.
+    const match = { isDeleted: false, isInteriorElement: { $ne: true } };
 
     if (req.query.categoryId) {
       match.categoryId = new mongoose.Types.ObjectId(req.query.categoryId);
@@ -170,11 +171,14 @@ exports.updateProduct = async (req, res) => {
     const updateData = {
       categoryId,
       name: name.trim(),
-      description: description ? description.trim() : '',
-      price: price !== undefined ? parseFloat(price) : 0,
-      mrp: mrp !== undefined ? parseFloat(mrp) : 0,
-      features: Array.isArray(features) ? features.map(f => typeof f === 'string' ? f.trim() : f) : [],
-      images: Array.isArray(images) ? images : [],
+      // Anything not sent keeps its stored value. Several screens now edit only part of a product
+      // (the element designer sends design fields, the product form sends no price), so omitting
+      // a field must never wipe it - price, description, photos and flags used to reset to empty/0.
+      description: description !== undefined ? String(description || '').trim() : (existing.description || ''),
+      price: price !== undefined ? parseFloat(price) : (existing.price || 0),
+      mrp: mrp !== undefined ? parseFloat(mrp) : (existing.mrp || 0),
+      features: Array.isArray(features) ? features.map(f => typeof f === 'string' ? f.trim() : f) : (existing.features || []),
+      images: Array.isArray(images) ? images : (existing.images || []),
       elementCode: elementCode !== undefined ? String(elementCode).trim() : existing.elementCode,
       breadcrumb: breadcrumb !== undefined ? String(breadcrumb).trim() : existing.breadcrumb,
       badge: badge !== undefined ? String(badge).trim() : existing.badge,
@@ -193,8 +197,8 @@ exports.updateProduct = async (req, res) => {
         content: a?.content || ''
       })) : []) : existing.accordions,
       disclaimer: disclaimer !== undefined ? String(disclaimer).trim() : existing.disclaimer,
-      isActive: isActive !== undefined ? !!isActive : true,
-      displayOrder: displayOrder !== undefined ? parseInt(displayOrder) : 0,
+      isActive: isActive !== undefined ? !!isActive : (existing.isActive !== false),
+      displayOrder: displayOrder !== undefined ? parseInt(displayOrder) : (existing.displayOrder || 0),
       updatedBy: req.user?._id || null
     };
 

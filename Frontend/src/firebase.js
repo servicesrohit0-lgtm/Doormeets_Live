@@ -43,4 +43,4 @@ try {
   console.error('❌ Firebase initialization failed:', error);
 }
 
-export { app, messaging, db, getToken, onMessage, isFirebaseDummy };
+export { app, messaging, db, getToken, onMessage, isFirebaseDummy, firebaseConfig };

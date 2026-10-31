@@ -71,7 +71,11 @@ const ServiceCard = ({ service, quantity = 0, onAdd, onIncrease, onDecrease, onO
 
           {(service.serviceType !== 'package_base' || !service.packages || service.packages.length === 0) && (
             <div className="mt-1.5 md:mt-2.5 flex items-baseline gap-1.5">
-              {service.isPriceDisclosed === false ? (
+              {service.isPaintingEstimate ? (
+                <span className="text-xs md:text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Starts at ₹{Number(service.estimateStartsAt || 0).toLocaleString('en-IN')}{service.estimateHours ? ` • ${service.estimateHours} hrs` : ''}
+                </span>
+              ) : service.isPriceDisclosed === false ? (
                 <span className="text-[10px] md:text-xs font-black uppercase tracking-tighter px-1.5 py-0.5 rounded-md border" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
                   Price not set
                 </span>

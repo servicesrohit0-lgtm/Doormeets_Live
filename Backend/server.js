@@ -116,7 +116,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Confirm-Approval'],
   exposedHeaders: ['set-cookie', 'x-rtb-fingerprint-id', 'request-id']
 }));
 
@@ -124,8 +124,16 @@ app.use(cors({
 
 // CORS configuration finished above
 
-// Body parser middleware
-app.use(express.json({ limit: '50mb' }));
+// Body parser middleware. Razorpay signs the exact, unparsed bytes, so retain those bytes only
+// for its webhook endpoint while still exposing the parsed JSON body to the controller.
+app.use(express.json({
+  limit: '50mb',
+  verify: (req, _res, buffer) => {
+    if (req.originalUrl?.split('?')[0] === '/api/payments/webhook') {
+      req.rawBody = Buffer.from(buffer);
+    }
+  }
+}));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cookieParser());
 
@@ -157,8 +165,26 @@ if (process.env.NODE_ENV !== 'production') {
   }));
 }
 
+// Uploaded images/videos: one flat folder. Dev: Backend/uploads. Production: /var/www/uploads (nginx serves
+// /uploads/ straight from that folder; this route is only the dev / fallback path).
+const UPLOAD_DIR = process.env.UPLOAD_DIR || (process.env.NODE_ENV === 'production' ? '/var/www/uploads' : path.join(__dirname, 'uploads'));
+app.use('/uploads', express.static(UPLOAD_DIR, {
+  index: false,
+  maxAge: '30d',
+  immutable: true,
+  setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+}));
+
 // Rate limiting
 app.use('/api', rateLimiter);
+
+// App Store review mode (admin toggle): the review account is shown the Kudwa zone. No effect on anyone else.
+app.use('/api', require('./utils/reviewerZoneOverride').reviewerZoneOverride);
+
+// Roles & Permissions: page/action check for admins that have a Role (see utils/adminAccess).
+// Activity log first, so refused and "sent for approval" calls are recorded too.
+app.use(require('./utils/adminAccess/activityLog').activityLogger);
+app.use(require('./utils/adminAccess/guard').adminAccessGuard);
 
 // Announce platform-wide fixed-OTP mode at startup. This is an intentional setting, but it
 // should never be in effect without being obvious in the logs.
@@ -253,6 +279,10 @@ app.get('/api/test/redis', async (req, res) => {
 
 // API Routes
 
+// Shared customer/vendor/worker calling endpoint. Authorization is checked against the booking
+// inside the controller, so one URL can safely serve all three apps.
+app.use('/api/call-masking', require('./routes/callMasking.routes'));
+
 app.use('/api/public/cities', require('./routes/public-routes/city.routes.js'));
 app.use('/api/public/translate', require('./routes/public-routes/translate.routes.js'));
 
@@ -318,6 +348,7 @@ app.use('/api/admin/heatmap', require('./routes/admin-routes/heatmap.routes'));
 app.use('/api/admin', require('./routes/admin-routes/cityManagement.routes.js'));
 app.use('/api/admin', require('./routes/admin-routes/dashboard.routes'));
 app.use('/api/admin', require('./routes/admin-routes/userManagement.routes'));
+app.use('/api/admin/crm', require('./routes/admin-routes/crm.routes'));
 app.use('/api/admin', require('./routes/admin-routes/vendorManagement.routes'));
 app.use('/api/admin/vendor-dashboard', require('./routes/admin-routes/vendorDashboard.routes'));
 app.use('/api/admin/shop-owners', require('./routes/admin-routes/shopManagement.routes'));
@@ -342,13 +373,15 @@ app.use('/api/admin', require('./routes/admin-routes/settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/painting.routes'));
 app.use('/api/admin', require('./routes/admin-routes/consultantProduct.routes'));
 app.use('/api/admin', require('./routes/admin-routes/consultantPage.routes'));
-app.use('/api/admin/painting', require('./routes/admin-routes/property-template.routes'));
 app.use('/api/admin/painting', require('./routes/admin-routes/painting-settings.routes'));
 app.use('/api/admin', require('./routes/admin-routes/sosAdmin.routes'));
 app.use('/api/admin', require('./routes/admin-routes/reviewManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/reportManagement.routes'));
 app.use('/api/admin/settlements', require('./routes/admin-routes/settlementManagement.routes'));
 app.use('/api/admin/admins', require('./routes/admin-routes/adminManagement.routes'));
+app.use('/api/admin/roles', require('./routes/admin-routes/role.routes'));
+app.use('/api/admin/approvals', require('./routes/admin-routes/approval.routes'));
+app.use('/api/admin/activity-logs', require('./routes/admin-routes/activityLog.routes'));
 app.use('/api/admin/promos', require('./routes/admin-routes/promo.routes'));
 app.use('/api/admin/vouchers', require('./routes/admin-routes/voucher.routes'));
 app.use('/api/admin', require('./routes/admin-routes/deletedAccounts.routes'));
@@ -360,7 +393,9 @@ app.use('/api/shop', require('./routes/shop-routes/shop.routes'));
 app.use('/api/admin/support', require('./routes/admin-routes/support.routes'));
 app.use('/api/admin/banners', require('./routes/admin-routes/banner.routes'));
 app.use('/api/admin/image-boxes', require('./routes/admin-routes/imageBox.routes'));
+app.use('/api/admin/interior-catalog', require('./routes/admin-routes/interiorCatalog.routes'));
 app.use('/api/admin/interior-banners', require('./routes/admin-routes/interiorBanner.routes'));
+app.use('/api/admin/interior-storefront-config', require('./routes/admin-routes/interiorStorefrontConfig.routes'));
 app.use('/api/admin/vendor-privacy-policy', require('./routes/admin-routes/vendorPrivacyPolicy.routes'));
 app.use('/api/admin/training', require('./routes/admin-routes/trainingManagement.routes'));
 app.use('/api/admin', require('./routes/admin-routes/adminVendorCategoryRequest.routes'));

@@ -5,7 +5,7 @@ import { FiArrowLeft, FiCalendar, FiClock, FiCheck, FiChevronRight } from 'react
 import { bookingService } from '../../../../services/bookingService';
 import { userAuthService } from '../../../../services/authService';
 import { themeColors } from '../../../../theme';
-import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
+import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
 import LogoLoader from '../../../../components/common/LogoLoader';
 
 const RescheduleBooking = () => {
@@ -21,6 +21,7 @@ const RescheduleBooking = () => {
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
+  const [noticeHours, setNoticeHours] = useState(4);
 
   // Load booking details
   useEffect(() => {
@@ -43,6 +44,7 @@ const RescheduleBooking = () => {
           setSlotsStartTime(settingsRes.settings.slotsStartTime || '09:00 AM');
           setSlotsEndTime(settingsRes.settings.slotsEndTime || '09:00 PM');
           setSlotIntervalGap(settingsRes.settings.slotIntervalGap || 60);
+          setNoticeHours(settingsRes.settings.instantBookingWindowHours > 0 ? settingsRes.settings.instantBookingWindowHours : 4);
         }
       } catch (err) {
         console.error(err);
@@ -74,14 +76,9 @@ const RescheduleBooking = () => {
 
     let slots = allSlots;
 
-    if (isToday) {
-      // Default 4-hour buffer for today's slots
-      const currentHour = now.getHours();
-      const minHour = currentHour + 4;
-      slots = slots.filter(slot => {
-        const slotHour = parseInt(slot.value.split(':')[0], 10);
-        return slotHour >= minHour;
-      });
+    // notice period counted in open hours only (same rule as checkout and the server)
+    if (selectedDate) {
+      slots = filterSlotsByNotice(slots, selectedDate, noticeHours, { start: slotsStartTime, end: slotsEndTime }, now);
     }
 
     // Filter out the currently booked slot if selectedDate matches booking.scheduledDate

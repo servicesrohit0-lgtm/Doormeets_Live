@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers } from 'react-icons/fi';
+import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
@@ -13,6 +14,10 @@ import { toast } from 'react-hot-toast';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const AdminSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const maySettings = canDo('settings', 'configure');
+
   const navigate = useNavigate();
   const [financialSettings, setFinancialSettings] = useState({
     visitedCharges: 0,
@@ -36,6 +41,8 @@ const AdminSettings = () => {
     searchRadius: 10,
     isOnlinePaymentEnabled: true,
     mcqTimeLimitMinutes: 30,
+    loginReminderEnabled: true,
+    loginReminderIntervalSeconds: 30,
     loyaltyPointsEarningRate: 1,
     loyaltyPointsRedemptionRate: 1,
     vendorBusyBufferHours: 1,
@@ -49,7 +56,13 @@ const AdminSettings = () => {
     slotsStartTime: '09:00 AM',
     slotsEndTime: '09:00 PM',
     slotIntervalGap: 30,
-    codAdvancePercentage: 0
+    codAdvancePercentage: 0,
+    storageProvider: 'local',
+    reviewerKudwaZoneEnabled: false,
+    numberMaskingEnabled: false,
+    numberMaskingProviderConfigured: false,
+    numberMaskingIvrNumber: '7971900043',
+    numberMaskingIvrId: '1479'
   });
 
   // Billing Configuration State
@@ -285,7 +298,15 @@ const AdminSettings = () => {
             searchRadius: res.settings.searchRadius || 10,
             waveDuration: res.settings.waveDuration || 60,
             isOnlinePaymentEnabled: res.settings.isOnlinePaymentEnabled !== undefined ? res.settings.isOnlinePaymentEnabled : true,
+            storageProvider: res.settings.storageProvider || 'local',
+            reviewerKudwaZoneEnabled: !!res.settings.reviewerKudwaZoneEnabled,
+            numberMaskingEnabled: !!res.settings.numberMaskingEnabled,
+            numberMaskingProviderConfigured: !!res.settings.numberMaskingProviderConfigured,
+            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '7971900043',
+            numberMaskingIvrId: res.settings.numberMaskingIvrId || '1479',
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
+            loginReminderEnabled: res.settings.loginReminderEnabled !== false,
+            loginReminderIntervalSeconds: res.settings.loginReminderIntervalSeconds || 30,
             loyaltyPointsEarningRate: res.settings.loyaltyPointsEarningRate !== undefined ? res.settings.loyaltyPointsEarningRate : 1,
             loyaltyPointsRedemptionRate: res.settings.loyaltyPointsRedemptionRate !== undefined ? res.settings.loyaltyPointsRedemptionRate : 1,
             vendorBusyBufferHours: res.settings.vendorBusyBufferHours !== undefined ? res.settings.vendorBusyBufferHours : 1,
@@ -722,8 +743,8 @@ const AdminSettings = () => {
         <p className="text-sm text-gray-500">Manage your personal account details and password</p>
       </div>
 
-      {/* System Settings Card - Super Admin Only */}
-      {isSuperAdmin && (
+      {/* System Settings Card - Super Admin, or a role with the Settings page */}
+      {(isSuperAdmin || canDo('settings', 'view')) && (
         <div onClick={() => setActiveView('system')}
           className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow cursor-pointer group">
           <div className="w-12 h-12 bg-purple-50 rounded-lg flex items-center justify-center mb-4 group-hover:bg-purple-100 transition-colors">
@@ -904,6 +925,164 @@ const AdminSettings = () => {
                 </div>
 
                 <div className="space-y-4">
+                  {/* storage + review mode: Super Admin only (the server refuses these for any role) */}
+                  {isSuperAdmin && (<>
+                  {/* Number masking: credentials remain server-side; this only controls the feature. */}
+                  <div className={`p-4 rounded-xl border space-y-4 ${financialSettings.numberMaskingEnabled ? 'bg-emerald-50 border-emerald-200' : 'bg-gray-50 border-gray-100'}`}>
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-gray-800">Customer–Professional Number Masking</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          ON: customers and assigned vendors/workers receive an IVR bridged call and neither app receives the other party's mobile number. OFF: the current direct-call behaviour remains unchanged.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!financialSettings.numberMaskingEnabled}
+                        disabled={!financialSettings.numberMaskingProviderConfigured && !financialSettings.numberMaskingEnabled}
+                        onClick={async () => {
+                          const next = !financialSettings.numberMaskingEnabled;
+                          setFinancialSettings(prev => ({ ...prev, numberMaskingEnabled: next }));
+                          try {
+                            await updateSettings({
+                              numberMaskingEnabled: next,
+                              numberMaskingIvrNumber: financialSettings.numberMaskingIvrNumber,
+                              numberMaskingIvrId: financialSettings.numberMaskingIvrId
+                            });
+                            toast.success(next ? 'Number masking enabled' : 'Number masking disabled — direct calling restored');
+                          } catch (error) {
+                            setFinancialSettings(prev => ({ ...prev, numberMaskingEnabled: !next }));
+                            toast.error(error?.response?.data?.message || 'Failed to change number masking');
+                          }
+                        }}
+                        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${financialSettings.numberMaskingEnabled ? 'bg-emerald-600' : 'bg-gray-300'}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${financialSettings.numberMaskingEnabled ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
+                    <p className={`text-[11px] font-semibold ${financialSettings.numberMaskingProviderConfigured ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {financialSettings.numberMaskingProviderConfigured ? 'Provider API is configured on the server.' : 'Provider click-to-call API configuration is pending; masking cannot be enabled yet.'}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="text-xs font-medium text-gray-600">
+                        Masked IVR Number
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={financialSettings.numberMaskingIvrNumber || ''}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrNumber: e.target.value.replace(/\D/g, '') }))}
+                          className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-gray-600">
+                        Provider IVR ID
+                        <input
+                          type="text"
+                          value={financialSettings.numberMaskingIvrId || ''}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrId: e.target.value }))}
+                          className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[11px] text-gray-500">Provider API key is stored only on the backend server and is never sent to the browser.</p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await updateSettings({
+                              numberMaskingIvrNumber: financialSettings.numberMaskingIvrNumber,
+                              numberMaskingIvrId: financialSettings.numberMaskingIvrId
+                            });
+                            toast.success('IVR settings saved');
+                          } catch (error) {
+                            toast.error(error?.response?.data?.message || 'Failed to save IVR settings');
+                          }
+                        }}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div>
+                      <p className="font-semibold text-gray-800">Image &amp; File Storage</p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Where new uploads are saved. Images are always converted to WebP. Files already uploaded stay where they are.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {[
+                        { id: 'local', title: 'Our server (uploads folder)', desc: 'Saved in one folder on this server and served from /uploads.' },
+                        { id: 'cloudinary', title: 'Cloudinary', desc: 'Saved in the Cloudinary account set in the server settings.' }
+                      ].map((opt) => {
+                        const active = (financialSettings.storageProvider || 'local') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={async () => {
+                              if (active) return;
+                              const previous = financialSettings.storageProvider;
+                              setFinancialSettings(prev => ({ ...prev, storageProvider: opt.id }));
+                              try {
+                                await updateSettings({ storageProvider: opt.id });
+                                toast.success(`New uploads will now be saved in ${opt.id === 'local' ? 'the uploads folder' : 'Cloudinary'}`);
+                              } catch {
+                                setFinancialSettings(prev => ({ ...prev, storageProvider: previous }));
+                                toast.error('Failed to change storage');
+                              }
+                            }}
+                            className={`text-left p-3 rounded-lg border transition-colors ${active ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                          >
+                            <span className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+                              <span className={`w-3.5 h-3.5 rounded-full border-2 ${active ? 'border-blue-600 bg-blue-600' : 'border-gray-300'}`} />
+                              {opt.title}
+                            </span>
+                            <span className="block text-xs text-gray-500 mt-1 ml-5">{opt.desc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="font-semibold text-gray-800">App Store Review Mode</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          When ON, the review account (7879363299) is shown all the categories and services of the Kudwa (Gondia) zone,
+                          wherever it really is. Nobody else is affected. Turn it OFF after the review. The review account may need to
+                          reopen the app after this is changed.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!financialSettings.reviewerKudwaZoneEnabled}
+                        onClick={async () => {
+                          const next = !financialSettings.reviewerKudwaZoneEnabled;
+                          setFinancialSettings(prev => ({ ...prev, reviewerKudwaZoneEnabled: next }));
+                          try {
+                            await updateSettings({ reviewerKudwaZoneEnabled: next });
+                            toast.success(next ? 'Review mode ON: 7879363299 now sees the Kudwa zone' : 'Review mode OFF');
+                          } catch {
+                            setFinancialSettings(prev => ({ ...prev, reviewerKudwaZoneEnabled: !next }));
+                            toast.error('Failed to change review mode');
+                          }
+                        }}
+                        className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${financialSettings.reviewerKudwaZoneEnabled ? 'bg-blue-600' : 'bg-gray-300'}`}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${financialSettings.reviewerKudwaZoneEnabled ? 'translate-x-5' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  </>)}
+
                   {/* How many hours ahead of "now" a customer's time-slot picker starts showing
                       slots for today — e.g. at 5 PM with this set to 4, today's slots only start
                       from 9 PM. Same value TimeSlotModal/Checkout already read as
@@ -934,7 +1113,7 @@ const AdminSettings = () => {
                         min="0"
                         step="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ instantBookingWindowHours: financialSettings.instantBookingWindowHours });
@@ -951,6 +1130,56 @@ const AdminSettings = () => {
                   </div>
 
                   <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-gray-800">User Login Reminder</p>
+                        <p className="text-xs text-gray-500 mt-1">Show a login popup to app users who are browsing without logging in, repeating after the interval below</p>
+                      </div>
+                      <label className="flex items-center gap-2 text-sm text-gray-700 whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={financialSettings.loginReminderEnabled !== false}
+                          onChange={(e) => setFinancialSettings(prev => ({ ...prev, loginReminderEnabled: e.target.checked }))}
+                        />
+                        Enabled
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        name="loginReminderIntervalSeconds"
+                        value={financialSettings.loginReminderIntervalSeconds ?? 30}
+                        onChange={(e) => setFinancialSettings(prev => ({ ...prev, loginReminderIntervalSeconds: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
+                        min="5"
+                        max="3600"
+                      />
+                      <button
+                        onClick={async () => {
+                          const seconds = Number(financialSettings.loginReminderIntervalSeconds);
+                          if (!Number.isFinite(seconds) || seconds < 5 || seconds > 3600) {
+                            toast.error('Interval must be between 5 and 3600 seconds');
+                            return;
+                          }
+                          try {
+                            await updateSettings({
+                              loginReminderEnabled: financialSettings.loginReminderEnabled !== false,
+                              loginReminderIntervalSeconds: seconds
+                            });
+                            toast.success('Login reminder updated successfully');
+                          } catch (error) {
+                            toast.error('Failed to update login reminder');
+                          }
+                        }}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap"
+                      >
+                        Save
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-gray-400">Interval in seconds (5 - 3600). Default 30.</p>
+                  </div>
+
+                  <div className="p-4 bg-gray-50 rounded-xl border border-gray-100 space-y-3">
                     <div>
                       <p className="font-semibold text-gray-800">MCQ Test Time Limit (Minutes)</p>
                       <p className="text-xs text-gray-500 mt-1">Set the duration in minutes for the vendor MCQ training test</p>
@@ -964,7 +1193,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ mcqTimeLimitMinutes: financialSettings.mcqTimeLimitMinutes });
@@ -1003,7 +1232,7 @@ const AdminSettings = () => {
                         min="10"
                         step="10"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ waveDuration: financialSettings.waveDuration });
@@ -1037,7 +1266,7 @@ const AdminSettings = () => {
                         min="0"
                         step="0.5"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ vendorBusyBufferHours: financialSettings.vendorBusyBufferHours });
@@ -1071,10 +1300,10 @@ const AdminSettings = () => {
                         value={financialSettings.vendorStaleJobHours ?? 4}
                         onChange={(e) => setFinancialSettings(prev => ({ ...prev, vendorStaleJobHours: Number(e.target.value) }))}
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
-                        min="0.5"
+                        min="0"
                         step="0.5"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ vendorStaleJobHours: financialSettings.vendorStaleJobHours });
@@ -1107,7 +1336,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ rescheduleResponseTimeoutMinutes: financialSettings.rescheduleResponseTimeoutMinutes });
@@ -1140,7 +1369,7 @@ const AdminSettings = () => {
                         className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-blue-500 bg-white"
                         min="1"
                       />
-                      <button
+                      <button disabled={!(maySettings)} data-perm-locked={!(maySettings) || undefined}
                         onClick={async () => {
                           try {
                             await updateSettings({ bookingReminderMinutes: financialSettings.bookingReminderMinutes });
@@ -1241,7 +1470,7 @@ const AdminSettings = () => {
                     </div>
                   </div>
                   <div className="flex justify-end pt-2">
-                    <button type="submit" disabled={supportLoading}
+                    <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (supportLoading)}
                       className="px-6 py-2.5 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-blue-200">
                       {supportLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
                       Save Details
@@ -1281,7 +1510,7 @@ const AdminSettings = () => {
                     </div>
                   </div>
                   <div className="flex justify-end pt-4">
-                    <button type="submit" disabled={loading}
+                    <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (loading)}
                       className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-green-200">
                       {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-4 h-4" />}
                       Save Changes

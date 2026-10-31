@@ -33,6 +33,12 @@ const AllInteriorCategories = () => {
       try {
         setLoading(true);
         const zoneId = localStorage.getItem("user_zone_id");
+        // Master Products first; the old image-based categories only until some exist.
+        const masters = await publicCatalogService.getInteriorMasterProducts().catch(() => null);
+        if (masters?.success && masters.data?.length > 0) {
+          setCategories(masters.data.map((m) => ({ ...m, isMaster: true })));
+          return;
+        }
         const res = await publicCatalogService.getInteriorStorefront(zoneId);
         if (res?.success && res.data?.categories?.length > 0) {
           setCategories(res.data.categories);
@@ -49,7 +55,11 @@ const AllInteriorCategories = () => {
   }, []);
 
   const handleCategoryClick = (category) => {
-    navigate(`/user/category/${category.slug || category.id}`, {
+    if (category.isMaster) {
+      navigate(`/user/interior/master/${category.slug}`);
+      return;
+    }
+    navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true },
     });
   };
@@ -71,7 +81,12 @@ const AllInteriorCategories = () => {
           <button onClick={() => navigate(-1)} className="p-1 -ml-1 text-gray-800 hover:opacity-70 transition-opacity">
             <FiArrowLeft className="w-5 h-5" />
           </button>
-          <img src="/cleaning-expert-logo.png" alt="Doormeets" className="h-7 w-auto object-contain" />
+          <img 
+            src="/cleaning-expert-logo.png" 
+            alt="Doormeets" 
+            onClick={() => navigate('/user/home')}
+            className="w-8 h-8 rounded-xl object-cover shadow-xs cursor-pointer active:scale-95 transition-all" 
+          />
         </div>
         <div className="flex items-center gap-3 text-gray-700">
           <button onClick={() => navigate("/user/home")} className="hover:opacity-70 transition-opacity">

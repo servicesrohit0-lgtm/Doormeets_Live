@@ -4,6 +4,49 @@
  * Like Ola/Uber/Rapido - works even when app is closed
  */
 
+// Take over from an older cached worker immediately instead of waiting for every tab to close.
+self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
+
+// Handle notification clicks before Firebase Messaging installs its own click handler.
+// This keeps FCM from opening its default link (the app home) instead of our admin target.
+self.addEventListener('notificationclick', (event) => {
+  event.stopImmediatePropagation();
+  const data = event.notification.data || {};
+  const action = event.action;
+  event.notification.close();
+
+  let target = data.actionUrl || data.url || data.link || '/';
+  if (action === 'reject' || action === 'decline') return;
+  if (action === 'accept' && data.bookingId) {
+    target = data.notificationType === 'job_assigned'
+      ? `/worker/booking/${data.bookingId}`
+      : `/vendor/booking/${data.bookingId}`;
+  } else if ((action === 'view' || action === 'track') && data.bookingId) {
+    target = data.link || `/user/booking/${data.bookingId}`;
+  } else if (action === 'rate' && data.bookingId) {
+    target = `/user/booking/${data.bookingId}?rate=true`;
+  }
+  if (target && !target.startsWith('http')) target = new URL(target, self.location.origin).href;
+
+  event.waitUntil((async () => {
+    const openClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of openClients) {
+      if (!('focus' in client)) continue;
+      await client.focus();
+      if ('navigate' in client) {
+        try {
+          await client.navigate(target);
+          return;
+        } catch (err) {
+          console.error('[SW] Navigation failed; opening target in a new window:', err);
+        }
+      }
+    }
+    if (clients.openWindow) return clients.openWindow(target);
+  })());
+});
+
 // Import Firebase scripts
 importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js');
@@ -15,7 +58,15 @@ try {
   console.warn('Could not load /firebase-config.js. Push notifications will not work without configuration.', err);
 }
 
-const firebaseConfig = self.firebaseConfig || {};
+// Fallback: the page registers this worker as /firebase-messaging-sw.js?apiKey=...&projectId=...
+// (public web config), so it works when /firebase-config.js is missing on the server.
+const configFromUrl = (() => {
+  const q = new URL(self.location.href).searchParams;
+  const c = {};
+  ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'].forEach((k) => { if (q.get(k)) c[k] = q.get(k); });
+  return c;
+})();
+const firebaseConfig = (self.firebaseConfig && self.firebaseConfig.apiKey) ? self.firebaseConfig : configFromUrl;
 
 // Initialize Firebase only if config is loaded
 if (firebaseConfig.apiKey) {
@@ -43,6 +94,13 @@ if (messaging) {
     const data = payload.data || {};
     const notification = payload.notification || {};
     const notificationType = data.type || 'default';
+
+    // A push with a `notification` block is already shown by FCM/the browser: drawing it again here
+    // would be a duplicate. Only data-only pushes are drawn by this worker.
+    if (payload.notification && notificationType !== 'booking_removed') {
+      console.log('[SW] notification block present, FCM shows it');
+      return;
+    }
 
     // A 'new_booking'/'job_assigned' alert already shown in the OS tray (requireInteraction:
     // true, so it sits there until the vendor acts) has no way to be taken back once the booking

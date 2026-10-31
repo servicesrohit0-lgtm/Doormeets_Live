@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiPlus, FiEdit2, FiTrash2, FiSave, FiX, FiSearch } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -15,10 +16,17 @@ const schema = z.object({
   serviceIds: z.array(z.string()).optional(),
   customerPrice: z.number().min(0).optional(),
   vendorPayoutBase: z.number().min(0).optional(),
-  zoneIds: z.array(z.string()).optional()
+  zoneIds: z.array(z.string()).optional(),
+  imageUrl: z.string().optional()
 });
 
 const VendorServicesPage = ({ selectedCity }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('addons', 'create');
+  const mayEdit = canDo('addons', 'edit');
+  const mayDelete = canDo('addons', 'delete');
+
   const [services, setServices] = useState([]);
   const [categories, setCategories] = useState([]);
   const [servicesList, setServicesList] = useState([]);
@@ -33,6 +41,7 @@ const VendorServicesPage = ({ selectedCity }) => {
     name: "",
     basePrice: "",
     description: "",
+    imageUrl: "",
     categoryId: "",
     serviceIds: [],
     customerPrice: "",
@@ -119,6 +128,7 @@ const VendorServicesPage = ({ selectedCity }) => {
       name: form.name,
       basePrice: Number(form.customerPrice || form.basePrice || 0),
       description: form.description,
+      imageUrl: form.imageUrl || "",
       categoryId: form.categoryId,
       serviceIds: form.serviceIds || [],
       customerPrice: Number(form.customerPrice || 0),
@@ -178,12 +188,28 @@ const VendorServicesPage = ({ selectedCity }) => {
     }
   };
 
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const uploadPhoto = async (file) => {
+    if (!file) return;
+    try {
+      setPhotoUploading(true);
+      const r = await serviceService.uploadImage(file, "Doormeets/addon-items");
+      if (r && r.success && r.imageUrl) setForm((p) => ({ ...p, imageUrl: r.imageUrl }));
+      else toast.error("Photo upload failed");
+    } catch (e) {
+      toast.error("Photo upload failed");
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
   const reset = () => {
     setEditingId(null);
     setForm({
       name: "",
       basePrice: "",
       description: "",
+      imageUrl: "",
       categoryId: "",
       serviceIds: [],
       customerPrice: "",
@@ -201,6 +227,7 @@ const VendorServicesPage = ({ selectedCity }) => {
       name: svc.name,
       basePrice: svc.customerPrice || svc.basePrice || svc.price || 0,
       description: svc.description || "",
+      imageUrl: svc.imageUrl || "",
       categoryId: svc.categoryId?._id || svc.categoryId || "",
       serviceIds: (svc.serviceIds || []).map(id => id._id || id),
       customerPrice: svc.customerPrice || svc.price || svc.basePrice || 0,
@@ -295,7 +322,7 @@ const VendorServicesPage = ({ selectedCity }) => {
               </select>
             </div>
           </div>
-          <button
+          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
             onClick={() => { reset(); setIsModalOpen(true); }}
             className="px-4 py-2 bg-primary-600 text-white rounded-xl font-semibold hover:bg-primary-700 flex items-center gap-2 shrink-0"
           >
@@ -370,10 +397,10 @@ const VendorServicesPage = ({ selectedCity }) => {
                     <td className="p-3.5 font-bold text-indigo-600">₹{s.vendorPayoutBase || s.price || 0}</td>
                     <td className="p-3.5 text-sm text-gray-500 truncate max-w-xs">{s.description || "—"}</td>
                     <td className="p-3.5 text-right flex justify-end gap-2">
-                      <button onClick={() => openEdit(s)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
+                      <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => openEdit(s)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">
                         <FiEdit2 className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleDelete(s._id || s.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                      <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined} onClick={() => handleDelete(s._id || s.id)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                         <FiTrash2 className="w-4 h-4" />
                       </button>
                     </td>
@@ -470,6 +497,23 @@ const VendorServicesPage = ({ selectedCity }) => {
           </div>
 
           <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">Photo (Optional)</label>
+            <div className="flex items-center gap-3">
+              <div className="w-16 h-16 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center text-gray-300 text-xs">
+                {form.imageUrl ? <img src={form.imageUrl} alt="" className="w-full h-full object-cover" /> : 'No photo'}
+              </div>
+              <label className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer">
+                {photoUploading ? 'Uploading...' : (form.imageUrl ? 'Change photo' : 'Upload photo')}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { uploadPhoto(e.target.files && e.target.files[0]); e.target.value = ''; }} />
+              </label>
+              {form.imageUrl && (
+                <button type="button" onClick={() => setForm(p => ({ ...p, imageUrl: "" }))} className="text-xs font-bold text-red-600">Remove</button>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mt-1">Shown to the vendor when they pick this item as an add-on.</p>
+          </div>
+
+          <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">Description (Optional)</label>
             <textarea
               value={form.description}
@@ -535,9 +579,9 @@ const VendorServicesPage = ({ selectedCity }) => {
             )}
           </div>
 
-          <button
+          <button data-perm-locked={!(mayCreate || mayEdit) || undefined}
             onClick={handleSave}
-            disabled={loading}
+            disabled={!(mayCreate || mayEdit) || (loading)}
             className="w-full py-3 bg-primary-600 text-white rounded-xl font-bold hover:bg-primary-700 disabled:opacity-50 transition-colors shadow-md text-sm"
           >
             {loading ? "Saving..." : "Save Addon Item"}

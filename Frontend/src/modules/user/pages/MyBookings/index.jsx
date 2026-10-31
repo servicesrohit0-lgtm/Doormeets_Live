@@ -230,6 +230,15 @@ const MyBookings = () => {
     };
   }, [socket, loadBookings]);
 
+  // IMAGE_CONSULTANT: once the consultant has sent the final bill (items), the booking reads as
+  // "Booked" instead of the raw visit status ("Arrived").
+  const shownStatus = (booking) => {
+    const rec = booking?.consultantRecommendation;
+    const closed = ['completed', 'cancelled', 'rejected', 'no_vendors'].includes(String(booking?.status || '').toLowerCase());
+    if (!closed && rec?.items?.length > 0 && !['declined', 'cancelled'].includes(rec.order?.status)) return 'items_booked';
+    return booking?.status;
+  };
+
   const getStatusIcon = (status) => {
     switch (status) {
       case 'confirmed':
@@ -274,6 +283,7 @@ const MyBookings = () => {
     switch (status) {
       case 'pending_admin':
         return 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30';
+      case 'items_booked':
       case 'confirmed':
         return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30';
       case 'in_progress':
@@ -303,6 +313,7 @@ const MyBookings = () => {
         return 'In Progress';
       case 'journey_started': return 'On The Way';
       case 'visited': return 'Arrived';
+      case 'items_booked': return 'Booked';
       case 'awaiting_payment': return 'Request Accepted';
       case 'work_done': return 'Work Completed';
       case 'cancelled': return 'Cancelled';
@@ -517,8 +528,8 @@ const MyBookings = () => {
                         {/* Header Details */}
                         <div className="flex justify-between items-start mb-2.5">
                           <div className="flex gap-2 items-center">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${getStatusColor(booking.status)}`}>
-                              {getStatusLabel(booking.status)}
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${getStatusColor(shownStatus(booking))}`}>
+                              {getStatusLabel(shownStatus(booking))}
                             </span>
                             <span className="text-[10px] font-semibold text-slate-500">
                               #{booking.bookingNumber || booking.shortReference || (booking._id || booking.id).substring(0, 8)}
@@ -598,7 +609,8 @@ const MyBookings = () => {
 
                         {/* Actions */}
                         <div className="mt-3 flex gap-2 w-full">
-                          {isLive && (
+                          {/* Image-based booking with a final bill: the consultant is already at the home, nothing to track. */}
+                          {isLive && shownStatus(booking) !== 'items_booked' && (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -723,9 +735,9 @@ const MyBookings = () => {
                           {/* Right Section: Status badge, Price & Chevron / Book Again */}
                           <div className="flex flex-col justify-between items-end shrink-0 py-0.5">
                             {/* Status Badge */}
-                            <div className={`px-1.5 md:px-2 py-0.5 rounded text-[8px] md:text-[9px] font-bold uppercase tracking-wider border flex items-center shrink-0 ${getStatusColor(booking.status)}`}>
+                            <div className={`px-1.5 md:px-2 py-0.5 rounded text-[8px] md:text-[9px] font-bold uppercase tracking-wider border flex items-center shrink-0 ${getStatusColor(shownStatus(booking))}`}>
                               <span className="leading-none">
-                                {getStatusLabel(booking.status)}
+                                {getStatusLabel(shownStatus(booking))}
                               </span>
                             </div>
 

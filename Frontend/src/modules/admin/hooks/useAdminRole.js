@@ -1,4 +1,19 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
+
+// Rights other than delete that make a page "editable" for the older canEdit flag.
+const WRITE_ACTIONS = ['create', 'edit', 'assign', 'approve', 'process', 'configure', 'suspend', 'refund'];
+
+/** Page id of a URL from the role catalog: the longest matching route prefix wins. */
+export const pageForPath = (catalog, pathname) => {
+  if (!Array.isArray(catalog) || !pathname) return null;
+  let best = null;
+  let bestLen = -1;
+  catalog.forEach((p) => (p.routes || []).forEach((r) => {
+    if ((pathname === r || pathname.startsWith(`${r}/`)) && r.length > bestLen) { best = p.id; bestLen = r.length; }
+  }));
+  return best;
+};
 
 /**
  * useAdminRole Hook
@@ -10,6 +25,7 @@ import { useState, useEffect, useMemo } from 'react';
  *   const { isSuperAdmin, hasPermission, canAccessCity } = useAdminRole();
  */
 const useAdminRole = () => {
+  const location = useLocation();
   const [admin, setAdmin] = useState(() => {
     try {
       const storedData = sessionStorage.getItem('adminData') || localStorage.getItem('adminData');
@@ -21,6 +37,10 @@ const useAdminRole = () => {
     }
     return null;
   });
+
+  // true once this mount has the server's latest profile (or knows it cannot get it) — a Role may have
+  // changed since the copy in storage was saved
+  const [profileLoaded, setProfileLoaded] = useState(() => !(admin && admin.role));
 
   useEffect(() => {
     if (admin && admin.role) {
@@ -42,8 +62,9 @@ const useAdminRole = () => {
               console.error('Failed to sync storage in useAdminRole:', e);
             }
           }
-        }).catch(err => console.error('Failed to refresh admin profile:', err));
-      }).catch(err => console.error('Failed to import authService:', err));
+        }).catch(err => console.error('Failed to refresh admin profile:', err))
+          .finally(() => setProfileLoaded(true));
+      }).catch(err => { console.error('Failed to import authService:', err); setProfileLoaded(true); });
     }
   }, []);
 
@@ -111,19 +132,35 @@ const useAdminRole = () => {
     return 'VIEW';
   }, [admin, isSuperAdmin]);
 
-  const canEdit = useMemo(() => {
+  const legacyCanEdit = isSuperAdmin || zoneAccessMode === 'EDIT' || zoneAccessMode === 'FULL';
+  const legacyCanDelete = isSuperAdmin || zoneAccessMode === 'DELETE' || zoneAccessMode === 'FULL';
+
+  // Roles & Permissions: an admin with a Role gets page + action rights from admin.access.
+  const access = admin?.access || null;
+  const hasRole = !isSuperAdmin && !!access?.roleId;
+  const catalog = access?.catalog || null;
+
+  /** can('vendors_all', 'approve') — Super Admin: always; role admin: from the role; others: older switches. */
+  const can = useMemo(() => (pageId, action) => {
     if (isSuperAdmin) return true;
-    if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'DELETE') return false;
-    if (zoneAccessMode === 'EDIT' || zoneAccessMode === 'FULL') return true;
-    return false;
-  }, [isSuperAdmin, zoneAccessMode]);
+    if (hasRole) return !!access?.pages?.[pageId]?.includes(action);
+    if (action === 'view') return true;
+    return action === 'delete' ? legacyCanDelete : legacyCanEdit;
+  }, [isSuperAdmin, hasRole, access, legacyCanEdit, legacyCanDelete]);
+
+  const currentPage = useMemo(() => (hasRole ? pageForPath(catalog, location.pathname) : null), [hasRole, catalog, location.pathname]);
+
+  // Pages already hide their write buttons with canEdit / canDelete; for a role admin these now follow
+  // the rights the role gives on the page that is open.
+  const canEdit = useMemo(() => {
+    if (!hasRole) return legacyCanEdit;
+    return !!currentPage && WRITE_ACTIONS.some((a) => can(currentPage, a));
+  }, [hasRole, legacyCanEdit, currentPage, can]);
 
   const canDelete = useMemo(() => {
-    if (isSuperAdmin) return true;
-    if (zoneAccessMode === 'VIEW' || zoneAccessMode === 'EDIT') return false;
-    if (zoneAccessMode === 'DELETE' || zoneAccessMode === 'FULL') return true;
-    return false;
-  }, [isSuperAdmin, zoneAccessMode]);
+    if (!hasRole) return legacyCanDelete;
+    return !!currentPage && can(currentPage, 'delete');
+  }, [hasRole, legacyCanDelete, currentPage, can]);
 
   /**
    * Check if admin can access a specific zone (by ID). Super Admin always returns true.
@@ -159,7 +196,13 @@ const useAdminRole = () => {
     approvalControlEnabled,
     zoneAccessMode,
     canEdit,
-    canDelete
+    canDelete,
+    hasRole,
+    access,
+    catalog,
+    currentPage,
+    can,
+    profileLoaded
   };
 };
 

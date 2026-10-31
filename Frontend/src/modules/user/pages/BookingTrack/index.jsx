@@ -8,12 +8,14 @@ import { FiArrowLeft, FiNavigation, FiMapPin, FiCrosshair, FiPhone, FiUser, FiSt
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { configService } from '../../../../services/configService';
+import { callBookingParty } from '../../../../services/callMaskingService';
 import { toast } from 'react-hot-toast';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import LogoLoader from '../../../../components/common/LogoLoader';
 import PaymentVerificationModal from '../../components/booking/PaymentVerificationModal';
 import { FaRupeeSign } from 'react-icons/fa';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 
 
 const toAssetUrl = (url) => {
@@ -49,6 +51,8 @@ const defaultCenter = { lat: 20.5937, lng: 78.9629 };
 const libraries = ['places', 'geometry'];
 
 const BookingTrack = () => {
+  // Accounts that may not pay online (e.g. App Store review login): no Razorpay buttons.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const { id } = useParams();
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
@@ -120,17 +124,27 @@ const BookingTrack = () => {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 
   const handleOnlinePayment = async () => {
-    if (paying) return;
+    if (paying || onlineDisabled) return;
 
-    // If a Razorpay order already exists for this booking, reuse it
-    if (booking.razorpayOrderId) {
+    try {
+      setPaying(true);
+      toast.loading('Creating payment order...');
+      const orderResponse = await paymentService.createOrder(booking._id || booking.id, 'online');
+      toast.dismiss();
+
+      if (!orderResponse?.success || !orderResponse?.data?.orderId) {
+        toast.error(orderResponse?.message || 'Failed to create payment order');
+        setPaying(false);
+        return;
+      }
+
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: Math.round((booking.finalAmount || 0) * 100),
-        currency: 'INR',
-        order_id: booking.razorpayOrderId,
+        key: orderResponse.data.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: Math.round(orderResponse.data.amount * 100),
+        currency: orderResponse.data.currency || 'INR',
+        order_id: orderResponse.data.orderId,
         name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
+        description: `Payment for ${booking.serviceName || 'service'}`,
         handler: async function (response) {
           toast.loading('Verifying payment...');
           const verifyResponse = await paymentService.verifyPayment({
@@ -153,60 +167,6 @@ const BookingTrack = () => {
           }
         },
         prefill: { name: 'User', contact: '' },
-        theme: { color: "#0F766E" }
-      };
-      setPaying(true);
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      return;
-    }
-
-    try {
-      setPaying(true);
-      toast.loading('Creating payment order...');
-      const orderResponse = await paymentService.createOrder(booking._id || booking.id);
-      toast.dismiss();
-
-      if (!orderResponse.success) {
-        toast.error(orderResponse.message || 'Failed to create payment order');
-        setPaying(false);
-        return;
-      }
-
-      const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: orderResponse.data.amount * 100,
-        currency: orderResponse.data.currency || 'INR',
-        order_id: orderResponse.data.orderId,
-        name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
-        handler: async function (response) {
-          toast.loading('Verifying payment...');
-          const verifyResponse = await paymentService.verifyPayment({
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
-          });
-          toast.dismiss();
-
-          if (verifyResponse.success) {
-            toast.success('Payment successful!');
-            navigate(`/user/booking/${booking._id || booking.id}`);
-          } else {
-            toast.error('Payment verification failed');
-          }
-          setPaying(false);
-        },
-        modal: {
-          onhighlight: function () { },
-          ondismiss: function () {
-            setPaying(false);
-          }
-        },
-        prefill: {
-          name: 'User',
-          contact: ''
-        },
         theme: {
           color: "#0F766E"
         }
@@ -216,7 +176,7 @@ const BookingTrack = () => {
       razorpay.open();
     } catch (error) {
       toast.dismiss();
-      toast.error('Failed to process payment');
+      toast.error(error?.response?.data?.message || 'Failed to process payment');
       setPaying(false);
     }
   };
@@ -1029,12 +989,12 @@ const BookingTrack = () => {
                   >
                     Pay Cash
                   </button>
-                  <button
+                  {!onlineDisabled && (<button
                     onClick={handleOnlinePayment}
                     className="flex-1 py-2.5 bg-white text-indigo-700 rounded-xl font-bold text-[11px] shadow-lg hover:bg-indigo-50 active:scale-95 transition-all flex items-center justify-center gap-1.5"
                   >
                     Pay Online
-                  </button>
+                  </button>)}
                 </div>
               ) : (
                 <div className="w-full mt-1 bg-white/20 backdrop-blur-md px-3 py-2.5 rounded-xl border border-white/30 text-center">
@@ -1116,14 +1076,31 @@ const BookingTrack = () => {
               };
               const currentStatus = (booking?.status || '').toLowerCase().replace(/_/g, ' ').trim();
               const journeyActive = ['journey started', 'journey_started', 'journey', 'visited', 'in progress', 'in_progress', 'work done', 'work_done'].includes(currentStatus);
-              if (journeyActive && provider.phone) {
+              // With number masking on, the backend never sends the partner's real number, so the
+              // call goes through the masked IVR bridge; with it off, the old direct tel: link is kept.
+              if (journeyActive) {
                 return (
-                  <a
-                    href={`tel:${cleanPhone(provider.phone)}`}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const result = await callBookingParty(booking._id || booking.id || id);
+                        if (result.maskingEnabled) {
+                          toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+                        } else if (provider.phone) {
+                          window.location.href = `tel:${cleanPhone(provider.phone)}`;
+                        } else {
+                          toast.error('Partner number is not available.');
+                        }
+                      } catch (error) {
+                        toast.error(error?.response?.data?.message || 'Call could not be initiated.');
+                      }
+                    }}
                     className="w-8 h-8 bg-green-100 text-green-700 rounded-full flex items-center justify-center active:scale-90 transition-transform shadow-xs"
+                    title="Call"
                   >
                     <FiPhone className="w-3.5 h-3.5" />
-                  </a>
+                  </button>
                 );
               }
               // Show customer care before journey starts

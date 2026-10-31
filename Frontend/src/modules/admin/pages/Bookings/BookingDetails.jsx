@@ -3,7 +3,7 @@ import { getBookedDuration } from '../../../../utils/bookedDuration';
 import { serviceTypeLabel, serviceTypeBadgeClass } from '../../utils/serviceTypeLabels';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText } from 'react-icons/fi';
+import { FiArrowLeft, FiClock, FiCheckCircle, FiXCircle, FiUser, FiBriefcase, FiMapPin, FiCreditCard, FiTrash2, FiActivity, FiCpu, FiAlertTriangle, FiPieChart, FiTool, FiCamera, FiX, FiFileText, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import adminVendorService from '../../../../services/adminVendorService';
 import { toast } from 'react-hot-toast';
@@ -16,6 +16,10 @@ import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../../user/utils/invoiceGenerator';
 import { useSocket } from '../../../../context/SocketContext';
 import PaymentTrail from './PaymentTrail';
+import useAdminRole from '../../hooks/useAdminRole';
+
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
 
 const statusBadgeClass = (status) => {
   const s = (status || 'OTHER').toUpperCase();
@@ -549,10 +553,20 @@ const TaxBreakdownPanel = ({ breakdown, promoVendorShare = 0, promoAdminShare = 
 };
 
 const BookingDetails = () => {
+  // Roles & Permissions: this page opens from every booking list, so each button follows its own right
+  const { can } = useAdminRole();
+  const canManage = can('bookings_all', 'edit');
+  const canTrack = can('bookings_tracking', 'view');
+  const canAssignVendor = ['bookings_all', 'vendors_manual', 'bookings_reassign'].some((p) => can(p, 'assign'));
+  const canReschedule = can('bookings_all', 'edit');
+  const canCancel = ['bookings_all', 'bookings_reassign'].some((p) => can(p, 'refund'));
+  const canDecideCancel = can('bookings_all', 'approve');
   const { id } = useParams();
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [paintingWorkPlan, setPaintingWorkPlan] = useState({ estimatedWorkDays: '', numberOfPainters: '' });
+  const [savingPaintingWorkPlan, setSavingPaintingWorkPlan] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -612,9 +626,21 @@ const BookingDetails = () => {
   const [vendorSearch, setVendorSearch] = useState('');
   const [selectedZoneFilter, setSelectedZoneFilter] = useState('booking_zone');
   const [assigning, setAssigning] = useState(false);
+  const [penaltyAmount, setPenaltyAmount] = useState('');
+  const [penaltyReason, setPenaltyReason] = useState('');
   const [broadcasting, setBroadcasting] = useState(false);
+  const [revisitPayout, setRevisitPayout] = useState('');
+  const [revisitResponseRequired, setRevisitResponseRequired] = useState(true);
+  const [showCreateRevisitModal, setShowCreateRevisitModal] = useState(false);
+  const [revisitEligibility, setRevisitEligibility] = useState(null);
+  const [creatingRevisit, setCreatingRevisit] = useState(false);
+  const [uploadingRevisitPhotos, setUploadingRevisitPhotos] = useState(false);
+  const [revisitForm, setRevisitForm] = useState({
+    bookedItemId: '', date: '', slot: null, vendorId: '', payout: 0,
+    vendorResponseRequired: true, reason: '', description: '', photos: []
+  });
 
-  const fetchVendors = async (categoryId) => {
+  const fetchVendors = async (categoryId, scopeToBooking = true) => {
     try {
       setVendorsLoading(true);
       const params = { limit: 1000 };
@@ -624,7 +650,7 @@ const BookingDetails = () => {
       // Scoping by booking makes the server drop vendors who don't cover every sub-service on
       // this booking — the same rule auto-dispatch uses, so the list can't offer someone the
       // assign call would then reject.
-      params.bookingId = id;
+      if (scopeToBooking) params.bookingId = id;
       const res = await adminVendorService.getAllVendors(params);
       if (res.success) {
         setVendors(res.data || []);
@@ -637,8 +663,18 @@ const BookingDetails = () => {
     }
   };
 
+  // The current partner already accepted (not just offered) — replacing them can carry a penalty.
+  const currentPartnerAccepted = !!(booking?.vendorId && booking?.acceptedAt &&
+    ['accepted', 'confirmed', 'assigned', 'journey_started', 'awaiting_payment'].includes(booking.status));
+  const currentPartnerName = booking?.vendorId?.businessName || booking?.vendorId?.name || 'the current partner';
+  const currentHolderId = String(booking?.vendorId?._id || booking?.vendorId || '');
+
   const handleOpenAssignModal = () => {
+    setPenaltyAmount('');
+    setPenaltyReason('');
     setSelectedZoneFilter('booking_zone');
+    setRevisitPayout(booking?.revisit?.vendorPayout ?? 0);
+    setRevisitResponseRequired(booking?.revisit?.vendorResponseRequired !== false);
     const categoryId = booking?.categoryId?._id || booking?.categoryId;
     fetchVendors(categoryId);
     setShowAssignModal(true);
@@ -679,6 +715,127 @@ const BookingDetails = () => {
     loadReschedSlots(date);
   };
 
+  const loadCreateRevisitSlots = async (date, vendorId, bookedItemId) => {
+    if (!date || !vendorId) {
+      setReschedSlots([]);
+      return;
+    }
+    try {
+      setReschedSlotsLoading(true);
+      const res = await adminBookingService.getRevisitSlots(id, { date, vendorId, bookedItemId: bookedItemId || undefined });
+      setReschedSlots(res.success ? (res.data?.slots || []).filter((slot) => slot.available !== false) : []);
+    } catch (err) {
+      setReschedSlots([]);
+      toast.error(err.message || 'Failed to load revisit slots');
+    } finally {
+      setReschedSlotsLoading(false);
+    }
+  };
+
+  const loadRevisitEligibility = async (bookedItemId) => {
+    const result = await adminBookingService.getRevisitEligibility(id, bookedItemId);
+    setRevisitEligibility(result);
+    return result;
+  };
+
+  const handleOpenCreateRevisit = async () => {
+    try {
+      const itemIds = (booking?.bookedItems || []).map((item) => String(item._id || '')).filter(Boolean);
+      const checks = itemIds.length > 1
+        ? await Promise.all(itemIds.map((itemId) => adminBookingService.getRevisitEligibility(id, itemId)))
+        : [await adminBookingService.getRevisitEligibility(id, itemIds[0] || undefined)];
+      const eligibleIndex = checks.findIndex((result) => result.eligible);
+      const eligibility = eligibleIndex >= 0 ? checks[eligibleIndex] : checks[0];
+      const firstItemId = eligibleIndex >= 0 ? (itemIds[eligibleIndex] || '') : (itemIds[0] || '');
+      setRevisitEligibility(eligibility);
+      if (!eligibility.eligible) {
+        toast.error(eligibility.message || 'Revisit is not available for this service.');
+        return;
+      }
+      const today = toLocalDateInput(new Date());
+      setRevisitForm({
+        bookedItemId: firstItemId,
+        date: today,
+        slot: null,
+        vendorId: String(booking?.vendorId?._id || booking?.vendorId || ''),
+        payout: eligibility.policy?.sameVendorPayout || 0,
+        vendorResponseRequired: eligibility.policy?.vendorResponseRequired !== false,
+        reason: '', description: '', photos: []
+      });
+      const originalVendorId = String(booking?.vendorId?._id || booking?.vendorId || '');
+      await Promise.all([loadCreateRevisitSlots(today, originalVendorId, firstItemId), fetchVendors(booking?.categoryId?._id || booking?.categoryId, false)]);
+      setShowCreateRevisitModal(true);
+    } catch (err) {
+      toast.error(err.message || 'Failed to check revisit availability.');
+    }
+  };
+
+  const changeRevisitItem = async (bookedItemId) => {
+    try {
+      const eligibility = await loadRevisitEligibility(bookedItemId);
+      setRevisitForm((form) => ({
+        ...form,
+        bookedItemId,
+        payout: eligibility.policy?.sameVendorPayout || 0,
+        vendorResponseRequired: eligibility.policy?.vendorResponseRequired !== false
+      }));
+      await loadCreateRevisitSlots(revisitForm.date, revisitForm.vendorId, bookedItemId);
+    } catch (err) {
+      toast.error(err.message || 'Failed to check this service.');
+    }
+  };
+
+  const handleRevisitPhotos = async (event) => {
+    const remaining = 5 - revisitForm.photos.length;
+    const files = Array.from(event.target.files || []).slice(0, remaining);
+    event.target.value = '';
+    if (!files.length) return;
+    try {
+      setUploadingRevisitPhotos(true);
+      const { uploadToCloudinary } = await import('../../../../utils/cloudinaryUpload');
+      const urls = await Promise.all(files.map((file) => uploadToCloudinary(file, 'revisit-requests')));
+      setRevisitForm((form) => ({ ...form, photos: [...form.photos, ...urls].slice(0, 5) }));
+    } catch (err) {
+      toast.error(err.message || 'Photo upload failed.');
+    } finally {
+      setUploadingRevisitPhotos(false);
+    }
+  };
+
+  const submitCreateRevisit = async (forceSlot = false) => {
+    if (!revisitForm.date || !revisitForm.slot || !revisitForm.vendorId) {
+      toast.error('Date, time slot and vendor are required.');
+      return;
+    }
+    try {
+      setCreatingRevisit(true);
+      const result = await adminBookingService.createRevisit(id, {
+        bookedItemId: revisitForm.bookedItemId || undefined,
+        scheduledDate: revisitForm.date,
+        scheduledTime: revisitForm.slot.display,
+        timeSlot: { start: revisitForm.slot.start, end: revisitForm.slot.end },
+        vendorId: revisitForm.vendorId,
+        vendorPayout: Math.max(0, Number(revisitForm.payout) || 0),
+        vendorResponseRequired: revisitForm.vendorResponseRequired,
+        reason: revisitForm.reason,
+        description: revisitForm.description,
+        photos: revisitForm.photos,
+        forceSlot
+      });
+      toast.success(result.message || 'Revisit created.');
+      setShowCreateRevisitModal(false);
+      navigate(`/admin/bookings/${result.data?._id}`);
+    } catch (err) {
+      if (err.code === 'VENDOR_SLOT_CONFLICT' && window.confirm(`${err.message}\n\nCreate this revisit anyway?`)) {
+        setCreatingRevisit(false);
+        return submitCreateRevisit(true);
+      }
+      toast.error(err.message || 'Failed to create revisit.');
+    } finally {
+      setCreatingRevisit(false);
+    }
+  };
+
   const submitReschedule = async (force = false) => {
     if (!reschedForm.date || !reschedForm.slot) {
       toast.error('Please choose a new date and a time slot');
@@ -715,12 +872,21 @@ const BookingDetails = () => {
   };
 
   const handleBroadcastToZone = async () => {
-    if (!window.confirm('Send this booking to ALL eligible vendors in its zone? The first vendor to accept gets the job.')) return;
+    // A partner who already accepted: re-broadcast takes the job off them (same penalty / lead-fee
+    // rules as Replace Partner) and offers it to every eligible partner in this booking's zone only.
+    const penalty = currentPartnerAccepted ? Math.max(0, Number(penaltyAmount) || 0) : 0;
+    const msg = currentPartnerAccepted
+      ? `Broadcast this booking to ALL eligible partners in ${bookingZoneName || 'its zone'}, taking it away from ${currentPartnerName}?` +
+        (penalty > 0 ? ` ₹${penalty} penalty will be deducted from their wallet.` : ' No penalty will be charged.') +
+        ' Their frozen lead fee is returned. The first partner to accept gets the job.'
+      : 'Send this booking to ALL eligible vendors in its zone? The first vendor to accept gets the job.';
+    if (!window.confirm(msg)) return;
     try {
       setBroadcasting(true);
-      const res = await adminBookingService.broadcastToZone(id);
+      const res = await adminBookingService.broadcastToZone(id, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
       if (res.success) {
         toast.success(res.message || 'Broadcast sent to zone vendors.');
+        setShowAssignModal(false);
         fetchBookingDetails();
       } else {
         toast.error(res.message || 'Failed to broadcast');
@@ -732,12 +898,28 @@ const BookingDetails = () => {
     }
   };
 
-  const handleAssignVendor = async (vendorId) => {
+  const handleAssignVendor = async (vendorId, forceSlot = false) => {
+    const penalty = currentPartnerAccepted ? Math.max(0, Number(penaltyAmount) || 0) : 0;
+    if (currentPartnerAccepted && booking?.bookingKind !== 'revisit') {
+      const msg = `Replace ${currentPartnerName} on this booking?` +
+        (penalty > 0
+          ? ` ₹${penalty} penalty will be deducted from ${currentPartnerName}'s wallet.`
+          : ' No penalty will be charged.') +
+        ' Their frozen lead fee is returned.';
+      if (!window.confirm(msg)) return;
+    }
     try {
       setAssigning(true);
-      const res = await adminBookingService.assignVendor(id, vendorId);
+      const res = booking?.bookingKind === 'revisit'
+        ? await adminBookingService.assignRevisitVendor(id, {
+            vendorId,
+            vendorPayout: Math.max(0, Number(revisitPayout) || 0),
+            vendorResponseRequired: revisitResponseRequired,
+            forceSlot
+          })
+        : await adminBookingService.assignVendor(id, vendorId, currentPartnerAccepted ? { penaltyAmount: penalty, penaltyReason: penaltyReason.trim() } : {});
       if (res.success) {
-        toast.success('Vendor assigned successfully. Waiting for vendor response.');
+        toast.success(res.message || 'Vendor assigned successfully. Waiting for vendor response.');
         setShowAssignModal(false);
         fetchBookingDetails();
       } else {
@@ -745,6 +927,10 @@ const BookingDetails = () => {
       }
     } catch (err) {
       console.error('Error assigning vendor:', err);
+      if (booking?.bookingKind === 'revisit' && err.code === 'VENDOR_SLOT_CONFLICT' && window.confirm(`${err.message}\n\nAssign this vendor anyway?`)) {
+        setAssigning(false);
+        return handleAssignVendor(vendorId, true);
+      }
       toast.error(err.message || 'Error assigning vendor');
     } finally {
       setAssigning(false);
@@ -852,6 +1038,10 @@ const BookingDetails = () => {
       const res = await adminBookingService.getBookingById(id);
       if (res.success) {
         setBooking(res.data);
+        setPaintingWorkPlan({
+          estimatedWorkDays: res.data?.paintingWorkPlan?.estimatedWorkDays || '',
+          numberOfPainters: res.data?.paintingWorkPlan?.numberOfPainters || ''
+        });
       } else {
         toast.error(res.message || 'Failed to load booking details');
       }
@@ -860,6 +1050,30 @@ const BookingDetails = () => {
       toast.error(error.message || 'Error fetching booking details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSavePaintingWorkPlan = async (event) => {
+    event.preventDefault();
+    const estimatedWorkDays = Number(paintingWorkPlan.estimatedWorkDays);
+    const numberOfPainters = Number(paintingWorkPlan.numberOfPainters);
+    if (!Number.isInteger(estimatedWorkDays) || estimatedWorkDays < 1 || estimatedWorkDays > 365) {
+      toast.error('Enter work days between 1 and 365');
+      return;
+    }
+    if (!Number.isInteger(numberOfPainters) || numberOfPainters < 1 || numberOfPainters > 100) {
+      toast.error('Enter number of painters between 1 and 100');
+      return;
+    }
+    try {
+      setSavingPaintingWorkPlan(true);
+      const res = await adminBookingService.updatePaintingWorkPlan(id, { estimatedWorkDays, numberOfPainters });
+      toast.success(res.message || 'Painting work plan saved');
+      await fetchBookingDetails();
+    } catch (error) {
+      toast.error(error.message || 'Failed to save painting work plan');
+    } finally {
+      setSavingPaintingWorkPlan(false);
     }
   };
 
@@ -974,7 +1188,7 @@ const BookingDetails = () => {
               </div>
             </div>
           </div>
-          <div className="flex gap-2 justify-end text-xs font-bold pt-1">
+          {canDecideCancel && <div className="flex gap-2 justify-end text-xs font-bold pt-1">
             <button
               onClick={async () => {
                 const confirmed = window.confirm('Are you sure you want to reject this cancellation request? This will keep the booking assigned to the vendor.');
@@ -1021,7 +1235,7 @@ const BookingDetails = () => {
             >
               Approve Request
             </button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1053,6 +1267,11 @@ const BookingDetails = () => {
               <span className="text-xs font-bold text-gray-500 px-2 py-0.5 bg-gray-100 rounded" title="Full booking number">
                 {booking.bookingNumber || booking._id}
               </span>
+              {booking.bookingKind === 'revisit' && (
+                <span className="text-xs font-bold text-amber-700 px-2 py-0.5 bg-amber-50 rounded border border-amber-200">
+                  Revisit
+                </span>
+              )}
             </div>
             <p className="text-xs text-gray-500">
               Created on {new Date(booking.createdAt).toLocaleString()}
@@ -1061,7 +1280,7 @@ const BookingDetails = () => {
         </div>
 
         <div className="flex items-center gap-2 self-stretch sm:self-auto justify-end flex-wrap">
-          {booking.vendorId && !['requested', 'pending_admin'].includes(booking.status) && (
+          {canManage && booking.vendorId && !['requested', 'pending_admin'].includes(booking.status) && (
             <button
               onClick={() => navigate(`/admin/bookings/${booking._id || id}/manage`)}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -1069,15 +1288,15 @@ const BookingDetails = () => {
               <FiTool className="w-3.5 h-3.5" /> Manage Booking
             </button>
           )}
-          <button
+          {canTrack && <button
             onClick={() => navigate('/admin/bookings/tracking', { state: { selectedOrderId: booking._id } })}
             className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
           >
             <FiActivity className="w-3.5 h-3.5" /> Track Booking
-          </button>
+          </button>}
           {/* Same tax invoice the customer can already download for this booking (Download Tax
               Invoice on their own Booking Details) — admin had no way to see it at all before. */}
-          {['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
+          {booking.bookingKind !== 'revisit' && ['completed', 'work_done'].includes((booking.status || '').toLowerCase()) && (
             <button
               onClick={handleDownloadInvoice}
               className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -1085,8 +1304,16 @@ const BookingDetails = () => {
               <FiFileText className="w-3.5 h-3.5" /> Download Invoice
             </button>
           )}
+          {booking.bookingKind !== 'revisit' && booking.status === 'completed' && (
+            <button
+              onClick={handleOpenCreateRevisit}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+            >
+              <FiRefreshCw className="w-3.5 h-3.5" /> Create Revisit
+            </button>
+          )}
           {/* Allow Assign/Reassign if status is pending_admin OR requested with admin assignment/pending vendor response */}
-          {(booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt))) && (
+          {canAssignVendor && (booking.status === 'pending_admin' || (booking.status === 'requested' && (booking.assignedByAdmin || !booking.acceptedAt)) || currentPartnerAccepted) && (
             <button
               onClick={handleOpenAssignModal}
               className={`px-4 py-2 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm ${booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
@@ -1096,11 +1323,11 @@ const BookingDetails = () => {
             >
               <FiUser className="w-3.5 h-3.5" />
               {booking.vendorId || (booking.cancellationReason && booking.cancellationReason.toLowerCase().includes('rejected'))
-                ? 'Reassign Vendor'
+                ? (currentPartnerAccepted ? 'Replace Partner' : 'Reassign Vendor')
                 : 'Assign Vendor'}
             </button>
           )}
-          {['pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin', 'accepted', 'assigned', 'confirmed'].includes(booking.status) && !booking.visitSummary?.isMultiVisit && (
+          {canReschedule && ['pending', 'awaiting_payment', 'searching', 'requested', 'pending_admin', 'accepted', 'assigned', 'confirmed'].includes(booking.status) && !booking.visitSummary?.isMultiVisit && (
             <button
               onClick={handleOpenReschedule}
               className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -1109,9 +1336,9 @@ const BookingDetails = () => {
               Reschedule
             </button>
           )}
-          {booking.status === 'pending_admin' && (
+          {booking.bookingKind !== 'revisit' && canAssignVendor && (booking.status === 'pending_admin' || currentPartnerAccepted) && (
             <button
-              onClick={handleBroadcastToZone}
+              onClick={booking.status === 'pending_admin' ? handleBroadcastToZone : handleOpenAssignModal}
               disabled={broadcasting}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
             >
@@ -1123,7 +1350,7 @@ const BookingDetails = () => {
               refunds/notifications already ran on that first click. Keeping the Cancel button
               visible for it made admins click Cancel a second time for nothing, which only then
               actually flipped status to 'cancelled'. */}
-          {!['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
+          {canCancel && !['cancelled', 'completed', 'no_vendors'].includes(booking.status) && (
             <button
               onClick={() => setShowCancelModal(true)}
               className="px-4 py-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
@@ -1137,6 +1364,22 @@ const BookingDetails = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Columns: Main Info */}
         <div className="lg:col-span-2 space-y-6">
+          {booking.bookingKind === 'revisit' && (
+            <div className="bg-amber-50 rounded-xl p-4 border border-amber-200 text-sm text-amber-900">
+              <p className="font-bold">Free customer revisit</p>
+              <p className="text-xs mt-1">
+                Original booking: #{booking.revisit?.originalBookingId?.bookingNumber || booking.revisit?.originalBookingId || '—'} · Vendor payout: {money(booking.revisit?.vendorPayout)} · Customer charge: {money(0)}
+              </p>
+              {(booking.revisit?.reason || booking.revisit?.description) && (
+                <p className="text-xs mt-2">{booking.revisit.reason}{booking.revisit.reason && booking.revisit.description ? ' — ' : ''}{booking.revisit.description}</p>
+              )}
+              {booking.revisit?.photos?.length > 0 && (
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={url} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+                </div>
+              )}
+            </div>
+          )}
           {/* Service Details Card */}
           <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
             <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3 flex items-center gap-2">
@@ -1150,8 +1393,8 @@ const BookingDetails = () => {
                       zone-dispatch matching field) — for a multi-category booking (e.g.
                       Electrician + Plumber items in one cart) they only ever named the first
                       one. allServiceCategories has the full, distinct list from bookedItems. */}
-                  {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                    ? booking.allServiceCategories.join(' + ')
+                  {realCats(booking).length > 1
+                    ? realCats(booking).join(' + ')
                     : (booking.categoryId?.title || booking.categoryId?.name || booking.serviceCategory || booking.serviceId?.category || booking.serviceId?.categoryId?.title || booking.serviceId?.categoryId?.name || 'N/A')}
                 </p>
               </div>
@@ -1210,6 +1453,27 @@ const BookingDetails = () => {
             )}
           </div>
 
+          {/* Customer in-app OTPs: Reached (visit) and Work Done (completion/payment) */}
+          {!booking.adminNoOtp && (booking.visitOtp || booking.customerConfirmationOTP || booking.paymentOtp) && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-amber-100 space-y-3">
+              <h3 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-3">Customer In-App OTPs</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {booking.visitOtp && (
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-gray-400">Reached OTP</p>
+                    <p className="mt-1 inline-block text-lg font-extrabold tracking-[0.3em] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1">{booking.visitOtp}</p>
+                  </div>
+                )}
+                {(booking.customerConfirmationOTP || booking.paymentOtp) && (
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-gray-400">Work Done OTP</p>
+                    <p className="mt-1 inline-block text-lg font-extrabold tracking-[0.3em] text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-1">{booking.customerConfirmationOTP || booking.paymentOtp}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* MINUTE_BASED: the vendor's live service timer, as recorded (extra time is billed with the work) */}
           {booking.serviceId?.serviceType === 'minute_base' && (() => {
             const t = booking.minuteTimer || {};
@@ -1240,6 +1504,215 @@ const BookingDetails = () => {
                   </div>
                 )}
                 <p className="text-[10px] text-gray-400">Extra time is billed per started 10 minutes at the service's "Extra ₹/10 min" rate and shows in the bill as "Extra time (N min)".</p>
+              </div>
+            );
+          })()}
+
+          {(booking.serviceId?.serviceType === 'image_base' || booking.consultantRecommendation?.submittedAt) && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-indigo-100 space-y-4">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-800">{booking.consultantRecommendation?.mode === 'final_bill' ? 'Consultant Final Bill' : 'Image Consultation Product Order'}</h3>
+                  <p className="text-[10px] text-gray-400 mt-0.5">Separate from the consultation fee</p>
+                </div>
+                <span className="text-[10px] font-bold uppercase rounded-full bg-indigo-50 text-indigo-700 px-2.5 py-1">
+                  {booking.consultantRecommendation?.mode === 'final_bill'
+                    ? (booking.status === 'completed' ? 'Work done' : 'Final bill sent')
+                    : booking.consultantRecommendation?.order?.status === 'declined' || booking.consultantRecommendation?.order?.status === 'cancelled'
+                      ? 'Consultation only'
+                      : (booking.consultantRecommendation?.order?.status || 'Awaiting vendor')}
+                </span>
+              </div>
+
+              {(() => {
+                const rec = booking.consultantRecommendation || {};
+                const fmt = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : null);
+                const status = rec.order?.status;
+                const steps = [
+                  ['Consultant reached home', booking.arrivedAt || booking.visitedAt],
+                  ['Final bill sent', rec.submittedAt],
+                  ['Customer confirmed', rec.mode === 'final_bill' ? null : rec.order?.confirmedAt],
+                  ['Cash collected', rec.order?.cashCollectedAt],
+                  ['Work done', rec.mode === 'final_bill' && booking.status === 'completed' ? booking.completedAt : null],
+                  ['Closed without items', rec.order?.declinedAt || rec.order?.cancelledAt]
+                ].filter(([, at]) => at);
+                return (
+                  <>
+                    <div className={`rounded-lg px-3 py-2 text-xs font-bold ${
+                      rec.mode === 'final_bill' ? 'bg-emerald-50 text-emerald-800'
+                      : ['paid', 'cash_collected'].includes(status) ? 'bg-emerald-50 text-emerald-800'
+                        : ['declined', 'cancelled'].includes(status) ? 'bg-gray-100 text-gray-700'
+                          : 'bg-amber-50 text-amber-800'}`}>
+                      {rec.mode === 'final_bill'
+                        ? `Final bill ${money(rec.itemsTotal)} · ${booking.status === 'completed' ? 'consultant marked Work Done' : 'waiting for the consultant to mark Work Done'}`
+                        : ['paid', 'cash_collected'].includes(status)
+                        ? `Items booked - ${money(rec.itemsTotal)} ${status === 'paid' ? 'paid online' : 'paid in cash'}`
+                        : ['declined', 'cancelled'].includes(status)
+                          ? 'No item booked - only the consultant visit happened'
+                          : status === 'cash_pending' ? 'Customer chose cash - vendor to collect'
+                            : status === 'awaiting_payment' ? 'Customer is paying online'
+                              : status === 'awaiting_customer' ? 'Final bill sent - waiting for customer'
+                                : 'Waiting for the consultant visit / final bill'}
+                    </div>
+                    {steps.length > 0 && (
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        {steps.map(([label, at]) => (
+                          <div key={label} className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">{label}</span><strong>{fmt(at)}</strong></div>
+                        ))}
+                      </div>
+                    )}
+                    {booking.selectedConsultantProducts?.length > 0 && (
+                      <div>
+                        <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Customer initial selection (older bookings)</p>
+                        <div className="space-y-1.5">
+                          {booking.selectedConsultantProducts.map((item, index) => (
+                            <div key={item.productId?._id || item.productId || `set-${index}`} className="flex justify-between gap-3 text-xs bg-gray-50 rounded-lg px-3 py-2">
+                              <span className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</span>
+                              <span className="text-gray-500">Qty {item.quantity || 1}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              <div>
+                <p className="text-[10px] uppercase font-bold text-gray-400 mb-2">Vendor final bill</p>
+                {booking.consultantRecommendation?.items?.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {booking.consultantRecommendation.items.map((item, index) => (
+                      <div key={item.productId?._id || item.productId || `final-set-${index}`} className="flex justify-between gap-3 text-xs border border-gray-100 rounded-lg px-3 py-2">
+                        <div>
+                          <p className="font-semibold text-gray-700">{item.name}{item.isSet ? ' (Complete set)' : ''}</p>
+                          {(item.masterTitle || item.productTitle) && (
+                            <p className="text-[10px] text-indigo-500 font-medium">{item.masterTitle}{item.masterTitle && item.productTitle ? ' › ' : ''}{item.productTitle}</p>
+                          )}
+                          <p className="text-[10px] text-gray-400">{money(item.price)}{item.priceUnit ? ` / ${item.priceUnit}` : ''} x {item.quantity || 1}</p>
+                        </div>
+                        <span className="font-bold text-gray-800">{money(Number(item.price || 0) * Number(item.quantity || 1))}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between pt-2 text-sm font-bold text-gray-900">
+                      <span>Product total</span>
+                      <span>{money(booking.consultantRecommendation.itemsTotal)}</span>
+                    </div>
+                    {booking.consultantRecommendation.note ? <p className="text-xs text-gray-500 italic">Consultant note: {booking.consultantRecommendation.note}</p> : null}
+                    {booking.consultantRecommendation.mode !== 'final_bill' && (
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment method</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentMethod || 'Pending'}</strong></div>
+                      <div className="bg-gray-50 rounded-lg p-2"><span className="text-gray-400 block">Payment status</span><strong className="capitalize">{booking.consultantRecommendation.order?.paymentStatus || 'Pending'}</strong></div>
+                    </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    {['declined', 'cancelled'].includes(booking.consultantRecommendation?.order?.status)
+                      ? 'No items booked - only the consultation visit was completed.'
+                      : 'Vendor has not sent a final product bill yet.'}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Admin confirms the customer-facing duration/team only after the painting visit is complete. */}
+          {booking.isPaintingBooking && booking.status === 'completed' && (
+            <form onSubmit={handleSavePaintingWorkPlan} className="bg-white rounded-xl p-5 shadow-sm border border-emerald-100 space-y-4">
+              <div className="border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Painting Work Plan</h3>
+                <p className="text-[11px] text-gray-500 mt-1">These details will be shown to the customer.</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-gray-600">Estimated work days</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    required
+                    value={paintingWorkPlan.estimatedWorkDays}
+                    onChange={(e) => setPaintingWorkPlan((prev) => ({ ...prev, estimatedWorkDays: e.target.value }))}
+                    placeholder="e.g. 5"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="block text-xs font-semibold text-gray-600">Number of painters</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                    required
+                    value={paintingWorkPlan.numberOfPainters}
+                    onChange={(e) => setPaintingWorkPlan((prev) => ({ ...prev, numberOfPainters: e.target.value }))}
+                    placeholder="e.g. 3"
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-800 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPaintingWorkPlan}
+                className="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {savingPaintingWorkPlan ? 'Saving...' : booking.paintingWorkPlan?.updatedAt ? 'Update Work Plan' : 'Save Work Plan'}
+              </button>
+            </form>
+          )}
+
+          {/* Painting site survey: what the customer picked in "Get an estimate" */}
+          {booking.paintingEstimate && (
+            <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-2">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <h3 className="text-sm font-bold text-gray-800">Customer's estimate · {booking.paintingEstimate.propertyType || booking.paintingEstimate.serviceTitle}</h3>
+                <span className="text-sm font-black text-gray-900">₹{Number(booking.paintingEstimate.total || 0).toLocaleString('en-IN')}</span>
+              </div>
+              {(booking.paintingEstimate.picked || []).map((x, i) => (
+                <div key={i} className="flex justify-between text-xs text-gray-600">
+                  <span className="font-semibold">{x.group}</span>
+                  <span>{(x.options || []).map((o) => `${o.title} (₹${Number(o.price || 0).toLocaleString('en-IN')})`).join(', ')}</span>
+                </div>
+              ))}
+              <p className="text-[11px] text-gray-400">Approximate, shown to the customer before booking. The final price is the vendor's quotation.</p>
+            </div>
+          )}
+
+          {/* Painting site survey: the vendor's quotation */}
+          {booking.paintingQuotation && (() => {
+            const q = booking.paintingQuotation;
+            const money = (n) => `₹${(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+            const area = (Number(q.property?.interiorArea) || 0) + (Number(q.property?.ceilingArea) || 0) + (Number(q.property?.exteriorArea) || 0);
+            return (
+              <div className="bg-white rounded-xl p-5 shadow-sm border border-gray-100 space-y-4">
+                <div className="flex items-center justify-between gap-3 border-b border-gray-100 pb-3">
+                  <h3 className="text-sm font-bold text-gray-800">Painting Quotation {q.propertyType ? `· ${q.propertyType}` : ''}</h3>
+                  <span className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-100">{String(q.status || '').replace(/_/g, ' ')}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {(q.rooms || []).map((r, i) => (
+                    <div key={i} className="flex justify-between text-xs text-gray-600">
+                      <span>{r.name} <span className="text-gray-400">· {r.sqft || 0} sq ft{r.pricing ? ` · ${r.pricing.brandName} ${r.pricing.tierName} ₹${r.pricing.ratePerSqft}/sq ft` : ''}</span></span>
+                      <span className="font-semibold text-gray-800">{r.pricing ? money(r.pricing.cost) : '—'}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-gray-100 pt-3 space-y-1 text-xs">
+                  <div className="flex justify-between text-gray-500"><span>Painted area</span><span>{Math.round(area * 100) / 100} sq ft</span></div>
+                  {Number(q.summary?.discount) > 0 && <div className="flex justify-between text-emerald-600"><span>Discount</span><span>−{money(q.summary.discount)}</span></div>}
+                  <div className="flex justify-between text-gray-500"><span>GST</span><span>{money(q.summary?.gst)}</span></div>
+                  <div className="flex justify-between text-sm font-black text-gray-900 pt-1"><span>Total</span><span>{money(q.summary?.grandTotal)}</span></div>
+                </div>
+                <a
+                  href={`/admin/user-categories/templates/PAINTING/manage?tab=quotations&quotation=${q._id}`}
+                  className="inline-flex items-center justify-center w-full py-2 rounded-lg text-xs font-bold text-white"
+                  style={{ background: '#B33A35' }}
+                >
+                  Review / approve quotation
+                </a>
               </div>
             );
           })()}
@@ -2000,13 +2473,153 @@ const BookingDetails = () => {
         </div>
       )}
 
+      {/* Create Revisit Modal */}
+      {showCreateRevisitModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex justify-between items-start border-b pb-3">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Create Free Revisit</h3>
+                <p className="text-xs text-gray-500 mt-1">Customer charge is always ₹0. Configure vendor and payout below.</p>
+              </div>
+              <button onClick={() => setShowCreateRevisitModal(false)} className="text-gray-400 hover:text-gray-700 text-xl">&times;</button>
+            </div>
+
+            {booking?.bookedItems?.length > 1 && (
+              <label className="block text-xs font-bold text-gray-700">
+                Particular booked service
+                <select
+                  value={revisitForm.bookedItemId}
+                  onChange={(event) => changeRevisitItem(event.target.value)}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 bg-white"
+                >
+                  {booking.bookedItems.map((item) => (
+                    <option key={item._id} value={item._id}>{item.serviceName || item.card?.title || 'Service'}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {revisitEligibility && (
+              <div className={`rounded-lg border px-3 py-2 text-xs ${revisitEligibility.eligible ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>
+                {revisitEligibility.message} {revisitEligibility.eligible && `Remaining: ${revisitEligibility.remaining}. Valid until ${new Date(revisitEligibility.expiresAt).toLocaleDateString('en-IN')}.`}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">
+                Date
+                <input
+                  type="date"
+                  min={toLocalDateInput(new Date())}
+                  max={revisitEligibility?.expiresAt ? toLocalDateInput(revisitEligibility.expiresAt) : undefined}
+                  value={revisitForm.date}
+                  onChange={(event) => {
+                    const date = event.target.value;
+                    setRevisitForm((form) => ({ ...form, date, slot: null }));
+                    loadCreateRevisitSlots(date, revisitForm.vendorId, revisitForm.bookedItemId);
+                  }}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5"
+                />
+              </label>
+              <label className="text-xs font-bold text-gray-700">
+                Eligible vendor
+                <select
+                  value={revisitForm.vendorId}
+                  onChange={(event) => {
+                    const vendorId = event.target.value;
+                    const sameVendor = vendorId === String(booking?.vendorId?._id || booking?.vendorId || '');
+                    setRevisitForm((form) => ({
+                      ...form,
+                      vendorId,
+                      payout: sameVendor
+                        ? (revisitEligibility?.policy?.sameVendorPayout || 0)
+                        : (revisitEligibility?.policy?.alternateVendorPayout || 0)
+                    }));
+                    loadCreateRevisitSlots(revisitForm.date, vendorId, revisitForm.bookedItemId);
+                  }}
+                  className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5 bg-white"
+                >
+                  <option value="">Select vendor</option>
+                  {vendors.map((vendor) => (
+                    <option key={vendor._id} value={vendor._id}>
+                      {vendor.businessName || vendor.name}{String(vendor._id) === String(booking?.vendorId?._id || booking?.vendorId || '') ? ' (Original vendor)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-gray-700 mb-2">Time slot</p>
+              {reschedSlotsLoading ? (
+                <p className="text-xs text-gray-400">Loading slots…</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-36 overflow-y-auto">
+                  {reschedSlots.map((slot) => (
+                    <button
+                      key={`${slot.start}-${slot.end}`}
+                      type="button"
+                      onClick={() => setRevisitForm((form) => ({ ...form, slot }))}
+                      className={`rounded-lg border px-2 py-2 text-xs font-semibold ${revisitForm.slot?.start === slot.start ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-200 text-gray-700 hover:border-amber-300'}`}
+                    >
+                      {slot.display || `${slot.start} - ${slot.end}`}{slot.vendorBusy ? ' · busy' : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">
+                Vendor payout override (₹)
+                <input type="number" min="0" value={revisitForm.payout} onChange={(event) => setRevisitForm((form) => ({ ...form, payout: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" />
+              </label>
+              <label className="flex items-center gap-3 text-xs font-bold text-gray-700 sm:pt-6">
+                <input type="checkbox" checked={revisitForm.vendorResponseRequired} onChange={(event) => setRevisitForm((form) => ({ ...form, vendorResponseRequired: event.target.checked }))} className="h-4 w-4" />
+                Show Accept / Reject to vendor
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs font-bold text-gray-700">Reason (optional)<input value={revisitForm.reason} maxLength={500} onChange={(event) => setRevisitForm((form) => ({ ...form, reason: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" /></label>
+              <label className="text-xs font-bold text-gray-700">Description (optional)<input value={revisitForm.description} maxLength={2000} onChange={(event) => setRevisitForm((form) => ({ ...form, description: event.target.value }))} className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2.5" /></label>
+            </div>
+
+            <div>
+              <label className="inline-flex items-center gap-2 px-3 py-2 border border-gray-200 rounded-lg text-xs font-bold cursor-pointer hover:bg-gray-50">
+                <FiUploadCloud /> {uploadingRevisitPhotos ? 'Uploading…' : `Add photos (${revisitForm.photos.length}/5)`}
+                <input type="file" accept="image/*" multiple disabled={uploadingRevisitPhotos || revisitForm.photos.length >= 5} onChange={handleRevisitPhotos} className="hidden" />
+              </label>
+              {revisitForm.photos.length > 0 && (
+                <div className="flex gap-2 mt-2 flex-wrap">
+                  {revisitForm.photos.map((url, index) => (
+                    <div key={url} className="relative">
+                      <img src={url} alt={`Revisit ${index + 1}`} className="h-16 w-16 rounded-lg object-cover border" />
+                      <button type="button" onClick={() => setRevisitForm((form) => ({ ...form, photos: form.photos.filter((_, i) => i !== index) }))} className="absolute -right-1 -top-1 bg-red-500 text-white rounded-full h-5 w-5 text-xs">×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t pt-4">
+              <button onClick={() => setShowCreateRevisitModal(false)} className="px-4 py-2 text-xs font-bold rounded-lg bg-gray-100 text-gray-700">Cancel</button>
+              <button onClick={() => submitCreateRevisit(false)} disabled={creatingRevisit || uploadingRevisitPhotos || !revisitEligibility?.eligible} className="px-4 py-2 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-600 text-white disabled:opacity-50">
+                {creatingRevisit ? 'Creating…' : 'Create Revisit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Assign Vendor Modal */}
       {showAssignModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-4xl w-full p-6 space-y-4 flex flex-col max-h-[90vh]">
             <div className="flex justify-between items-center border-b border-gray-150 pb-3">
               <div>
-                <h3 className="text-base font-bold text-gray-800">Assign Vendor Manually</h3>
+                <h3 className="text-base font-bold text-gray-800">{booking?.bookingKind === 'revisit' ? 'Assign Revisit Vendor' : (currentPartnerAccepted ? 'Replace Partner' : 'Assign Vendor Manually')}</h3>
                 <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
                   Booking Zone: 
                   <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
@@ -2026,6 +2639,99 @@ const BookingDetails = () => {
                 &times;
               </button>
             </div>
+
+            {booking?.vendorId && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Booking is currently with</p>
+                  <p className="text-sm font-bold text-gray-900 truncate">
+                    {booking.vendorId.businessName || booking.vendorId.name || 'Partner'}
+                    {booking.vendorId.phone && <span className="text-xs font-medium text-gray-500"> · {booking.vendorId.phone}</span>}
+                  </p>
+                </div>
+                <span className={`shrink-0 text-[10px] font-extrabold uppercase px-2 py-1 rounded-full border ${currentPartnerAccepted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                  {currentPartnerAccepted ? 'Accepted' : 'Offered · awaiting response'}
+                </span>
+              </div>
+            )}
+
+            {currentPartnerAccepted && booking?.bookingKind !== 'revisit' && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+                <p className="text-xs text-amber-900">
+                  <span className="font-bold">{currentPartnerName}</span> has already accepted this booking. Choosing another partner below
+                  takes the job away from them and returns their frozen lead fee.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="sm:w-44">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-1">Penalty (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={penaltyAmount}
+                      onChange={(e) => setPenaltyAmount(e.target.value)}
+                      placeholder="0 = no penalty"
+                      className="w-full border border-amber-200 rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-amber-300"
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-800 mb-1">Reason (optional)</label>
+                    <input
+                      type="text"
+                      value={penaltyReason}
+                      onChange={(e) => setPenaltyReason(e.target.value)}
+                      placeholder="e.g. Partner not reachable / late"
+                      className="w-full border border-amber-200 rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-amber-300"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-amber-700">The penalty is deducted from {currentPartnerName}'s wallet. Any part the wallet cannot cover is added to their dues.</p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-amber-200">
+                  <p className="text-[11px] text-amber-900">Or send it to <span className="font-bold">every eligible partner in {bookingZoneName || 'this zone'}</span> (only this booking's zone) — first to accept gets it.</p>
+                  <button
+                    onClick={handleBroadcastToZone}
+                    disabled={broadcasting || assigning}
+                    className="shrink-0 px-3 py-2 rounded-lg bg-[#B33A35] hover:bg-[#9E2E2A] text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {broadcasting ? 'Broadcasting...' : 'Broadcast to Zone'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {booking?.bookingKind === 'revisit' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <label className="text-xs font-bold text-amber-900">
+                  Vendor payout (₹)
+                  <input
+                    type="number"
+                    min="0"
+                    value={revisitPayout}
+                    onChange={(event) => setRevisitPayout(event.target.value)}
+                    className="mt-1 w-full border border-amber-200 bg-white rounded-lg px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="flex items-center gap-3 text-xs font-bold text-amber-900 sm:pt-5">
+                  <input
+                    type="checkbox"
+                    checked={revisitResponseRequired}
+                    onChange={(event) => setRevisitResponseRequired(event.target.checked)}
+                    className="h-4 w-4"
+                  />
+                  Show Accept / Reject to vendor
+                </label>
+                <p className="sm:col-span-2 text-[11px] text-amber-700">Off means the selected vendor is assigned directly. The customer is never charged.</p>
+                {currentHolderId && (
+                  <button
+                    type="button"
+                    onClick={() => handleAssignVendor(currentHolderId, true)}
+                    disabled={assigning}
+                    className="sm:col-span-2 justify-self-start px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50"
+                  >
+                    {assigning ? 'Saving…' : 'Apply payout / response setting to current vendor'}
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Search Input & Zone Filter */}
             <div className="flex flex-col sm:flex-row gap-3">
@@ -2082,13 +2788,18 @@ const BookingDetails = () => {
                     </p>
                   ) : (
                     nearbyVendors.map((vendor) => (
-                      <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
+                      <div key={vendor._id} className={`py-2.5 flex justify-between items-center text-xs ${currentHolderId && String(vendor._id) === currentHolderId ? 'bg-amber-50/70 -mx-1 px-1 rounded-md' : ''}`}>
                         <div>
                           <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-bold text-gray-800">{vendor.name || 'Vendor'}</span>
                             <span className={`px-1.5 py-0.2 rounded text-[8px] font-bold capitalize ${vendor.approvalStatus === 'approved' ? 'bg-blue-50 text-blue-700' : 'bg-yellow-50 text-yellow-700'}`}>
                               {vendor.approvalStatus || 'pending'}
                             </span>
+                            {currentHolderId && String(vendor._id) === currentHolderId && (
+                              <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                                {currentPartnerAccepted ? 'Has this booking' : 'Offered now'}
+                              </span>
+                            )}
                           </div>
                           {vendor.businessName && (
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
@@ -2100,13 +2811,17 @@ const BookingDetails = () => {
                             </p>
                           )}
                         </div>
-                        <button
-                          onClick={() => handleAssignVendor(vendor._id)}
-                          disabled={assigning}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
-                        >
-                          {assigning ? '...' : 'Assign'}
-                        </button>
+                        {currentHolderId && String(vendor._id) === currentHolderId ? (
+                          <span className="px-3 py-1 rounded font-bold text-[10px] bg-amber-100 text-amber-800 border border-amber-200">Current</span>
+                        ) : (
+                          <button
+                            onClick={() => handleAssignVendor(vendor._id)}
+                            disabled={assigning}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
+                          >
+                            {assigning ? '...' : 'Assign'}
+                          </button>
+                        )}
                       </div>
                     ))
                   )}
@@ -2135,13 +2850,18 @@ const BookingDetails = () => {
                     </p>
                   ) : (
                     filteredVendors.map((vendor) => (
-                      <div key={vendor._id} className="py-2.5 flex justify-between items-center text-xs">
+                      <div key={vendor._id} className={`py-2.5 flex justify-between items-center text-xs ${currentHolderId && String(vendor._id) === currentHolderId ? 'bg-amber-50/70 -mx-1 px-1 rounded-md' : ''}`}>
                         <div>
                           <div className="flex items-center gap-1 flex-wrap">
                             <span className="font-bold text-gray-800">{vendor.name || 'Vendor'}</span>
                             <span className={`px-1.5 py-0.2 rounded text-[8px] font-bold capitalize ${vendor.approvalStatus === 'approved' ? 'bg-blue-50 text-blue-700' : 'bg-yellow-50 text-yellow-700'}`}>
                               {vendor.approvalStatus || 'pending'}
                             </span>
+                            {currentHolderId && String(vendor._id) === currentHolderId && (
+                              <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold uppercase bg-amber-100 text-amber-800 border border-amber-300">
+                                {currentPartnerAccepted ? 'Has this booking' : 'Offered now'}
+                              </span>
+                            )}
                           </div>
                           {vendor.businessName && (
                             <p className="text-blue-600 font-medium text-[10px] mt-0.5">{vendor.businessName}</p>
@@ -2153,13 +2873,17 @@ const BookingDetails = () => {
                             </p>
                           )}
                         </div>
-                        <button
-                          onClick={() => handleAssignVendor(vendor._id)}
-                          disabled={assigning}
-                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
-                        >
-                          {assigning ? '...' : 'Assign'}
-                        </button>
+                        {currentHolderId && String(vendor._id) === currentHolderId ? (
+                          <span className="px-3 py-1 rounded font-bold text-[10px] bg-amber-100 text-amber-800 border border-amber-200">Current</span>
+                        ) : (
+                          <button
+                            onClick={() => handleAssignVendor(vendor._id)}
+                            disabled={assigning}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold transition-colors disabled:opacity-50 text-[10px]"
+                          >
+                            {assigning ? '...' : 'Assign'}
+                          </button>
+                        )}
                       </div>
                     ))
                   )}

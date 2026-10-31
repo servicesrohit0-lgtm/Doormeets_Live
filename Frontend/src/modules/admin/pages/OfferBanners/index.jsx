@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { fileToDataUrl } from '../../../../utils/imageCompression';
 import { FiPlus, FiTrash2, FiEdit2, FiCheck, FiX, FiImage, FiExternalLink, FiMove } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import adminBannerService from '../../../../services/adminBannerService';
@@ -51,17 +52,16 @@ const OfferBanners = () => {
     const file = e.target.files[0];
     if (file) {
       const fileType = file.type.startsWith('video/') ? 'video' : 'image';
-      const reader = new FileReader();
-      reader.onloadend = () => {
+      // images are shrunk in the browser first (videos are sent as they are)
+      fileToDataUrl(file, { maxDimension: 2000, quality: 0.85 }).then((result) => {
         if (target === 'mobile') {
-          setMobilePreview(reader.result);
-          setFormData(prev => ({ ...prev, mobileImage: reader.result }));
+          setMobilePreview(result);
+          setFormData(prev => ({ ...prev, mobileImage: result }));
         } else {
-          setPreview(reader.result);
-          setFormData(prev => ({ ...prev, image: reader.result, mediaType: fileType }));
+          setPreview(result);
+          setFormData(prev => ({ ...prev, image: result, mediaType: fileType }));
         }
-      };
-      reader.readAsDataURL(file);
+      }).catch(() => toast.error('Could not read the file'));
     }
   };
 

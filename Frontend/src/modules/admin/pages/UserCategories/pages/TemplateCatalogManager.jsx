@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { FiInfo, FiArrowLeft, FiGrid,FiList, FiSliders, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle } from "react-icons/fi";
+import { FiInfo, FiArrowLeft, FiGrid,FiList, FiSliders, FiTag, FiLayout, FiToggleLeft, FiToggleRight, FiChevronUp, FiChevronDown, FiSave, FiClock, FiPackage, FiCamera, FiRefreshCw, FiFeather, FiCheckCircle, FiLayers, FiFileText } from "react-icons/fi";
 import { FaRupeeSign } from 'react-icons/fa';
 import { toast } from "react-hot-toast";
 import api from "../../../../../services/api";
@@ -9,36 +9,11 @@ import CategoriesPage from "./CategoriesPage";
 import SubCategoriesPage from "./SubCategoriesPage";
 import BrandsPage from "./BrandsPage";
 import ServicesPage from "./ServicesPage";
-import ConsultantProductsPage from "./ConsultantProductsPage";
-import ConsultantPageBuilder from "./ConsultantPageBuilder";
-
-// Plain-language guide shown above each step of the Image based (Consultant) setup.
-const IMAGE_CONSULTANT_STEPS = {
-  categories: {
-    short: 'Create the service category customers open from the home screen.',
-    title: 'Step 1 — Categories',
-    detail: 'A category is the entry point of this service (for example "TV Unit Design" or "Sofa Design"). Create it first; the other steps all work inside a category.',
-    customer: 'a tile on the home screen that opens this category\'s page.'
-  },
-  products: {
-    short: 'Add the pieces customers can pick as a reference.',
-    title: 'Step 2 — Products',
-    detail: 'Add individual items (for example a 2-seater sofa or a fluted panel) with photos and an indicative price. Customers choose them as a reference for the consultant — they are not charged for these items, only the consultation fee.',
-    customer: 'the "Explore Element Images" grid, where each item shows its price or "Included".'
-  },
-  page_builder: {
-    short: 'Design the customer page: photos, price details, fee and FAQs.',
-    title: 'Step 3 — Page Builder',
-    detail: 'Pick a category, fill the sections from top to bottom, then press "Publish / Save Changes". Nothing goes live until you save.',
-    customer: 'one scrolling page: hero photos and title, starting price, price details, products, consultation fee and the Book button.'
-  },
-  services: {
-    short: 'Create the bookable consultation service and its fee.',
-    title: 'Step 4 — Services',
-    detail: 'Create the consultation service for a category and set the consultation fee per zone in its pricing. This is what customers actually book and pay for.',
-    customer: 'the "Book at-home Consultation" bar with the fee for their zone.'
-  }
-};
+import InteriorCatalogManager from "./InteriorCatalog";
+import EstimateTab from "./PaintingCatalog/EstimateTab";
+import BrandRatesPage from "./PaintingCatalog/BrandRatesPage";
+import PaintingConsultationFeeTab from "./PaintingCatalog/PaintingConsultationFeeTab";
+import PaintingQuotationsPage from "./PaintingCatalog/PaintingQuotationsPage";
 
 const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) => {
   const { code } = useParams();
@@ -50,7 +25,8 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
   // block below), which made a real production issue (expired token, backend down, CORS, a
   // route missing on an older deployed build) indistinguishable from actual missing data.
   const [fetchError, setFetchError] = useState(null);
-  const [activeTab, setActiveTab] = useState("categories"); // categories, subcategories, brands, services, pricing, layout
+  // ?tab=products|page_builder|services opens that step directly (used by the Interior Storefront page).
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get("tab") || "categories"); // categories, subcategories, brands, services, pricing, layout
   const [saving, setSaving] = useState(false);
 
   const handleSaveLayout = async () => {
@@ -161,33 +137,35 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     );
   }
 
-  const tabItems = [
-    { id: "categories", label: "Categories", icon: FiGrid },
-    { id: "subcategories", label: "Subcategories", icon: FiList },
-    { id: "brands", label: "Brands", icon: FiTag },
-    { id: "services", label: "Services", icon: FiSliders }
-  ].filter(tab => {
-    if (template.code === "IMAGE_CONSULTANT") {
-      return tab.id !== "brands" && tab.id !== "subcategories";
-    }
-    return true;
-  });
+  // Image based has its own Master Product -> Product -> Element manager (see ./InteriorCatalog).
+  if (template.code === "IMAGE_CONSULTANT") {
+    return <InteriorCatalogManager template={template} catalog={catalog} setCatalog={setCatalog} selectedZone={selectedZone} zones={zones} />;
+  }
+
+  // Painting: the same Categories -> Subcategories -> Services as every service category, plus its own
+  // estimate setup, quote rates (₹ per sq ft for the vendor's quotation), consultation fee and quotations.
+  const isPainting = template.code === "PAINTING";
+  const tabItems = isPainting
+    ? [
+      { id: "categories", label: "Categories", icon: FiGrid },
+      { id: "subcategories", label: "Subcategories", icon: FiList },
+      { id: "services", label: "Services", icon: FiSliders },
+      { id: "estimate", label: "Estimate", icon: FiLayers },
+      { id: "rates", label: "Quote Rates", icon: FaRupeeSign },
+      { id: "fee", label: "Consultation Fee", icon: FiClock },
+      { id: "quotations", label: "Quotations", icon: FiFileText }
+    ]
+    : [
+      { id: "categories", label: "Categories", icon: FiGrid },
+      { id: "subcategories", label: "Subcategories", icon: FiList },
+      { id: "brands", label: "Brands", icon: FiTag },
+      { id: "services", label: "Services", icon: FiSliders }
+    ];
 
   if (template.code === "SERVICE_PAGE") {
     tabItems.push({ id: "layout", label: "Page Layout", icon: FiLayout });
   }
 
-  if (template.code === "IMAGE_CONSULTANT") {
-    // Catalog order: Category → Products → Page Builder → Service
-    const byId = Object.fromEntries(tabItems.map(t => [t.id, t]));
-    tabItems.length = 0;
-    tabItems.push(
-      byId.categories,
-      { id: "products", label: "Products", icon: FiCamera },
-      { id: "page_builder", label: "Page Builder", icon: FiLayout },
-      byId.services
-    );
-  }
 
   // Map template keys to SVG icon components
   const templateIcons = {
@@ -196,6 +174,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
     SUBSCRIPTION_BASED: { Icon: FiCheckCircle, color: "text-violet-600", bg: "bg-violet-50 border-violet-100" },
     PACKAGE_BASED: { Icon: FiPackage, color: "text-emerald-600", bg: "bg-emerald-50 border-emerald-100" },
     IMAGE_CONSULTANT: { Icon: FiCamera, color: "text-purple-600", bg: "bg-purple-50 border-purple-100" },
+    PAINTING: { Icon: FiFeather, color: "text-rose-600", bg: "bg-rose-50 border-rose-100" },
     MULTI_VISIT: { Icon: FiRefreshCw, color: "text-orange-600", bg: "bg-orange-50 border-orange-100" },
     SERVICE_PAGE: { Icon: FiFeather, color: "text-pink-600", bg: "bg-pink-50 border-pink-100" }
   };
@@ -228,62 +207,8 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
         </div>
       </div>
 
-      {/* IMAGE_CONSULTANT: numbered setup steps + a plain-language guide for the open step. */}
-      {template.code === "IMAGE_CONSULTANT" && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {tabItems.map((tab, i) => {
-              const Icon = tab.icon;
-              const guide = IMAGE_CONSULTANT_STEPS[tab.id] || {};
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer flex items-start gap-3 ${
-                    isActive
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-lg shadow-indigo-600/20'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 hover:shadow-sm'
-                  }`}
-                >
-                  <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-600'
-                  }`}>
-                    {i + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-sm font-extrabold leading-tight">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      {tab.label}
-                    </span>
-                    <span className={`block text-[11px] mt-1 leading-snug ${isActive ? 'text-indigo-100' : 'text-slate-500'}`}>
-                      {guide.short}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {IMAGE_CONSULTANT_STEPS[activeTab] && (
-            <div className="flex items-start gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
-              <FiInfo className="w-4 h-4 text-indigo-600 mt-0.5 shrink-0" />
-              <div className="text-xs leading-relaxed text-slate-700">
-                <p className="font-bold text-slate-900">{IMAGE_CONSULTANT_STEPS[activeTab].title}</p>
-                <p className="mt-0.5">{IMAGE_CONSULTANT_STEPS[activeTab].detail}</p>
-                <p className="mt-1 text-slate-500">
-                  <span className="font-semibold text-slate-600">Customer sees: </span>
-                  {IMAGE_CONSULTANT_STEPS[activeTab].customer}
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Sub-tab Navigation (other templates) */}
-      <div className={`${template.code === "IMAGE_CONSULTANT" ? 'hidden' : 'flex'} gap-2 border-b border-slate-200 pb-3 flex-wrap`}>
+      <div className="flex gap-2 border-b border-slate-200 pb-3 flex-wrap">
         {tabItems.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -325,6 +250,7 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
           <SubCategoriesPage
             selectedZone={selectedZone}
             filterTemplateId={template._id}
+            hideBrands={isPainting}
           />
         )}
         {activeTab === "brands" && (
@@ -344,12 +270,10 @@ const TemplateCatalogManager = ({ catalog, setCatalog, selectedZone, zones }) =>
             filterTemplateId={template._id}
           />
         )}
-        {activeTab === "products" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantProductsPage filterTemplateId={template._id} zones={zones} />
-        )}
-        {activeTab === "page_builder" && template.code === "IMAGE_CONSULTANT" && (
-          <ConsultantPageBuilder filterTemplateId={template._id} />
-        )}
+        {isPainting && activeTab === "estimate" && <EstimateTab templateId={template._id} />}
+        {isPainting && activeTab === "rates" && <BrandRatesPage />}
+        {isPainting && activeTab === "fee" && <PaintingConsultationFeeTab templateId={template._id} />}
+        {isPainting && activeTab === "quotations" && <PaintingQuotationsPage />}
         {activeTab === "layout" && template.code === "SERVICE_PAGE" && (
           <div className="bg-white rounded-2xl border border-gray-150 shadow-sm p-6 space-y-6">
             <div className="flex items-center justify-between border-b border-gray-100 pb-4">

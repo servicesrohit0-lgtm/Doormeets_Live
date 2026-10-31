@@ -23,8 +23,9 @@ import { promoService } from '../../../../services/promoService';
 import { voucherService } from '../../../../services/voucherService';
 import { useCart } from '../../../../context/CartContext';
 import { useSocket } from '../../../../context/SocketContext';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import LiveBookingCard from '../../components/booking/LiveBookingCard';
-import { generateDynamicSlots } from '../../../../utils/timeSlotUtils';
+import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -101,6 +102,8 @@ const Checkout = () => {
   const [searchingVendors, setSearchingVendors] = useState(false);
   const [showVendorModal, setShowVendorModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' | 'pay_at_home'
+  // Accounts that may not pay online (e.g. App Store review login) only get Pay At Home, with no online advance.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const [bids, setBids] = useState([]); // Array to collect multiple vendor responses
 
   // Promo Code States
@@ -359,7 +362,12 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
+            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
+            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
+            let myZone = null;
+            try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
+            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
+              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
             setIsInstantBookingEnabled(instantEnabled);
             if (!instantEnabled) {
               setBookingType('scheduled');
@@ -425,7 +433,12 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            const instantEnabled = response.settings?.isInstantBookingEnabled ?? true;
+            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
+            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
+            let myZone = null;
+            try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
+            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
+              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
             setIsInstantBookingEnabled(instantEnabled);
             if (!instantEnabled) {
               setBookingType('scheduled');
@@ -1725,6 +1738,10 @@ const Checkout = () => {
   }, [plan, isUpgrade]);
 
   const handlePlanPayment = async () => {
+    if (onlineDisabled) {
+      toast.error('Online payment is not available for this account.');
+      return;
+    }
     try {
       if (!razorpayLoaded) {
         toast.error('Payment gateway not ready');
@@ -2071,13 +2088,17 @@ const Checkout = () => {
   // If COD was selected but a cart change (or admin disabling it) makes it unavailable,
   // fall back to online payment rather than letting the user submit a disabled method.
   useEffect(() => {
+    if (onlineDisabled) {
+      if (paymentMethod === 'online') setPaymentMethod('pay_at_home');
+      return;
+    }
     if (!isCodAvailable && paymentMethod === 'pay_at_home') {
       setPaymentMethod('online');
     }
-  }, [isCodAvailable, paymentMethod]);
+  }, [isCodAvailable, paymentMethod, onlineDisabled]);
 
   const baseTotalAmount = netAfterLoyalty + pendingPenalty;
-  const baseAdvanceAmount = customCodAdvanceSum;
+  const baseAdvanceAmount = onlineDisabled ? 0 : customCodAdvanceSum;
   const baseRemainingAmount = Math.max(0, baseTotalAmount - baseAdvanceAmount);
 
   const finalCodAdvanceAmount = Math.max(0, baseAdvanceAmount - walletDiscount);
@@ -2129,21 +2150,10 @@ const Checkout = () => {
       };
     });
 
-    if (!isToday) {
-      return withAvailability(allSlots);
-    }
-
-    // Use instantBookingWindowHours from admin settings as the buffer window
-    // If user is in scheduled mode, add a 1-hour minimum buffer
-    // If user is in instant mode, no need to filter (they book now)
-    const currentHour = now.getHours();
-    const bufferHours = instantBookingWindowHours > 0 ? instantBookingWindowHours : 4;
-    const minHour = currentHour + bufferHours;
-
-    return withAvailability(allSlots.filter(slot => {
-      const slotHour = parseInt(slot.value.split(':')[0], 10);
-      return slotHour >= minHour;
-    }));
+    // The notice period (instantBookingWindowHours) is counted in OPEN hours only, the same rule the server
+    // uses (utils/slotUtils.buildBookingSlots), so a slot shown here is one the server also offers. It can also
+    // remove the first slots of tomorrow (open 9-5, 4 h notice, at 5 PM: tomorrow's first slot is 1 PM).
+    return withAvailability(filterSlotsByNotice(allSlots, selectedDate || now, instantBookingWindowHours, { start: slotsStartTime, end: slotsEndTime }, now));
   };
 
   const formatDate = (date) => {
@@ -3491,6 +3501,7 @@ const Checkout = () => {
         paymentMethod={paymentMethod}
         setPaymentMethod={setPaymentMethod}
         isCodAvailable={isCodAvailable}
+        onlineDisabled={onlineDisabled}
         finalCodAdvanceAmount={finalCodAdvanceAmount}
         finalCodRemainingAmount={finalCodRemainingAmount}
         onConfirm={handleSearchVendors}

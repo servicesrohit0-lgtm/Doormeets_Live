@@ -1,5 +1,14 @@
 const mongoose = require('mongoose');
 
+// A brand's price list in one line each: a tier (Economy / Premium / Luxury, or a finish) and what
+// 1 sq ft costs with it — paint AND labour together. This is all the admin sets per brand.
+const tierSchema = new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  ratePerSqft: { type: Number, required: true, min: 0 },
+  description: { type: String, default: '', trim: true },
+  status: { type: Boolean, default: true }
+}, { _id: true });
+
 const paintBrandSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   code: { type: String, required: true, trim: true, uppercase: true },
@@ -8,6 +17,7 @@ const paintBrandSchema = new mongoose.Schema({
     publicId: { type: String, default: null }
   },
   description: { type: String, default: '' },
+  tiers: { type: [tierSchema], default: [] },
   status: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },
   isDeleted: { type: Boolean, default: false },

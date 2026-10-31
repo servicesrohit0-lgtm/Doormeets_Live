@@ -96,6 +96,10 @@ const polygonArea = (zone) => {
  */
 const findZoneByLocation = async (lat, lng) => {
   try {
+    // App Store review account (admin toggle): always the Kudwa zone. See utils/reviewerZoneOverride.js
+    const forcedZone = require('../utils/reviewerZoneOverride').getForcedZone();
+    if (forcedZone) return forcedZone;
+
     if (typeof lat !== 'number' || typeof lng !== 'number') {
       return null;
     }

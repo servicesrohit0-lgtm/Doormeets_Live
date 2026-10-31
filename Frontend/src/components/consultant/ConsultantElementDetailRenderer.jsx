@@ -17,6 +17,9 @@ import {
   FiGrid
 } from 'react-icons/fi';
 
+import { ELEMENT_DESIGN_DEFAULTS } from '../interior/interiorDesignDefaults';
+import InteriorPageSections from '../interior/InteriorPageSections';
+
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 // Specialized SVG Icons matching exact user specifications reference image
@@ -109,8 +112,11 @@ const ConsultantElementDetailRenderer = ({
   isLiked = false,
   onBookConsultation = () => {},
   onSelectProduct = null,
-  isSelected = false
+  isSelected = false,
+  resolveImage = (url) => url,
+  design: designProp = null
 }) => {
+  const d = { ...ELEMENT_DESIGN_DEFAULTS, ...(designProp || {}) };
   const [activeSlide, setActiveSlide] = useState(0);
   const [openAccordions, setOpenAccordions] = useState({});
 
@@ -132,44 +138,23 @@ const ConsultantElementDetailRenderer = ({
   const breadcrumbText = product.breadcrumb || `${categoryName}  >  Element`;
   const badgeText = product.badge || (Number(product.price) === 0 ? 'Included in this design' : '');
 
-  // Default specs if none configured in builder
-  const specifications = (product.specifications && product.specifications.length > 0)
-    ? product.specifications
-    : [
-        { label: 'Material', value: 'WPC', icon: 'material' },
-        { label: 'Panel Size', value: '2900 × 160 × 12 mm', icon: 'size' },
-        { label: 'Colour', value: 'Natural Oak', icon: 'palette' },
-        { label: 'Profile', value: 'Vertical Fluted', icon: 'profile' },
-        { label: 'Surface', value: 'Wood Texture', icon: 'surface' },
-        { label: 'Application', value: 'Indoor Wall', icon: 'home' }
-      ];
-
-  // Default included items if none configured
-  const includedItems = (product.includedItems && product.includedItems.length > 0)
+  // Only what the admin configured is shown - no placeholder specs / care text. A section with
+  // nothing configured simply does not appear.
+  const specifications = Array.isArray(product.specifications) ? product.specifications.filter((s) => s && (s.label || s.value)) : [];
+  const includedItems = (Array.isArray(product.includedItems) && product.includedItems.length > 0)
     ? product.includedItems
-    : (product.features && product.features.length > 0)
-      ? product.features
-      : [
-          'Product delivery',
-          'Cutting and edge finishing',
-          'Installation in selected wall area'
-        ];
+    : (Array.isArray(product.features) ? product.features : []);
+  const accordions = Array.isArray(product.accordions) ? product.accordions.filter((a) => a && (a.title || a.content)) : [];
+  const disclaimer = product.disclaimer || '';
 
-  // Default accordions if none configured
-  const accordions = (product.accordions && product.accordions.length > 0)
-    ? product.accordions
-    : [
-        {
-          title: 'Product & care details',
-          content: 'Clean with a soft, dry or slightly damp microfibre cloth. Avoid harsh chemical cleaners or abrasive scouring pads. Resistant to moisture and indoor humidity.'
-        },
-        {
-          title: 'Installation requirements',
-          content: 'Requires a flat, structurally sound wall surface. Fastened using high-grade adhesive and concealed interlocking clips for a seamless fastener-free finish.'
-        }
-      ];
-
-  const disclaimer = product.disclaimer || 'Actual product colour may vary slightly from screen and physical samples.';
+  const fitMode = product.imageFit || d.imageFit || 'contain';
+  const aspect = product.imageAspectRatio || d.imageAspectRatio || '4/3';
+  const aspectClass = (aspect === '1/1' || aspect === 'square')
+    ? 'aspect-square'
+    : aspect === '16/9'
+    ? 'aspect-[16/9]'
+    : 'aspect-[4/3] sm:aspect-[16/10]';
+  const isContain = fitMode === 'contain';
 
   return (
     <div 
@@ -177,12 +162,26 @@ const ConsultantElementDetailRenderer = ({
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
       {/* ── 1. TOP HERO IMAGE CAROUSEL ────────────────────────────────────────── */}
-      <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] bg-gray-100 overflow-hidden">
-        <img
-          src={images[displaySlide]}
-          alt={product.name || 'Element'}
-          className="w-full h-full object-cover transition-all duration-300"
-        />
+      <div className={`relative w-full ${aspectClass} bg-slate-100 overflow-hidden flex items-center justify-center`}>
+        {isContain ? (
+          <>
+            <div
+              className="absolute inset-0 bg-cover bg-center blur-2xl opacity-20 scale-110 pointer-events-none"
+              style={{ backgroundImage: `url(${images[displaySlide]})` }}
+            />
+            <img
+              src={images[displaySlide]}
+              alt={product.name || 'Element'}
+              className="relative max-w-full max-h-full object-contain pb-6 pt-2 px-3 transition-all duration-300 z-0 drop-shadow-xs"
+            />
+          </>
+        ) : (
+          <img
+            src={images[displaySlide]}
+            alt={product.name || 'Element'}
+            className="w-full h-full object-cover transition-all duration-300"
+          />
+        )}
 
         {/* Top Controls Overlay */}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
@@ -203,16 +202,6 @@ const ConsultantElementDetailRenderer = ({
               title="Share"
             >
               <FiShare2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleLike}
-              className={`w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-sm ${
-                isLiked ? 'text-red-500' : 'text-white'
-              }`}
-              title="Favorite"
-            >
-              <FiHeart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
             </button>
           </div>
         </div>
@@ -248,9 +237,11 @@ const ConsultantElementDetailRenderer = ({
       <div className="relative -mt-5 z-10 bg-white rounded-t-[28px] px-4 pt-4 pb-4 space-y-4">
         {/* Breadcrumb & Titles */}
         <div className="space-y-1.5">
+          {(
           <p className="text-[11px] font-medium text-blue-900/80 tracking-wide">
             {breadcrumbText}
           </p>
+          )}
 
           <h1 className="text-xl font-bold text-[#0F2444] tracking-tight leading-tight">
             {product.name}
@@ -280,7 +271,7 @@ const ConsultantElementDetailRenderer = ({
         {/* ── 3. PRICE BOX ──────────────────────────────────────────────────── */}
         <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] p-4 flex flex-col gap-1">
           <span className="text-[11px] text-gray-500 font-medium">
-            Get it at
+            {d.priceLabel}
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className="text-2xl font-bold text-[#0F2444]">
@@ -292,19 +283,21 @@ const ConsultantElementDetailRenderer = ({
               </span>
             )}
           </div>
+          {(
           <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-emerald-700 mt-1">
             <div className="w-4 h-4 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
               <FiCheck className="w-2.5 h-2.5 stroke-[3] text-emerald-700" />
             </div>
             <span>{product.deliveryNote || 'Delivery & other charges included'}</span>
           </div>
+          )}
         </div>
 
         {/* ── 4. PRODUCT SPECIFICATIONS ──────────────────────────────────────── */}
         {specifications.length > 0 && (
           <div className="space-y-2.5 pt-1">
             <h2 className="text-sm font-bold text-[#0F2444]">
-              Product Specifications
+              {d.specsTitle}
             </h2>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -334,7 +327,7 @@ const ConsultantElementDetailRenderer = ({
         {includedItems.length > 0 && (
           <div className="space-y-2.5 pt-1">
             <h2 className="text-sm font-bold text-[#0F2444]">
-              Included with This Element
+              {d.includedTitle}
             </h2>
 
             <div className="space-y-2">
@@ -396,6 +389,8 @@ const ConsultantElementDetailRenderer = ({
         )}
 
         {/* ── 7. DISCLAIMER BANNER ──────────────────────────────────────────── */}
+        <InteriorPageSections sections={product.pageSections || []} resolveImage={resolveImage} />
+
         {disclaimer && (
           <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] p-3.5 flex items-start gap-2.5 text-[11px] text-gray-600">
             <FiInfo className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
@@ -416,7 +411,7 @@ const ConsultantElementDetailRenderer = ({
             onClick={onBack}
             className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 mt-0.5 cursor-pointer"
           >
-            ‹ Back to Full Design
+            ‹ {d.backLabel}
           </button>
         </div>
 
@@ -440,7 +435,7 @@ const ConsultantElementDetailRenderer = ({
             onClick={onBookConsultation}
             className="px-4 py-2.5 rounded-xl bg-[#0F2444] text-white hover:bg-[#1A365D] text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer shrink-0"
           >
-            <span>Book Consultation</span>
+            <span>{d.buttonLabel}</span>
             <FiChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>

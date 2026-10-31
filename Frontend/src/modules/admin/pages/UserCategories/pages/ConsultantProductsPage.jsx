@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
-import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSearch, FiLayers } from 'react-icons/fi';
+import { FiPlus, FiEdit2, FiTrash2, FiX, FiImage, FiSearch } from 'react-icons/fi';
 import api from '../../../../../services/api';
 import { uploadToCloudinaryFull } from '../../../../../utils/cloudinaryUpload';
-import ConsultantElementPageBuilderModal from './ConsultantElementPageBuilderModal';
 
-const emptyForm = { name: '', description: '', price: '', images: [] };
+const PRICE_UNITS = ['piece', 'set', 'sq ft', 'running ft', 'unit'];
+const emptyForm = { name: '', description: '', price: '', mrp: '', priceUnit: 'piece', images: [] };
 
 // Admin catalog manager for an IMAGE_CONSULTANT category's products (e.g. sofa models a customer
 // browses before booking a consultant visit). Modeled on PaintProductsPage.jsx's image-gallery
@@ -21,7 +21,6 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
   const [search, setSearch] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [builderProduct, setBuilderProduct] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
   const [formValues, setFormValues] = useState(emptyForm);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -38,7 +37,8 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
           ? all.filter(c => String(c.templateId || c.template || '') === String(filterTemplateId))
           : all;
         setCategories(scoped);
-        setSelectedCategoryId(prev => prev || scoped[0]?._id || '');
+        const wanted = new URLSearchParams(window.location.search).get('category');
+        setSelectedCategoryId(prev => prev || (scoped.find((c) => String(c._id) === wanted)?._id) || scoped[0]?._id || '');
       } catch (error) {
         console.error('Error fetching categories:', error);
       }
@@ -78,6 +78,8 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
       name: product.name || '',
       description: product.description || '',
       price: product.price ?? '',
+      mrp: product.mrp ? product.mrp : '',
+      priceUnit: product.priceUnit || 'piece',
       images: product.images || []
     });
     setIsModalOpen(true);
@@ -115,7 +117,6 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
     const categoryId = selectedCategoryId || categories[0]?._id;
     if (!categoryId) return toast.error('Select a category first');
     if (!formValues.name.trim()) return toast.error('Product name is required');
-    if (formValues.price !== '' && parseFloat(formValues.price) < 0) return toast.error('Price cannot be negative');
 
     try {
       setSaving(true);
@@ -124,7 +125,10 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
         categoryId,
         name: formValues.name.trim(),
         description: formValues.description.trim(),
-        price: formValues.price === '' ? 0 : parseFloat(formValues.price),
+        // Prices are not edited here - Services -> Pricing configuration owns them. Keep what is stored.
+        price: editingProduct ? (editingProduct.price || 0) : 0,
+        mrp: editingProduct ? (editingProduct.mrp || 0) : 0,
+        priceUnit: formValues.priceUnit || 'piece',
         images: formValues.images
       };
       const res = editingProduct
@@ -145,23 +149,6 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
       toast.error(msg);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handlePageBuilderSave = async (data) => {
-    const categoryId = selectedCategoryId || categories[0]?._id;
-    if (!categoryId) throw new Error('Select a category first');
-    const payload = {
-      ...data,
-      categoryId
-    };
-    const res = data._id
-      ? await api.put(`/admin/consultant-products/${data._id}`, payload)
-      : await api.post('/admin/consultant-products', payload);
-    if (res.data.success) {
-      fetchProducts();
-    } else {
-      throw new Error(res.data.message || 'Save failed');
     }
   };
 
@@ -286,23 +273,15 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
                     {product.price > 0 && <p className="text-[10px] text-gray-400">Other zones: ₹{product.price.toLocaleString('en-IN')}</p>}
                   </div>
                 ) : (
-                  <p className="text-xs text-gray-500 mt-0.5">₹{product.price?.toLocaleString('en-IN') || 0}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{product.price > 0 ? `₹${product.price.toLocaleString('en-IN')}` : <span className="text-amber-600">No price yet — set it in Services → Pricing</span>}</p>
                 )}
                 <div className="flex flex-col gap-1.5 mt-2">
-                  <button
-                    type="button"
-                    onClick={() => setBuilderProduct(product)}
-                    className="w-full px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <FiLayers className="w-3.5 h-3.5" /> 🎨 Element Page Builder
-                  </button>
-
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openEditModal(product)}
                       className="flex-1 px-2 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
                     >
-                      <FiEdit2 className="w-3 h-3" /> Quick Edit
+                      <FiEdit2 className="w-3 h-3" /> Edit
                     </button>
                     <button
                       onClick={() => handleDelete(product)}
@@ -317,15 +296,6 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
           ))}
         </div>
       )}
-
-      {/* Full Dynamic Element Page Builder Modal */}
-      <ConsultantElementPageBuilderModal
-        isOpen={!!builderProduct}
-        onClose={() => setBuilderProduct(null)}
-        product={builderProduct}
-        categoryName={categories.find(c => c._id === selectedCategoryId)?.title || 'Design Concept'}
-        onSave={handlePageBuilderSave}
-      />
 
       <AnimatePresence>
         {isModalOpen && (
@@ -376,17 +346,18 @@ const ConsultantProductsPage = ({ filterTemplateId, zones = [] }) => {
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-gray-600">Indicative Price (₹)</label>
-                  <input
-                    type="number"
-                    value={formValues.price}
-                    onChange={(e) => setFormValues(prev => ({ ...prev, price: e.target.value }))}
-                    className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    placeholder="0"
-                    min="0"
-                  />
-                  <p className="text-[10px] text-gray-400 mt-1">Shown to the customer for reference only — not charged directly. Leave 0 to show the item as &quot;Included&quot;. Zone-wise prices are set in the service&apos;s Pricing step.</p>
+                  <label className="text-xs font-bold text-gray-600">Sold per</label>
+                  <select
+                    value={formValues.priceUnit}
+                    onChange={(e) => setFormValues(prev => ({ ...prev, priceUnit: e.target.value }))}
+                    className="w-full mt-1 px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {PRICE_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
                 </div>
+                <p className="text-[11px] text-gray-500 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">
+                  Prices (default and zone-wise) are set in one place: <span className="font-semibold">Services → Pricing configuration → Applies to → this product</span>.
+                </p>
 
                 <div>
                   <label className="text-xs font-bold text-gray-600">Images</label>

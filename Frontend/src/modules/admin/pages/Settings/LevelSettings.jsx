@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FiAward, FiSave, FiInfo } from 'react-icons/fi';
+import { FiAward, FiSave, FiInfo, FiStar, FiCheck } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import { getSettings, updateSettings } from '../../services/settingsService';
 import ImageUploader from '../../components/ImageUploader';
@@ -96,7 +96,8 @@ const LevelSettings = () => {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-      <div className="max-w-3xl mx-auto bg-white rounded-xl p-8 shadow-sm border border-gray-100">
+      <div className="w-full max-w-[1500px] grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+      <div className="bg-white rounded-xl p-6 lg:p-8 shadow-sm border border-gray-100">
         <div className="flex items-center gap-3 mb-6">
           <div className="p-2 bg-amber-100 rounded-lg">
             <FiAward className="w-5 h-5 text-amber-600" />
@@ -454,6 +455,77 @@ const LevelSettings = () => {
             </div>
           )}
         </form>
+      </div>
+
+      {/* Live preview: how this level looks in the vendor app (My Level) */}
+      <aside className="xl:sticky xl:top-4 space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-xs font-black text-gray-500 uppercase tracking-wider">Vendor app preview</h3>
+          <span className="text-[10px] font-bold text-gray-400">Updates as you type</span>
+        </div>
+        {(() => {
+          const lv = levelConfigSettings[activeLevelTab] || {};
+          const color = lv.color || '#D97706';
+          const steps = (lv.customSteps || []).filter(Boolean);
+          const isTop = activeLevelTab === 'L1';
+          const reqs = isTop
+            ? [lv.maintenanceDesc, `Maintain ${lv.targetRating ?? ''}+ customer rating`, lv.violationDesc].filter(Boolean)
+            : [`${lv.targetJobs ?? 0} completed bookings`, `${lv.targetRating ?? 0}+ customer rating`, `${lv.targetCompletionRate ?? 0}% completion rate`];
+          return (
+            <div className="mx-auto w-full max-w-[360px] rounded-[28px] border-[6px] border-gray-800 bg-gray-50 shadow-xl overflow-hidden">
+              <div className="px-4 pt-5 pb-6" style={{ background: `linear-gradient(135deg, ${color}15 0%, ${color}35 100%)` }}>
+                <div className="bg-white rounded-2xl shadow-md overflow-hidden">
+                  <div className="flex flex-col items-center text-center px-4 pt-4 pb-3">
+                    {lv.badgeImage ? (
+                      <div className="w-12 h-12 rounded-full overflow-hidden mb-2 shadow-md border-2 border-white bg-white">
+                        <img src={lv.badgeImage} alt={lv.badge} className="w-full h-full object-contain" />
+                      </div>
+                    ) : (
+                      <div className="w-12 h-12 rounded-full flex items-center justify-center mb-2 shadow-md border-2 border-white" style={{ backgroundColor: color }}>
+                        <FiAward className="w-6 h-6 text-white" />
+                      </div>
+                    )}
+                    <h4 className="text-base font-black tracking-tight" style={{ color }}>{lv.name || 'Level name'}</h4>
+                    <p className="text-[10px] font-semibold text-gray-400 mt-0.5">{lv.badge}</p>
+                    <p className="text-[11px] font-medium leading-normal text-gray-500 mt-2">{lv.desc}</p>
+                  </div>
+                  <div className="px-5"><div className="w-full border-t border-dashed" style={{ borderColor: `${color}55` }} /></div>
+                  <div className="grid grid-cols-3 px-2 py-2.5 bg-gray-50/70 text-center">
+                    <div><div className="flex items-center justify-center gap-0.5"><FiStar className="w-3 h-3 text-amber-500 fill-amber-400" /><span className="text-xs font-black text-gray-800">4.8</span></div><span className="text-[8px] font-bold text-gray-400 uppercase">Rating</span></div>
+                    <div className="border-x" style={{ borderColor: `${color}30` }}><span className="text-xs font-black text-gray-800">22</span><span className="block text-[8px] font-bold text-gray-400 uppercase">Jobs done</span></div>
+                    <div><span className="text-xs font-black text-gray-800">90%</span><span className="block text-[8px] font-bold text-gray-400 uppercase">Completion</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 py-4 space-y-4">
+                {steps.length > 0 && (
+                  <div>
+                    <p className="text-center text-[9px] font-black text-gray-400 uppercase tracking-widest">Roadmap to success</p>
+                    <p className="text-center text-xs font-black text-gray-800 mb-2">{isTop ? 'How to maintain your current level?' : 'How to upgrade your level?'}</p>
+                    <div className="space-y-1.5">
+                      {steps.map((st, i) => (
+                        <div key={i} className="flex items-start gap-2 bg-white border border-gray-100 rounded-xl px-3 py-2">
+                          <span className="w-5 h-5 shrink-0 rounded-full text-white text-[10px] font-black flex items-center justify-center" style={{ backgroundColor: color }}>{i + 1}</span>
+                          <span className="text-[11px] font-semibold text-gray-700 leading-snug">{st}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1.5">{isTop ? 'To stay on this level' : 'Requirements'}</p>
+                  <div className="space-y-1.5">
+                    {reqs.map((r, i) => (
+                      <div key={i} className="flex items-center gap-2 text-[11px] font-semibold text-gray-700"><FiCheck className="w-3.5 h-3.5 shrink-0" style={{ color }} />{r}</div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </aside>
       </div>
     </motion.div>
   );

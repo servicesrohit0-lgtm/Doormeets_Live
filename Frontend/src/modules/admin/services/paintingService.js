@@ -41,6 +41,16 @@ export const deleteBrand = async (id) => {
 // ==========================================
 // PAINT PRODUCTS
 // ==========================================
+export const getRateCard = async () => {
+  const response = await api.get('/admin/painting/rate-card');
+  return response.data;
+};
+
+export const updateRateCard = async (data) => {
+  const response = await api.put('/admin/painting/rate-card', data);
+  return response.data;
+};
+
 export const getProducts = async (params = {}) => {
   const response = await api.get('/admin/painting/products', { params });
   return response.data;

@@ -52,6 +52,12 @@ export const getPaintingProducts = async () => {
   return response.data;
 };
 
+// Active brands with their tiers (₹/sqft) — what a vendor picks from for each room.
+export const getPaintingBrands = async () => {
+  const response = await api.get('/vendor/painting/brands');
+  return response.data;
+};
+
 export const getLabourRatesForVendor = async () => {
   const response = await api.get('/vendor/painting/labour-rates');
   return response.data;
@@ -59,6 +65,12 @@ export const getLabourRatesForVendor = async () => {
 
 export const getTemplatesForVendor = async () => {
   const response = await api.get('/vendor/painting/templates');
+  return response.data;
+};
+
+// The admin template for this consultation's property type, already expanded into the areas to measure.
+export const getTemplateForConsultation = async (consultationId) => {
+  const response = await api.get(`/vendor/painting/template/${consultationId}`);
   return response.data;
 };
 

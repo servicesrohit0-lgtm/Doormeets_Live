@@ -1,5 +1,5 @@
 import React from 'react';
-import { FiClock, FiMapPin, FiBell } from 'react-icons/fi';
+import { firstNameOnly } from '../../../../utils/customerName';import { FiClock, FiMapPin, FiBell } from 'react-icons/fi';
 
 // Internal Timer Component for unification
 const CountdownTimer = ({ durationSeconds, createdAt, expiresAt, onExpire }) => {
@@ -85,7 +85,7 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
         <div className="px-4 py-2 bg-yellow-50 border-b border-yellow-100 flex justify-between items-center">
           <span className={`text-[10px] font-bold uppercase tracking-wide flex items-center gap-1 ${booking.bookingType === 'instant' ? 'text-red-500 animate-pulse' : 'text-gray-500'}`}>
             {booking.bookingType === 'instant' && <span className="text-sm">⚡</span>}
-            {booking.bookingType === 'instant' ? 'INSTANT' : 'NEW REQUEST'}
+            {booking.bookingKind === 'revisit' ? 'REVISIT' : (booking.bookingType === 'instant' ? 'INSTANT' : 'NEW REQUEST')}
           </span>
           <CountdownTimer
             durationSeconds={maxSearchTimeMins * 60}
@@ -110,7 +110,7 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
                 {booking.serviceName || booking.serviceType || booking.serviceId?.title || 'New Booking Request'}
               </p>
               <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-yellow-100 text-yellow-600 uppercase tracking-widest shrink-0 mt-0.5">
-                REQ
+                {booking.bookingKind === 'revisit' ? 'REVISIT' : 'REQ'}
               </span>
             </div>
             {booking.brandName && (
@@ -122,7 +122,7 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
               </div>
             )}
             <p className="text-xs text-gray-500 font-medium line-clamp-1">
-              {booking.customerName || booking.userId?.name || 'Customer'} • {booking.location?.address || booking.address?.addressLine1 || 'Location'}
+              {firstNameOnly(booking.customerName || booking.userId?.name)} • {booking.location?.address || booking.address?.addressLine1 || 'Location'}
             </p>
           </div>
           <div className="flex flex-col items-center shrink-0">
@@ -161,7 +161,7 @@ const PendingJobCard = ({ booking, onAccept, onReject, onClick, loadingAction, s
             </span>
           </div>
           <div className="text-sm font-bold text-gray-800">
-            ₹{booking.price || booking.vendorEarnings || booking.finalAmount || 0}
+            ₹{booking.revisit?.vendorPayout || booking.price || booking.vendorEarnings || booking.finalAmount || 0}
           </div>
         </div>
         {(booking.deductionAmount > 0 || booking.requiredCredits > 0) && (

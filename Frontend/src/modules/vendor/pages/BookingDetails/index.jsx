@@ -43,10 +43,15 @@ import vendorWalletService from '../../../../services/vendorWalletService';
 import { vendorCatalogService, publicCatalogService } from '../../../../services/catalogService';
 import adminCatalogService from '../../../../services/adminCatalogService';
 import { toast } from 'react-hot-toast';
+import ConsultantProductRecommendation from '../../components/bookings/ConsultantProductRecommendation';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
 import { configService } from '../../../../services/configService';
 import { getWorkers } from '../../services/workerService';
+import { callBookingParty } from '../../../../services/callMaskingService';
+
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
 
 const getStateCode = (stateName) => {
   if (!stateName) return '00';
@@ -132,12 +137,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     const vendorId = b.vendorId?._id || b.vendorId;
     if (!vendorId) return false;
     const status = b?.status?.toLowerCase();
-    const blockedAfterJourney = [
-      'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-      'completed', 'payment_collected', 'cancelled', 'rejected'
-    ];
-    if (!status || blockedAfterJourney.includes(status)) return false;
-    if (b.journeyStartedAt) return false;
+    // Allowed even after the journey started, but closed once the vendor marks the work done
+    // (the bill is final from there and the customer is asked to pay).
+    const closedStatuses = ['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected', 'cancelled', 'rejected'];
+    if (!status || closedStatuses.includes(status)) return false;
     return true;
   };
 
@@ -147,12 +150,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     if (status === 'cancelled' || status === 'rejected') return '';
     const vendorId = b.vendorId?._id || b.vendorId;
     if (!vendorId) return 'Assign a vendor to this booking before adding services.';
-    const blockedAfterJourney = [
-      'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-      'completed', 'payment_collected'
-    ];
-    if (blockedAfterJourney.includes(status) || b.journeyStartedAt) {
-      return 'Services can only be added before the vendor starts the journey.';
+    if (['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected'].includes(status)) {
+      return 'Services cannot be added after the vendor has marked the work done.';
     }
     return '';
   };
@@ -184,8 +183,12 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const isSelfJobBooking = (b = booking) => {
     if (!b) return false;
     const vendorSelf = b.isSelfJob === true || (b.assignedAt && !b.workerId);
+    // `assignedTo` is a presentation-only value assembled by this page. Older bookings and
+    // cached responses do not always contain its exact "You (Self)" label, even though the
+    // canonical assignment fields already say that the vendor is doing the job. This used to
+    // hide every self-job action, including Start Journey, after an admin reschedule.
     if (adminMode) return vendorSelf;
-    return b.assignedTo?.name === 'You (Self)' || isWorker;
+    return vendorSelf || b.assignedTo?.name === 'You (Self)' || isWorker;
   };
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -374,6 +377,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   mappedCatServices.push({
                     _id: s.id + '_' + String(pkg.title || pkg.name || 'pkg').replace(/\s+/g, '-'),
                     name: pkg.title || pkg.name || s.title,
+                    image: pkg.imageUrl || pkg.icon || pkg.image || s.icon || s.image || s.iconUrl || '',
                     price: Number(pkg.price || pkg.originalPrice || s.basePrice || s.price || 0),
                     isPart: false,
                     isCategoryService: true,
@@ -402,6 +406,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                   mappedCatServices.push({
                     _id: String(s.id) + '_' + String(v._id || v.id || variantTitle || 'variant'),
                     name: variantTitle ? `${s.title} - ${variantTitle}` : (s.title || s.name),
+                    image: v.imageUrl || v.iconUrl || v.image || s.icon || s.image || s.iconUrl || '',
                     price: variantPrice > 0 ? variantPrice : basePrice,
                     isPart: false,
                     isCategoryService: true,
@@ -415,6 +420,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                 mappedCatServices.push({
                   _id: s.id,
                   name: s.title || s.name,
+                  image: s.icon || s.image || s.iconUrl || '',
                   price: Number(s.basePrice || s.price || 0),
                   isPart: false,
                   isCategoryService: true,
@@ -471,7 +477,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
   const handleSaveAddons = async () => {
     if (restrictAdminToServicesOnly && !canAdminAddServices(booking)) {
-      toast.error('Services can only be added before journey starts.');
+      toast.error('Services cannot be added after the vendor has marked the work done.');
       return;
     }
     try {
@@ -1026,6 +1032,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         vendorEarnings: parseFloat(
           billData?.vendorTotalEarning ||
           apiData.vendorEarnings ||
+          apiData.revisit?.vendorPayout ||
           (apiData.paymentMethod === 'plan_benefit'
             ? (Number(apiData.basePrice || 0) * 0.7) // Fallback: 70% share from base
             : (apiData.finalAmount ? apiData.finalAmount - (apiData.commission || 0) : 0)
@@ -1033,12 +1040,16 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         ),
 
         // Display Price (Vendor Earnings by default as requested)
-        price: (parseFloat(apiData.vendorEarnings) || (apiData.finalAmount ? parseFloat(apiData.finalAmount) - (parseFloat(apiData.commission) || 0) : 0)).toFixed(2),
+        price: (parseFloat(apiData.revisit?.vendorPayout) || parseFloat(apiData.vendorEarnings) || (apiData.finalAmount ? parseFloat(apiData.finalAmount) - (parseFloat(apiData.commission) || 0) : 0)).toFixed(2),
 
         timeSlot: {
           date: apiData.scheduledDate ? new Date(apiData.scheduledDate).toLocaleDateString() : 'Today',
           time: formatTimeWithAmPm(apiData.timeSlot?.start ? `${apiData.timeSlot.start}${apiData.timeSlot.end ? ` - ${apiData.timeSlot.end}` : ''}` : (apiData.scheduledTime || 'Flexible'))
         },
+        // Keep the API slot as well. `timeSlot` above is deliberately converted to a display
+        // object, but journey gating needs the canonical start value when scheduledTime is
+        // absent on a legacy/admin-updated booking.
+        scheduledTimeSlot: apiData.timeSlot,
         status: apiData.status,
         description: apiData.description || apiData.notes || 'No description provided',
         assignedTo: apiData.isSelfJob
@@ -1268,7 +1279,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
   const getAvailableStatuses = (currentStatus, booking) => {
     // Check payment status
-    const workerPaymentDone = booking?.workerPaymentStatus === 'PAID';
+    const workerPaymentDone = true; // worker payout is automatic: no pay-worker step
     const finalSettlementDone = booking?.finalSettlementStatus === 'DONE';
     const isSelfJob = isSelfJobBooking(booking);
 
@@ -1290,9 +1301,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // If assigned to self, no worker payment needed
     if (isSelfJobBooking(booking)) return false;
 
-    // Allow payment ONLY if booking is completed (Vendor Approved)
-    const validStatus = booking?.status === 'completed';
-    return validStatus && booking?.workerPaymentStatus !== 'PAID';
+    // Worker payout is automatic now (money settles to the vendor on completion): no Pay Worker step.
+    return false;
   };
 
   const canDoFinalSettlement = (booking) => {
@@ -1306,7 +1316,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     // Check worker payment (enforce worker is paid before vendor can finalize unless doing job self)
     // If there is no workerId, it is a self-job done by the vendor itself.
     const isSelfJob = !booking?.workerId || booking?.isSelfJob || isSelfJobBooking(booking);
-    const handleWorkerCheck = isSelfJob || booking?.workerPaymentStatus === 'PAID';
+    const handleWorkerCheck = true; // worker payout is automatic: no pay-worker step
 
     // For a self-job, confirmCashCollection/collectSelfCash already takes the booking all the way
     // to 'completed' the moment the vendor verifies the customer's OTP — there's nothing left to
@@ -1661,6 +1671,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
     if (!validStatus) return false;
 
+    if (booking?.bookingKind === 'revisit') return booking?.status === 'work_done';
+
     // CRITICAL FIX: Allow bill preparation for Plan Benefit bookings
     // Even if base is pre-paid (SUCCESS), vendor must generate final bill (for extras etc.)
     if (booking?.paymentMethod === 'plan_benefit') {
@@ -1717,15 +1729,33 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     );
   }
 
-  const handleCallUser = () => {
+  const handleCallUser = async () => {
     const phone = booking.user?.phone || booking.customerPhone;
     const isPhoneHidden = !phone || phone === 'Hidden' || phone === 'Phone hidden';
-    if (isPhoneHidden) {
-      // Call customer care when real phone is hidden (journey not started yet)
-      const carePhone = getCleanSupportPhone(supportPhone);
-      window.location.href = `tel:${carePhone}`;
-    } else {
-      window.location.href = `tel:${phone}`;
+    const directCall = () => {
+      if (isPhoneHidden) {
+        const carePhone = getCleanSupportPhone(supportPhone);
+        window.location.href = `tel:${carePhone}`;
+      } else {
+        window.location.href = `tel:${phone}`;
+      }
+    };
+
+    if (adminMode) return directCall();
+    // Masked calling opens only once the journey has started; before that keep the care-number call.
+    if (!['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(String(booking.status || '').toLowerCase())) {
+      return directCall();
+    }
+
+    try {
+      const result = await callBookingParty(booking._id || booking.id || id);
+      if (result.maskingEnabled) {
+        toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+      } else {
+        directCall();
+      }
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Call could not be initiated.');
     }
   };
 
@@ -1760,21 +1790,22 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
         : 'Are you sure you want to do this job yourself?',
       type: 'info',
       onConfirm: async () => {
-        setLoading(true);
         try {
           const response = await assignWorkerApi(id, 'SELF');
           if (response && response.success) {
             toast.success(adminMode ? 'Assigned to vendor (self) successfully' : 'Assigned to yourself successfully');
+            // Drop the pre-assignment snapshot before fetching the canonical updated booking.
+            try { sessionStorage.removeItem(bookingCacheKey); } catch (e) {}
             window.dispatchEvent(new Event('vendorJobsUpdated'));
-            loadBooking(false);
+            await loadBooking(false);
+            return true;
           } else {
             throw new Error(response?.message || 'Failed to assign');
           }
         } catch (error) {
           console.error('Error assigning to self:', error);
           toast.error(error.response?.data?.message || error.message || 'Failed to assign to yourself');
-        } finally {
-          setLoading(false);
+          return false;
         }
       }
     });
@@ -1783,10 +1814,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const isStartJourneyDisabled = () => {
     if (!booking) return false;
 
-    // One-off vendor override requested for this booking. Use the route itself
-    // instead of the cached role because an old worker role can remain in localStorage.
-    const isVendorRoute = window.location.pathname.startsWith('/vendor/');
-    if (isVendorRoute && (String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
+    // Prefer the backend's canonical calculation. It uses the persisted admin-rescheduled slot
+    // and server clock, so browser cache/timezone differences cannot leave an eligible job locked.
+    if (typeof booking.journeyStartAllowed === 'boolean') {
+      return !booking.journeyStartAllowed;
+    }
 
     // Multi-visit bookings: gate against the CURRENT visit's own scheduledDate, not
     // booking.scheduledDate — that field only ever describes the FIRST visit, so once visit 1
@@ -1812,7 +1844,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
     try {
       const schedDateObj = new Date(schedDateSource);
-      const timeStr = booking.scheduledTime || "";
+      // Admin rescheduling updates scheduledTime and timeSlot together. Prefer the former, then
+      // fall back to the untouched API slot retained while mapping the booking response.
+      const timeStr = booking.scheduledTime || booking.scheduledTimeSlot?.start || "";
       const timeMatch = timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
 
       if (timeMatch) {
@@ -2068,7 +2102,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     'work_done': 7,
     'completed': 8,
   };
-  const isActuallyPaid = booking?.isWorkerPaid || booking?.workerPaymentStatus === 'PAID' || booking?.workerPaymentStatus === 'SUCCESS';
+  const isActuallyPaid = true; // worker payout is automatic
   const isSettled = booking?.finalSettlementStatus === 'DONE';
 
   let currentStage = statusMap[booking?.status] || 2;
@@ -2102,7 +2136,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       id: 3,
       title: 'Assigned',
       icon: FiUser,
-      description: booking?.assignedTo ? `Assigned to ${booking.assignedTo.name}` : 'Waiting for worker assignment',
+      description: isSelfJobBooking(booking)
+        ? 'Assigned to you (self)'
+        : (booking?.assignedTo ? `Assigned to ${booking.assignedTo.name}` : 'Waiting for worker assignment'),
       timestamp: booking?.assignedAt
     },
     {
@@ -2123,9 +2159,10 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     },
     {
       id: 6,
-      title: 'Work Done',
+      // An image-based (consultant) booking is a visit + advice, not on-site work.
+      title: booking?.serviceId?.serviceType === 'image_base' ? 'Consultation Done' : 'Work Done',
       icon: FiTool,
-      description: 'Service work completed',
+      description: booking?.serviceId?.serviceType === 'image_base' ? 'Consultation completed' : 'Service work completed',
       timestamp: booking?.workDoneAt
     },
     {
@@ -2167,6 +2204,24 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       )}
 
       <main className="px-4 py-6">
+        {booking.bookingKind === 'revisit' && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-4 rounded-2xl mb-4 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-bold text-sm">Service Revisit</p>
+                <p className="mt-1">Customer charge: ₹0 · Your payout: ₹{Number(booking.revisit?.vendorPayout || 0).toLocaleString('en-IN')}</p>
+              </div>
+              <span className="bg-amber-100 border border-amber-200 rounded-full px-2 py-1 text-[10px] font-bold">REVISIT</span>
+            </div>
+            {booking.revisit?.reason && <p className="mt-3"><span className="font-bold">Reason:</span> {booking.revisit.reason}</p>}
+            {booking.revisit?.description && <p className="mt-1"><span className="font-bold">Details:</span> {booking.revisit.description}</p>}
+            {booking.revisit?.photos?.length > 0 && (
+              <div className="flex gap-2 mt-3 flex-wrap">
+                {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={url} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+              </div>
+            )}
+          </div>
+        )}
         {/* Reschedule Request Banner */}
         {booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending' && (
           <div className="bg-gradient-to-br from-amber-500/10 to-amber-600/10 border border-amber-500/30 rounded-2xl p-5 mb-6 shadow-sm flex flex-col gap-4">
@@ -2657,8 +2712,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                           <div>
                                             <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Service Category</p>
                                             <p className="text-xs font-bold text-gray-800">
-                                              {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                                                ? booking.allServiceCategories.join(' + ')
+                                              {realCats(booking).length > 1
+                                                ? realCats(booking).join(' + ')
                                                 : (booking.serviceCategory || booking.serviceType || 'Service')}
                                             </p>
                                           </div>
@@ -2911,9 +2966,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         <div className="flex items-center gap-2">
                                           <FiUser className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                                           <span className="text-xs font-semibold text-gray-800">
-                                            {booking.assignedTo?.name || (booking.isSelfJob ? (adminMode ? 'Vendor (Self)' : 'You (Self)') : 'Not yet assigned')}
+                                            {booking.assignedTo?.name || (isSelfJobBooking(booking) ? (adminMode ? 'Vendor (Self)' : 'You (Self)') : 'Not yet assigned')}
                                           </span>
-                                          {booking.isSelfJob && (
+                                          {isSelfJobBooking(booking) && (
                                             <span className="text-[9px] font-bold bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full uppercase">Self</span>
                                           )}
                                         </div>
@@ -2925,7 +2980,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                       </div>
 
                                       {/* Action buttons inside Assignment Details accordion — only show if NOT assigned yet or rejected */}
-                                      {canRunBookingActions && (!booking.assignedTo || booking.workerResponse === 'rejected') && !['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
+                                      {canRunBookingActions && !isSelfJobBooking(booking) && (!booking.assignedTo || booking.workerResponse === 'rejected') && !['cancelled', 'completed', 'work_done'].includes(booking.status?.toLowerCase()) && (
                                         <div className="pt-2 border-t border-gray-100 space-y-2">
                                           <div className="flex gap-2">
                                             <button
@@ -2967,10 +3022,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
                             {/* STAGE 4: Journey Started → Start Journey Button */}
                             {canRunBookingActions && stage.id === 4 && isSelfJobBooking(booking) && (booking.status === 'confirmed' || booking.status === 'accepted' || booking.status === 'assigned' || booking.status === 'awaiting_next_visit') && (() => {
-                              // Keep this override at the actual button as well as in the helper so
-                              // stale role/booking state cannot disable this specific vendor job.
-                              const forceEnabled = window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
-                              const disabled = forceEnabled ? false : isStartJourneyDisabled();
+                              const disabled = isStartJourneyDisabled();
                               return (
                                 <div className="mt-2.5">
                                   <button
@@ -3014,6 +3066,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {/* STAGE 6: Work Done → Work Instructions & Action Buttons */}
                             {stage.id === 6 && (
                               <div className="mt-2 space-y-2">
+                                {/* IMAGE_BASED only: finalise products after the site visit. */}
+                                {!adminMode && !isWorker && (
+                                  <ConsultantProductRecommendation booking={booking} onChanged={() => loadBooking(false)} />
+                                )}
+
                                 {(booking.notes || booking.specialInstructions || booking.workInstructions) && (
                                   <div className="rounded-lg border border-gray-100 overflow-hidden">
                                     <button onClick={() => toggleDropdown('work_notes')} className="w-full flex items-center justify-between px-3 py-2 bg-gray-50 hover:bg-gray-100 transition-colors">
@@ -3046,7 +3103,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                 )}
 
                                 {/* Vendor Approval Panel */}
-                                {canRunBookingActions && !isWorker && booking.status === 'work_done_submitted' && (
+                                {false && canRunBookingActions && !isWorker && booking.status === 'work_done_submitted' && (
                                   <div className="p-4 bg-white border border-gray-200 rounded-xl space-y-3 shadow-sm">
                                     <div className="text-[10px] font-bold text-gray-700 uppercase tracking-wide">
                                       Review Worker Work Completion
@@ -3095,23 +3152,30 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
 
                                 {/* Action Buttons inside Stage 6 */}
                                 {canRunBookingActions && isSelfJobBooking(booking) && (booking.status === 'visited' || booking.status === 'in_progress') && (adminMode || !booking.isMinuteBased || booking.minuteTimer?.endedAt) && (
-                                  (!adminMode && booking.isConsultation) ? (
-                                    <button
-                                      onClick={() => {
-                                        if (booking.consultationId) {
-                                          navigate(`/vendor/painting-consultations?consultationId=${booking.consultationId}`);
-                                        } else {
-                                          navigate('/vendor/painting-consultations');
-                                        }
-                                      }}
-                                      className="w-full py-1.5 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-white flex items-center justify-center gap-1 transition-all active:scale-95 shadow-sm bg-gradient-to-r from-orange-500 to-orange-600 hover:brightness-105 leading-none"
-                                      style={{
-                                        boxShadow: '0 2px 6px rgba(249, 115, 22, 0.25)',
-                                      }}
-                                    >
-                                      <FiFileText className="w-3 h-3 shrink-0" />
-                                      Create/Generate Quotation
-                                    </button>
+                                  booking.serviceId?.serviceType === 'image_base' ? (
+                                    // Consultant visit: there is no "Work Done" step. The "Final Bill" card above is the
+                                    // only action - sending it (or closing as consultation only) completes the visit.
+                                    null
+                                  ) : (!adminMode && booking.isConsultation) ? (
+                                    // Painting site survey: measure the rooms and send the quotation, then finish the visit
+                                    <div className="space-y-1.5 pt-1">
+                                      <button
+                                        onClick={() => navigate(booking.consultationId ? `/vendor/painting-consultations?consultationId=${booking.consultationId}` : '/vendor/painting-consultations')}
+                                        className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
+                                        style={{ background: '#B33A35' }}
+                                      >
+                                        <FiFileText className="w-3.5 h-3.5 shrink-0" />
+                                        Measure &amp; Make Quotation
+                                      </button>
+                                      <button
+                                        onClick={() => setIsWorkDoneModalOpen(true)}
+                                        className="w-full py-2 px-2 rounded-lg font-semibold text-[11px] text-white flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-sm hover:brightness-105 leading-none"
+                                        style={{ background: 'linear-gradient(135deg, #10B981, #059669)' }}
+                                      >
+                                        <FiCheckCircle className="w-3.5 h-3.5 shrink-0" />
+                                        <span>Survey Done</span>
+                                      </button>
+                                    </div>
                                   ) : (
                                     <div className="flex gap-1.5 pt-1">
                                       <button
@@ -3151,15 +3215,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                         </div>
                                         <div>
                                           <h5 className="text-xs font-bold text-gray-900 leading-tight">
-                                            {booking.paymentMethod === 'plan_benefit' ? 'Prepare Final Bill' : 'Collect Payment'}
+                                            {booking.bookingKind === 'revisit' ? 'Verify Revisit Completion' : (booking.paymentMethod === 'plan_benefit' ? 'Prepare Final Bill' : 'Collect Payment')}
                                           </h5>
                                           <p className="text-[9px] font-bold text-red-600 uppercase tracking-wider">
-                                            {booking.paymentMethod === 'plan_benefit' ? 'Plan Add-ons' : 'Pending Settlement'}
+                                            {booking.bookingKind === 'revisit' ? 'No customer payment' : (booking.paymentMethod === 'plan_benefit' ? 'Plan Add-ons' : 'Pending Settlement')}
                                           </p>
                                         </div>
                                       </div>
                                       <div className="text-right">
-                                        <span className="text-[9px] text-gray-400 font-semibold block uppercase leading-none">To Collect</span>
+                                        <span className="text-[9px] text-gray-400 font-semibold block uppercase leading-none">{booking.bookingKind === 'revisit' ? 'Customer Charge' : 'To Collect'}</span>
                                         <span className="text-xs font-black text-red-600">
                                           ₹{(() => {
                                             // Multi-visit: bill only this visit's own slice of the booking, not the
@@ -3196,7 +3260,9 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                       >
                                         <FaRupeeSign className="w-3 h-3 shrink-0" />
                                         <span>
-                                          {booking.paymentMethod === 'plan_benefit'
+                                          {booking.bookingKind === 'revisit'
+                                            ? 'Enter Completion OTP'
+                                            : booking.paymentMethod === 'plan_benefit'
                                             ? 'Prepare/Edit Final Bill'
                                             : (booking?.customerConfirmationOTP || booking?.paymentOtp)
                                               ? 'Enter OTP'
@@ -3463,7 +3529,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
               </div>
 
               {/* Approval/Reject Buttons */}
-              {canRunBookingActions && booking.status === 'work_done' && booking.workerPaymentStatus !== 'PAID' && !isSelfJobBooking(booking) && !isWorker && (
+              {false && canRunBookingActions && booking.status === 'work_done' && booking.workerPaymentStatus !== 'PAID' && !isSelfJobBooking(booking) && !isWorker && (
                 <div className="flex gap-3 mt-4 pt-3 border-t border-gray-100">
                   <button
                     onClick={() => {
@@ -3954,7 +4020,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                           }`}
                       >
                         <div className="flex justify-between items-start gap-4">
-                          <div className="flex-1">
+                          {/* Photo of the item (service photo, or the one admin uploaded for an add-on / part). */}
+                          <div className="w-16 h-16 rounded-xl bg-gray-100 border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-gray-300">
+                            {(item.image || item.imageUrl || item.iconUrl)
+                              ? <img src={item.image || item.imageUrl || item.iconUrl} alt={item.name} className="w-full h-full object-cover" loading="lazy" />
+                              : String(item.name || '?').trim().charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 mb-1 flex-wrap">
                               <h4 className="font-bold text-gray-900 text-sm leading-snug">{item.name}</h4>
                               <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${

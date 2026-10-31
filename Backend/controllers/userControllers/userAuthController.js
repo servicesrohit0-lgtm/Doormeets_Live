@@ -1,5 +1,6 @@
 const User = require('../../models/User');
 const bcrypt = require('bcryptjs');
+const { notifyUserLogin } = require('../../services/whatsappNotify');
 const { generateTokenPair, verifyRefreshToken, verifyAccessToken, generateVerificationToken, verifyVerificationToken } = require('../../utils/tokenService');
 const { generateOTP, hashOTP, storeOTP, verifyOTP, checkRateLimit } = require('../../utils/redisOtp.util');
 const { sendOTP: sendSMSOTP } = require('../../services/smsService');
@@ -118,6 +119,7 @@ const verifyLogin = async (req, res) => {
         loginSessionId,
         $set: { fcmTokens: [], fcmTokenMobile: [] } // Clear all old tokens
       });
+      notifyUserLogin(user); // WhatsApp message (test-gated, never blocks the login)
       
       const tokens = generateTokenPair({
         userId: user._id,
@@ -305,6 +307,7 @@ const register = async (req, res) => {
     // Generate JWT tokens with session
     const loginSessionId = Date.now().toString();
     await User.findByIdAndUpdate(user._id, { loginSessionId });
+    notifyUserLogin(user); // WhatsApp message (test-gated, never blocks the registration)
 
     const tokens = generateTokenPair({
       userId: user._id,
@@ -580,6 +583,7 @@ const loginWithPasscode = async (req, res) => {
       loginSessionId,
       $set: { fcmTokens: [], fcmTokenMobile: [] }
     });
+    notifyUserLogin(user); // WhatsApp message (test-gated, never blocks the login)
 
     const tokens = generateTokenPair({
       userId: user._id,

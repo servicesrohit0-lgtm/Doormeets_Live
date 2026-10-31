@@ -5,7 +5,7 @@ const User = require('../../models/User');
 const Service = require('../../models/UserService');
 const Zone = require('../../models/Zone');
 const { BOOKING_STATUS, PAYMENT_STATUS, VENDOR_STATUS, PAID_PAYMENT_STATUSES } = require('../../utils/constants');
-const { getBookingQueryFilter, getWorkerQueryFilter, getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+const { getBookingQueryFilter, getWorkerQueryFilter, getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get Booking Report Data
@@ -19,7 +19,7 @@ exports.getBookingReport = async (req, res) => {
     }
 
     // Zone scoping — this report had none at all before.
-    Object.assign(filter, await getBookingQueryFilter(req.user));
+    addScope(filter, await getBookingQueryFilter(req.user));
 
     // Status distribution
     const statusDistribution = await Booking.aggregate([
@@ -218,8 +218,8 @@ exports.getWorkerReport = async (req, res) => {
 
     // Zone scoping — this report had none at all before. Bookings are scoped by their own
     // zoneId; workers are scoped by their own zoneId (inherited from the owning vendor).
-    Object.assign(workerQueryMatch, await getBookingQueryFilter(req.user));
-    Object.assign(availabilityQueryMatch, await getWorkerQueryFilter(req.user));
+    addScope(workerQueryMatch, await getBookingQueryFilter(req.user));
+    addScope(availabilityQueryMatch, await getWorkerQueryFilter(req.user));
 
     // CITY ADMIN FILTER: Restrict to assigned cities
     const City = require('../../models/City');

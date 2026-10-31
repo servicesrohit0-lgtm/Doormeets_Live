@@ -45,14 +45,13 @@ const createOrUpdateBill = async (req, res) => {
 
     if (isAdminRole(req)) {
       const status = booking.status?.toLowerCase();
-      const blockedAfterJourney = [
-        'journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted',
-        'completed', 'payment_collected', 'cancelled', 'rejected'
-      ];
-      if (!status || blockedAfterJourney.includes(status) || booking.journeyStartedAt) {
+      // Admin may add services while the vendor is on the way or on site, but NOT once the vendor
+      // has marked the work done: from there the bill is final and the customer is being asked to pay.
+      const closedStatuses = ['work_done', 'work_done_submitted', 'final_settlement', 'completed', 'payment_collected', 'cancelled', 'rejected'];
+      if (!status || closedStatuses.includes(status)) {
         return res.status(400).json({
           success: false,
-          message: 'Services can only be added before the vendor starts the journey.'
+          message: 'Services cannot be added after the vendor has marked the work done.'
         });
       }
     }
@@ -357,10 +356,16 @@ const createOrUpdateBill = async (req, res) => {
     // ═══════════════════════════════════════
     // 5. REVENUE SPLIT (% applied on BASE only)
     // ═══════════════════════════════════════
+    // A booking whose lines span several DIFFERENT services is priced per service (each line
+    // against its own service's package / Price Matrix) — see utils/bookingPayout.js. null for a
+    // single-service booking, which keeps the logic below unchanged.
+    const { resolveMultiServicePayout } = require('../../utils/bookingPayout');
+    const multiServicePayout = await resolveMultiServicePayout(booking, { splitPct: serviceSplitPct, gstPct: serviceGstPct });
+
     let packageVendorPayout = 0;
     try {
       const Service = require('../../models/Service');
-      const serviceDoc = await Service.findById(booking.serviceId);
+      const serviceDoc = multiServicePayout ? null : await Service.findById(booking.serviceId);
       if (serviceDoc && serviceDoc.packages && serviceDoc.packages.length > 0 && booking.bookedItems && booking.bookedItems.length > 0) {
         for (const bookedItem of booking.bookedItems) {
           const bookedTitle = bookedItem.card?.title;
@@ -384,7 +389,10 @@ const createOrUpdateBill = async (req, res) => {
     const PricingConfig = require('../../models/PricingConfig');
     let pricing = null;
     let totalVendorPayoutBaseFromPricing = 0;
-    if (packageVendorPayout === 0 && booking.serviceId) {
+    if (multiServicePayout) {
+      pricing = multiServicePayout.pricing;
+      totalVendorPayoutBaseFromPricing = multiServicePayout.totalPayoutBase;
+    } else if (packageVendorPayout === 0 && booking.serviceId) {
       const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
       // Zone/variant-aware selection, shared with the payout engine (completeSelfJob,
       // processBookingCompletion), the acceptance-fee quote and every other place vendor money is
@@ -407,7 +415,9 @@ const createOrUpdateBill = async (req, res) => {
 
     // Original service's vendor payout BASE (before the sgst/cgst/commission cascade below).
     let originalVendorPayoutBase = 0;
-    if (packageVendorPayout > 0) {
+    if (multiServicePayout) {
+      originalVendorPayoutBase = multiServicePayout.totalPayoutBase;
+    } else if (packageVendorPayout > 0) {
       originalVendorPayoutBase = packageVendorPayout;
     } else if (pricing) {
       originalVendorPayoutBase = totalVendorPayoutBaseFromPricing;

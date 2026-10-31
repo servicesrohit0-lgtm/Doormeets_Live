@@ -20,6 +20,7 @@
     ],
     "children": [
       "All Users",
+      "All Customers",
       "User Bookings",
       "User Analytics",
       "Referral Settings"
@@ -273,6 +274,7 @@
       "Normal service",
       "Subscription based",
       "Image based",
+      "Painting",
       "Multi Visit"
     ]
   },
@@ -285,24 +287,6 @@
       "admin"
     ],
     "children": []
-  },
-  {
-    "title": "Painting",
-    "route": "/admin/painting",
-    "section": "CATALOG MANAGEMENT",
-    "allowedRoles": [
-      "super_admin",
-      "admin"
-    ],
-    "children": [
-      "Paint Brands",
-      "Paint Products",
-      "Property Layouts",
-      "Labour Rates",
-      "Page Builder",
-      "Painting Quotations",
-      "Painting Consultations"
-    ]
   },
   {
     "title": "Offer Banners",
@@ -458,9 +442,31 @@
       "SUPER_ADMIN"
     ],
     "children": [
-      "Zone Admins",
-      "Pending Proposals"
+      "Administrators",
+      "Roles & Permissions",
+      "Pending Proposals",
+      "Activity Logs"
     ]
+  },
+  {
+    "title": "Approvals",
+    "route": "/admin/approvals",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "Activity Logs",
+    "route": "/admin/activity-logs",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
+    ],
+    "children": []
   },
   {
     "title": "Dev Settings",

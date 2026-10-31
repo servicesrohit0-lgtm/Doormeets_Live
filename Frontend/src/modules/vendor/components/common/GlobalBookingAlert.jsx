@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { firstNameOnly } from '../../../../utils/customerName';import { useNavigate, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { BookingAlertModal } from '../bookings';
 import { acceptBooking, rejectBooking, assignWorker } from '../../services/bookingService';
@@ -56,7 +56,6 @@ export default function GlobalBookingAlert() {
   const [activeAlertBookings, setActiveAlertBookings] = useState([]);
   const [activeWorkerAlerts, setActiveWorkerAlerts] = useState([]);
   const [activeRescheduleAlerts, setActiveRescheduleAlerts] = useState([]);
-  const [activeConsultationAlerts, setActiveConsultationAlerts] = useState([]);
   const ignoredBookingIds = useRef(new Set());
   const navigate = useNavigate();
   const location = useLocation();
@@ -133,9 +132,9 @@ export default function GlobalBookingAlert() {
                   ...b,
                   id: b._id || b.id,
                   serviceType: b.serviceName || b.serviceId?.title,
-                  customerName: b.userId?.name || 'Customer',
+                  customerName: firstNameOnly(b.userId?.name),
                   assignedByAdmin: b.assignedByAdmin || false,
-                  expiresAt: b.expiresAt,
+                  expiresAt: b.expiresAt || b.adminAssignExpiresAt,
                   createdAt: b.createdAt
                 }));
 
@@ -263,6 +262,9 @@ export default function GlobalBookingAlert() {
       if (e.detail) {
         setActiveAlertBookings(prev => {
           const bId = String(e.detail.id || e.detail._id);
+          // A fresh offer of a booking this vendor already dismissed/timed out on (admin re-assigning
+          // it, or a re-broadcast) must show again — the old "ignore" entry would kill it on the next sync.
+          ignoredBookingIds.current.delete(bId);
           if (prev.find(b => String(b.id || b._id) === bId)) return prev;
           return [e.detail, ...prev];
         });
@@ -274,17 +276,6 @@ export default function GlobalBookingAlert() {
         const idToRemove = String(e.detail.id);
         ignoredBookingIds.current.add(idToRemove);
         setActiveAlertBookings(prev => prev.filter(b => String(b.id || b._id) !== idToRemove));
-      }
-    };
-
-    // Painting consultation real-time listener
-    const handlePaintingConsultationAlert = (e) => {
-      if (e.detail) {
-        setActiveConsultationAlerts(prev => {
-          const cId = String(e.detail.consultationId);
-          if (prev.find(c => String(c.consultationId) === cId)) return prev;
-          return [e.detail, ...prev];
-        });
       }
     };
 
@@ -300,13 +291,11 @@ export default function GlobalBookingAlert() {
 
     window.addEventListener('showDashboardBookingAlert', handleShowAlert);
     window.addEventListener('removeVendorBooking', handleRemoveBooking);
-    window.addEventListener('showPaintingConsultationAlert', handlePaintingConsultationAlert);
     window.addEventListener('showWorkerJobAlert', handleWorkerAlert);
 
     return () => {
       window.removeEventListener('showDashboardBookingAlert', handleShowAlert);
       window.removeEventListener('removeVendorBooking', handleRemoveBooking);
-      window.removeEventListener('showPaintingConsultationAlert', handlePaintingConsultationAlert);
       window.removeEventListener('showWorkerJobAlert', handleWorkerAlert);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearInterval(heartbeat);
@@ -330,7 +319,6 @@ export default function GlobalBookingAlert() {
   useEffect(() => {
     const hasActiveAlerts =
       activeAlertBookings.length > 0 ||
-      activeConsultationAlerts.length > 0 ||
       activeWorkerAlerts.length > 0 ||
       activeRescheduleAlerts.length > 0;
 
@@ -339,7 +327,7 @@ export default function GlobalBookingAlert() {
     } else {
       stopAlertRing();
     }
-  }, [activeAlertBookings.length, activeConsultationAlerts.length, activeWorkerAlerts.length, activeRescheduleAlerts.length]);
+  }, [activeAlertBookings.length, activeWorkerAlerts.length, activeRescheduleAlerts.length]);
 
   // Clean up sound on component unmount
   useEffect(() => {
@@ -348,35 +336,11 @@ export default function GlobalBookingAlert() {
     };
   }, []);
 
-  const handleAcceptConsultation = async (id) => {
-    try {
-      const { acceptConsultation } = await import('../../services/paintingConsultationService');
-      await acceptConsultation(id);
-      toast.success('Consultation Request Accepted!');
-      setActiveConsultationAlerts(prev => prev.filter(c => String(c.consultationId) !== String(id)));
-      navigate('/vendor/painting-consultations');
-    } catch (err) {
-      toast.error('Failed to accept consultation');
-    }
-  };
-
-  const handleDeclineConsultation = async (id) => {
-    try {
-      const { declineConsultation } = await import('../../services/paintingConsultationService');
-      await declineConsultation(id);
-      toast.success('Consultation Request Declined');
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setActiveConsultationAlerts(prev => prev.filter(c => String(c.consultationId) !== String(id)));
-    }
-  };
-
   // Was missing activeWorkerAlerts/activeRescheduleAlerts — a worker who only had a job-assignment
   // alert (no vendor booking/consultation alert queued) hit this early return every time, so the
   // component rendered nothing at all even though the alert sound (SocketContext, independent of
   // this component) was already playing and activeWorkerAlerts was correctly populated below.
-  if (activeAlertBookings.length === 0 && activeConsultationAlerts.length === 0 && activeWorkerAlerts.length === 0 && activeRescheduleAlerts.length === 0) return null;
+  if (activeAlertBookings.length === 0 && activeWorkerAlerts.length === 0 && activeRescheduleAlerts.length === 0) return null;
 
   // A vendor whose popup for a booking someone else just accepted didn't get removed in time
   // (the live 'booking_taken' socket event was missed — brief disconnect, backgrounded app,
@@ -487,65 +451,6 @@ export default function GlobalBookingAlert() {
           }}
         />
       )}
-
-      {/* Painting Consultation Live Alert Modal Overlay */}
-      {activeConsultationAlerts.map((consultation) => (
-        <div key={consultation.consultationId} className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border-2 border-orange-500 animate-bounce-short">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 bg-orange-100 rounded-full flex items-center justify-center text-orange-600">
-                <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
-                  <path d="M12 6v12M6 12h12"/>
-                </svg>
-              </div>
-              <div>
-                <span className="bg-orange-100 text-orange-700 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">New Consultation Request</span>
-                <h3 className="text-lg font-bold text-gray-900 mt-1 flex items-center gap-1.5">
-                  <svg className="w-5 h-5 text-orange-500 animate-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-                    <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-                  </svg>
-                  Painting Inquiry
-                </h3>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 rounded-xl p-4 space-y-3 mb-6 border border-gray-100 text-sm">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-400 font-medium">BHK Type</span>
-                <span className="font-bold text-gray-800">{consultation.propertyType}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-400 font-medium">Customer</span>
-                <span className="font-bold text-gray-800">{consultation.customerName}</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-gray-400 font-medium">Location</span>
-                <span className="font-bold text-gray-800 flex items-center gap-1">
-                  <FiMapPin className="text-sm text-orange-500" />
-                  {consultation.city}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => handleAcceptConsultation(consultation.consultationId)}
-                className="flex-1 py-3 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white font-bold rounded-xl transition-all shadow-md shadow-orange-200"
-              >
-                Accept Request
-              </button>
-              <button
-                onClick={() => handleDeclineConsultation(consultation.consultationId)}
-                className="px-4 py-3 border-2 border-gray-200 text-gray-500 font-semibold rounded-xl hover:bg-gray-50 active:scale-95 transition-all"
-              >
-                Decline
-              </button>
-            </div>
-          </div>
-        </div>
-      ))}
 
       {/* Worker Job Live Alert Modal Overlay */}
       {activeWorkerAlerts.map((job) => (

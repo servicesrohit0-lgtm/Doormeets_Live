@@ -113,6 +113,8 @@ const Home = () => {
       if (res.success && res.data && res.data.length > 0) {
         const ongoing = res.data.find(b => {
           const s = b.status?.toLowerCase();
+          // Image-based consultation whose final bill was sent: no longer shown as an active card.
+          if (b.consultantRecommendation?.submittedAt) return false;
           return s && s !== 'completed' && s !== 'cancelled' && s !== 'rejected' && s !== 'no_vendors';
         });
         setActiveBooking(ongoing || null);
@@ -428,6 +430,7 @@ const Home = () => {
           id: mc.id,
           title: mc.title,
           slug: mc.slug,
+          status: mc.status || 'active',
           icon: toAssetUrl(mc.icon)
         }))
       }));
@@ -592,6 +595,7 @@ const Home = () => {
               id: mc.id,
               title: mc.title,
               slug: mc.slug,
+              status: mc.status || 'active',
               icon: toAssetUrl(mc.icon)
             }))
           }));
@@ -603,14 +607,14 @@ const Home = () => {
         setHomeContent(homeContentRes.homeContent);
       }
 
-      // Fetch all product brands directly to show on home
-      const brandsRes = await publicCatalogService.getBrands({ cityId });
-      if (brandsRes.success) {
-        const products = brandsRes.brands.filter(b => b.type === 'product');
-        setProductBrands(products);
-      }
-
+      // The page is ready now — product brands load in the background instead of holding the
+      // whole home screen (the brands call can be the slowest one).
       setLoading(false);
+      publicCatalogService.getBrands({ cityId })
+        .then((brandsRes) => {
+          if (brandsRes?.success) setProductBrands(brandsRes.brands.filter(b => b.type === 'product'));
+        })
+        .catch(() => { });
     } catch (error) {
       setLoading(false);
     }
@@ -764,11 +768,6 @@ const Home = () => {
           navigate('/user/interior');
           return;
         }
-        const isPainting = targetCategory.slug === 'painting' || (targetCategory.title && targetCategory.title.toLowerCase() === 'painting');
-        if (isPainting) {
-          navigate('/user/painting');
-          return;
-        }
         navigate(`/user/category/${targetCategory.slug || targetCategory.id}`, { state: { category: targetCategory } });
         return;
       }
@@ -782,11 +781,6 @@ const Home = () => {
       return;
     }
 
-    const isPainting = category.slug === 'painting' || (category.title && category.title.toLowerCase() === 'painting');
-    if (isPainting) {
-      navigate('/user/painting');
-      return;
-    }
     navigate(`/user/category/${category.slug || category.id}`, { state: { category } });
   };
 

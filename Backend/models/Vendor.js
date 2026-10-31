@@ -20,6 +20,9 @@ const vendorSchema = new mongoose.Schema({
     unique: true,
     trim: true
   },
+  // Optional BulkSMSPlans member/agent id. The phone is still sent as a fallback for providers
+  // that resolve registered agents by mobile number.
+  callMaskingAgentId: { type: String, trim: true, default: '' },
   // Optional second contact number given at registration. Not OTP-verified, and must never equal
   // the primary `phone` (enforced at registration).
   alternatePhone: {
@@ -60,6 +63,25 @@ const vendorSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Disciplinary strikes can only be issued through the protected admin endpoint. Keeping the
+  // history (instead of only a counter) lets the vendor see why and when each strike was added.
+  strikes: [{
+    reason: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500
+    },
+    issuedAt: {
+      type: Date,
+      default: Date.now
+    },
+    issuedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+      required: true
+    }
+  }],
   businessName: {
     type: String,
     trim: true
@@ -278,6 +300,12 @@ const vendorSchema = new mongoose.Schema({
       type: Number,
       default: 0 // New Credits System (1 Credit = Rs 10)
     },
+    // Lead-acceptance fees currently held against accepted, not-yet-finished bookings (Credits).
+    // Already taken out of `credits`; handed back on work done — see services/leadFeeHoldService.js.
+    frozenCredits: {
+      type: Number,
+      default: 0
+    },
     dues: {
       type: Number,
       default: 0 // Amount owed TO admin (from cash collection)
@@ -319,6 +347,10 @@ const vendorSchema = new mongoose.Schema({
       default: null
     }
   },
+  // Added atomically with a revisit wallet credit so retries cannot pay twice.
+  revisitPayoutBookingIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Booking' }],
+  // App Store review / special accounts: never allowed to pay online (Razorpay). See utils/onlinePaymentGuard.js
+  onlinePaymentDisabled: { type: Boolean, default: false },
   isActive: {
     type: Boolean,
     default: true
@@ -629,7 +661,10 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
   // vendor physically tapped "Start Journey" that day.
   const activeJobs = await Booking.find({
     vendorId: vendorId,
-    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] }
+    status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed', 'awaiting_next_visit'] },
+    // Image-based (consultant) job whose final bill was sent: the vendor's part is done, so it no
+    // longer keeps them busy (collecting cash / customer payment can happen while they take new work).
+    'consultantRecommendation.submittedAt': null
   });
 
   const globalSettings = await Settings.findOne({ type: 'global' }).lean();
@@ -725,7 +760,8 @@ vendorSchema.statics.updateWorkStatus = async function (vendorId) {
         const workerIds = onlineWorkers.map(w => w._id);
         const activeWorkerJobs = await Booking.find({
           workerId: { $in: workerIds },
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+          'consultantRecommendation.submittedAt': null
         }).select('workerId');
 
         const busyWorkerIds = new Set(activeWorkerJobs.map(job => job.workerId?.toString()));

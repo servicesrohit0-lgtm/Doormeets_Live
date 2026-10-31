@@ -99,6 +99,7 @@ exports.getQuotations = async (req, res) => {
     let findQuery = PaintingQuotation.find(query)
       .populate('customerId', 'name phone email')
       .populate('vendorId', 'name phone email')
+      .populate('consultationId', 'propertyType address bookingId')
       .populate('products.productId')
       .populate('labour.labourRateId');
       
@@ -134,6 +135,7 @@ exports.getQuotationById = async (req, res) => {
     const quotation = await PaintingQuotation.findById(id)
       .populate('customerId', 'name phone email')
       .populate('vendorId', 'name phone email')
+      .populate('consultationId', 'propertyType address bookingId')
       .populate('products.productId')
       .populate('labour.labourRateId');
 
@@ -141,9 +143,12 @@ exports.getQuotationById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
     }
 
+    const data = quotation.toObject();
+    data.areaSummary = require('../../utils/paintingAddOns').buildAreaSummary(data);
+
     res.status(200).json({
       success: true,
-      data: quotation
+      data
     });
   } catch (error) {
     console.error('Error fetching quotation details:', error);
@@ -197,6 +202,8 @@ exports.updateQuotation = async (req, res) => {
       attachments,
       reviewRemarks,
       internalNotes,
+      painterDays,
+      jobStartDate,
       dryRun
     } = req.body;
 
@@ -251,7 +258,10 @@ exports.updateQuotation = async (req, res) => {
       summary: calculations.summary,
       remarks: remarks || quotation.remarks,
       attachments: attachments || quotation.attachments,
-      
+      // schedule: the admin can change the painter days / start date the vendor entered
+      painterDays: painterDays !== undefined ? (Number(painterDays) || 0) : quotation.painterDays,
+      jobStartDate: jobStartDate !== undefined ? (jobStartDate || null) : quotation.jobStartDate,
+
       // Update execution meta fields
       calculationTimestamp: calculations.audit.calculationTimestamp,
       engineVersion: calculations.audit.engineVersion,
@@ -282,6 +292,8 @@ exports.updateQuotation = async (req, res) => {
     quotation.summary = compiledQuotation.summary;
     quotation.remarks = compiledQuotation.remarks;
     quotation.attachments = compiledQuotation.attachments;
+    quotation.painterDays = compiledQuotation.painterDays;
+    quotation.jobStartDate = compiledQuotation.jobStartDate;
 
     // Apply Review updates
     if (reviewRemarks !== undefined) quotation.review.adminRemarks = reviewRemarks;
@@ -349,8 +361,9 @@ exports.approveQuotation = async (req, res) => {
 
     await quotation.save();
 
-    // Update the linked consultation status to QUOTE_GENERATED so it is visible to the customer
-    if (quotation.consultationId) {
+    // A quote the customer has not confirmed yet (the order before add-ons existed) is exposed to them
+    // by approval. A bill the customer already confirmed keeps its QUOTE_ACCEPTED state.
+    if (quotation.consultationId && !quotation.customerConfirmedAt) {
       try {
         const consultation = await PaintingConsultation.findById(quotation.consultationId);
         if (consultation) {
@@ -394,8 +407,10 @@ exports.approveQuotation = async (req, res) => {
           await createNotification({
             userId: recipientUserId,
             type: 'general',
-            title: 'Painting Quotation Approved & Shared',
-            message: `Your painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} has been approved by admin and is ready for your review.`,
+            title: quotation.customerConfirmedAt ? 'Painting Final Bill Approved' : 'Painting Quotation Approved & Shared',
+            message: quotation.customerConfirmedAt
+              ? `Your final painting bill of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} has been approved by admin.`
+              : `Your painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} has been approved by admin and is ready for your review.`,
             relatedId: quotation.consultationId,
             relatedType: 'booking',
             data: { isPainting: true, consultationId: quotation.consultationId }
@@ -443,6 +458,16 @@ exports.rejectQuotation = async (req, res) => {
     quotation.review.reviewCompletedAt = new Date();
     if (adminRemarks !== undefined) quotation.review.adminRemarks = adminRemarks;
     if (internalNotes !== undefined) quotation.review.internalNotes = internalNotes;
+
+    // The quote goes back to the vendor: reopen the survey stage (so the customer no longer sees a
+    // quote that is being fixed) and let the vendor send it to the customer again.
+    if (quotation.consultationId) {
+      await PaintingConsultation.updateOne(
+        { _id: quotation.consultationId, status: { $in: ['QUOTE_GENERATED', 'QUOTE_ACCEPTED'] } },
+        { $set: { status: 'INSPECTION_IN_PROGRESS' } }
+      );
+    }
+    quotation.customerConfirmedAt = null;
 
     // Rejecting a quotation means vendor can edit it again. Set the admin remark visible to vendor.
     quotation.remarks = quotation.remarks || {};
@@ -511,6 +536,16 @@ exports.requestRevision = async (req, res) => {
     quotation.review.reviewCompletedAt = new Date();
     if (adminRemarks !== undefined) quotation.review.adminRemarks = adminRemarks;
     if (internalNotes !== undefined) quotation.review.internalNotes = internalNotes;
+
+    // The quote goes back to the vendor: reopen the survey stage (so the customer no longer sees a
+    // quote that is being fixed) and let the vendor send it to the customer again.
+    if (quotation.consultationId) {
+      await PaintingConsultation.updateOne(
+        { _id: quotation.consultationId, status: { $in: ['QUOTE_GENERATED', 'QUOTE_ACCEPTED'] } },
+        { $set: { status: 'INSPECTION_IN_PROGRESS' } }
+      );
+    }
+    quotation.customerConfirmedAt = null;
 
     // Revision request makes it editable by vendor. Set the admin remark visible to vendor.
     quotation.remarks = quotation.remarks || {};

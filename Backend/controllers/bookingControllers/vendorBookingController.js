@@ -77,26 +77,33 @@ const getVendorBookings = async (req, res) => {
 
     // ── Apply Status Group Filters ──
     if (status && status !== 'all') {
+      const ACTIVE_STATUSES = [
+        BOOKING_STATUS.ACCEPTED,
+        BOOKING_STATUS.ASSIGNED,
+        BOOKING_STATUS.CONFIRMED,
+        BOOKING_STATUS.JOURNEY_STARTED,
+        BOOKING_STATUS.VISITED,
+        BOOKING_STATUS.IN_PROGRESS,
+        BOOKING_STATUS.WORK_DONE,
+        'started', 'reached', 'on_the_way' // Supporting minor variants if they exist
+      ];
+      const DONE_STATUSES = [
+        BOOKING_STATUS.COMPLETED,
+        'worker_paid', 'settlement_pending', 'paid', 'closed'
+      ];
+      // Image-based (consultant) job: once the consultant has sent the final bill the vendor's
+      // part is finished, so it moves from In Progress to Completed (the booking itself closes
+      // later, when the customer pays or skips).
+      const BILL_SENT = { 'consultantRecommendation.submittedAt': { $ne: null } };
       if (status === 'in_progress') {
-        query.status = {
-          $in: [
-            BOOKING_STATUS.ACCEPTED,
-            BOOKING_STATUS.ASSIGNED,
-            BOOKING_STATUS.CONFIRMED,
-            BOOKING_STATUS.JOURNEY_STARTED,
-            BOOKING_STATUS.VISITED,
-            BOOKING_STATUS.IN_PROGRESS,
-            BOOKING_STATUS.WORK_DONE,
-            'started', 'reached', 'on_the_way' // Supporting minor variants if they exist
-          ]
-        };
+        query.status = { $in: ACTIVE_STATUSES };
+        query['consultantRecommendation.submittedAt'] = null;
       } else if (status === 'completed') {
-        query.status = {
-          $in: [
-            BOOKING_STATUS.COMPLETED,
-            'worker_paid', 'settlement_pending', 'paid', 'closed'
-          ]
-        };
+        delete query.status;
+        query.$or = [
+          { status: { $in: DONE_STATUSES } },
+          { status: { $in: ACTIVE_STATUSES }, ...BILL_SENT }
+        ];
       } else if (status === 'assigned') {
         query.status = { $in: [BOOKING_STATUS.ASSIGNED, 'worker_accepted'] };
       } else {
@@ -250,7 +257,7 @@ const getBookingById = async (req, res) => {
       Booking.findOne(query)
         .populate('userId', 'name phone email profilePhoto')
         .populate('vendorId', 'name businessName phone email gstin')
-        .populate('serviceId', 'title description iconUrl images')
+        .populate('serviceId', 'title description iconUrl images serviceType')
         .populate('categoryId', 'title slug')
         .populate('workerId', 'name phone rating totalJobs completedJobs')
         .populate({ path: 'visits', options: { sort: { visitNumber: 1 } } }),
@@ -265,11 +272,14 @@ const getBookingById = async (req, res) => {
     }
 
     const bookingData = booking.toObject();
+    const callPrivacySettings = await require('../../models/Settings').findOne({ type: 'global' })
+      .select('numberMaskingEnabled')
+      .lean();
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = req.adminBookingOverride || (
+    const canSeePhone = req.adminBookingOverride || (!callPrivacySettings?.numberMaskingEnabled && (
       phoneRevealedStatuses.includes(booking.status) &&
       (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()))
-    );
+    ));
 
     if (!canSeePhone) {
       if (bookingData.userId) {
@@ -342,6 +352,14 @@ const getBookingById = async (req, res) => {
     const { attachVisitContextToBooking } = require('../../services/visitLifecycleService');
     await attachVisitContextToBooking(bookingData);
 
+    // Make the unlock decision from the server's canonical schedule. The vendor page used to
+    // rebuild this timestamp in the browser; after an admin reschedule a stale cached date or a
+    // client timezone mismatch could keep Start Journey locked even though the new slot was less
+    // than an hour away. Returning the decision and timestamp also makes a live/admin refresh
+    // deterministic across devices.
+    const { getJourneyStartGate } = require('../../utils/journeyStartHelper');
+    const { journeyStartAllowed, journeyStartAllowedAt } = getJourneyStartGate(bookingData);
+
     // MINUTE_BASED jobs show the live service timer; serverNow lets the client render the clock
     // against the server's time, not its own (possibly wrong) device clock.
     const isMinuteBased = await require('../../services/minuteTimerService').isMinuteBooking(booking);
@@ -352,9 +370,13 @@ const getBookingById = async (req, res) => {
         ...bookingData,
         isMinuteBased,
         serverNow: Date.now(),
+        journeyStartAllowed,
+        journeyStartAllowedAt,
         hasSubmittedBid: !!existingBid,
         myBid: existingBid,
-        isSelfJob: !!(booking.assignedAt && !booking.workerId),
+        // isSelfJob is the canonical assignment flag. assignedAt is retained as a fallback for
+        // older rows created before that flag existed, but must never overwrite a true flag.
+        isSelfJob: !!(bookingData.isSelfJob || (bookingData.assignedAt && !bookingData.workerId)),
         requiredCredits: requiredCredits,
         deductionAmount: requiredCredits // fallback
       }
@@ -375,6 +397,61 @@ function parseScheduledStartTime(scheduledDate, timeStr) {
   return resolveWindow(scheduledDate, { start: timeStr }, timeStr).start;
 }
 
+// Revisits are free for the customer and never carry a lead/acceptance charge. They still use
+// the normal job lifecycle after acceptance, but claiming one must bypass the standard pricing
+// and wallet deductions or the original service's lead fee would be charged a second time.
+const acceptRevisitBooking = async (req, res, booking, vendorId) => {
+  if (!booking.revisit?.vendorResponseRequired) {
+    return res.status(400).json({ success: false, message: 'This revisit is already assigned and does not require a response.' });
+  }
+  if (String(booking.vendorId || '') !== String(vendorId)) {
+    return res.status(403).json({ success: false, message: 'This revisit is assigned to another vendor.' });
+  }
+  if (booking.status !== BOOKING_STATUS.REQUESTED) {
+    return res.status(409).json({ success: false, code: 'BOOKING_ALREADY_TAKEN', message: 'This revisit is no longer awaiting your response.' });
+  }
+
+  const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+  const hasWorkers = await hasEligibleWorkerForBooking(vendorId, booking).catch(() => true);
+  const claimed = await Booking.findOneAndUpdate(
+    { _id: booking._id, vendorId, status: BOOKING_STATUS.REQUESTED },
+    {
+      $set: {
+        status: BOOKING_STATUS.ACCEPTED,
+        acceptedAt: new Date(),
+        adminAssignExpiresAt: null,
+        isSelfJob: !hasWorkers,
+        vendorShare: Math.max(0, Number(booking.revisit?.vendorPayout) || 0)
+      }
+    },
+    { new: true }
+  );
+  if (!claimed) return res.status(409).json({ success: false, message: 'This revisit was already updated.' });
+
+  const BookingRequest = require('../../models/BookingRequest');
+  await BookingRequest.updateMany(
+    { bookingId: booking._id, vendorId, status: { $in: ['PENDING', 'VIEWED'] } },
+    { status: 'ACCEPTED', respondedAt: new Date() }
+  );
+  try {
+    const { createNotification } = require('../notificationControllers/notificationController');
+    await createNotification({
+      userId: claimed.userId,
+      type: 'booking_accepted',
+      title: 'Revisit Accepted',
+      message: `Your revisit #${claimed.bookingNumber} has been accepted.`,
+      relatedId: claimed._id,
+      relatedType: 'booking',
+      pushData: { type: 'booking_accepted', bookingId: String(claimed._id), link: `/user/booking/${claimed._id}` }
+    });
+  } catch (error) {
+    console.error('[Revisit] Acceptance notification failed:', error);
+  }
+  const io = req.app.get('io');
+  if (io) io.to(`user_${claimed.userId}`).emit('booking_updated', { bookingId: claimed._id, status: claimed.status, bookingKind: 'revisit' });
+  return res.status(200).json({ success: true, message: 'Revisit accepted successfully.', data: claimed });
+};
+
 /**
  * Accept booking
  */
@@ -386,6 +463,10 @@ const acceptBooking = async (req, res) => {
     const bookingCheck = await Booking.findById(id);
     if (!bookingCheck) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    if (bookingCheck.bookingKind === 'revisit') {
+      return acceptRevisitBooking(req, res, bookingCheck, vendorId);
     }
 
     // BUG-031 fix: wallet.isBlocked (set when a vendor's cash exposure exceeds their cash limit —
@@ -463,10 +544,25 @@ const acceptBooking = async (req, res) => {
       vendorId: vendorId,
       isSelfJob: true,
       status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+      'consultantRecommendation.submittedAt': null,
       ...(bookingCheck.bookingGroupId ? { bookingGroupId: { $ne: bookingCheck.bookingGroupId } } : {})
     });
 
-    if (activeSelfJob) {
+    // The self-job restriction only protects against double-booking the SAME time. If the vendor is free
+    // for this booking's own slot (their other job is at a different time, with the admin's booking
+    // buffer around it), accepting is fine. Instant bookings have no clock slot, so they keep the old rule.
+    let freeForThisSlot = false;
+    if (activeSelfJob && bookingCheck.bookingType !== 'instant' && bookingCheck.scheduledDate && bookingCheck.timeSlot && bookingCheck.timeSlot.start) {
+      try {
+        const { getFreeVendorsForSlot } = require('../../services/slotAvailabilityService');
+        const free = await getFreeVendorsForSlot([String(vendorId)], bookingCheck.scheduledDate, bookingCheck.timeSlot, bookingCheck.scheduledTime);
+        freeForThisSlot = free.length > 0;
+      } catch (slotErr) {
+        console.error('[AcceptBooking] Slot check failed, using the strict rule:', slotErr);
+      }
+    }
+
+    if (activeSelfJob && !freeForThisSlot) {
       // Check if they have at least one online worker who is free
       let hasFreeWorker = false;
       try {
@@ -480,7 +576,8 @@ const acceptBooking = async (req, res) => {
           const workerIds = onlineWorkers.map(w => w._id);
           const activeWorkerJobs = await Booking.find({
             workerId: { $in: workerIds },
-            status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] }
+            status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement', 'confirmed'] },
+            'consultantRecommendation.submittedAt': null
           }).select('workerId');
 
           const busyWorkerIds = new Set(activeWorkerJobs.map(job => job.workerId?.toString()));
@@ -665,6 +762,10 @@ const acceptBooking = async (req, res) => {
     let calculatedVendorShare = 0;
     let customItemsPayoutSum = 0;
     let hasCustomItems = false;
+    // Lines of several DIFFERENT services in one booking: each priced on its own service
+    // (utils/bookingPayout.js). null for a single-service booking — the logic below is unchanged.
+    const { resolveMultiServicePayout } = require('../../utils/bookingPayout');
+    const multiServicePayout = await resolveMultiServicePayout(booking);
 
     if (booking.dynamicFields && booking.dynamicFields.length > 0) {
       try {
@@ -689,7 +790,9 @@ const acceptBooking = async (req, res) => {
       }
     }
 
-    if (packageVendorPayout > 0) {
+    if (multiServicePayout) {
+      calculatedVendorShare = multiServicePayout.totalPayoutBase;
+    } else if (packageVendorPayout > 0) {
       calculatedVendorShare = packageVendorPayout;
     } else if (hasCustomItems && customItemsPayoutSum > 0) {
       calculatedVendorShare = customItemsPayoutSum;
@@ -800,6 +903,7 @@ const acceptBooking = async (req, res) => {
         {
           $inc: {
             'wallet.credits': -requiredCreditsToDeduct,
+            'wallet.frozenCredits': requiredCreditsToDeduct,
             ...(decIncentives > 0 ? { 'wallet.incentives': -decIncentives } : {}),
             ...(decEarnings > 0 ? { 'wallet.earnings': -decEarnings } : {})
           }
@@ -818,32 +922,17 @@ const acceptBooking = async (req, res) => {
         });
       }
 
-      // Create Credit Transaction log
-      const CreditTransaction = require('../../models/CreditTransaction');
-      await CreditTransaction.create({
-        vendorId: vendorId,
-        bookingId: booking._id,
-        type: 'lead_deduct',
-        amount: requiredCreditsToDeduct,
-        description: `Lead bought - ${requiredCreditsToDeduct.toFixed(2)} Credits (₹${acceptanceFee}) for booking #${booking.bookingNumber}`,
-        referenceId: booking._id
-      });
-
-      // This deduction is admin's revenue — the platform's cut for putting this lead in front of
-      // the vendor, collected the moment they accept, in plain ₹ (not the internal Credits unit).
-      // Recorded on the same Transaction ledger the admin dashboard already reads everywhere else
-      // (cash_collection, online_collection, etc.), so it shows up in admin's income history
-      // without a separate report having to be built and kept in sync.
-      const Transaction = require('../../models/Transaction');
-      await Transaction.create({
-        vendorId: vendorId,
-        bookingId: booking._id,
-        zoneId: booking.zoneId || null,
+      // The fee is a HOLD, not platform income: it is frozen against this booking (vendor sees it as
+      // "Frozen", admin gets a freeze entry in history, no revenue is booked) and released back to
+      // the vendor when the work is done or the booking is cancelled — see leadFeeHoldService.js.
+      const { recordLeadFeeHold } = require('../../services/leadFeeHoldService');
+      await recordLeadFeeHold({
+        vendorId,
+        booking,
         amount: acceptanceFee,
-        type: 'booking_acceptance',
-        status: 'completed',
-        paymentMethod: 'wallet',
-        description: `Lead acceptance fee ₹${acceptanceFee} collected from vendor for booking #${booking.bookingNumber}`
+        credits: requiredCreditsToDeduct,
+        fromIncentives: decIncentives,
+        fromEarnings: decEarnings
       });
     }
 
@@ -852,6 +941,13 @@ const acceptBooking = async (req, res) => {
     booking.acceptedAt = new Date();
     booking.status = statusToSet;
     booking.isSelfJob = isSelfJobToSet;
+    // A vendor with no eligible worker is fully assigned to self as soon as Accept succeeds.
+    // Leaving assignedAt null made the detail response/UI treat it as unassigned and offer the
+    // redundant "Do it Myself" action even though isSelfJob was already true.
+    if (isSelfJobToSet) {
+      booking.workerId = null;
+      booking.assignedAt = booking.assignedAt || new Date();
+    }
     booking.assignedByAdmin = booking.assignedByAdmin || false;
     booking.vendorShare = calculatedVendorShare;
 
@@ -903,9 +999,14 @@ const acceptBooking = async (req, res) => {
           const User = require('../../models/User');
           const user = await User.findById(booking.userId);
           
-          const propertyType = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'propertyType')?.value || '1BHK';
-          const projectType = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'projectType')?.value || 'INTERIOR';
-          const scope = booking.bookedItems[0]?.dynamicFields?.find(f => f.name === 'scope')?.value || 'Custom Painting Consultation';
+          // the survey's choices are saved on the booking itself (older ones on the booked item)
+          const cField = (name) => ((booking.dynamicFields && booking.dynamicFields.length) ? booking.dynamicFields : (booking.bookedItems?.[0]?.dynamicFields || [])).find(f => f.name === name)?.value;
+          const propertyType = cField('propertyType') || '1BHK';
+          const projectType = cField('projectType') || 'INTERIOR';
+          const scope = cField('scope') || 'Custom Painting Consultation';
+          let estimate = null;
+          try { estimate = cField('estimateSnapshot') ? JSON.parse(cField('estimateSnapshot')) : null; } catch (e) { estimate = null; }
+          const estimateServiceId = cField('estimateServiceId') || null;
           
           consultation = await PaintingConsultation.create({
             userId: booking.userId,
@@ -914,6 +1015,8 @@ const acceptBooking = async (req, res) => {
             vendorId: vendorId,
             status: 'ACCEPTED_BY_VENDOR',
             propertyType,
+            estimateServiceId: estimateServiceId && /^[a-f0-9]{24}$/i.test(estimateServiceId) ? estimateServiceId : null,
+            estimate,
             wizardData: {
               projectType,
               customAreaName: scope
@@ -1382,9 +1485,6 @@ const cancelAcceptedBooking = async (req, res) => {
       });
     }
 
-    // Refund the vendor's acceptance fee (lead fee) on cancellation
-    await refundVendorLeadFee(booking._id, vendorId);
-
     // Check if the booking is paid (online, success, paid, completed)
     const isPaid = ['success', 'completed', 'paid'].includes(booking.paymentStatus?.toLowerCase());
     if (isPaid) {
@@ -1408,6 +1508,9 @@ const cancelAcceptedBooking = async (req, res) => {
         message: 'You can only cancel an accepted booking within 3 minutes of accepting it.'
       });
     }
+
+    // Every check passed — the vendor is really backing out, so unfreeze their lead fee.
+    await refundVendorLeadFee(booking._id, vendorId);
 
     // Reset booking to SEARCHING
     booking.vendorId = null;
@@ -1587,14 +1690,10 @@ const assignWorker = async (req, res) => {
       if (!booking.isSelfJob) {
         // Same group-sibling exclusion as acceptBooking — a booking from the same multi-category
         // order (bookingGroupId) shouldn't count against the vendor's "one active self-job" limit.
-        const activeSelfJob = await Booking.findOne({
-          vendorId: vendorId,
-          isSelfJob: true,
-          status: { $in: ['accepted', 'assigned', 'visited', 'in_progress', 'work_done', 'final_settlement'] },
-          ...(booking.bookingGroupId ? { bookingGroupId: { $ne: booking.bookingGroupId } } : {})
-        });
+        const { hasConflictingSelfJobForBooking } = require('../../utils/workerMatchHelper');
+        const hasSelfConflict = await hasConflictingSelfJobForBooking(vendorId, booking);
 
-        if (activeSelfJob) {
+        if (hasSelfConflict) {
           return res.status(400).json({
             success: false,
             message: 'You already have an active self-job. Complete it before assigning another to yourself.'
@@ -1911,6 +2010,11 @@ const updateBookingStatus = async (req, res) => {
           message: `Booking status updated to ${booking.status}`
         });
       }
+    }
+
+    // Cancelled from the vendor side: unfreeze the held lead fee (idempotent).
+    if (isStatusChanged && (status === BOOKING_STATUS.CANCELLED || status === 'cancelled')) {
+      await refundVendorLeadFee(booking._id, vendorId).catch(err => console.error('[UpdateStatus] Lead fee unfreeze failed:', err));
     }
 
     // ── Update Vendor Performance Stats & Availability ──
@@ -2321,6 +2425,65 @@ const completeSelfJob = async (req, res) => {
     const booking = await Booking.findOne(query);
     if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
 
+    // Revisits have no bill and no customer charge. They still keep both normal OTP checkpoints:
+    // arrival above this stage, then this completion OTP after work photos are submitted.
+    if (booking.bookingKind === 'revisit') {
+      if (!['visited', 'in_progress', 'assigned', 'confirmed', 'accepted'].includes(booking.status)) {
+        return res.status(400).json({ success: false, message: `Cannot complete revisit with status: ${booking.status}` });
+      }
+      if (workPhotos) booking.workPhotos = workPhotos;
+      booking.workDoneDetails = typeof workDoneDetails === 'object' ? workDoneDetails : {};
+      booking.finalAmount = 0;
+      booking.userPayableAmount = 0;
+      booking.totalAmount = 0;
+      if (isWorkerRole) {
+        booking.status = BOOKING_STATUS.WORK_DONE_SUBMITTED;
+        booking.workDoneApprovalStatus = 'pending';
+      } else {
+        const completionOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+        booking.paymentOtp = completionOtp;
+        booking.customerConfirmationOTP = completionOtp;
+        booking.status = BOOKING_STATUS.WORK_DONE;
+      }
+      await booking.save();
+
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          userId: booking.userId,
+          type: 'work_done',
+          title: isWorkerRole ? 'Revisit Work Submitted' : 'Confirm Revisit Completion',
+          message: isWorkerRole
+            ? `Work for revisit #${booking.bookingNumber} has been submitted for approval.`
+            : `Revisit work is done. Your completion OTP is ${booking.customerConfirmationOTP}.`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          priority: 'high',
+          pushData: {
+            type: 'work_done',
+            bookingId: String(booking._id),
+            ...(booking.customerConfirmationOTP ? { paymentOtp: booking.customerConfirmationOTP } : {}),
+            link: `/user/booking/${booking._id}`
+          }
+        });
+      } catch (error) {
+        console.error('[Revisit] Work-done notification failed:', error);
+      }
+      const io = req.app.get('io');
+      if (io) io.to(`user_${booking.userId}`).emit('booking_updated', {
+        bookingId: booking._id,
+        status: booking.status,
+        customerConfirmationOTP: booking.customerConfirmationOTP,
+        paymentOtp: booking.paymentOtp,
+        bookingKind: 'revisit'
+      });
+      return res.status(200).json({
+        success: true,
+        message: isWorkerRole ? 'Revisit work submitted.' : 'Revisit work done. Verify the customer completion OTP.',
+        data: { booking }
+      });
+    }
+
     // MINUTE_BASED job done by the vendor personally: the live service timer must have been run and
     // ended first — its extra time is what gets billed below. (Worker-done jobs have no timer UI.)
     const minuteTimerService = require('../../services/minuteTimerService');
@@ -2524,10 +2687,15 @@ const completeSelfJob = async (req, res) => {
       // ═══════════════════════════════════════════
       // STEP 5: REVENUE SPLIT (internal only)
       // ═══════════════════════════════════════════
+      // Lines of several DIFFERENT services: each priced on its own service (utils/bookingPayout.js).
+      // null for a single-service booking — the logic below is unchanged.
+      const { resolveMultiServicePayout } = require('../../utils/bookingPayout');
+      const multiServicePayout = await resolveMultiServicePayout(booking, { splitPct: serviceSplitPct, gstPct: serviceGstPct });
+
       let packageVendorPayout = 0;
       try {
         const Service = require('../../models/Service');
-        const serviceDoc = await Service.findById(booking.serviceId);
+        const serviceDoc = multiServicePayout ? null : await Service.findById(booking.serviceId);
         if (serviceDoc && serviceDoc.packages && serviceDoc.packages.length > 0 && booking.bookedItems && booking.bookedItems.length > 0) {
           for (const bookedItem of booking.bookedItems) {
             const bookedTitle = bookedItem.card?.title;
@@ -2556,7 +2724,10 @@ const completeSelfJob = async (req, res) => {
       const PricingConfig = require('../../models/PricingConfig');
       let pricing = null;
       let totalVendorPayoutBaseFromPricing = 0;
-      if (packageVendorPayout === 0 && booking.serviceId) {
+      if (multiServicePayout) {
+        pricing = multiServicePayout.pricing;
+        totalVendorPayoutBaseFromPricing = multiServicePayout.totalPayoutBase;
+      } else if (packageVendorPayout === 0 && booking.serviceId) {
         const pricings = await PricingConfig.find({ serviceId: booking.serviceId });
         // Zone/variant-aware selection (pricingResolver.js) — this used to match only by
         // cityId/brandId with no variantId or zoneId check at all, so a service with several
@@ -2576,7 +2747,9 @@ const completeSelfJob = async (req, res) => {
       }
 
       let basePayout = 0;
-      if (packageVendorPayout > 0) {
+      if (multiServicePayout) {
+        basePayout = multiServicePayout.totalPayoutBase;
+      } else if (packageVendorPayout > 0) {
         basePayout = packageVendorPayout;
       } else if (pricing) {
         basePayout = totalVendorPayoutBaseFromPricing;
@@ -2601,7 +2774,12 @@ const completeSelfJob = async (req, res) => {
               // only match, which could pick the wrong row for a zone/variant-priced service.
               const pricings = await PricingConfig.find({ serviceId: item.catalogId });
               const { resolvePricingRow: resolveAddonPricingRow } = require('../../utils/pricingResolver');
-              itemPricing = resolveAddonPricingRow(pricings, booking);
+              // Match THIS add-on's own variant (same as vendorBillController's add-on path) —
+              // passing the booking as-is matched the customer's original variant instead.
+              const matchTarget = item.variantId
+                ? { zoneId: booking.zoneId, brandId: booking.brandId, bookedItems: [{ selectedVariants: [{ variantId: item.variantId, quantity: 1 }] }] }
+                : booking;
+              itemPricing = resolveAddonPricingRow(pricings, matchTarget);
             }
           }
           const qty = Number(item.quantity) || 1;
@@ -2928,12 +3106,20 @@ const completeSelfJob = async (req, res) => {
       booking.markModified('workDoneDetails');
       await booking.save();
 
-      // Notify Vendor
+      // No vendor approve/reject step: the work is approved the moment the worker submits it
+      // (customer gets the bill / OTP, worker is told). Failure here must not lose the submission.
+      try {
+        await applyWorkApproval(booking, req.app.get('io'));
+      } catch (approveErr) {
+        console.error('[WorkerWorkDone] Auto-approval failed:', approveErr);
+      }
+
+      // Tell the vendor (information only)
       createNotification({
         userId: booking.vendorId,
         type: 'work_done_submitted',
-        title: 'Work Done Approval Request',
-        message: `Worker ${req.user.name || 'Worker'} has submitted completion details for booking ${booking.bookingNumber}. Please review and approve.`,
+        title: 'Worker finished the work',
+        message: `Worker ${req.user.name || 'Worker'} finished booking ${booking.bookingNumber}. It was approved automatically.`,
         relatedId: booking._id,
         relatedType: 'booking',
         priority: 'high',
@@ -2950,14 +3136,14 @@ const completeSelfJob = async (req, res) => {
         io.to(`vendor_${booking.vendorId}`).emit('work_done_submitted', {
           bookingId: booking._id,
           status: booking.status,
-          message: 'Worker submitted completion details, approval required',
+          message: 'Worker finished the work (approved automatically)',
           sound: 'alert'
         });
       }
 
       return res.status(200).json({
         success: true,
-        message: 'Completion details submitted for vendor approval successfully',
+        message: 'Work submitted and approved successfully',
         data: {
           booking,
           bill: {
@@ -3214,6 +3400,41 @@ const collectSelfCash = async (req, res) => {
     }
 
     // ── Fetch the VendorBill (single source of truth) ──
+    if (booking.bookingKind === 'revisit') {
+      booking.status = BOOKING_STATUS.COMPLETED;
+      booking.paymentStatus = PAYMENT_STATUS.SUCCESS;
+      booking.paymentMethod = 'revisit';
+      booking.completedAt = new Date();
+      booking.paymentOtp = undefined;
+      booking.customerConfirmationOTP = undefined;
+      if (booking.workerId) booking.workDoneApprovalStatus = 'approved';
+      await booking.save();
+
+      const { processBookingCompletion } = require('../../services/commissionService');
+      await processBookingCompletion(booking._id);
+      try {
+        const Vendor = require('../../models/Vendor');
+        await Vendor.updateWorkStatus(booking.vendorId);
+      } catch (error) {
+        console.error('[Revisit] Failed to refresh vendor work status:', error);
+      }
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          userId: booking.userId,
+          type: 'work_completed',
+          title: 'Revisit Completed',
+          message: `Revisit #${booking.bookingNumber} has been completed successfully.`,
+          relatedId: booking._id,
+          relatedType: 'booking',
+          pushData: { type: 'work_completed', bookingId: String(booking._id), link: `/user/booking/${booking._id}` }
+        });
+      } catch (error) {
+        console.error('[Revisit] Completion notification failed:', error);
+      }
+      return res.status(200).json({ success: true, message: 'Revisit completion verified.', data: booking });
+    }
+
     const VendorBill = require('../../models/VendorBill');
     const bill = await VendorBill.findOne({ bookingId: booking._id });
     if (!bill) return res.status(500).json({ success: false, message: 'Bill not found — cannot process payment' });
@@ -3443,6 +3664,10 @@ const collectAddonCash = async (req, res) => {
  * Pay Worker (Manual Settlement)
  */
 const payWorker = async (req, res) => {
+  // Worker payout is retired: the job's money settles to the vendor automatically and workers
+  // have no wallet to credit.
+  return res.status(410).json({ success: false, message: 'Worker payout is automatic now. Nothing to pay.' });
+  // eslint-disable-next-line no-unreachable
   try {
     const vendorId = req.user.id;
     const { id } = req.params;
@@ -4107,6 +4332,11 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
     const vendorId = specificVendorId || booking.vendorId;
     if (!vendorId) return;
 
+    // New model: the fee is a frozen hold — cancelling just releases it back to the vendor.
+    const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
+    const released = await releaseLeadFeeHold(booking._id, 'cancelled', vendorId);
+    if (released) return;
+
     // 2. Find if there is a 'lead_deduct' transaction for this booking and vendor
     const txn = await CreditTransaction.findOne({
       vendorId: vendorId,
@@ -4189,6 +4419,158 @@ const refundVendorLeadFee = async (bookingId, specificVendorId = null) => {
 /**
  * Approve Worker's Work Done
  */
+/**
+ * Approves a worker's submitted work: customer gets the bill / OTP, status moves on, worker is told.
+ * Runs automatically the moment the worker submits (no vendor approve/reject step).
+ * Caller guarantees booking.status === WORK_DONE_SUBMITTED. `io` is the socket server (may be null).
+ */
+const applyWorkApproval = async (booking, io) => {
+  const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+  const skipCustomerOtp = isAdminNoOtpBooking(booking);
+  // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
+  // hands, and paymentMethod alone isn't proof of payment (see the comment there).
+  const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
+
+  let payOtp;
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    booking.paymentOtp = undefined;
+    booking.customerConfirmationOTP = undefined;
+  } else {
+    payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
+    booking.paymentOtp = payOtp;
+    // See completeSelfJob — the customer's live OTP popup only ever keys off
+    // customerConfirmationOTP, never paymentOtp.
+    booking.customerConfirmationOTP = payOtp;
+  }
+
+  // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
+  // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
+  // action able to move it forward.
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    booking.status = BOOKING_STATUS.COMPLETED;
+    booking.completedAt = new Date();
+    // Same gap as completeSelfJob's identical branch — this online-paid/no-OTP path never
+    // otherwise touches the bill, leaving it at 'generated' forever and invisible to Admin
+    // Revenue's entity==='admin' view (which only reads status:'paid' bills). Nothing left to
+    // collect or verify here, so mark it settled now.
+    try {
+      const VendorBill = require('../../models/VendorBill');
+      const bill = await VendorBill.findOne({ bookingId: booking._id });
+      if (bill && bill.status !== 'paid') {
+        bill.status = 'paid';
+        bill.paidAt = new Date();
+        await bill.save();
+      }
+      // Same gap as completeSelfJob's identical branch, one level up: the daily
+      // PlatformEarning tally behind Admin Revenue's stats cards (Total Revenue/Commission/Net
+      // Income) is only ever updated by recordBookingEarning, which this path never calls.
+      if (bill) {
+        const { recordBookingEarning } = require('../../services/earningTrackerService');
+        recordBookingEarning({
+          date: booking.completedAt,
+          totalRevenue: bill.grandTotal || 0,
+          platformCommission: bill.companyRevenue || 0,
+          vendorEarnings: bill.vendorTotalEarning || 0,
+          totalGST: bill.totalGST || 0
+        }).catch(err => console.error('[approveWorkerWork] Daily tracker failed:', err));
+      }
+    } catch (billErr) {
+      console.error('[approveWorkerWork] Failed to mark bill paid for online-paid completion:', billErr);
+    }
+  } else {
+    booking.status = BOOKING_STATUS.WORK_DONE;
+  }
+  booking.workDoneApprovalStatus = 'approved';
+  booking.workDoneRejectionReason = null;
+  // No separate "pay worker" step any more: the job's money is settled to the vendor by the normal
+  // completion flow, so the worker-payout flag is closed here (no worker wallet credit).
+  booking.isWorkerPaid = true;
+  booking.workerPaymentStatus = 'PAID';
+  booking.workerPaidAt = new Date();
+  await booking.save();
+
+  if (skipCustomerOtp || alreadyPaidOnline) {
+    const { processBookingCompletion } = require('../../services/commissionService');
+    processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
+  }
+
+  // ── Notify user and worker ──
+  const { createNotification } = require('../notificationControllers/notificationController');
+
+  // 1. Notify customer that work is approved/completed & ready for payment
+  createNotification({
+    userId: booking.userId,
+    type: 'work_completed',
+    title: 'Work Completed',
+    message: `Work finished! Your bill is being prepared.`,
+    relatedId: booking._id,
+    relatedType: 'booking',
+    priority: 'high',
+    pushData: {
+      type: 'work_completed',
+      bookingId: booking._id.toString(),
+      link: `/user/booking/${booking._id}`
+    }
+  });
+
+  createNotification({
+    userId: booking.userId,
+    type: 'work_done',
+    title: 'Billing Ready',
+    message: (skipCustomerOtp || alreadyPaidOnline)
+      ? `Bill Generated: ₹${booking.finalAmount}.`
+      : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
+    relatedId: booking._id,
+    relatedType: 'booking',
+    priority: 'high',
+    pushData: {
+      type: 'work_done',
+      bookingId: booking._id.toString(),
+      ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
+      link: `/user/booking/${booking._id}`
+    }
+  });
+
+  // 2. Notify worker that work is approved
+  if (booking.workerId) {
+    createNotification({
+      userId: booking.workerId,
+      type: 'work_approved',
+      title: 'Work Approved! 🎉',
+      message: `Vendor approved your work for booking ${booking.bookingNumber}. You can now collect payment/OTP.`,
+      relatedId: booking._id,
+      relatedType: 'booking',
+      priority: 'high',
+      pushData: {
+        type: 'work_approved',
+        bookingId: booking._id.toString(),
+        link: `/worker/booking/${booking._id}`
+      }
+    });
+
+    // Emit socket event to worker
+    const io = io;
+    if (io) {
+      io.to(`worker_${booking.workerId}`).emit('work_approved', {
+        bookingId: booking._id,
+        status: booking.status,
+        message: 'Your work has been approved by the vendor',
+        sound: 'play'
+      });
+    }
+  }
+
+  if (io) {
+    io.to(`user_${booking.userId}`).emit('booking_updated', {
+      bookingId: booking._id,
+      status: booking.status,
+      finalAmount: booking.finalAmount,
+      ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
+    });
+  }
+  return booking;
+};
+
 const approveWorkerWork = async (req, res) => {
   try {
     const vendorId = req.user.id;
@@ -4203,145 +4585,7 @@ const approveWorkerWork = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Booking is not in work_done_submitted state' });
     }
 
-    const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
-    const skipCustomerOtp = isAdminNoOtpBooking(booking);
-    // Same reasoning as completeSelfJob: a completion OTP only exists to confirm CASH changed
-    // hands, and paymentMethod alone isn't proof of payment (see the comment there).
-    const alreadyPaidOnline = ['success', 'completed'].includes(booking.paymentStatus);
-
-    let payOtp;
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      booking.paymentOtp = undefined;
-      booking.customerConfirmationOTP = undefined;
-    } else {
-      payOtp = booking.paymentOtp || Math.floor(1000 + Math.random() * 9000).toString();
-      booking.paymentOtp = payOtp;
-      // See completeSelfJob — the customer's live OTP popup only ever keys off
-      // customerConfirmationOTP, never paymentOtp.
-      booking.customerConfirmationOTP = payOtp;
-    }
-
-    // Same reasoning as completeSelfJob — an already-paid booking has nothing left to collect or
-    // verify, so it finishes right here instead of sitting at WORK_DONE with no vendor-side
-    // action able to move it forward.
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      booking.status = BOOKING_STATUS.COMPLETED;
-      booking.completedAt = new Date();
-      // Same gap as completeSelfJob's identical branch — this online-paid/no-OTP path never
-      // otherwise touches the bill, leaving it at 'generated' forever and invisible to Admin
-      // Revenue's entity==='admin' view (which only reads status:'paid' bills). Nothing left to
-      // collect or verify here, so mark it settled now.
-      try {
-        const VendorBill = require('../../models/VendorBill');
-        const bill = await VendorBill.findOne({ bookingId: booking._id });
-        if (bill && bill.status !== 'paid') {
-          bill.status = 'paid';
-          bill.paidAt = new Date();
-          await bill.save();
-        }
-        // Same gap as completeSelfJob's identical branch, one level up: the daily
-        // PlatformEarning tally behind Admin Revenue's stats cards (Total Revenue/Commission/Net
-        // Income) is only ever updated by recordBookingEarning, which this path never calls.
-        if (bill) {
-          const { recordBookingEarning } = require('../../services/earningTrackerService');
-          recordBookingEarning({
-            date: booking.completedAt,
-            totalRevenue: bill.grandTotal || 0,
-            platformCommission: bill.companyRevenue || 0,
-            vendorEarnings: bill.vendorTotalEarning || 0,
-            totalGST: bill.totalGST || 0
-          }).catch(err => console.error('[approveWorkerWork] Daily tracker failed:', err));
-        }
-      } catch (billErr) {
-        console.error('[approveWorkerWork] Failed to mark bill paid for online-paid completion:', billErr);
-      }
-    } else {
-      booking.status = BOOKING_STATUS.WORK_DONE;
-    }
-    booking.workDoneApprovalStatus = 'approved';
-    booking.workDoneRejectionReason = null;
-    await booking.save();
-
-    if (skipCustomerOtp || alreadyPaidOnline) {
-      const { processBookingCompletion } = require('../../services/commissionService');
-      processBookingCompletion(booking._id).catch(err => console.error('[CommissionService] Background trigger failed:', err));
-    }
-
-    // ── Notify user and worker ──
-    const { createNotification } = require('../notificationControllers/notificationController');
-
-    // 1. Notify customer that work is approved/completed & ready for payment
-    createNotification({
-      userId: booking.userId,
-      type: 'work_completed',
-      title: 'Work Completed',
-      message: `Work finished! Your bill is being prepared.`,
-      relatedId: booking._id,
-      relatedType: 'booking',
-      priority: 'high',
-      pushData: {
-        type: 'work_completed',
-        bookingId: booking._id.toString(),
-        link: `/user/booking/${booking._id}`
-      }
-    });
-
-    createNotification({
-      userId: booking.userId,
-      type: 'work_done',
-      title: 'Billing Ready',
-      message: (skipCustomerOtp || alreadyPaidOnline)
-        ? `Bill Generated: ₹${booking.finalAmount}.`
-        : `Bill Generated: ₹${booking.finalAmount}. Your verification OTP is ${payOtp}. Please share this with the professional to complete.`,
-      relatedId: booking._id,
-      relatedType: 'booking',
-      priority: 'high',
-      pushData: {
-        type: 'work_done',
-        bookingId: booking._id.toString(),
-        ...(skipCustomerOtp || alreadyPaidOnline ? {} : { paymentOtp: payOtp }),
-        link: `/user/booking/${booking._id}`
-      }
-    });
-
-    // 2. Notify worker that work is approved
-    if (booking.workerId) {
-      createNotification({
-        userId: booking.workerId,
-        type: 'work_approved',
-        title: 'Work Approved! 🎉',
-        message: `Vendor approved your work for booking ${booking.bookingNumber}. You can now collect payment/OTP.`,
-        relatedId: booking._id,
-        relatedType: 'booking',
-        priority: 'high',
-        pushData: {
-          type: 'work_approved',
-          bookingId: booking._id.toString(),
-          link: `/worker/booking/${booking._id}`
-        }
-      });
-
-      // Emit socket event to worker
-      const io = req.app.get('io');
-      if (io) {
-        io.to(`worker_${booking.workerId}`).emit('work_approved', {
-          bookingId: booking._id,
-          status: booking.status,
-          message: 'Your work has been approved by the vendor',
-          sound: 'play'
-        });
-      }
-    }
-
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`user_${booking.userId}`).emit('booking_updated', {
-        bookingId: booking._id,
-        status: booking.status,
-        finalAmount: booking.finalAmount,
-        ...(booking.customerConfirmationOTP ? { customerConfirmationOTP: booking.customerConfirmationOTP, paymentOtp: booking.paymentOtp } : {})
-      });
-    }
+    await applyWorkApproval(booking, req.app.get('io'));
 
     res.status(200).json({
       success: true,

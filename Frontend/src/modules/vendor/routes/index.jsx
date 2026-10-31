@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import PageTransition from '../components/common/PageTransition';
 import BottomNav from '../components/layout/BottomNav';
@@ -64,6 +64,7 @@ const Dashboard = lazyLoad(() => import('../pages/Dashboard'));
 const BookingAlert = lazyLoad(() => import('../pages/BookingAlert'));
 const BookingAlerts = lazyLoad(() => import('../pages/BookingAlerts'));
 const BookingDetails = lazyLoad(() => import('../pages/BookingDetails'));
+const FinalBill = lazyLoad(() => import('../pages/FinalBill'));
 const BookingTimeline = lazyLoad(() => import('../pages/BookingTimeline'));
 const ActiveJobs = lazyLoad(() => import('../pages/ActiveJobs'));
 const WorkersList = lazyLoad(() => import('../pages/WorkersList'));
@@ -100,6 +101,7 @@ const CategoryDetail = lazyLoad(() => import('../pages/Categories/CategoryDetail
 const PaintingConsultations = lazyLoad(() => import('../pages/PaintingConsultation'));
 const OfflineSchedule = lazyLoad(() => import('../pages/OfflineSchedule'));
 const PrivacyPolicy = lazyLoad(() => import('../../user/pages/PrivacyPolicy'));
+const PublicSupport = lazyLoad(() => import('../../../components/common/PublicSupport'));
 const TermsAndConditions = lazyLoad(() => import('../../user/pages/TermsAndConditions'));
 
 // Loading fallback component
@@ -107,12 +109,35 @@ const LoadingFallback = () => (
   <LogoLoader />
 );
 
+// The pages a vendor moves between most are fetched quietly once the app is idle, so tapping a tab opens
+// instantly instead of showing the loading logo while its file downloads. Skipped on data saver / 2G.
+const prefetchMainPages = () => {
+  const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+  if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
+  [
+    () => import('../pages/Dashboard'),
+    () => import('../pages/ActiveJobs'),
+    () => import('../pages/BookingDetails'),
+    () => import('../pages/Wallet'),
+    () => import('../pages/Profile'),
+    () => import('../pages/Notifications'),
+    () => import('../pages/Earnings')
+  ].forEach((load, i) => setTimeout(() => { load().catch(() => {}); }, i * 400));
+};
+
 const VendorRoutes = () => {
   const location = useLocation();
+
+  useEffect(() => {
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+    const handle = idle(prefetchMainPages);
+    return () => { if (window.cancelIdleCallback && typeof handle === 'number') window.cancelIdleCallback(handle); };
+  }, []);
 
   // Check if current route should hide bottom nav (auth routes or map)
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||
     location.pathname === '/vendor/signup' ||
+    location.pathname === '/vendor/contact-support' ||
     location.pathname === '/vendor/verification' ||
     location.pathname === '/vendor/policy-consent' ||
     location.pathname === '/vendor/pending-approval' ||
@@ -132,6 +157,7 @@ const VendorRoutes = () => {
               {/* Public routes */}
               <Route path="/login" element={<PublicRoute userType="vendor"><Login /></PublicRoute>} />
               <Route path="/signup" element={<PublicRoute userType="vendor"><Signup /></PublicRoute>} />
+              <Route path="/contact-support" element={<PublicSupport app="vendor" />} />
               <Route path="pending-approval" element={<PendingApproval />} />
               <Route path="subscription" element={<SubscriptionSelection />} />
               <Route path="policy-consent" element={<PrivacyPolicyConsent />} />
@@ -143,6 +169,7 @@ const VendorRoutes = () => {
               <Route path="/booking-alerts" element={<ProtectedRoute userType="vendor"><BookingAlerts /></ProtectedRoute>} />
               <Route path="/booking-alert/:id" element={<ProtectedRoute userType="vendor"><BookingAlert /></ProtectedRoute>} />
               <Route path="/booking/:id" element={<ProtectedRoute userType="vendor"><BookingDetails /></ProtectedRoute>} />
+              <Route path="/booking/:id/final-bill" element={<ProtectedRoute userType="vendor"><FinalBill /></ProtectedRoute>} />
               <Route path="/booking/:id/map" element={<ProtectedRoute userType="vendor"><BookingMap /></ProtectedRoute>} />
               <Route path="/booking/:id/timeline" element={<ProtectedRoute userType="vendor"><BookingTimeline /></ProtectedRoute>} />
               <Route path="/jobs" element={<ProtectedRoute userType="vendor"><ActiveJobs /></ProtectedRoute>} />

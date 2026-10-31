@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiGrid, FiPlus, FiEdit2, FiTrash2, FiSave, FiCheckSquare, FiSquare } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -6,6 +7,12 @@ import Modal from "../components/Modal";
 import { professionService, categoryService } from "../../../../../services/catalogService";
 
 const ProfessionsPage = ({ selectedCity }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayCreate = canDo('home_professions', 'create');
+  const mayEdit = canDo('home_professions', 'edit');
+  const mayDelete = canDo('home_professions', 'delete');
+
   const [professions, setProfessions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -154,7 +161,7 @@ const ProfessionsPage = ({ selectedCity }) => {
       <CardShell icon={FiGrid}>
         <div className="flex items-center justify-between mb-4">
           <div className="text-sm text-gray-600">{filteredProfessions.length} Professions</div>
-          <button
+          <button disabled={!(mayCreate)} data-perm-locked={!(mayCreate) || undefined}
             onClick={() => { reset(); setIsModalOpen(true); }}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold flex items-center gap-2 shadow-md hover:bg-blue-700 transition-all"
           >
@@ -197,10 +204,10 @@ const ProfessionsPage = ({ selectedCity }) => {
                     </td>
                     <td className="py-4 px-4">
                       <div className="flex justify-center gap-2">
-                        <button onClick={() => openEdit(p)} className="p-2 bg-blue-50 text-blue-600 rounded hover:bg-blue-100">
+                        <button disabled={!(mayEdit)} data-perm-locked={!(mayEdit) || undefined} onClick={() => openEdit(p)} className="p-2 bg-blue-50 text-blue-600 rounded hover:bg-blue-100">
                           <FiEdit2 />
                         </button>
-                        <button onClick={() => remove(p._id || p.id)} className="p-2 bg-red-50 text-red-600 rounded hover:bg-red-100">
+                        <button disabled={!(mayDelete)} data-perm-locked={!(mayDelete) || undefined} onClick={() => remove(p._id || p.id)} className="p-2 bg-red-50 text-red-600 rounded hover:bg-red-100">
                           <FiTrash2 />
                         </button>
                       </div>
@@ -271,7 +278,7 @@ const ProfessionsPage = ({ selectedCity }) => {
           </div>
 
           <div className="flex gap-3 pt-4">
-            <button onClick={upsert} disabled={loading} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700">
+            <button data-perm-locked={!(mayCreate || mayEdit) || undefined} onClick={upsert} disabled={!(mayCreate || mayEdit) || (loading)} className="flex-1 py-3 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700">
               {loading ? "Saving..." : "Save Profession"}
             </button>
             <button onClick={reset} className="px-6 py-3 border rounded-lg font-bold text-gray-600 hover:bg-gray-100">

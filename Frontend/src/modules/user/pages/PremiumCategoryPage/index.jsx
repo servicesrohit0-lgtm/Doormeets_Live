@@ -17,6 +17,7 @@ import api from '../../../../services/api';
 import { apiCache } from '../../../../utils/apiCache';
 import { useSocket } from '../../../../context/SocketContext';
 import ConsultantPageRenderer from '../../../../components/consultant/ConsultantPageRenderer';
+import LogoLoader from '../../../../components/common/LogoLoader';
 
 const getServiceDummyImage = (title) => {
   const t = (title || '').toLowerCase();
@@ -84,13 +85,9 @@ const PremiumCategoryPage = () => {
   const { cartCount, cartItems, addToCart, updateItem, removeItem } = useCart();
   const socket = useSocket();
 
-  // Redirect painting category to the painting consultation flow
   useEffect(() => {
     const s = (slug || '').toLowerCase();
-    if (s === 'painting') {
-      navigate('/user/painting', { replace: true });
-      return;
-    }
+    const stateCat = location?.state?.category;
     if (s === 'interior' || s === 'interior-service' || s === 'interior-services') {
       navigate('/user/interior', { replace: true });
       return;
@@ -151,6 +148,10 @@ const PremiumCategoryPage = () => {
 
   // Consultant dynamic page states
   const [consultantPageData, setConsultantPageData] = useState(null);
+  // True once the consultant-page lookup for the CURRENT category has finished (success or not). Until
+  // then we cannot tell a regular category from an image-based one, and rendering the regular layout
+  // meanwhile flashed the wrong page for a moment before swapping.
+  const [consultantChecked, setConsultantChecked] = useState(false);
   const [consultantProducts, setConsultantProducts] = useState([]);
   const [consultantSelectedProducts, setConsultantSelectedProducts] = useState([]);
   const [consultantConsultation, setConsultantConsultation] = useState(null);
@@ -241,6 +242,25 @@ const PremiumCategoryPage = () => {
 
   const cityId = currentCity?._id || currentCity?.id;
   const activeCategoryId = activeCategory?.id || activeCategory?._id;
+
+  // Arrived from the interior sub-category picker (?sub=<id>): jump to that sub-category's section once it has rendered.
+  const wantedSubRef = useRef(null);
+  useEffect(() => {
+    wantedSubRef.current = new URLSearchParams(location.search).get('sub') || location.state?.subCategoryId || null;
+  }, [location.search, location.state]);
+  useEffect(() => {
+    const wanted = wantedSubRef.current;
+    if (!wanted || loading || !subCategories.length) return;
+    const t = setTimeout(() => {
+      const id = String(wanted);
+      const el = document.getElementById(`desktop-subcat-sec-${id}`) || document.getElementById(`subcat-sec-${id}`);
+      if (!el) return;
+      wantedSubRef.current = null;
+      setActiveSubId(id);
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 110, behavior: 'smooth' });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [loading, subCategories, services, location.search]);
 
   // Load parent categories
   useEffect(() => {
@@ -341,7 +361,12 @@ const PremiumCategoryPage = () => {
           packages: service.packages || [],
           serviceGroups: service.serviceGroups || [],
           serviceType: service.serviceType || 'package_base',
-          workflow: service.workflow || null
+          workflow: service.workflow || null,
+          categoryId: service.categoryId || null,
+          // painting services (2BHK ...): "Starts at" + hours on the card; opens the estimate page
+          isPaintingEstimate: !!service.isPaintingEstimate,
+          estimateStartsAt: service.estimateStartsAt || 0,
+          estimateHours: service.estimateHours || 0
         }));
         setServices(mappedServices);
       } else {
@@ -392,6 +417,7 @@ const PremiumCategoryPage = () => {
   useEffect(() => {
     if (!activeCategoryId) return;
     let isMounted = true;
+    setConsultantChecked(false);
     const fetchConsultantData = async () => {
       try {
         const zoneId = localStorage.getItem('user_zone_id');
@@ -407,6 +433,8 @@ const PremiumCategoryPage = () => {
         }
       } catch (err) {
         // Silently continue for standard service categories
+      } finally {
+        if (isMounted) setConsultantChecked(true);
       }
     };
     fetchConsultantData();
@@ -717,6 +745,8 @@ const PremiumCategoryPage = () => {
   };
 
   const handleAdd = async (service, priceMultiplier = 1) => {
+    // a painting service opens its estimate page; it is never added straight to the cart
+    if (service.isPaintingEstimate) { handleOpenService(service); return; }
     try {
       const sId = service.id || service._id;
       const res = await api.get(`/public/services/${sId}/dynamic-details${cityId ? `?cityId=${cityId}` : ''}`);
@@ -822,6 +852,20 @@ const PremiumCategoryPage = () => {
     }, 0);
   }, [cartItems]);
 
+  // Hold on a plain loader until we know which layout this category uses, so a regular category
+  // page never flashes before the image-based one. A category whose template is already known to
+  // be a regular one skips the wait entirely.
+  const templateLabel = String(activeCategory?.templateId?.code || activeCategory?.template || activeCategory?.templateCode || '');
+  const knownRegularCategory = !!templateLabel && !isImageConsultant;
+  const waitingForLayout = !knownRegularCategory && (loading || (!!activeCategoryId && !consultantChecked));
+  if (waitingForLayout) {
+    return (
+      <div className="min-h-screen bg-[var(--background)] flex items-center justify-center">
+        <LogoLoader />
+      </div>
+    );
+  }
+
   // ── DYNAMIC IMAGE CONSULTANT CONCEPT PAGE BRANCH ─────────────────────────
   if ((isImageConsultant || consultantPageData) && !loading) {
     const handleToggleConsultantProduct = (product) => {
@@ -834,10 +878,40 @@ const PremiumCategoryPage = () => {
             productId: product._id,
             name: product.name,
             price: product.price || 0,
-            image: product.images?.[0]?.url || ''
+            image: product.images?.[0]?.url || '',
+            quantity: 1
           }
         ]);
       }
+    };
+
+    const handleConsultantProductQuantity = (productId, delta) => {
+      setConsultantSelectedProducts((current) => current
+        .map((p) => String(p.productId) === String(productId)
+          ? { ...p, quantity: (p.quantity || 1) + delta }
+          : p)
+        .filter((p) => p.isSet || (p.quantity || 0) > 0));
+    };
+
+    const setSelected = consultantSelectedProducts.some((p) => p.isSet);
+    const handleToggleSet = () => {
+      if (setSelected) {
+        setConsultantSelectedProducts((current) => current.filter((p) => !p.isSet));
+      } else {
+        setConsultantSelectedProducts((current) => [...current, {
+          isSet: true,
+          name: consultantPageData?.setTitle || 'Complete set',
+          price: Number(consultantPageData?.setPrice) || 0,
+          image: consultantPageData?.setImages?.[0] || '',
+          quantity: 1
+        }]);
+      }
+    };
+
+    const handleSetQuantity = (delta) => {
+      setConsultantSelectedProducts((current) => current
+        .map((p) => p.isSet ? { ...p, quantity: (p.quantity || 1) + delta } : p)
+        .filter((p) => !p.isSet || (p.quantity || 0) > 0));
     };
 
     const handleBookConsultation = async () => {
@@ -845,8 +919,21 @@ const PremiumCategoryPage = () => {
       const pageTitle = consultantPageData?.setTitle || activeCategory?.title || 'Concept';
       const fee = Number(consultantConsultation?.fee || consultantPageData?.consultationFee || 0);
 
+      // The cart/booking need the real consultation Service (image_base) of this category, not the
+      // category id. No such service = nothing to book yet.
+      const consultationServiceId = consultantConsultation?.serviceId;
+      if (!consultationServiceId) {
+        toast.error('Consultation booking is not available for this category yet.');
+        return;
+      }
+      if (consultantConsultation && consultantConsultation.available === false) {
+        toast.error('Consultation booking is not available in your area yet.');
+        return;
+      }
+
       const directItem = {
-        serviceId: catId,
+        serviceId: consultationServiceId,
+        categoryId: catId,
         title: `${pageTitle} Consultation`,
         price: fee,
         unitPrice: fee,
@@ -854,6 +941,7 @@ const PremiumCategoryPage = () => {
         image: consultantPageData?.setImages?.[0] || activeCategory?.bannerImage || activeCategory?.icon || '',
         quantity: 1,
         serviceType: 'image_base',
+        isConsultation: true,
         selectedConsultantProducts: consultantSelectedProducts,
         card: {
           title: `${pageTitle} Consultation`,
@@ -887,9 +975,14 @@ const PremiumCategoryPage = () => {
               setImages: activeCategory?.bannerImage ? [activeCategory.bannerImage] : []
             }}
             products={consultantProducts}
-            interactive={true}
+            interactive={false}
+            showHowItWorks
             selectedProducts={consultantSelectedProducts}
             onToggleProduct={handleToggleConsultantProduct}
+            onUpdateProductQuantity={handleConsultantProductQuantity}
+            setSelected={setSelected}
+            onToggleSet={handleToggleSet}
+            onUpdateSetQuantity={handleSetQuantity}
             onBookConsultation={handleBookConsultation}
             onBack={() => navigate(-1)}
             onShare={() => {
@@ -900,6 +993,43 @@ const PremiumCategoryPage = () => {
               }
             }}
           />
+        </div>
+      </div>
+    );
+  }
+
+  // Coming soon in this customer's zone (the category list the server sends already carries the zone's status)
+  if (activeCategory?.status === 'coming_soon') {
+    return (
+      <div className="min-h-screen w-full bg-[var(--background)] text-[var(--text-primary)]">
+        <div className="p-4 border-b border-gray-100">
+          <button onClick={() => navigate(-1)} className="flex items-center gap-3">
+            <FiArrowLeft className="w-5 h-5" />
+            <span className="font-bold">Back</span>
+          </button>
+        </div>
+        <div className="flex flex-col items-center justify-center p-6 text-center pt-24 max-w-sm mx-auto">
+          <div className="w-20 h-20 bg-amber-50 rounded-full flex items-center justify-center mb-6 text-3xl">⏳</div>
+          <h1 className="text-xl font-black mb-2">{activeCategory.title} is coming soon</h1>
+          <p className="text-sm text-gray-500 mb-6">We are not live for this service in your area yet. Tap below and we will let you know as soon as it launches.</p>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const r = await publicCatalogService.registerInterest(activeCategory.id);
+                toast.success(r?.message || 'We will notify you when it launches!');
+                setActiveCategory((c) => ({ ...c, isInterested: true, interestedCount: r?.interestedCount ?? c.interestedCount }));
+              } catch (e) {
+                toast.error(e?.response?.data?.message || 'Please log in to register your interest.');
+              }
+            }}
+            disabled={activeCategory.isInterested}
+            className="px-6 py-3 rounded-xl text-white font-bold text-sm disabled:opacity-60"
+            style={{ background: '#B33A35' }}
+          >
+            {activeCategory.isInterested ? "You're on the list" : "I'm interested"}
+          </button>
+          {activeCategory.interestedCount > 0 && <p className="text-xs text-gray-400 mt-3">{activeCategory.interestedCount} people in your area are waiting</p>}
         </div>
       </div>
     );
@@ -958,9 +1088,9 @@ const PremiumCategoryPage = () => {
             </div>
           )}
 
-          <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>
-            {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages tailored for you.`}
-          </p>
+          {activeCategory?.description && (
+            <p className="mt-3 text-xs md:text-sm leading-relaxed font-normal" style={{ color: 'var(--text-secondary)' }}>{activeCategory.description}</p>
+          )}
         </div>
       </div>
 
@@ -1264,9 +1394,9 @@ const PremiumCategoryPage = () => {
                 )}
               </div>
             )}
-            <p className="mt-4 text-[13px] leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
-              {activeCategory?.description || `Our ${activeCategory?.title?.toLowerCase()} caters to everyone, providing a fun and comfortable atmosphere with premium, certified home expert styling and custom packages.`}
-            </p>
+            {activeCategory?.description && (
+              <p className="mt-4 text-[13px] leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>{activeCategory.description}</p>
+            )}
           </div>
 
           {/* Sticky Select a Service Box (Sticks right below fixed navbar) */}

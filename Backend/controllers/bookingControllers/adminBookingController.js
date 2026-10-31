@@ -3,7 +3,7 @@ const Booking = require('../../models/Booking');
 const Zone = require('../../models/Zone');
 const { validationResult } = require('express-validator');
 const { BOOKING_STATUS } = require('../../utils/constants');
-const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+const { getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all bookings with filters and search
@@ -17,6 +17,7 @@ const getAllBookings = async (req, res) => {
       vendorId,
       workerId,
       serviceType,
+      bookingKind,
       startDate,
       endDate,
       search,
@@ -54,6 +55,7 @@ const getAllBookings = async (req, res) => {
     if (userId) query.userId = userId;
     if (vendorId) query.vendorId = vendorId;
     if (workerId) query.workerId = workerId;
+    if (bookingKind && ['standard', 'revisit'].includes(String(bookingKind))) query.bookingKind = String(bookingKind);
 
     // Filter by the kind of service booked (Service.serviceType: minute_base, package_base, ...).
     // Booking only stores the serviceId, so resolve the matching services first. Normal-service and
@@ -148,6 +150,7 @@ const getBookingById = async (req, res) => {
     const { id } = req.params;
 
     const booking = await Booking.findById(id)
+      .select('+visitOtp +paymentOtp') // customer in-app OTPs (Reached / Work Done) — admin can see them
       .populate('userId', 'name phone email addresses')
       .populate('vendorId', 'name businessName phone email address')
       .populate({
@@ -270,6 +273,37 @@ const getBookingById = async (req, res) => {
         bObj.vendorShare = bObj.finalAmount - bObj.adminCommission;
         bObj.vendorEarnings = bObj.vendorShare;
         bObj.isEstimatedSplit = true;
+      }
+    }
+
+    // Painting site survey: show the vendor's quotation on the booking
+    bObj.isPaintingBooking = /paint/i.test(String(bObj.serviceCategory || ''));
+    if (bObj.isConsultation) {
+      try {
+        const PaintingQuotation = require('../../models/PaintingQuotation');
+        const PaintingConsultation = require('../../models/PaintingConsultation');
+        const cons = await PaintingConsultation.findOne({ bookingId: bObj._id }).select('_id propertyType quotationId estimate').lean();
+        if (cons) bObj.isPaintingBooking = true;
+        if (cons && cons.estimate) bObj.paintingEstimate = { ...cons.estimate, propertyType: cons.propertyType };
+        const q = cons ? await PaintingQuotation.findOne({ consultationId: cons._id }).sort({ createdAt: -1 })
+          .select('status summary categoryBreakdown property rooms painterDays jobStartDate discount currentVersion updatedAt').lean() : null;
+        if (q) {
+          bObj.paintingQuotation = {
+            _id: q._id,
+            status: q.status,
+            propertyType: cons.propertyType,
+            summary: q.summary,
+            categoryBreakdown: q.categoryBreakdown,
+            property: q.property,
+            painterDays: q.painterDays,
+            jobStartDate: q.jobStartDate,
+            discount: q.discount,
+            rooms: (q.rooms || []).map((r) => ({ name: r.name, scope: r.scope, sqft: r.sqft, pricing: r.pricing })),
+            updatedAt: q.updatedAt
+          };
+        }
+      } catch (qErr) {
+        console.warn('Could not load the painting quotation for booking:', qErr.message);
       }
     }
 
@@ -576,7 +610,7 @@ const getBookingAnalytics = async (req, res) => {
 
     // Zone scoping — merged into every $match below via the dateFilter spread. Super Admin
     // gets {} (no restriction).
-    Object.assign(dateFilter, await getZoneMatchFilter(req.user, 'zoneId'));
+    addScope(dateFilter, await getZoneMatchFilter(req.user, 'zoneId'));
 
     // Total bookings
     const totalBookings = await Booking.countDocuments(dateFilter);
@@ -694,6 +728,95 @@ const getBroadcastWindowMs = async () => {
  * no radius / online / slot filtering: the point is to reach the whole zone. First vendor to
  * accept wins through acceptBooking's atomic claim.
  */
+// Statuses in which an accepted partner can still be taken off a booking (work not started).
+const REPLACEABLE_PARTNER_STATUSES = ['accepted', 'confirmed', 'assigned', 'journey_started', 'awaiting_payment', 'requested'];
+
+// Returns an error message, or null when the booking's accepted partner may be replaced.
+const checkAcceptedPartnerReplaceable = (booking, penaltyAmount) => {
+  if (!REPLACEABLE_PARTNER_STATUSES.includes(booking.status)) {
+    return `This booking is already "${booking.status}" — the partner has started the work, so they can no longer be replaced.`;
+  }
+  const pen = Number(penaltyAmount);
+  if (penaltyAmount !== undefined && penaltyAmount !== null && penaltyAmount !== '' && (!Number.isFinite(pen) || pen < 0 || pen > 100000)) {
+    return 'Penalty must be a valid amount (₹0 or more).';
+  }
+  return null;
+};
+
+/**
+ * Take a booking off the partner who already accepted it (admin assigned someone else, or
+ * re-broadcast it): unfreeze their lead fee, charge the optional penalty from their wallet, free
+ * their availability and tell them. Resets the accept-related fields on `booking` in memory — the
+ * caller saves it. Returns the penalty result ({ penalty, fromWallet, shortfall }) or null.
+ */
+const detachAcceptedPartner = async (req, booking, { penaltyAmount, penaltyReason } = {}) => {
+  const prevVendorId = booking.vendorId;
+  let penaltyResult = null;
+
+  // Money first. The lead fee goes back BEFORE the penalty is taken, so the penalty is measured
+  // against the vendor's balance including the returned fee (not a needless shortfall into dues).
+  const pen = Math.round((Number(penaltyAmount) || 0) * 100) / 100;
+  const { releaseLeadFeeHold } = require('../../services/leadFeeHoldService');
+  await releaseLeadFeeHold(booking._id, 'admin', prevVendorId).catch((holdErr) => {
+    console.error('[ReplacePartner] Lead fee unfreeze for previous vendor failed:', holdErr);
+  });
+  if (pen > 0) {
+    penaltyResult = await require('../../services/vendorPenaltyService').chargeVendorPenalty({
+      vendorId: prevVendorId,
+      booking,
+      amount: pen,
+      reason: String(penaltyReason || '').trim().slice(0, 200)
+    }).catch((penErr) => {
+      console.error('[ReplacePartner] Penalty on previous vendor failed:', penErr);
+      return null;
+    });
+  }
+
+  booking.workerId = null;
+  booking.acceptedAt = null;
+  booking.assignedAt = null;
+  booking.journeyStartedAt = null;
+  booking.isSelfJob = false;
+
+  // Nothing below changes what admin sees, so don't make admin wait for it. Delayed a moment so the
+  // caller has saved the booking off this vendor before their work status is recalculated.
+  setTimeout(() => (async () => {
+    try {
+      const Vendor2 = require('../../models/Vendor');
+      await Vendor2.findByIdAndUpdate(prevVendorId, { availability: 'AVAILABLE' });
+      await Vendor2.updateWorkStatus(prevVendorId);
+    } catch (availErr) {
+      console.error('[ReplacePartner] Could not free previous vendor availability:', availErr);
+    }
+    try {
+      const { createNotification } = require('../notificationControllers/notificationController');
+      await createNotification({
+        vendorId: prevVendorId,
+        type: 'booking_cancelled',
+        title: 'Booking Reassigned',
+        message: `Booking ${booking.bookingNumber} was given to another partner by admin.` +
+          (penaltyResult ? ` A penalty of ₹${penaltyResult.penalty} was deducted from your wallet.` : '') +
+          ' Your lead fee has been returned.',
+        relatedId: booking._id,
+        relatedType: 'booking',
+        pushData: { type: 'booking_cancelled', bookingId: booking._id.toString(), link: '/vendor/wallet' }
+      });
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`vendor_${String(prevVendorId)}`).emit('booking_cancelled', {
+          bookingId: booking._id.toString(),
+          bookingNumber: booking.bookingNumber,
+          message: 'Admin reassigned this booking to another partner.'
+        });
+      }
+    } catch (notifErr) {
+      console.error('[ReplacePartner] Previous vendor notification failed:', notifErr);
+    }
+  })().catch((e) => console.error('[ReplacePartner] background tasks failed:', e)), 2000);
+
+  return penaltyResult;
+};
+
 const broadcastToZone = async (req, res) => {
   try {
     const { id } = req.params;
@@ -702,16 +825,32 @@ const broadcastToZone = async (req, res) => {
     const Category = require('../../models/Category');
     const { findQualifiedVendorIds } = require('../../services/vendorMatchService');
 
+    const { penaltyAmount, penaltyReason } = req.body || {};
+
     const booking = await Booking.findById(id).populate('serviceId');
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
-    if (booking.status !== 'pending_admin') {
+    if (booking.bookingKind === 'revisit') {
       return res.status(400).json({
         success: false,
-        message: 'Only bookings awaiting manual assignment can be broadcast to the zone.'
+        message: 'Revisits cannot be broadcast. Select the same or another eligible vendor manually.'
       });
     }
+    // Awaiting manual assignment, OR a partner already accepted it and admin wants it re-broadcast.
+    const replacingAccepted = !!(booking.vendorId && booking.acceptedAt && booking.status !== 'pending_admin');
+    if (booking.status !== 'pending_admin' && !replacingAccepted) {
+      return res.status(400).json({
+        success: false,
+        message: 'Only bookings awaiting manual assignment, or already accepted but not started, can be broadcast to the zone.'
+      });
+    }
+    if (replacingAccepted) {
+      const replaceError = checkAcceptedPartnerReplaceable(booking, penaltyAmount);
+      if (replaceError) return res.status(400).json({ success: false, message: replaceError });
+    }
+    const prevVendorId = replacingAccepted ? booking.vendorId : null;
+    const claimFromStatus = booking.status;
 
     // Resolve the zone (same fallback getBookingById uses for older bookings).
     let zone = null;
@@ -750,8 +889,13 @@ const broadcastToZone = async (req, res) => {
       isConsultation: booking.isConsultation
     });
 
+    // Broadcast stays inside THIS booking's zone (qualified vendors are zone-matched above); the
+    // partner being replaced is left out so they cannot immediately re-accept it.
     const vendors = qualifiedIds.length
-      ? await Vendor.find({ _id: { $in: qualifiedIds }, isActive: true }).select('_id').lean()
+      ? await Vendor.find({
+          _id: prevVendorId ? { $in: qualifiedIds, $nin: [prevVendorId] } : { $in: qualifiedIds },
+          isActive: true
+        }).select('_id').lean()
       : [];
 
     if (vendors.length === 0) {
@@ -766,14 +910,21 @@ const broadcastToZone = async (req, res) => {
     const expiresAt = new Date(now.getTime() + (await getBroadcastWindowMs()));
     const vendorIds = vendors.map(v => v._id);
 
-    // Atomic pending_admin -> searching so a double-click can't broadcast twice.
+    // Take the job off the accepted partner first (lead fee back, optional penalty).
+    let penaltyResult = null;
+    if (replacingAccepted) {
+      penaltyResult = await detachAcceptedPartner(req, booking, { penaltyAmount, penaltyReason });
+    }
+
+    // Atomic <current status> -> searching so a double-click can't broadcast twice.
     const claimed = await Booking.findOneAndUpdate(
-      { _id: booking._id, status: 'pending_admin' },
+      { _id: booking._id, status: claimFromStatus },
       {
         $set: {
           status: 'searching',
           vendorId: null,
           assignedByAdmin: false,
+          ...(replacingAccepted ? { workerId: null, acceptedAt: null, assignedAt: null, journeyStartedAt: null, isSelfJob: false } : {}),
           zoneId: zone._id,
           notifiedVendors: vendorIds,
           potentialVendors: vendorIds.map(v => ({ vendorId: v, distance: 0, wave: 1 })),
@@ -834,7 +985,8 @@ const broadcastToZone = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Request broadcast to ${vendorIds.length} vendor(s) in ${zone.name || 'the zone'}.`,
+      message: `Request broadcast to ${vendorIds.length} vendor(s) in ${zone.name || 'the zone'}.` +
+        (penaltyResult ? ` ₹${penaltyResult.penalty} penalty charged to the previous partner.` : ''),
       data: { bookingId: booking._id, vendorCount: vendorIds.length, expiresAt }
     });
   } catch (error) {
@@ -972,12 +1124,13 @@ const rescheduleByAdmin = async (req, res) => {
         message: `A booking that is "${booking.status}" can no longer be rescheduled.`
       });
     }
-    if (booking.visitSummary?.isMultiVisit) {
-      return res.status(400).json({
-        success: false,
-        message: 'Multi-visit bookings keep a separate date per visit and cannot be rescheduled here.'
-      });
-    }
+    // Multi-visit bookings keep the operative date on BookingVisit. `visitSummary` is response
+    // data and is not persisted on Booking, so checking booking.visitSummary here never detected
+    // them: the admin dialog updated Booking.scheduledDate while the vendor gate continued to
+    // read tomorrow's unchanged current-visit date. Resolve the current visit explicitly and move
+    // it together with the booking below.
+    const { isMultiVisitBooking, getCurrentVisit } = require('../../services/visitLifecycleService');
+    const currentVisit = isMultiVisitBooking(booking) ? await getCurrentVisit(booking) : null;
 
     const zoneScope = req.zoneScope;
     if (zoneScope && !zoneScope.isSuperAdmin) {
@@ -1000,6 +1153,13 @@ const rescheduleByAdmin = async (req, res) => {
     const newDate = new Date(scheduledDate);
     if (isNaN(newDate.getTime())) {
       return res.status(400).json({ success: false, message: 'Invalid date.' });
+    }
+    if (booking.bookingKind === 'revisit') {
+      const lastAllowedDay = new Date(booking.revisit?.expiresAt);
+      lastAllowedDay.setHours(23, 59, 59, 999);
+      if (Number.isNaN(lastAllowedDay.getTime()) || newDate > lastAllowedDay) {
+        return res.status(400).json({ success: false, message: 'The revisit must stay inside its configured revisit window.' });
+      }
     }
 
     const { resolveWindow } = require('../../services/slotAvailabilityService');
@@ -1027,7 +1187,7 @@ const rescheduleByAdmin = async (req, res) => {
       at: new Date(),
       by: req.user.id,
       reason: reason || '',
-      previousDate: booking.scheduledDate,
+      previousDate: currentVisit?.scheduledDate || booking.scheduledDate,
       previousTime: booking.scheduledTime,
       previousTimeSlot: booking.timeSlot ? { start: booking.timeSlot.start, end: booking.timeSlot.end } : undefined
     };
@@ -1040,7 +1200,16 @@ const rescheduleByAdmin = async (req, res) => {
     if (booking.rescheduleRequest && booking.rescheduleRequest.status === 'pending') {
       booking.rescheduleRequest.status = 'rejected';
     }
+
     await booking.save();
+
+    if (currentVisit?._id) {
+      const BookingVisit = require('../../models/BookingVisit');
+      await BookingVisit.updateOne(
+        { _id: currentVisit._id, bookingId: booking._id },
+        { $set: { scheduledDate: newDate, visitReminderSent: false } }
+      );
+    }
 
     const prettyDate = newDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
     const prettyTime = displayTime;
@@ -1152,7 +1321,7 @@ const rescheduleByAdmin = async (req, res) => {
 const assignVendor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { vendorId } = req.body;
+    const { vendorId, penaltyAmount, penaltyReason } = req.body;
 
     if (!vendorId) {
       return res.status(400).json({
@@ -1168,6 +1337,14 @@ const assignVendor = async (req, res) => {
         success: false,
         message: 'Booking not found'
       });
+    }
+
+
+    // Keep revisits out of the normal lead-fee / penalty assignment path. This also protects
+    // older admin screens that still call the generic assign endpoint.
+    if (booking.bookingKind === 'revisit') {
+      const { assignRevisitVendor } = require('./revisitController');
+      return assignRevisitVendor(req, res);
     }
 
     const Vendor = require('../../models/Vendor');
@@ -1225,6 +1402,16 @@ const assignVendor = async (req, res) => {
       });
     }
 
+    // ── Replacing a partner who already ACCEPTED this booking ──
+    const prevVendorId = booking.vendorId;
+    const replacingAccepted = !!(prevVendorId && booking.acceptedAt && String(prevVendorId) !== String(vendor._id));
+    let penaltyResult = null;
+    if (replacingAccepted) {
+      const replaceError = checkAcceptedPartnerReplaceable(booking, penaltyAmount);
+      if (replaceError) return res.status(400).json({ success: false, message: replaceError });
+      penaltyResult = await detachAcceptedPartner(req, booking, { penaltyAmount, penaltyReason });
+    }
+
     // Update booking details
     booking.vendorId = vendor._id;
     booking.status = 'requested'; // Set to requested, so vendor gets accept/decline popup
@@ -1233,13 +1420,25 @@ const assignVendor = async (req, res) => {
     booking.assignedAt = new Date();
     booking.adminAssignExpiresAt = new Date(Date.now() + 60 * 1000); // 1 minute expiry
 
-    // Calculate required credits for lead acceptance fee preview
+    // Fee preview and the "has a worker?" check are independent reads — run them together.
     let requiredCredits = 0;
-    try {
+    let hasWorkers = true;
+    {
       const { getRequiredCreditsForBooking } = require('../../services/bookingScheduler');
-      requiredCredits = await getRequiredCreditsForBooking(booking);
-    } catch (creditErr) {
-      console.error('[AssignVendor] Error calculating required credits:', creditErr);
+      // Category-aware, not a raw worker count — see workerMatchHelper.js.
+      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
+      const [credits, workers] = await Promise.all([
+        getRequiredCreditsForBooking(booking).catch((creditErr) => {
+          console.error('[AssignVendor] Error calculating required credits:', creditErr);
+          return 0;
+        }),
+        hasEligibleWorkerForBooking(vendor._id, booking).catch((workerCheckErr) => {
+          console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+          return true;
+        })
+      ]);
+      requiredCredits = credits || 0;
+      hasWorkers = workers;
     }
     booking.requiredCredits = requiredCredits;
     booking.deductionAmount = requiredCredits;
@@ -1252,16 +1451,9 @@ const assignVendor = async (req, res) => {
     // with no workers can only ever do the job themselves, so this is a correctness fix, not just
     // a UI nicety — pre-committing it here means the vendor never sees a choice that was never
     // real to begin with.
-    try {
-      // Category-aware, not a raw worker count — a vendor whose only workers are in a different
-      // category has nobody eligible for THIS booking either. See workerMatchHelper.js.
-      const { hasEligibleWorkerForBooking } = require('../../utils/workerMatchHelper');
-      const hasWorkers = await hasEligibleWorkerForBooking(vendor._id, booking);
-      if (!hasWorkers) {
-        booking.isSelfJob = true;
-      }
-    } catch (workerCheckErr) {
-      console.error('[AssignVendor] Failed to check vendor worker count:', workerCheckErr);
+    // A vendor with no eligible workers can only ever do the job themselves.
+    if (!hasWorkers) {
+      booking.isSelfJob = true;
     }
 
     await booking.save();
@@ -1276,6 +1468,15 @@ const assignVendor = async (req, res) => {
       wave: 1,
       sentAt: new Date(),
       expiresAt: new Date(Date.now() + 60 * 1000) // 1 minute
+    });
+
+    // Admin gets the answer now; the popup / push to the vendor continue in the background.
+    res.status(200).json({
+      success: true,
+      message: 'Vendor assigned successfully. They have 1 minute to respond.' +
+        (penaltyResult ? ` ₹${penaltyResult.penalty} penalty charged to the previous partner.` : ''),
+      data: booking,
+      penaltyApplied: penaltyResult ? { amount: penaltyResult.penalty, fromWallet: penaltyResult.fromWallet, addedToDues: penaltyResult.shortfall } : null
     });
 
     // Trigger socket notifications for vendor and user
@@ -1345,7 +1546,9 @@ const assignVendor = async (req, res) => {
     setTimeout(async () => {
       try {
         const freshBooking = await Booking.findById(booking._id);
-        if (freshBooking && freshBooking.status === 'requested' && (freshBooking.assignedByAdmin || String(freshBooking.vendorId) === String(vendor._id))) {
+        // Only revert if THIS vendor is still the one holding the offer — admin may have since
+        // re-assigned someone else, whose own 1-minute window must not be cut short by this timer.
+        if (freshBooking && freshBooking.status === 'requested' && !freshBooking.acceptedAt && String(freshBooking.vendorId) === String(vendor._id)) {
           console.log(`[AdminAssign] Timer expired for booking ${freshBooking.bookingNumber}. Reverting to pending_admin.`);
           freshBooking.vendorId = null;
           freshBooking.status = 'pending_admin';
@@ -1386,13 +1589,9 @@ const assignVendor = async (req, res) => {
       }
     }, 60 * 1000); // 1 minute
 
-    res.status(200).json({
-      success: true,
-      message: 'Vendor assigned successfully. They have 1 minute to respond.',
-      data: booking
-    });
   } catch (error) {
     console.error('Assign vendor error:', error);
+    if (res.headersSent) return;
     res.status(500).json({
       success: false,
       message: 'Failed to assign vendor. Please try again.'
@@ -1598,6 +1797,75 @@ const rejectCancelBooking = async (req, res) => {
   }
 };
 
+/**
+ * Save the customer-facing work duration and team size for a completed painting booking.
+ */
+const updatePaintingWorkPlan = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0]?.msg || 'Valid painting work plan details are required',
+        errors: errors.array()
+      });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    if (booking.status !== BOOKING_STATUS.COMPLETED) {
+      return res.status(400).json({
+        success: false,
+        message: 'Painting work details can only be added after the booking is completed'
+      });
+    }
+
+    const PaintingConsultation = require('../../models/PaintingConsultation');
+    const isPaintingBooking = /paint/i.test(String(booking.serviceCategory || ''))
+      || Boolean(await PaintingConsultation.exists({ bookingId: booking._id }));
+    if (!isPaintingBooking) {
+      return res.status(400).json({ success: false, message: 'This is not a painting booking' });
+    }
+
+    const estimatedWorkDays = Number(req.body.estimatedWorkDays);
+    const numberOfPainters = Number(req.body.numberOfPainters);
+    booking.paintingWorkPlan = {
+      estimatedWorkDays,
+      numberOfPainters,
+      updatedAt: new Date(),
+      updatedBy: req.user.id
+    };
+    await booking.save();
+
+    const payload = {
+      bookingId: booking._id.toString(),
+      data: { paintingWorkPlan: booking.paintingWorkPlan },
+      message: `Painting work plan updated: ${estimatedWorkDays} day${estimatedWorkDays === 1 ? '' : 's'}, ${numberOfPainters} painter${numberOfPainters === 1 ? '' : 's'}`
+    };
+    try {
+      const io = req.app.get('io');
+      if (io) {
+        io.to(`user_${booking.userId.toString()}`).emit('booking_updated', payload);
+        io.to(`booking_${booking._id.toString()}`).emit('booking_updated', payload);
+      }
+    } catch (socketError) {
+      console.error('Failed to emit painting work plan update:', socketError);
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Painting work plan saved successfully',
+      data: booking.paintingWorkPlan
+    });
+  } catch (error) {
+    console.error('Update painting work plan error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to save painting work plan' });
+  }
+};
+
 module.exports = {
   getAllBookings,
   getBookingById,
@@ -1608,6 +1876,7 @@ module.exports = {
   rescheduleByAdmin,
   getRescheduleSlots,
   approveCancelBooking,
-  rejectCancelBooking
+  rejectCancelBooking,
+  updatePaintingWorkPlan
 };
 

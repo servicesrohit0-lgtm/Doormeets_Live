@@ -73,6 +73,7 @@ const addToCart = async (req, res) => {
       // was built, but this handler never saved them, so `item.serviceType === 'multi_visit'`
       // could never be true on a stored cart item and that timeline never had a chance to render.
       serviceType,
+      isConsultation,
       workflow,
       // See Cart.js — recorded so a later add for the SAME service can tell this line apart from
       // a whole-package selection without re-matching titles against the service's current data.
@@ -186,6 +187,7 @@ const addToCart = async (req, res) => {
         if (Array.isArray(customerUploadedImages)) {
           cart.items[existingItemIndex].customerUploadedImages = customerUploadedImages;
         }
+        cart.items[existingItemIndex].isConsultation = isConsultation === true || serviceType === 'image_base';
       } else {
         // Add new item
         const newItem = {
@@ -210,6 +212,7 @@ const addToCart = async (req, res) => {
           dynamicFields: dynamicFields || [],
           selectedVariants: Array.isArray(selectedVariants) ? selectedVariants : [],
           serviceType: serviceType || 'package_base',
+          isConsultation: isConsultation === true || serviceType === 'image_base',
           workflow: workflow || null,
           isGroupSubItem: isGroupSubItem === true,
           selectedConsultantProducts: Array.isArray(selectedConsultantProducts) ? selectedConsultantProducts : [],
@@ -526,4 +529,3 @@ module.exports = {
   removeCategoryItems,
   removeServiceItems
 };
-

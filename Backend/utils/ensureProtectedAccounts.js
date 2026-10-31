@@ -95,6 +95,14 @@ const defaultTemplates = [
     blocks: []
   },
   {
+    name: 'Painting Service',
+    code: 'PAINTING',
+    schema: {
+      fields: []
+    },
+    blocks: []
+  },
+  {
     name: 'Subscription Based Service',
     code: 'SUBSCRIPTION_BASED',
     schema: {

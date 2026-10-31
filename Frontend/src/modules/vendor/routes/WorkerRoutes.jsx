@@ -97,7 +97,8 @@ const WorkerRoutes = () => {
               <Route path="/profile" element={<ProtectedRoute userType="worker"><Profile /></ProtectedRoute>} />
               <Route path="/profile/details" element={<ProtectedRoute userType="worker"><ProfileDetails /></ProtectedRoute>} />
               <Route path="/profile/edit" element={<ProtectedRoute userType="worker"><EditProfile /></ProtectedRoute>} />
-              <Route path="/wallet" element={<ProtectedRoute userType="worker"><WorkerWallet /></ProtectedRoute>} />
+              {/* workers have no wallet any more */}
+              <Route path="/wallet" element={<Navigate to="/worker/dashboard" replace />} />
               <Route path="/my-level" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
               <Route path="/targets" element={<ProtectedRoute userType="worker"><Navigate to="/worker/profile" replace /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute userType="worker"><Settings /></ProtectedRoute>} />

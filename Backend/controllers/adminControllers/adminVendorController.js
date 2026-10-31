@@ -9,12 +9,40 @@ const TrainingAttempt = require('../../models/TrainingAttempt');
 const { validationResult } = require('express-validator');
 const { VENDOR_STATUS, BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
-const { getVendorQueryFilter, getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const { getVendorQueryFilter, getBookingQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 const cloudinaryService = require('../../services/cloudinaryService');
 
 /**
  * Get all vendors with filters and pagination
  */
+// Some vendors have their KYC photos stored INSIDE the vendor record as base64 text (a few MB each),
+// which made the vendor list download ~15 MB. The list leaves those out (and says so with
+// docsOmitted); a vendor's own details call still returns everything.
+const HEAVY_DATA_URI = 20 * 1024;
+const isHeavy = (v) => typeof v === 'string' && v.length > HEAVY_DATA_URI && v.startsWith('data:');
+const OMITTED_DOCUMENT_PATHS = [
+  'aadhar.document',
+  'aadhar.backDocument',
+  'pan.document',
+  'otherDocuments.doc1',
+  'otherDocuments.doc2',
+  'otherDocuments.doc3',
+  'otherDocuments.doc4',
+  'gstCertificate'
+];
+const HEAVY_PATHS = OMITTED_DOCUMENT_PATHS.map((path) => `-${path}`).join(' ');
+const stripHeavyDocuments = (v) => {
+  let omitted = false;
+  const cut = (obj, key) => { if (obj && isHeavy(obj[key])) { obj[key] = null; omitted = true; } };
+  ['aadhar', 'pan', 'otherDocuments', 'documents'].forEach((group) => {
+    if (v[group] && typeof v[group] === 'object') { v[group] = { ...v[group] }; Object.keys(v[group]).forEach((k) => cut(v[group], k)); }
+  });
+  ['gstCertificate', 'profilePhoto', 'photo'].forEach((k) => cut(v, k));
+  if (v.policeVerification && isHeavy(v.policeVerification.documentUrl)) { v.policeVerification = { ...v.policeVerification, documentUrl: null }; omitted = true; }
+  if (omitted) v.docsOmitted = true;
+  return v;
+};
+
 const getAllVendors = async (req, res) => {
   try {
     const {
@@ -32,7 +60,7 @@ const getAllVendors = async (req, res) => {
 
     // CITY ADMIN FILTER
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (approvalStatus) {
       query.approvalStatus = approvalStatus;
@@ -43,6 +71,7 @@ const getAllVendors = async (req, res) => {
 
     if (categoryId) {
       query.$and = [
+        ...(query.$and || []),
         {
           $or: [
             { service: categoryId },
@@ -93,8 +122,10 @@ const getAllVendors = async (req, res) => {
 
     // Fetch vendors, total count, and reference collections all in parallel (1 single roundtrip)
     const [vendors, total, zones, professions, plans] = await Promise.all([
+      // The KYC photo fields are left out of the read itself (they can be MBs of base64 each);
+      // docsOmitted is worked out below from whether any excluded field has a value.
       Vendor.find(query)
-        .select('-password')
+        .select(`-password ${HEAVY_PATHS}`)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(parseInt(limit))
@@ -112,6 +143,28 @@ const getAllVendors = async (req, res) => {
 
     // Fetch latest TrainingAttempt data for vendors to populate training results
     const vendorIds = vendors.map(v => v._id);
+    // The list query omits every KYC document field above, including lightweight Cloudinary URLs.
+    // Mark a row whenever any omitted field has a value so the frontend knows it must fetch the
+    // full vendor-details endpoint when the admin opens that vendor. Previously this only marked
+    // large base64 values, leaving ordinary URL-backed documents permanently hidden in the modal.
+    const omittedDocumentRows = await Vendor.aggregate([
+      { $match: { _id: { $in: vendorIds } } },
+      {
+        $project: {
+          docsOmitted: {
+            $or: OMITTED_DOCUMENT_PATHS.map((path) => ({
+              $gt: [
+                { $strLenCP: { $convert: { input: `$${path}`, to: 'string', onError: '', onNull: '' } } },
+                0
+              ]
+            }))
+          }
+        }
+      }
+    ]);
+    const omittedDocumentSet = new Set(
+      omittedDocumentRows.filter((row) => row.docsOmitted).map((row) => String(row._id))
+    );
     const attempts = await TrainingAttempt.find({ vendorId: { $in: vendorIds }, completedAt: { $ne: null } })
       .select('vendorId score correctAnswers totalQuestions levelAssigned completedAt')
       .sort({ completedAt: -1 })
@@ -127,7 +180,8 @@ const getAllVendors = async (req, res) => {
     });
 
     const vendorsWithTraining = vendors.map(v => {
-      const vObj = { ...v };
+      const vObj = stripHeavyDocuments({ ...v });
+      if (omittedDocumentSet.has(String(v._id))) vObj.docsOmitted = true;
 
       // Instant in-memory populate for zoneId
       if (vObj.zoneId) {
@@ -501,6 +555,69 @@ const suspendVendor = async (req, res) => {
 };
 
 /**
+ * Issue a disciplinary strike to a vendor. There is intentionally no vendor-facing write route:
+ * vendors can only read the resulting history from their profile.
+ */
+const addVendorStrike = async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0]?.msg || 'Invalid strike reason.',
+        errors: errors.array()
+      });
+    }
+
+    const { id } = req.params;
+    const reason = String(req.body.reason || '').trim();
+    const vendor = await Vendor.findById(id);
+    if (!vendor || vendor.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Vendor not found' });
+    }
+
+    const adminFilter = await getVendorQueryFilter(req.user);
+    if (adminFilter._id?.$in && !adminFilter._id.$in.some(v => String(v) === String(vendor._id))) {
+      return res.status(403).json({ success: false, message: 'Access denied to this vendor.' });
+    }
+
+    vendor.strikes.push({
+      reason,
+      issuedAt: new Date(),
+      issuedBy: req.user._id || req.user.id
+    });
+    await vendor.save();
+
+    const strike = vendor.strikes[vendor.strikes.length - 1];
+    createNotification({
+      vendorId: vendor._id,
+      type: 'vendor_strike',
+      title: 'Account Strike Issued',
+      message: reason
+        ? `An admin issued a strike on your account. Reason: ${reason}`
+        : 'An admin issued a strike on your account.',
+      relatedId: vendor._id,
+      relatedType: 'vendor',
+      priority: 'high',
+      pushData: { type: 'vendor_strike', link: '/vendor/profile' }
+    }).catch(error => console.error('Vendor strike notification error:', error));
+
+    return res.status(201).json({
+      success: true,
+      message: 'Strike added successfully',
+      data: {
+        strike,
+        strikeCount: vendor.strikes.length,
+        strikes: vendor.strikes
+      }
+    });
+  } catch (error) {
+    console.error('Add vendor strike error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to add strike. Please try again.' });
+  }
+};
+
+/**
  * View vendor bookings
  */
 const getVendorBookings = async (req, res) => {
@@ -630,7 +747,7 @@ const getAllVendorBookings = async (req, res) => {
 
     // CITY ADMIN FILTER
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -691,7 +808,7 @@ const getVendorPaymentsSummary = async (req, res) => {
 
     // CITY ADMIN FILTER
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     const vendors = await Vendor.find(query)
       .select('name businessName phone wallet email approvalStatus')
@@ -1424,7 +1541,7 @@ const getVendorWallets = async (req, res) => {
     const query = { isDeleted: { $ne: true } };
 
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (frozenOnly === 'true') {
       query['wallet.isBlocked'] = true;
@@ -1442,7 +1559,7 @@ const getVendorWallets = async (req, res) => {
 
     // Global stats filter scoped to admin's zone permissions (across all vendors, not just current page)
     const statsQuery = { isDeleted: { $ne: true } };
-    Object.assign(statsQuery, adminFilter);
+    addScope(statsQuery, adminFilter);
 
     const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
     const [vendors, total, statsAgg, creditRate] = await Promise.all([
@@ -1902,7 +2019,7 @@ const getVendorLeaderboard = async (req, res) => {
 
     // CITY ADMIN FILTER — a scoped admin only ever ranks their own vendors
     const adminFilter = await getVendorQueryFilter(req.user);
-    Object.assign(query, adminFilter);
+    addScope(query, adminFilter);
 
     if (zoneId && zoneId !== 'all') {
       query.$or = [{ zoneIds: zoneId }, { zoneId }];
@@ -1914,7 +2031,7 @@ const getVendorLeaderboard = async (req, res) => {
     const secondaryField = sortField === 'rating' ? 'completedJobs' : 'rating';
 
     const vendors = await Vendor.find(query)
-      .select('name businessName photo rating totalReviews completedJobs zoneId zoneIds')
+      .select('name businessName photo profilePhoto rating totalReviews completedJobs zoneId zoneIds')
       .populate('zoneId', 'name')
       .populate('zoneIds', 'name')
       .sort({ [sortField]: -1, [secondaryField]: -1 })
@@ -1926,7 +2043,7 @@ const getVendorLeaderboard = async (req, res) => {
       vendorId: v._id,
       name: v.name,
       businessName: v.businessName,
-      photo: v.photo || null,
+      photo: v.profilePhoto || v.photo || null,
       rating: v.rating || 0,
       totalReviews: v.totalReviews || 0,
       completedJobs: v.completedJobs || 0,
@@ -2230,6 +2347,7 @@ module.exports = {
   approveVendor,
   rejectVendor,
   suspendVendor,
+  addVendorStrike,
   getVendorBookings,
   getVendorEarnings,
   getAllVendorBookings,

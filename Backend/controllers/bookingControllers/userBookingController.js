@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Booking = require('../../models/Booking');
+const { isOnlinePaymentDisabledFor } = require('../../utils/onlinePaymentGuard');
 const Service = require('../../models/Service');
 const Category = require('../../models/Category');
 const Cart = require('../../models/Cart');
@@ -71,6 +72,16 @@ const createBooking = async (req, res) => {
       customerUploadedImages: reqCustomerUploadedImages
     } = req.body;
 
+    // Accounts that may not pay online (Razorpay): no online booking and no online COD advance.
+    const onlinePaymentBlocked = await isOnlinePaymentDisabledFor(req);
+    if (onlinePaymentBlocked && (paymentMethod === 'online' || paymentMethod === 'razorpay')) {
+      return res.status(403).json({
+        success: false,
+        code: 'ONLINE_PAYMENT_DISABLED',
+        message: 'Online payment is not available for this account. Please choose Pay At Home.'
+      });
+    }
+
     let visitingCharges = reqVisitingCharges !== undefined ? reqVisitingCharges : (reqVisitationFee || 0);
 
     // Calculate total value from booked items or fallback to base (Move to top)
@@ -118,7 +129,7 @@ const createBooking = async (req, res) => {
 
     // 2. Fetch Category if exists
     const categoryId = service.categoryId || service.categoryIds?.[0];
-    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug minWalletBalance minCartAmount minCartServiceCharge minCartServiceChargeAdminShare minCartServiceChargeVendorShare').lean() : null;
+    const category = categoryId ? await Category.findById(categoryId).select('title icon image slug status zoneIds comingSoonZoneIds minWalletBalance minCartAmount minCartServiceCharge minCartServiceChargeAdminShare minCartServiceChargeVendorShare').lean() : null;
 
     // 2b. Resolve the real category/sub-category of EVERY booked line from its Service.
     //
@@ -258,6 +269,15 @@ const createBooking = async (req, res) => {
         });
       }
 
+      // Zone-wise "Coming Soon": the category is Active elsewhere but not open in this zone yet
+      if (category && require('../../utils/categoryZoneStatus').isZoneOnlyComingSoon(category, resolvedBookingZone._id)) {
+        return res.status(400).json({
+          success: false,
+          code: 'CATEGORY_COMING_SOON_IN_ZONE',
+          message: `${category.title || 'This service'} is coming soon in ${resolvedBookingZone.name} and cannot be booked yet.`
+        });
+      }
+
       if (category && Array.isArray(category.zoneIds) && category.zoneIds.length > 0) {
         const categoryCoversZone = category.zoneIds.some(z => z.toString() === resolvedBookingZone._id.toString());
         if (!categoryCoversZone) {
@@ -310,8 +330,8 @@ const createBooking = async (req, res) => {
     if (service.serviceType === 'image_base' && categoryId) {
       const ConsultantPage = require('../../models/ConsultantPage');
       const { resolveConsultationFee } = require('../../utils/consultantFee');
-      const consultantPage = await ConsultantPage.findOne({ categoryId }).select('consultantVendorId').lean();
-      const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id);
+      const consultantPage = await ConsultantPage.findOne({ categoryId }).select('consultantVendorId consultationFee').lean();
+      const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id, consultantPage?.consultationFee);
       if (!available) {
         return res.status(400).json({
           success: false,
@@ -328,6 +348,27 @@ const createBooking = async (req, res) => {
       if (consultantPage?.consultantVendorId && !vendorId) {
         vendorId = String(consultantPage.consultantVendorId);
         console.log(`[CreateBooking] IMAGE_CONSULTANT: routing to assigned consultant ${vendorId}`);
+      }
+    }
+
+    // ─── Painting site survey: a consultation booking at the fee admin set per zone (Admin → Painting →
+    // Consultation Fee). Resolved here from the Price Matrix — the cart's price must equal it, so a
+    // stale or tampered price is rejected. With no fee rows set the survey stays free, as before.
+    {
+      const { isPaintingSurveyService } = require('../../utils/paintingSurvey');
+      if (await isPaintingSurveyService(serviceId, categoryId)) {
+        const { resolveConsultationFee } = require('../../utils/consultantFee');
+        const { available, fee } = await resolveConsultationFee(serviceId, resolvedBookingZone?._id, 0);
+        if (!available) {
+          return res.status(400).json({ success: false, message: 'Painting survey is not available in your zone.' });
+        }
+        if (Math.abs(Number(clientItemsTotal || 0) - fee) > 0.5) {
+          return res.status(400).json({
+            success: false,
+            code: 'CONSULTATION_FEE_CHANGED',
+            message: `The survey fee is ₹${fee}. Please book the survey again to continue.`
+          });
+        }
       }
     }
 
@@ -816,7 +857,10 @@ const createBooking = async (req, res) => {
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
       const globalSettings = await Settings.findOne({ type: 'global' }).lean();
-      if (globalSettings?.isInstantBookingEnabled !== false) {
+      const instantZones = (globalSettings?.instantBookingZoneIds || []).map(String);
+      const zoneAllowsInstant = instantZones.length === 0 ||
+        (resolvedBookingZone && instantZones.includes(String(resolvedBookingZone._id)));
+      if (globalSettings?.isInstantBookingEnabled !== false && zoneAllowsInstant) {
         instantMarkupCharged = globalSettings?.instantBookingMarkup !== undefined ? globalSettings.instantBookingMarkup : 99;
         finalAmount = parseFloat((finalAmount + instantMarkupCharged).toFixed(2));
       }
@@ -991,7 +1035,8 @@ const createBooking = async (req, res) => {
 
       // Every distinct category actually present across bookedItems — see the
       // allServiceCategories schema comment for why this can't just replace serviceCategory.
-      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter(Boolean))];
+      // 'Service' is only the cart's placeholder for a line without a category title — not a real category
+      const distinctCategories = [...new Set(formattedBookedItems.map(item => item._categoryLabel).filter((c) => c && !/^service$/i.test(String(c).trim())))];
       if (distinctCategories.length > 0) allServiceCategories = distinctCategories;
     }
 
@@ -1037,7 +1082,7 @@ const createBooking = async (req, res) => {
 
     // Admin-created COD bookings collect the full amount at home — skip the user-app
     // online-advance gate so vendor search starts immediately.
-    if (req.body.adminNoOtp) {
+    if (req.body.adminNoOtp || onlinePaymentBlocked) {
       computedCodAdvanceAmount = 0;
     }
 
@@ -1070,7 +1115,8 @@ const createBooking = async (req, res) => {
             productId: p.isSet === true ? undefined : p.productId,
             name: typeof p.name === 'string' ? p.name.slice(0, 200) : '',
             price: Number(p.price) || 0,
-            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : ''
+            image: typeof p.image === 'string' ? p.image.slice(0, 1000) : '',
+            quantity: Math.min(Math.max(parseInt(p.quantity, 10) || 1, 1), 99)
           }))
       : [];
     const sanitizedCustomerUploadedImages = isImageConsultantBooking && Array.isArray(reqCustomerUploadedImages)
@@ -1105,7 +1151,7 @@ const createBooking = async (req, res) => {
       brandName: reqBrandName || brandName,
       brandIcon: reqBrandIcon || brandIcon,
       bookingType: bookingType || 'scheduled',
-      isConsultation: isConsultation || service.isConsultation || false,
+      isConsultation: isConsultation || service.isConsultation || isImageConsultantBooking,
       selectedConsultantProducts: sanitizedSelectedConsultantProducts,
       customerUploadedImages: sanitizedCustomerUploadedImages,
       instantMarkupCharged,
@@ -1650,7 +1696,9 @@ const getBookingById = async (req, res) => {
     const showVendorPhoneToUser = globalSettings ? globalSettings.showVendorPhoneToUser !== false : true;
 
     const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
-    const canSeePhone = phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;
+    // With masking enabled, the opposite party's real number must never be serialized to the
+    // browser, even after journey start. Calls are bridged server-side instead.
+    const canSeePhone = !globalSettings?.numberMaskingEnabled && phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;
     
     if (booking.vendorId) {
       if (!showVendorNameToUser) {
@@ -1747,6 +1795,15 @@ const cancelBooking = async (req, res) => {
         success: false,
         message: 'Booking is already cancelled'
       });
+    }
+
+    if (booking.bookingKind === 'revisit') {
+      const requestedDate = new Date(scheduledDate);
+      const lastAllowedDay = new Date(booking.revisit?.expiresAt);
+      lastAllowedDay.setHours(23, 59, 59, 999);
+      if (Number.isNaN(requestedDate.getTime()) || Number.isNaN(lastAllowedDay.getTime()) || requestedDate > lastAllowedDay) {
+        return res.status(400).json({ success: false, message: 'The revisit must stay inside its configured revisit window.' });
+      }
     }
 
     if (booking.status === BOOKING_STATUS.COMPLETED) {
@@ -2771,14 +2828,14 @@ const getSlotAvailability = async (req, res) => {
       zone = await findZoneByLocation(lat, lng);
     }
 
-    // Without a zone there is no safe vendor set to search — report every slot as unavailable
-    // rather than implying availability the booking path won't honour.
+    // Without a zone there is no vendor set to search; createBooking routes such a booking to
+    // admin, so slots stay selectable (only the time buffer applies).
     if (!zone) {
       return res.status(200).json({
         success: true,
         data: {
           zoneResolved: false,
-          slots: slots.map(s => ({ ...s, available: false, freeVendorCount: 0 }))
+          slots: slots.map(s => ({ ...s, available: true, freeVendorCount: 0 }))
         }
       });
     }
@@ -2803,8 +2860,13 @@ const getSlotAvailability = async (req, res) => {
       isConsultation: Boolean(isConsultation)
     });
 
+    // Nobody serves this service here: the booking is routed to admin for manual assignment
+    // (see createBooking), so no time is "full" - keep every slot bookable. The checkout shows
+    // the "our team will arrange someone" notice via hasEligibleVendors: false.
     const { getDaySlotAvailability } = require('../../services/slotAvailabilityService');
-    const availability = await getDaySlotAvailability(eligibleVendorIds, date, slots);
+    const availability = eligibleVendorIds.length === 0
+      ? slots.map((s) => ({ ...s, available: true, freeVendorCount: 0 }))
+      : await getDaySlotAvailability(eligibleVendorIds, date, slots);
 
     res.status(200).json({
       success: true,

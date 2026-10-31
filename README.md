@@ -615,7 +615,7 @@ Authorization: Bearer <access_token>
 |--------|----------|-------------|
 | POST | `/payments/create-order` | Create Razorpay order |
 | POST | `/payments/verify` | Verify payment |
-| POST | `/payments/webhook` | Razorpay webhook |
+| POST | `/api/payments/webhook` | Razorpay booking webhook (`payment.captured` or `order.paid`) |
 
 ---
 

@@ -13,6 +13,7 @@ const PaymentMethodModal = ({
   paymentMethod,
   setPaymentMethod,
   isCodAvailable = true,
+  onlineDisabled = false,
   finalCodAdvanceAmount = 0,
   finalCodRemainingAmount = 0,
   onConfirm
@@ -71,8 +72,8 @@ const PaymentMethodModal = ({
           </div>
 
           <div className="px-4 py-4">
-            <div className={`grid gap-2.5 ${isCodAvailable ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              <button
+            <div className={`grid gap-2.5 ${isCodAvailable && !onlineDisabled ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {!onlineDisabled && (<button
                 type="button"
                 onClick={() => setPaymentMethod('online')}
                 className={`flex flex-col items-center gap-1 p-2.5 rounded-md border-2 transition-all min-h-[76px] justify-center ${
@@ -87,7 +88,7 @@ const PaymentMethodModal = ({
                 {paymentMethod === 'online' && (
                   <span className="text-[9px] font-bold text-red-600 bg-red-50 px-1.5 py-0.5 rounded-full mt-0.5">Selected ✓</span>
                 )}
-              </button>
+              </button>)}
 
               {isCodAvailable && (
                 <button
@@ -111,7 +112,9 @@ const PaymentMethodModal = ({
 
             {!isCodAvailable && (
               <p className="mt-3 text-[10px] font-semibold text-gray-450 dark:text-gray-500 text-center">
-                Pay At Home isn't available for this booking — please pay online.
+                {onlineDisabled
+                  ? "Pay At Home isn't available for this booking, and online payment isn't available for your account."
+                  : "Pay At Home isn't available for this booking — please pay online."}
               </p>
             )}
 

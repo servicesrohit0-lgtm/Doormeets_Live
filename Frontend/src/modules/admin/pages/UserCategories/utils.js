@@ -173,6 +173,7 @@ export const ensureIds = (catalog) => {
       // Preserve additional fields
       cityIds: c.cityIds || [],
       zoneIds: c.zoneIds || [],
+      comingSoonZoneIds: c.comingSoonZoneIds || [],
       description: c.description || "",
       imageUrl: c.imageUrl || "",
       status: c.status || "active",

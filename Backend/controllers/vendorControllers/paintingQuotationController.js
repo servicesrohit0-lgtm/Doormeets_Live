@@ -3,11 +3,13 @@ const PaintingConsultation = require('../../models/PaintingConsultation');
 const PaintProduct = require('../../models/PaintProduct');
 const LabourRate = require('../../models/LabourRate');
 const Vendor = require('../../models/Vendor');
-const PropertyTemplate = require('../../models/PropertyTemplate');
+const PaintingEstimate = require('../../models/PaintingEstimate');
 const PaintingSettings = require('../../models/PaintingSettings');
 const PaintingSettingsVersion = require('../../models/PaintingSettingsVersion');
 const { computeQuotationDetails } = require('../../utils/paintingCalculator');
-const { buildQuoteInputsFromRooms } = require('../../utils/paintingRoomCalculator');
+const { buildSimpleQuoteInputs } = require('../../utils/paintingSimpleCalculator');
+const PaintingRateCard = require('../../models/PaintingRateCard');
+const PaintBrand = require('../../models/PaintBrand');
 
 /**
  * The room-scoping vendor flow sends raw `rooms[]` (gross wall/ceiling dimensions + deduction
@@ -17,7 +19,7 @@ const { buildQuoteInputsFromRooms } = require('../../utils/paintingRoomCalculato
  * only engages when `rooms` is present and the flat fields are not, so neither path can silently
  * clobber the other's expectations.
  */
-const deriveInputs = async (body, settingsSnapshot) => {
+const deriveInputs = async (body, settingsSnapshot, propertyType = '') => {
   const isRoomDriven = Array.isArray(body.rooms) && body.rooms.length > 0 && !body.products && !body.labour;
   if (!isRoomDriven) {
     return {
@@ -27,20 +29,25 @@ const deriveInputs = async (body, settingsSnapshot) => {
       labour: body.labour || [],
       additionalCharges: body.additionalCharges || [],
       deliveryCharge: 0,
-      categoryBreakdown: null
+      categoryBreakdown: null,
+      gstPercentage: null,
+      unpricedRooms: []
     };
   }
-
-  const painterCategory = body.painterCategory === 'SMB' ? 'SMB' : 'POD';
-  const derived = await buildQuoteInputsFromRooms(body.rooms, settingsSnapshot, painterCategory);
+  // Simple pricing: area x the brand tier's ₹/sqft the vendor picked for each room, plus the rate
+  // card's waterproofing / delivery / GST. See utils/paintingSimpleCalculator.js.
+  const rateCard = await PaintingRateCard.getCard();
+  const derived = await buildSimpleQuoteInputs(body.rooms, rateCard);
   return {
     rooms: derived.rooms,
-    property: derived.property,
+    property: { ...derived.property, propertyType: propertyType || '' },
     products: derived.productsInput,
-    labour: [], // labour is folded into additionalChargesInput below — see paintingRoomCalculator
+    labour: [],
     additionalCharges: derived.additionalChargesInput,
     deliveryCharge: derived.deliveryCharge,
-    categoryBreakdown: derived.categoryBreakdown
+    categoryBreakdown: derived.categoryBreakdown,
+    gstPercentage: Number(rateCard.gstPercentage),
+    unpricedRooms: derived.unpricedRooms
   };
 };
 
@@ -119,8 +126,9 @@ exports.createQuotation = async (req, res) => {
     const activeSettings = await PaintingSettings.findOne({ isDefault: true }).populate('activeVersionId');
     const settingsSnapshot = activeSettings?.activeVersionId?.snapshot || null;
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
-      await deriveInputs(req.body, settingsSnapshot);
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
+      await deriveInputs(req.body, settingsSnapshot, consultation.propertyType);
+    const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run dynamic calculations using centralized engine
     const calculations = await computeQuotationDetails(
@@ -129,7 +137,7 @@ exports.createQuotation = async (req, res) => {
       labour,
       additionalCharges,
       discount,
-      gstPercentage,
+      effectiveGst,
       settingsSnapshot,
       '1.1.0'
     );
@@ -201,7 +209,8 @@ exports.createQuotation = async (req, res) => {
     res.status(201).json({
       success: true,
       message: 'Quotation draft created successfully',
-      data: quotation
+      data: quotation,
+      unpricedRooms
     });
   } catch (error) {
     console.error('Error creating quotation draft:', error);
@@ -251,8 +260,9 @@ exports.updateQuotation = async (req, res) => {
       }
     }
 
-    const { rooms, property, products, labour, additionalCharges, categoryBreakdown } =
-      await deriveInputs(req.body, settingsSnapshot);
+    const { rooms, property, products, labour, additionalCharges, categoryBreakdown, gstPercentage: derivedGst, unpricedRooms } =
+      await deriveInputs(req.body, settingsSnapshot, (await PaintingConsultation.findById(quotation.consultationId).select('propertyType').lean())?.propertyType);
+    const effectiveGst = derivedGst !== null && derivedGst !== undefined && Number.isFinite(derivedGst) ? derivedGst : gstPercentage;
 
     // Run calculations using engine with snapshot
     const calculations = await computeQuotationDetails(
@@ -261,7 +271,7 @@ exports.updateQuotation = async (req, res) => {
       labour,
       additionalCharges,
       discount,
-      gstPercentage,
+      effectiveGst,
       settingsSnapshot,
       quotation.calculationVersion || '1.1.0'
     );
@@ -327,7 +337,8 @@ exports.updateQuotation = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Quotation draft updated successfully',
-      data: quotation
+      data: quotation,
+      unpricedRooms
     });
   } catch (error) {
     console.error('Error updating quotation draft:', error);
@@ -354,7 +365,25 @@ exports.submitQuotation = async (req, res) => {
     }
 
      const isRevision = quotation.status === 'REVISION_REQUESTED' || quotation.status === 'ADMIN_REJECTED';
-     quotation.status = 'SUBMITTED_TO_ADMIN';
+
+     // A resubmitted quote starts the customer's add-on choice afresh: drop the old ticks and
+     // re-price without them, so a stale selection never rides along on the revised bill.
+     if ((quotation.addOns || []).length || (quotation.additionalCharges || []).some((c) => c.kind === 'ADDON')) {
+       const { priceWithAddOns } = require('../../utils/paintingAddOns');
+       const repriced = await priceWithAddOns(quotation, []);
+       if (repriced.success) {
+         quotation.additionalCharges = repriced.additionalCharges;
+         quotation.discount = repriced.discount;
+         quotation.gst = repriced.gst;
+         quotation.summary = repriced.summary;
+       }
+       quotation.addOns = [];
+     }
+     quotation.customerConfirmedAt = null;
+
+     // The customer sees the quote first (add-ons + final bill); their confirmation is what sends it to admin.
+     quotation.status = 'SENT_TO_CUSTOMER';
+     quotation.customerSharedAt = new Date();
      if (isRevision) {
        quotation.currentVersion = (quotation.currentVersion || 1) + 1;
        await logVersionSnapshot(quotation, vendorId, 'Vendor Revision');
@@ -365,36 +394,45 @@ exports.submitQuotation = async (req, res) => {
      
      // Reset review status to match submission
      quotation.review = quotation.review || {};
-     quotation.review.status = 'SUBMITTED_TO_ADMIN';
-     
+     quotation.review.status = 'SENT_TO_CUSTOMER';
+
      await quotation.save();
 
-    // Notify Admins of New Quotation Submission (Non-blocking)
+    // Make the quote visible to the customer on their painting page
+    let recipientUserId = quotation.customerId;
+    if (quotation.consultationId) {
+      const consultation = await PaintingConsultation.findById(quotation.consultationId);
+      if (consultation) {
+        consultation.status = 'QUOTE_GENERATED';
+        consultation.quotationId = quotation._id;
+        await consultation.save();
+        recipientUserId = recipientUserId || consultation.userId;
+      }
+    }
+
+    // Notify the customer that their quotation is ready (Non-blocking)
     (async () => {
       try {
         const { createNotification } = require('../notificationControllers/notificationController');
-        const Admin = require('../../models/Admin');
-        const admins = await Admin.find({ role: { $in: ['SUPER_ADMIN', 'CITY_ADMIN', 'super_admin', 'city_admin', 'admin'] } });
-        
-        const notificationData = {
-          type: 'general',
-          title: 'New Painting Quotation Submitted',
-          message: `Vendor has submitted a painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} for review.`,
-          relatedId: quotation._id,
-          relatedType: 'booking'
-        };
-
-        await Promise.all(admins.map(admin => 
-          createNotification({ ...notificationData, adminId: admin._id })
-        ));
+        if (recipientUserId) {
+          await createNotification({
+            userId: recipientUserId,
+            type: 'general',
+            title: 'Your Painting Quotation is Ready',
+            message: `Your painting quotation of ₹${quotation.summary?.grandTotal || quotation.calculation?.grandTotal} is ready. Choose add-ons and confirm your final bill.`,
+            relatedId: quotation.consultationId,
+            relatedType: 'booking',
+            data: { isPainting: true, consultationId: quotation.consultationId }
+          });
+        }
       } catch (e) {
-        console.error('Non-blocking admin notification error:', e);
+        console.error('Non-blocking customer notification error:', e);
       }
     })();
 
     res.status(200).json({
       success: true,
-      message: 'Quotation submitted to Admin for approval.',
+      message: 'Quotation sent to the customer.',
       data: quotation
     });
   } catch (error) {
@@ -436,17 +474,6 @@ exports.getLabourRates = async (req, res) => {
   }
 };
 
-// GET /api/vendor/painting/templates
-exports.getTemplatesForVendor = async (req, res) => {
-  try {
-    const templates = await PropertyTemplate.find({ status: 'PUBLISHED' }).sort({ displayOrder: 1 });
-    res.status(200).json({ success: true, data: templates });
-  } catch (error) {
-    console.error('Error fetching templates for vendor:', error);
-    res.status(500).json({ success: false, message: 'Failed to fetch templates', error: error.message });
-  }
-};
-
 // GET /api/vendor/painting/settings
 exports.getSettingsForVendor = async (req, res) => {
   try {
@@ -455,5 +482,75 @@ exports.getSettingsForVendor = async (req, res) => {
   } catch (error) {
     console.error('Error fetching settings for vendor:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch settings', error: error.message });
+  }
+};
+
+
+// GET /api/vendor/painting/brands — what the vendor picks from per room: active brands with their
+// active tiers (₹/sqft), plus the GST the quote will use.
+exports.getBrandsForVendor = async (req, res) => {
+  try {
+    const [brands, globalSettings] = await Promise.all([
+      PaintBrand.find({ isDeleted: false, status: true }).sort({ displayOrder: 1, name: 1 }).lean(),
+      require('../../models/Settings').findOne({ type: 'global' }).select('serviceGstPercentage').lean()
+    ]);
+    const data = brands
+      .map((b) => ({
+        _id: b._id,
+        name: b.name,
+        logo: b.logo?.url || null,
+        description: b.description || '',
+        tiers: (b.tiers || [])
+          .filter((t) => t.status !== false)
+          .map((t) => ({ _id: t._id, name: t.name, ratePerSqft: t.ratePerSqft, description: t.description || '' }))
+      }))
+      .filter((b) => b.tiers.length > 0);
+    res.status(200).json({ success: true, data, gstPercentage: Number.isFinite(Number(globalSettings?.serviceGstPercentage)) ? Number(globalSettings.serviceGstPercentage) : 18 });
+  } catch (error) {
+    console.error('Error fetching painting brands for vendor:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch brands', error: error.message });
+  }
+};
+
+// GET /api/vendor/painting/template/:consultationId — the rooms admin set for the painting service this
+// customer booked (e.g. 2BHK), already expanded into the individual areas the vendor has to measure:
+// "Bedroom x2" comes back as "Bedroom 1" and "Bedroom 2", each with its wall count and whether a ceiling is
+// part of it. Also returns what the customer picked in "Get an estimate" so the quote can start from it.
+// `data: null` when the service has no rooms set up.
+exports.getTemplateForConsultation = async (req, res) => {
+  try {
+    const consultation = await PaintingConsultation.findOne({ _id: req.params.consultationId, vendorId: req.user.id })
+      .select('propertyType estimateServiceId estimate').lean();
+    if (!consultation) {
+      return res.status(404).json({ success: false, message: 'Consultation not found or not accepted by this vendor.' });
+    }
+    const est = consultation.estimateServiceId ? await PaintingEstimate.findOne({ serviceId: consultation.estimateServiceId }).lean() : null;
+    if (!est || !(est.rooms || []).length) {
+      return res.status(200).json({ success: true, data: null, propertyType: consultation.propertyType, estimate: consultation.estimate || null });
+    }
+
+    const rooms = [];
+    for (const line of est.rooms || []) {
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      for (let i = 1; i <= qty; i++) {
+        const base = qty > 1 ? `${line.name} ${i}` : line.name;
+        const common = { roomCode: line.roomCode, wallCount: Math.max(1, Number(line.wallCount) || 4), hasCeiling: !!line.hasCeiling };
+        if (line.scope === 'BOTH') {
+          // Painted inside AND outside: one area for each.
+          rooms.push({ ...common, name: `${base} (Interior)`, scope: 'INTERIOR' });
+          rooms.push({ ...common, name: `${base} (Exterior)`, scope: 'EXTERIOR', hasCeiling: false });
+        } else {
+          rooms.push({ ...common, name: base, scope: line.scope === 'EXTERIOR' ? 'EXTERIOR' : 'INTERIOR' });
+        }
+      }
+    }
+    res.status(200).json({
+      success: true,
+      data: { _id: est._id, name: consultation.propertyType, propertyType: consultation.propertyType, rooms },
+      estimate: consultation.estimate || null
+    });
+  } catch (error) {
+    console.error('Error fetching template for consultation:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch template', error: error.message });
   }
 };

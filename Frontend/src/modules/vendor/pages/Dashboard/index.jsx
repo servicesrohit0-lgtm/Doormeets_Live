@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, memo, useRef, lazy, Suspense } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { firstNameOnly } from '../../../../utils/customerName';import { useNavigate, useLocation } from 'react-router-dom';
 import { FiBriefcase, FiUsers, FiBell, FiArrowRight, FiUser, FiClock, FiMapPin, FiCheckCircle, FiTrendingUp, FiChevronRight, FiBox, FiPlayCircle, FiX, FiAlertTriangle, FiTarget } from 'react-icons/fi';
 import { FaWallet } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -230,7 +230,7 @@ const Dashboard = memo(() => {
         id,
         serviceName: b.serviceName || b.serviceId?.title || 'New Booking Request',
         serviceCategory: b.serviceCategory || b.serviceId?.categoryId?.title || 'General Service',
-        customerName: b.userId?.name || 'Customer',
+        customerName: firstNameOnly(b.userId?.name),
         location: {
           address: b.address?.addressLine1 || 'Address not available',
           distance: distance
@@ -281,7 +281,7 @@ const Dashboard = memo(() => {
             id,
             serviceName: localJob.serviceName || localJob.serviceId?.title || 'New Booking Request',
             serviceCategory: localJob.serviceCategory || localJob.serviceId?.categoryId?.title || 'General Service',
-            customerName: localJob.customerName || localJob.userId?.name || 'Customer',
+            customerName: firstNameOnly(localJob.customerName || localJob.userId?.name),
             expiresAt
           });
         }

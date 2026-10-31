@@ -40,6 +40,15 @@ const PlanSchema = new mongoose.Schema({
       ref: 'Service'
     }
   }],
+  freeBrands: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Brand'
+  }],
+  status: {
+    type: String,
+    enum: ['active', 'hide'],
+    default: 'active'
+  },
   isActive: {
     type: Boolean,
     default: true

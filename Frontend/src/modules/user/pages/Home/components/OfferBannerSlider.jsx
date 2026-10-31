@@ -23,11 +23,7 @@ const OfferBannerSlider = ({ banners, noPadding = false }) => {
       } else if (cleanLink.includes('/')) {
         navigate('/' + cleanLink);
       } else {
-        if (cleanLink === 'painting' || cleanLink.toLowerCase() === 'painting') {
-          navigate('/user/painting');
-        } else {
-          navigate(`/user/category/${cleanLink}`);
-        }
+        navigate(`/user/category/${cleanLink}`);
       }
     } else if (banner.slug) {
       navigate(`/user/service/${banner.slug}`);

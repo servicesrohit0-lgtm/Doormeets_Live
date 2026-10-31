@@ -41,7 +41,6 @@ const BottomNav = memo(() => {
       return [
         { path: '/worker/dashboard', icon: FiHome, activeIcon: HiHome, label: 'Home' },
         { path: '/worker/jobs', icon: FiBriefcase, activeIcon: HiBriefcase, label: 'Active Jobs', badge: badgeCount },
-        { path: '/worker/wallet', icon: FaWallet, activeIcon: FaWallet, label: 'Wallet' },
         { path: '/worker/profile', icon: FiUser, activeIcon: HiUser || FiUser, label: 'Profile' },
       ];
     }

@@ -40,3 +40,6 @@ config/firebase-service-account.json
 !package-lock.json
 
 config/doormeets-firebase-adminsdk-fbsvc-b3f2d2deef.json
+
+# Uploaded images/files (stored on the server in /var/www/uploads) - never commit
+uploads/

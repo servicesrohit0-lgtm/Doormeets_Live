@@ -23,6 +23,7 @@ import BottomNav from '../../components/layout/BottomNav';
 import { publicCatalogService } from '../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 import LogoLoader from '../../../../components/common/LogoLoader';
+import InteriorPageSections from '../../../../components/interior/InteriorPageSections';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -96,6 +97,32 @@ const fallbackInspirations = [
   }
 ];
 
+// Highlights strip: icon name (chosen in Admin -> Interior Storefront) -> picture.
+const HighlightIcon = ({ name }) => {
+  const cls = 'w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5';
+  const svg = (children) => (
+    <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+  );
+  switch (name) {
+    case 'drop': return svg(<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />);
+    case 'diamond': return svg(<><path d="M6 3h12l4 6-10 12L2 9z" /><path d="M11 3 L8 9 L12 21 L16 9 L13 3" /><path d="M2 9h20" /></>);
+    case 'home': return svg(<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>);
+    case 'shield': return <FiShield className={cls} />;
+    case 'truck': return <FiTruck className={cls} />;
+    case 'tool': return <FiTool className={cls} />;
+    case 'clock': return <FiCalendar className={cls} />;
+    case 'star': return <FiStar className={cls} />;
+    case 'leaf':
+    default: return svg(<><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" /><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" /></>);
+  }
+};
+
+// Two-word titles break onto two lines like the hero badges do.
+const twoLines = (title = '') => {
+  const words = String(title).trim().split(' ');
+  return words.length === 2 ? <>{words[0]}<br />{words[1]}</> : title;
+};
+
 const InteriorStorefront = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,6 +132,9 @@ const InteriorStorefront = () => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isConsultModalOpen, setIsConsultModalOpen] = useState(false);
   const [selectedInspiration, setSelectedInspiration] = useState(null);
+  // Master Products (TV Wall, Bed Back Wall, ...) - the room tiles. Falls back to the old
+  // image-based categories until the admin has created any.
+  const [masterProducts, setMasterProducts] = useState([]);
 
   // Fetch dynamic storefront data from API
   useEffect(() => {
@@ -124,9 +154,24 @@ const InteriorStorefront = () => {
     };
 
     fetchStorefrontData();
+
+    publicCatalogService.getInteriorMasterProducts()
+      .then((res) => { if (res?.success && Array.isArray(res.data)) setMasterProducts(res.data); })
+      .catch(() => {});
   }, []);
 
   const categories = data?.categories || [];
+  const rooms = masterProducts.length > 0
+    ? masterProducts.map((m) => ({ ...m, isMaster: true }))
+    : categories;
+
+  // Texts managed by the admin (Admin -> Interior Storefront). Defaults match the original page.
+  const highlights = Array.isArray(data?.highlights) ? data.highlights : [];
+  const offer = {
+    title: data?.consultationOffer?.title ?? 'Not sure what will look best?',
+    subtitle: data?.consultationOffer?.subtitle ?? 'Talk to our design expert for personalised recommendations.',
+    ctaText: data?.consultationOffer?.ctaText || 'Book at Home Consultation'
+  };
 
   const inspirations = data?.inspirations || [];
 
@@ -167,14 +212,20 @@ const InteriorStorefront = () => {
 
   const handleRoomClick = (category) => {
     if (!category) return;
-    navigate(`/user/category/${category.slug || category.id}`, {
+    if (category.isMaster) {
+      navigate(`/user/interior/master/${category.slug}`);
+      return;
+    }
+    navigate(`/user/interior/${category.slug || category.id}`, {
       state: { category, isImageConsultant: true }
     });
   };
 
   const handleBookConsultation = () => {
     // If there is an active first category, direct to its consultant PDP or open consultation dialog
-    if (categories.length > 0) {
+    if (masterProducts.length > 0) {
+      navigate(`/user/interior/master/${masterProducts[0].slug}`);
+    } else if (categories.length > 0) {
       const target = categories[0];
       navigate(`/user/category/${target.slug || target.id}`);
     } else {
@@ -233,7 +284,7 @@ const InteriorStorefront = () => {
                 <img 
                   src="/cleaning-expert-logo.png" 
                   alt="Doormeets" 
-                  className="h-7 sm:h-8 md:h-9 w-auto object-contain shrink-0" 
+                  className="w-8 h-8 sm:w-9 sm:h-9 md:w-10 md:h-10 rounded-xl sm:rounded-2xl object-cover shrink-0 shadow-xs active:scale-95 transition-all" 
                 />
               </Link>
             </div>
@@ -356,11 +407,11 @@ const InteriorStorefront = () => {
       </div>
 
       {/* ── EXPLORE BY ROOM (3 COLUMNS PER ROW - STRICTLY DYNAMIC) ────────── */}
-      {categories.length > 0 && (
+      {rooms.length > 0 && (
         <section className="px-3.5 py-4 sm:px-6 md:px-8 max-w-7xl mx-auto">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-base sm:text-xl md:text-2xl font-bold font-serif text-gray-900 tracking-tight">
-              Explore by Room
+              {data?.roomsTitle || 'Explore by Room'}
             </h2>
             <button
               onClick={() => navigate('/user/interior-categories')}
@@ -372,8 +423,8 @@ const InteriorStorefront = () => {
           </div>
 
           {/* 3 Columns Grid — max 6 categories on this page */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3.5 md:gap-4">
-            {categories.slice(0, 6).map((category) => {
+          <div className="grid grid-cols-2 gap-2 sm:gap-3.5 md:gap-4">
+            {rooms.slice(0, 6).map((category) => {
               const displayImg = toAssetUrl(category.image || category.homeIconUrl || category.bannerImage);
 
               return (
@@ -416,62 +467,30 @@ const InteriorStorefront = () => {
       )}
 
       {/* ── HIGHLIGHTS & QUALITY GRID (LUXURY OUTLINE STYLE) ────────────────── */}
+      {highlights.length > 0 && (
       <section className="px-3.5 py-3 sm:px-6 md:px-8 max-w-7xl mx-auto">
-        <div className="bg-[#F1F4F8] rounded-xl sm:rounded-2xl py-3.5 px-2 sm:py-4.5 sm:px-4 grid grid-cols-4 divide-x divide-gray-300/70 border border-gray-200/60 shadow-2xs">
-          {/* 1. Premium Materials */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
-              <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Premium<br />Materials
-            </span>
-          </div>
-
-          {/* 2. Waterproof & Termite Proof */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Waterproof &<br />Termite Proof
-            </span>
-          </div>
-
-          {/* 3. Real Textures */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 3h12l4 6-10 12L2 9z"/>
-              <path d="M11 3 L8 9 L12 21 L16 9 L13 3"/>
-              <path d="M2 9h20"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Real<br />Textures
-            </span>
-          </div>
-
-          {/* 4. Transform in Just 8 Hours */}
-          <div className="flex flex-col items-center text-center px-1">
-            <svg className="w-5 h-5 sm:w-6 sm:h-6 text-[#0F2444] mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              <polyline points="9 22 9 12 15 12 15 22"/>
-            </svg>
-            <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
-              Transform in<br />Just 8 Hours
-            </span>
-          </div>
+        <div style={{ gridTemplateColumns: `repeat(${highlights.length}, minmax(0, 1fr))` }} className="bg-[#F1F4F8] rounded-xl sm:rounded-2xl py-3.5 px-2 sm:py-4.5 sm:px-4 grid divide-x divide-gray-300/70 border border-gray-200/60 shadow-2xs">
+          {highlights.map((h, i) => (
+            <div key={i} className="flex flex-col items-center text-center px-1">
+              <HighlightIcon name={h.icon} />
+              <span className="text-[8.5px] sm:text-[11px] md:text-xs font-medium text-[#0F2444] leading-tight text-center">
+                {twoLines(h.title)}
+              </span>
+            </div>
+          ))}
         </div>
       </section>
+      )}
 
-      {/* ── INSPIRED SPACES (COMPACT STRIP) ──────────────────────────────────── */}
+      {/* ── INSPIRED SPACES (COMPACT STRIP) — only what the admin ticked ────── */}
+      {inspirations.length > 0 && (
       <section className="px-4 py-4 md:px-8 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-base sm:text-xl font-bold font-serif text-gray-900 tracking-tight">
-            Inspired Spaces
+            {data?.inspiredTitle || 'Inspired Spaces'}
           </h2>
           <button
-            onClick={() => navigate('/user/categories')}
+            onClick={() => navigate('/user/interior-categories')}
             className="text-[11px] sm:text-xs font-bold text-gray-600 hover:text-black flex items-center gap-1 transition-colors"
           >
             <span>See All</span>
@@ -481,14 +500,16 @@ const InteriorStorefront = () => {
 
         {/* Compact horizontal tile strip */}
         <div className="flex gap-2 overflow-x-auto scrollbar-hide snap-x snap-mandatory">
-          {(inspirations.length > 0 ? inspirations : fallbackInspirations).map((item, idx) => {
+          {inspirations.map((item, idx) => {
             const img = toAssetUrl(item.image || item.images?.[0]) || item.image || fallbackInspirations[idx % fallbackInspirations.length]?.image;
             return (
               <motion.div
                 key={item.id || idx}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => {
-                  if (item.categorySlug) {
+                  if (item.productId) {
+                    navigate(`/user/interior/product/${item.productId}`);
+                  } else if (item.categorySlug) {
                     navigate(`/user/category/${item.categorySlug}`);
                   } else {
                     handleBookConsultation();
@@ -517,8 +538,22 @@ const InteriorStorefront = () => {
           })}
         </div>
       </section>
+      )}
 
       {/* ── CONSULTATION CALLOUT BANNER ─────────────────────────────────────── */}
+      {Array.isArray(data?.pageSections) && data.pageSections.length > 0 && (
+        <div className="px-4 py-4 md:px-8 max-w-7xl mx-auto space-y-5">
+          <InteriorPageSections
+            sections={data.pageSections}
+            resolveImage={toAssetUrl}
+            onReelClick={(reel) => {
+              if (reel.targetType === 'product') navigate(`/user/interior/product/${reel.targetId}`);
+              if (reel.targetType === 'element') navigate(`/user/interior/element/${reel.targetId}`);
+            }}
+          />
+        </div>
+      )}
+
       <section className="px-2 pb-5 md:px-8 max-w-7xl mx-auto">
         <div className="bg-[#0F2444] rounded-2xl px-4 py-3.5 text-white flex items-center justify-between gap-3 shadow-lg">
           
@@ -535,10 +570,10 @@ const InteriorStorefront = () => {
             {/* Text */}
             <div className="min-w-0">
               <p className="text-[10.5px] font-bold leading-tight text-white">
-                Not sure what will look best?
+                {offer.title}
               </p>
               <p className="text-[9px] text-gray-300 mt-0.5 leading-tight font-normal">
-                Talk to our design expert for personalised recommendations.
+                {offer.subtitle}
               </p>
             </div>
           </div>
@@ -548,7 +583,7 @@ const InteriorStorefront = () => {
             onClick={handleBookConsultation}
             className="shrink-0 flex items-center gap-1 bg-white text-[#0F2444] font-bold text-[9px] px-2.5 py-2 rounded-xl hover:bg-gray-50 active:scale-95 transition-all duration-200 shadow-sm text-center leading-tight max-w-[90px]"
           >
-            <span>Book at Home Consultation</span>
+            <span>{offer.ctaText}</span>
             <FiChevronRight className="w-3 h-3 shrink-0" />
           </button>
 

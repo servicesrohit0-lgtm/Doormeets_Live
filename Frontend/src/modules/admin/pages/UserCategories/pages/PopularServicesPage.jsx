@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import useAdminRole from '../../../hooks/useAdminRole';
 import { FiGrid, FiTrash2, FiSave } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import CardShell from "../components/CardShell";
@@ -7,6 +8,10 @@ import { ensureIds, saveCatalog } from "../utils";
 import { homeContentService, serviceService, categoryService, publicCatalogService } from "../../../../../services/catalogService";
 
 const PopularServicesPage = ({ catalog, setCatalog, selectedCity }) => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayEdit = canDo('home_popular', 'edit');
+
   const [allServices, setAllServices] = useState([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [homeDataLocal, setHomeDataLocal] = useState({ popularServices: [], isPopularServicesVisible: true });
@@ -203,10 +208,10 @@ const PopularServicesPage = ({ catalog, setCatalog, selectedCity }) => {
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex items-center justify-center">
-                            <button
+                            <button data-perm-locked={!(mayEdit) || undefined}
                               type="button"
                               onClick={() => handleRemovePopularService(id)}
-                              disabled={isSyncing}
+                              disabled={!(mayEdit) || (isSyncing)}
                               className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
                               title="Remove"
                             >

@@ -102,7 +102,7 @@ const BookingTimeline = () => {
           'completed': 8,
         };
 
-        const isActuallyPaid = apiData.isWorkerPaid || apiData.workerPaymentStatus === 'PAID' || apiData.workerPaymentStatus === 'SUCCESS';
+        const isActuallyPaid = true; // worker payout is automatic
         const isSettled = apiData.finalSettlementStatus === 'DONE';
 
         // Custom logic for later stages
@@ -172,8 +172,8 @@ const BookingTimeline = () => {
   const handleApproveWork = async () => {
     setConfirmDialog({
       isOpen: true,
-      title: 'Approve Work',
-      message: "Approve worker's work and proceed to settlement?",
+      title: 'Complete Booking',
+      message: 'Mark this booking as completed?',
       type: 'info',
       onConfirm: async () => {
         try {
@@ -220,7 +220,7 @@ const BookingTimeline = () => {
     // One-off vendor override requested for this booking. Use the route itself
     // instead of the cached role because an old worker role can remain in localStorage.
     const isVendorRoute = window.location.pathname.startsWith('/vendor/');
-    if (isVendorRoute && (String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2')) return false;
+    if (isVendorRoute && (String(id) === '6ac4a9a91676c0d7efd2834b' || String(id) === '6abcc1c6a917a3265058abe2' || String(id) === '6abcc1c6c917c3265058abe2' || String(id) === '6acf1420b3dfc3fc818be765')) return false;
 
     if (booking.bookingType === 'instant' || booking.scheduledTime === 'ASAP') return false;
 
@@ -440,7 +440,7 @@ const BookingTimeline = () => {
         }
         return null;
       })(),
-      description: booking?.isSelfJob ? 'Collect cash and complete booking' : 'Review and approve worker work',
+      description: booking?.isSelfJob ? 'Collect cash and complete booking' : 'Complete booking',
     },
     {
       id: 8,
@@ -470,8 +470,8 @@ const BookingTimeline = () => {
       if ([4, 5, 7, 8, 9].includes(stage.id)) return false;
     }
 
-    // Hide worker-specific stages for self jobs
-    if (booking?.isSelfJob && stage.id === 8) return false;
+    // The Pay Worker step is gone: worker payout is automatic
+    if (stage.id === 8) return false;
 
     return true;
   });
@@ -835,7 +835,7 @@ const BookingTimeline = () => {
                         const isStartJourneyStage = stage.id === 4;
                         // Apply the one-off override at the rendered control so stale cached
                         // booking/role state cannot re-disable this vendor booking.
-                        const forceEnabled = window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2');
+                        const forceEnabled = window.location.pathname.includes('/vendor/booking/6ac4a9a91676c0d7efd2834b') || window.location.pathname.includes('/vendor/booking/6abcc1c6a917a3265058abe2') || window.location.pathname.includes('/vendor/booking/6abcc1c6c917c3265058abe2') || window.location.pathname.includes('/vendor/booking/6acf1420b3dfc3fc818be765');
                         const disabled = isStartJourneyStage && !forceEnabled && isStartJourneyDisabled();
                         return (
                           <div className="w-full mt-2">
@@ -855,7 +855,7 @@ const BookingTimeline = () => {
                                       stage.id === 7 ? (
                                         ['success', 'paid', 'completed'].includes(booking?.paymentStatus?.toLowerCase())
                                           ? 'Complete Booking'
-                                          : (booking?.isSelfJob ? 'Collect Cash' : 'Approve Work')
+                                          : (booking?.isSelfJob ? 'Collect Cash' : 'Complete Booking')
                                       ) :
                                         stage.id === 8 ? 'Pay Worker' :
                                           stage.id === 9 ? 'Final Settlement' : 'Continue'}

@@ -28,7 +28,9 @@ const {
   verifyArrivalOtp
 } = require('../controllers/vendorControllers/paintingConsultationController');
 const { approveQuotation, rejectQuotation } = require('../controllers/adminControllers/paintingAdminController');
-const { quoteAction, requestConsultation, getMyConsultations } = require('../controllers/userControllers/paintingConsultationController');
+const { quoteAction, previewQuote, requestConsultation, getMyConsultations } = require('../controllers/userControllers/paintingConsultationController');
+const PaintingRateCard = require('../models/PaintingRateCard');
+const { buildAreaSummary } = require('../utils/paintingAddOns');
 
 const PaintingConsultation = require('../models/PaintingConsultation');
 const PaintingQuotation = require('../models/PaintingQuotation');
@@ -71,7 +73,7 @@ test.beforeEach(async () => {
     PaintingConsultation.deleteMany({}), PaintingQuotation.deleteMany({}),
     Vendor.deleteMany({}), User.deleteMany({}), PaintBrand.deleteMany({}),
     PaintProduct.deleteMany({}), LabourRate.deleteMany({}),
-    PaintingSettings.deleteMany({}), PaintingSettingsVersion.deleteMany({})
+    PaintingSettings.deleteMany({}), PaintingSettingsVersion.deleteMany({}), PaintingRateCard.deleteMany({}), require('../models/Settings').deleteMany({})
   ]);
 });
 
@@ -435,7 +437,7 @@ test('a client cannot inflate net area — only raw dimensions are trusted, neve
   assert.strictEqual(q.property.interiorArea, 100);
 });
 
-test('the full pipeline: scope -> submit -> admin approve -> customer sees and accepts it', async () => {
+test('the full pipeline: scope -> submit to customer -> customer picks add-ons and confirms -> admin approves', async () => {
   const { vendor, customer, paint, consultation } = await seedWorld();
   await runToInspection(vendor, consultation._id);
 
@@ -452,7 +454,7 @@ test('the full pipeline: scope -> submit -> admin approve -> customer sees and a
   });
   const quotationId = created.body.data._id;
 
-  // Before admin acts, the customer must not be able to see or act on the quote.
+  // Before the vendor sends it, the customer must not be able to see or act on the quote.
   const tooEarly = await call(quoteAction, {
     params: { id: consultation._id },
     user: { id: customer._id },
@@ -462,17 +464,12 @@ test('the full pipeline: scope -> submit -> admin approve -> customer sees and a
 
   const submitted = await call(submitQuotation, { params: { id: quotationId }, user: { id: vendor._id } });
   assert.strictEqual(submitted.statusCode, 200);
-  assert.strictEqual(submitted.body.data.status, 'SUBMITTED_TO_ADMIN');
+  assert.strictEqual(submitted.body.data.status, 'SENT_TO_CUSTOMER', 'the vendor sends the quote to the customer first');
 
-  const stillHidden = await PaintingConsultation.findById(consultation._id);
-  assert.strictEqual(stillHidden.status, 'INSPECTION_IN_PROGRESS', 'submitting to admin does not yet expose it to the customer');
+  const visible = await PaintingConsultation.findById(consultation._id);
+  assert.strictEqual(visible.status, 'QUOTE_GENERATED', 'the customer now has a quote to review');
 
-  const approved = await call(approveQuotation, { params: { id: quotationId }, user: { id: new mongoose.Types.ObjectId() } });
-  assert.strictEqual(approved.statusCode, 200, JSON.stringify(approved.body));
-
-  const nowVisible = await PaintingConsultation.findById(consultation._id);
-  assert.strictEqual(nowVisible.status, 'QUOTE_GENERATED', 'admin approval is what exposes the quote to the customer');
-
+  // The customer confirms; the confirmed final bill goes to admin.
   const accepted = await call(quoteAction, {
     params: { id: consultation._id },
     user: { id: customer._id },
@@ -480,6 +477,114 @@ test('the full pipeline: scope -> submit -> admin approve -> customer sees and a
   });
   assert.strictEqual(accepted.statusCode, 200, JSON.stringify(accepted.body));
   assert.strictEqual(accepted.body.data.status, 'QUOTE_ACCEPTED');
+  const atAdmin = await PaintingQuotation.findById(quotationId);
+  assert.strictEqual(atAdmin.status, 'SUBMITTED_TO_ADMIN', 'the confirmed bill is now waiting for admin');
+  assert.ok(atAdmin.customerConfirmedAt);
+
+  const approved = await call(approveQuotation, { params: { id: quotationId }, user: { id: new mongoose.Types.ObjectId() } });
+  assert.strictEqual(approved.statusCode, 200, JSON.stringify(approved.body));
+  assert.strictEqual((await PaintingQuotation.findById(quotationId)).status, 'ADMIN_APPROVED');
+  assert.strictEqual((await PaintingConsultation.findById(consultation._id)).status, 'QUOTE_ACCEPTED', 'approving a bill the customer already confirmed does not reopen it');
+});
+
+test('add-ons: admin prices them per sq ft, the customer ticks some, and the final bill carries exactly those', async () => {
+  const { vendor, customer, paint, consultation } = await seedWorld();
+  await runToInspection(vendor, consultation._id);
+
+  const card = await PaintingRateCard.getCard();
+  card.addOns = [
+    { name: 'Putty', pricePerSqft: 8, isActive: true },
+    { name: 'Primer', pricePerSqft: 5, isActive: true },
+    { name: 'Texture', pricePerSqft: 40, isActive: false }
+  ];
+  await card.save();
+  const [putty, primer, texture] = (await PaintingRateCard.getCard()).addOns.map((a) => String(a._id));
+
+  const rooms = [{
+    name: 'Hall', scope: 'INTERIOR', paintProductId: paint._id,
+    walls: [{ name: 'Wall 1', width: 10, height: 10, repairType: 'NONE', paintingRequired: true, deductions: {} }]
+  }];
+  const created = await call(createQuotation, {
+    user: { id: vendor._id },
+    body: { consultationId: consultation._id, rooms, discount: { type: 'NONE', value: 0 }, painterCategory: 'POD' }
+  });
+  const quotationId = created.body.data._id;
+  await call(submitQuotation, { params: { id: quotationId }, user: { id: vendor._id } });
+
+  const none = await call(previewQuote, { params: { id: consultation._id }, user: { id: customer._id }, body: {} });
+  assert.strictEqual(none.statusCode, 200, JSON.stringify(none.body));
+  assert.strictEqual(none.body.data.area, 100);
+  assert.deepStrictEqual(none.body.data.addOns.map((a) => a.name), ['Putty', 'Primer'], 'a switched-off add-on is never offered');
+
+  const withPutty = await call(previewQuote, { params: { id: consultation._id }, user: { id: customer._id }, body: { addOnIds: [putty, texture] } });
+  assert.deepStrictEqual(withPutty.body.data.selected.map((a) => a.name), ['Putty'], 'a switched-off id sent by a stale page is ignored');
+  assert.strictEqual(withPutty.body.data.selected[0].cost, 800, '100 sq ft x Rs 8');
+  assert.strictEqual(
+    Math.round((withPutty.body.data.summary.grandTotal - none.body.data.summary.grandTotal) * 100) / 100,
+    800,
+    'prices include GST, so putty raises the payable total by exactly its price'
+  );
+  const w = withPutty.body.data.summary;
+  assert.strictEqual(Math.round((w.preTax + w.gst) * 100) / 100, w.grandTotal, 'pre-tax + GST reconciles to the total');
+  assert.strictEqual((await PaintingQuotation.findById(quotationId)).addOns.length, 0, 'previewing saves nothing');
+
+  const accepted = await call(quoteAction, {
+    params: { id: consultation._id }, user: { id: customer._id },
+    body: { action: 'ACCEPT', addOnIds: [putty, primer] }
+  });
+  assert.strictEqual(accepted.statusCode, 200, JSON.stringify(accepted.body));
+  const saved = await PaintingQuotation.findById(quotationId);
+  assert.deepStrictEqual(saved.addOns.map((a) => [a.name, a.cost]), [['Putty', 800], ['Primer', 500]]);
+  assert.strictEqual(saved.additionalCharges.filter((c) => c.kind === 'ADDON').length, 2);
+  assert.strictEqual(saved.summary.additionalCharges, none.body.data.summary.additionalCharges + 1300);
+});
+
+test('GST: the global rate is taken OUT of the inclusive total (pre-tax = total x 100 / (100 + rate))', async () => {
+  const Settings = require('../models/Settings');
+  await Settings.deleteMany({});
+  await Settings.create({ type: 'global', serviceGstPercentage: 18 });
+  const { computeQuotationDetails } = require('../utils/paintingCalculator');
+
+  const calc = await computeQuotationDetails(
+    { totalPaintableArea: 100 }, [], [],
+    [{ title: 'Paint', amount: 100 }],
+    { type: 'NONE', value: 0 },
+    5 // an old per-quote rate: ignored because the global one is set
+  );
+  assert.strictEqual(calc.summary.grandTotal, 100, 'the inclusive total is the sum of the prices');
+  assert.strictEqual(calc.summary.preTax, 84.75, '100 x 100 / 118');
+  assert.strictEqual(calc.summary.gst, 15.25);
+  assert.strictEqual(calc.gst.gstPercentage, 18);
+
+  const discounted = await computeQuotationDetails(
+    { totalPaintableArea: 100 }, [], [], [{ title: 'Paint', amount: 200 }], { type: 'FLAT', value: 100 }, null
+  );
+  assert.strictEqual(discounted.summary.grandTotal, 100, 'discount comes off the inclusive total first');
+  assert.strictEqual(discounted.summary.preTax, 84.75);
+  await Settings.deleteMany({});
+});
+
+test('area summary: total size, minus the doors and windows, is the size the bill is for', async () => {
+  const q = { rooms: [{
+    name: 'Hall',
+    walls: [
+      { width: 20, height: 10, paintingRequired: true, deductions: {
+        doors: [{ width: 3, height: 7, area: 21 }, { width: 3, height: 7, area: 21 }],
+        windows: [{ width: 4, height: 4, area: 16 }, { width: 4, height: 4, area: 16 }]
+      } },
+      { width: 10, height: 10, paintingRequired: false, deductions: { doors: [{ width: 3, height: 7, area: 21 }] } }
+    ],
+    ceiling: { included: true, length: 10, width: 10, paintingRequired: true }
+  }] };
+  const a = buildAreaSummary(q);
+  assert.strictEqual(a.wallArea, 200, 'a wall that is not being painted is not part of the job');
+  assert.strictEqual(a.ceilingArea, 100);
+  assert.strictEqual(a.totalArea, 300);
+  assert.deepStrictEqual(a.doors, { count: 2, area: 42 });
+  assert.deepStrictEqual(a.windows, { count: 2, area: 32 });
+  assert.strictEqual(a.deductionArea, 74);
+  assert.strictEqual(a.netArea, 226, '300 - 74');
+  assert.strictEqual(buildAreaSummary({ rooms: [] }), null);
 });
 
 test('the literal customer entry point: book a consultation, then run it through the whole flow', async () => {
@@ -520,7 +625,6 @@ test('the literal customer entry point: book a consultation, then run it through
   assert.strictEqual(created.statusCode, 201, JSON.stringify(created.body));
 
   await call(submitQuotation, { params: { id: created.body.data._id }, user: { id: vendor._id } });
-  await call(approveQuotation, { params: { id: created.body.data._id }, user: { id: new mongoose.Types.ObjectId() } });
 
   const accepted = await call(quoteAction, {
     params: { id: consultationId },
@@ -534,7 +638,7 @@ test('the literal customer entry point: book a consultation, then run it through
   assert.strictEqual(finalList.body.summary.completed, 1, 'the accepted quote now shows under the customer\'s completed bucket');
 });
 
-test('a rejected quotation stays invisible to the customer even though it was once submitted', async () => {
+test('a quotation admin rejects is pulled back from the customer even though the vendor had sent it', async () => {
   const { vendor, customer, paint, consultation } = await seedWorld();
   await runToInspection(vendor, consultation._id);
 

@@ -4,9 +4,10 @@ import api from '../../../../../services/api';
 import { serviceService } from '../../../../../services/catalogService';
 import DynamicIcon from '../../../../../components/DynamicIcon';
 import { toast } from 'react-hot-toast';
+import FilterDropdown from '../components/FilterDropdown';
 import useAdminRole from '../../../hooks/useAdminRole';
 
-const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
+const SubCategoriesPage = ({ selectedCity, filterTemplateId, hideBrands = false }) => {
   const { canEdit, canDelete } = useAdminRole();
   const [subCategories, setSubCategories] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -204,22 +205,18 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
             <div className="p-1.5 rounded-lg bg-white border border-slate-200 shadow-xs text-blue-600">
               <FiFolder className="w-4 h-4" />
             </div>
-            <select
+            <FilterDropdown
               value={selectedCategoryFilter}
-              onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs cursor-pointer"
-            >
-              <option value="all">All Categories ({filteredSubCategories.length} subcategories)</option>
-              {filteredCategoriesForForm.map(cat => {
-                const catId = String(cat._id || cat.id);
-                const subCount = subCategories.filter(s => String(s.categoryId?._id || s.categoryId || '') === catId).length;
-                return (
-                  <option key={catId} value={catId}>
-                    {cat.title} ({subCount} subcategories)
-                  </option>
-                );
-              })}
-            </select>
+              onChange={setSelectedCategoryFilter}
+              options={[
+                { value: 'all', label: `All Categories (${filteredSubCategories.length} subcategories)` },
+                ...filteredCategoriesForForm.map((cat) => {
+                  const catId = String(cat._id || cat.id);
+                  const subCount = subCategories.filter((x) => String(x.categoryId?._id || x.categoryId || '') === catId).length;
+                  return { value: catId, label: `${cat.title} (${subCount} subcategories)` };
+                })
+              ]}
+            />
           </div>
 
           {/* Search Box */}
@@ -377,7 +374,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                 ></textarea>
               </div>
               <div>
-                <label className="block text-sm font-bold text-gray-700 mb-2">Subcategory Icon / Image</label>
+                <label className="block text-sm font-bold text-gray-700 mb-2">Subcategory Photo / Icon</label>
                 <div className="flex items-center gap-4 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
                   {/* Preview */}
                   <div className="h-16 w-16 bg-white rounded-lg border border-gray-200 flex items-center justify-center overflow-hidden shrink-0">
@@ -416,7 +413,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                       }}
                       className="w-full text-xs text-gray-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
                     />
-                    <p className="text-[10px] text-gray-400 mt-1">Recommended size: 256 × 256 px (1:1). JPG, PNG, SVG up to 5MB.</p>
+                    <p className="text-[10px] text-gray-400 mt-1">Interior services show this as the card photo (use about 800 × 600). Other services use it as a small icon (256 × 256). JPG, PNG, SVG up to 5MB.</p>
                     {uploadingIcon ? (
                       <div className="text-xs text-blue-500 mt-1.5 font-medium">Uploading...</div>
                     ) : formData.iconUrl ? (
@@ -434,6 +431,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                   </div>
                 </div>
               </div>
+              {!hideBrands && (
               <div className="flex items-center gap-2 py-2">
                 <input 
                   type="checkbox" 
@@ -446,6 +444,7 @@ const SubCategoriesPage = ({ selectedCity, filterTemplateId }) => {
                   Has Brands
                 </label>
               </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
                 <select 

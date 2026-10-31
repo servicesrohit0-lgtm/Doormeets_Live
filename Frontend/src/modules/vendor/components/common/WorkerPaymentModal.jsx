@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { fileToDataUrl } from '../../../../utils/imageCompression';
 import { FiX, FiCamera, FiCheck, FiInfo, FiTrash, FiCreditCard } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
@@ -33,16 +34,10 @@ const WorkerPaymentModal = ({ isOpen, onClose, workerName, amountDue = 0, onConf
     }
 
     setIsUploading(true);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setScreenshot(reader.result);
-      setIsUploading(false);
-    };
-    reader.onerror = () => {
-      toast.error('Failed to read file');
-      setIsUploading(false);
-    };
-    reader.readAsDataURL(file);
+    fileToDataUrl(file)
+      .then((dataUrl) => setScreenshot(dataUrl))
+      .catch(() => toast.error('Failed to read file'))
+      .finally(() => setIsUploading(false));
   };
 
   const handleRemoveScreenshot = () => {

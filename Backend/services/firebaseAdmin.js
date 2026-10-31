@@ -50,6 +50,21 @@ if (!isFirebaseReady()) {
   }
 }
 
+// A phone cannot open "/uploads/x.webp" or "/user/category/..." on its own: images and links in a
+// push must be full https URLs. PUBLIC_APP_URL wins; else the first non-localhost FRONTEND_URL.
+const publicBaseUrl = () => {
+  const list = [process.env.PUBLIC_APP_URL, ...String(process.env.FRONTEND_URL || '').split(',')]
+    .map((u) => String(u || '').trim().replace(/\/+$/, ''))
+    .filter((u) => /^https?:\/\//i.test(u));
+  return list.find((u) => !/localhost|127\.0\.0\.1/i.test(u)) || 'https://doormeets.com';
+};
+const absoluteUrl = (u) => {
+  const v = String(u || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  return `${publicBaseUrl()}${v.startsWith('/') ? '' : '/'}${v}`;
+};
+
 // Logged at most once per process so a dead Firebase config cannot flood the log.
 let warnedUninitialized = false;
 
@@ -104,33 +119,22 @@ async function sendPushNotification(tokens, payload) {
       title: payload.title || (payload.body ? 'New Update' : 'App Notification'),
       body: payload.body || ''
     };
-    if (payload.imageUrl) {
-      stringData.imageUrl = String(payload.imageUrl);
-      stringData.image = String(payload.imageUrl);
-    }
-    if (payload.actionUrl) {
-      stringData.actionUrl = String(payload.actionUrl);
-      stringData.link = String(payload.actionUrl);
-      stringData.url = String(payload.actionUrl);
-    }
     if (payload.data) {
       Object.keys(payload.data).forEach(key => {
         stringData[key] = String(payload.data[key]);
       });
     }
+    if (payload.imageUrl) {
+      stringData.imageUrl = absoluteUrl(payload.imageUrl);
+      stringData.image = stringData.imageUrl;
+    }
+    if (payload.actionUrl) {
+      stringData.actionUrl = String(payload.actionUrl); // as entered (web opens it on the same site)
+      stringData.link = absoluteUrl(payload.actionUrl); // full URL for the mobile app
+      stringData.url = stringData.link;
+    }
 
-    // DATA-ONLY message — deliberately no top-level `notification` block (and no
-    // android.notification / apns.alert / webpush.notification either, see below). This app has
-    // no native Android/iOS client (no android/ or ios/ folder in the repo) — every token is a
-    // browser (desktop or mobile) running firebase-messaging-sw.js, whose onBackgroundMessage
-    // handler already builds and shows a fully-styled notification itself (sound, vibration,
-    // actions, per-type text — see public/firebase-messaging-sw.js). When an FCM payload also
-    // carries a `notification` payload, the browser's own FCM SDK auto-displays it directly from
-    // the raw push event, *in addition to* onBackgroundMessage firing and calling
-    // showNotification() again — that's two separate system-tray notifications for one event
-    // (this was the cause of "2 push notifications" being reported, e.g. on vendor Reached).
-    // Keeping the message data-only means the service worker is the only thing that ever calls
-    // showNotification(), so exactly one notification shows.
+    // Keep pushes data-only so the service worker is the single, reliable notification renderer.
     const message = {
       data: stringData,
       tokens: uniqueTokens,
@@ -153,9 +157,6 @@ async function sendPushNotification(tokens, payload) {
         headers: {
           Urgency: 'high',
           TTL: '86400'
-        },
-        fcmOptions: {
-          link: payload.data?.link || '/'
         }
       },
       priority: payload.highPriority !== false ? 'high' : 'normal'
@@ -165,24 +166,13 @@ async function sendPushNotification(tokens, payload) {
     message.data.title = payload.title || 'App Notification';
     message.data.body = payload.body || 'New Update';
     if (payload.icon) message.data.icon = payload.icon;
-    if (payload.imageUrl) {
-      message.data.imageUrl = payload.imageUrl;
-      message.data.image = payload.imageUrl;
-    }
-    if (payload.actionUrl) {
-      message.data.actionUrl = payload.actionUrl;
-      message.data.link = payload.actionUrl;
-      message.data.url = payload.actionUrl;
-    }
 
-    // Deliberately NOT setting message.notification / message.webpush.notification here — see
-    // the comment on `message` above. All display data (title/body/image/icon/link) is already
-    // in `message.data`, which is what firebase-messaging-sw.js's onBackgroundMessage reads.
+    // Push metadata stays in message.data so the service worker/app can route notification clicks.
 
     // Log intent
     console.log(`[FCM] Sending standard notification to ${uniqueTokens.length} tokens:`, payload.title);
 
-    const response = await admin.messaging().sendEachForMulticast(message);
+    const response = await sendSplit(uniqueTokens, message, stringData);
 
     console.log(`✅ Push notification sent - Success: ${response.successCount}, Failed: ${response.failureCount}`);
 
@@ -212,6 +202,82 @@ async function sendPushNotification(tokens, payload) {
     console.error('❌ Error sending push notification:', error);
     throw error;
   }
+}
+
+/**
+ * When FCM_APP_RICH_NOTIFICATIONS=true, admin notifications (type admin_broadcast) to the mobile app go as a normal "notification" message:
+ * the phone itself shows the title, text and image (the app's own handler shows data-only pushes as
+ * text only). Web tokens keep the data-only message, which the service worker renders with the image.
+ * Other push types are unchanged. Returns one multicast-style response in the order of `tokens`.
+ */
+async function mobileTokensAmong(tokens) {
+  const mongoose = require('mongoose');
+  const models = ['User', 'Vendor', 'Worker'].filter((m) => mongoose.modelNames().includes(m)).map((m) => mongoose.model(m));
+  const found = await Promise.all(models.map((M) => M.find({ fcmTokenMobile: { $in: tokens } }).select('fcmTokenMobile').lean()));
+  const set = new Set();
+  found.flat().forEach((d) => (d.fcmTokenMobile || []).forEach((t) => { if (tokens.includes(t)) set.add(t); }));
+  return set;
+}
+
+async function sendSplit(tokens, message, data) {
+  const messaging = admin.messaging();
+  // ON by default: admin pushes reach the app as a `notification` message so the image shows. Until the
+  // Flutter app stops showing its own copy, the phone shows two (Android's with the image + the app's
+  // plain one). Set FCM_APP_RICH_NOTIFICATIONS=false to go back to one plain, data-only notification.
+  const rich = String(process.env.FCM_APP_RICH_NOTIFICATIONS || 'true').toLowerCase() !== 'false';
+  if (!rich || data.type !== 'admin_broadcast') return messaging.sendEachForMulticast(message);
+
+  const mobile = await mobileTokensAmong(tokens);
+  if (mobile.size === 0) return messaging.sendEachForMulticast(message);
+
+  const webTokens = tokens.filter((t) => !mobile.has(t));
+  const appTokens = tokens.filter((t) => mobile.has(t));
+  let image = data.image || '';
+  if (image) {
+    // the phone downloads the image itself: a link that does not open (e.g. a file uploaded from a local
+    // machine is not on the live site) just gives a notification without the picture
+    try {
+      const head = await fetch(image, { method: 'HEAD', signal: AbortSignal.timeout(4000) });
+      if (!head.ok) throw new Error(`HTTP ${head.status}`);
+    } catch (err) {
+      console.warn(`[FCM] image not reachable, sending without it: ${image} (${err.message})`);
+      image = '';
+    }
+  }
+  const appMessage = {
+    tokens: appTokens,
+    data,
+    notification: { title: data.title, body: data.body, ...(image ? { imageUrl: image } : {}) },
+    // same shape as the Dietvala project's working push: the phone itself plays the sound / vibrates / shows the image
+    android: {
+      priority: 'high',
+      notification: {
+        ...(image ? { imageUrl: image } : {}),
+        sound: 'default',
+        defaultVibrateTimings: true,
+        defaultLightSettings: true,
+        clickAction: 'FLUTTER_NOTIFICATION_CLICK'
+      }
+    },
+    apns: {
+      headers: { 'apns-priority': '10', 'apns-push-type': 'alert' },
+      payload: { aps: { 'mutable-content': 1, sound: 'default', alert: { title: data.title, body: data.body } } },
+      ...(image ? { fcmOptions: { imageUrl: image } } : {})
+    }
+  };
+  const [app, web] = await Promise.all([
+    messaging.sendEachForMulticast(appMessage),
+    webTokens.length ? messaging.sendEachForMulticast({ ...message, tokens: webTokens }) : Promise.resolve({ successCount: 0, failureCount: 0, responses: [] })
+  ]);
+  console.log(`[FCM] admin notification: ${appTokens.length} app token(s) with image, ${webTokens.length} web token(s)`);
+  const byToken = new Map();
+  appTokens.forEach((t, i) => byToken.set(t, app.responses[i]));
+  webTokens.forEach((t, i) => byToken.set(t, web.responses[i]));
+  return {
+    successCount: app.successCount + web.successCount,
+    failureCount: app.failureCount + web.failureCount,
+    responses: tokens.map((t) => byToken.get(t))
+  };
 }
 
 /**
@@ -640,6 +706,7 @@ async function dismissVendorBookingAlert(vendorId, bookingId) {
 }
 
 module.exports = {
+  absoluteUrl,
   isFirebaseReady,
   getFirebaseInitError,
   sendPushNotification,

@@ -51,7 +51,7 @@ const getAllVendorServices = async (req, res) => {
  */
 const createVendorService = async (req, res) => {
   try {
-    const { name, price, basePrice, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds } = req.body;
+    const { name, price, basePrice, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds, imageUrl } = req.body;
     // Handle either price or basePrice from frontend
     const finalPrice = price || basePrice;
 
@@ -64,7 +64,8 @@ const createVendorService = async (req, res) => {
       serviceIds,
       customerPrice,
       vendorPayoutBase,
-      zoneIds
+      zoneIds,
+      imageUrl: imageUrl || ''
     });
     res.status(201).json({ success: true, service });
   } catch (error) {
@@ -173,7 +174,7 @@ const getAllVendorParts = async (req, res) => {
  */
 const createVendorPart = async (req, res) => {
   try {
-    const { name, price, basePrice, hsnCode, gstApplicable, gstPercentage, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds } = req.body;
+    const { name, price, basePrice, hsnCode, gstApplicable, gstPercentage, status, description, categoryId, serviceIds, customerPrice, vendorPayoutBase, zoneIds, imageUrl } = req.body;
     const finalPrice = price || basePrice;
     const part = await VendorPartsCatalog.create({
       name,
@@ -187,7 +188,8 @@ const createVendorPart = async (req, res) => {
       serviceIds,
       customerPrice,
       vendorPayoutBase,
-      zoneIds
+      zoneIds,
+      imageUrl: imageUrl || ''
     });
     res.status(201).json({ success: true, part });
   } catch (error) {

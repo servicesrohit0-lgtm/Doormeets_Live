@@ -217,6 +217,18 @@ const serviceSchema = new mongoose.Schema({
   maxImageUploads: {
     type: Number,
     default: 5
+  },
+
+  // Warranty-style revisit policy. A revisit is a separate zero-cost booking linked to the
+  // completed booking; these values are snapshotted when it is requested so later edits do not
+  // change an already-created revisit or its vendor payout.
+  revisitPolicy: {
+    enabled: { type: Boolean, default: false },
+    windowDays: { type: Number, default: 7, min: 1, max: 365 },
+    maxRevisits: { type: Number, default: 1, min: 1, max: 20 },
+    sameVendorPayout: { type: Number, default: 0, min: 0 },
+    alternateVendorPayout: { type: Number, default: 0, min: 0 },
+    vendorResponseRequired: { type: Boolean, default: true }
   }
 }, {
   timestamps: true

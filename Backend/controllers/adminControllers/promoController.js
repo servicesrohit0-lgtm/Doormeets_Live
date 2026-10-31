@@ -1,6 +1,6 @@
 const PromoCode = require('../../models/PromoCode');
 const Booking = require('../../models/Booking');
-const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+const { getZoneMatchFilter, addScope } = require('../../utils/adminFilterHelper');
 const { validateAndCalculatePromo, PromoValidationError } = require('../../utils/promoValidator');
 
 // Create Promo Code (Admin Only)
@@ -89,7 +89,7 @@ exports.getAllPromos = async (req, res) => {
     // Zone Admins see promos scoped to their zone + global ones (empty zoneIds), same
     // "empty = global" convention as Category.zoneIds.
     const zoneFilter = await getZoneMatchFilter(req.user, 'zoneIds', { includeGlobal: true });
-    if (Object.keys(zoneFilter).length > 0) Object.assign(query, zoneFilter);
+    if (Object.keys(zoneFilter).length > 0) addScope(query, zoneFilter);
 
     const promos = await PromoCode.find(query)
       .populate('serviceId', 'title variants._id variants.title')

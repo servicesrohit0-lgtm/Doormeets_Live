@@ -8,7 +8,7 @@ import useAppNotifications from '../../../../hooks/useAppNotifications';
 import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { themeColors } from '../../../../theme';
 import { MdQrCode } from 'react-icons/md';
-import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText } from 'react-icons/fi';
+import { FiArrowLeft, FiMapPin, FiClock, FiCheckCircle, FiXCircle, FiLoader, FiCalendar, FiPackage, FiEdit2, FiPhone, FiMail, FiKey, FiStar, FiAward, FiX, FiUser, FiChevronRight, FiChevronDown, FiChevronUp, FiSearch, FiHome, FiAlertCircle, FiFileText, FiRefreshCw, FiUploadCloud } from 'react-icons/fi';
 import { bookingService } from '../../../../services/bookingService';
 import { paymentService } from '../../../../services/paymentService';
 import { cartService } from '../../../../services/cartService';
@@ -23,7 +23,15 @@ import { configService } from '../../../../services/configService';
 import { downloadInvoice } from '../../utils/invoiceGenerator';
 import { getCancelCountdownSeconds, formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import { FaRupeeSign } from 'react-icons/fa';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
+import QuoteApproval from '../PaintingConsultation/QuoteApproval';
+import QuotationDetails from '../PaintingConsultation/QuotationDetails';
+import { getMyConsultations } from '../../services/paintingConsultationService';
+import { callBookingParty } from '../../../../services/callMaskingService';
 
+
+// The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
+const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -31,6 +39,163 @@ const toAssetUrl = (url) => {
   if (clean.startsWith('http')) return clean;
   const base = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/api$/, '');
   return `${base}${clean.startsWith('/') ? '' : '/'}${clean}`;
+};
+
+const dateInputValue = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
+};
+
+const RevisitRequestCard = ({ booking, onCreated }) => {
+  const bookingId = booking?._id || booking?.id;
+  const items = Array.isArray(booking?.bookedItems) && booking.bookedItems.length
+    ? booking.bookedItems
+    : [{ _id: '', serviceId: booking?.serviceId?._id || booking?.serviceId, serviceName: booking?.serviceName }];
+  const [bookedItemId, setBookedItemId] = useState(String(items[0]?._id || ''));
+  const [eligibility, setEligibility] = useState(null);
+  const [checking, setChecking] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState('');
+  const [slots, setSlots] = useState([]);
+  const [slot, setSlot] = useState(null);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [reason, setReason] = useState('');
+  const [description, setDescription] = useState('');
+  const [photos, setPhotos] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!bookingId || booking?.bookingKind === 'revisit' || booking?.status !== 'completed') return undefined;
+    let active = true;
+    setChecking(true);
+    bookingService.getRevisitEligibility(bookingId, bookedItemId || undefined)
+      .then((res) => { if (active) setEligibility(res); })
+      .catch(() => { if (active) setEligibility(null); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, [bookingId, booking?.bookingKind, booking?.status, bookedItemId]);
+
+  useEffect(() => {
+    if (!date || !open) { setSlots([]); setSlot(null); return undefined; }
+    setLoadingSlots(true);
+    setSlot(null);
+    bookingService.getRevisitSlots(bookingId, {
+      date,
+      bookedItemId: bookedItemId || undefined
+    }).then((res) => setSlots((res?.data?.slots || []).filter((entry) => entry.available !== false)))
+      .catch(() => { setSlots([]); toast.error('Available slots could not be loaded.'); })
+      .finally(() => setLoadingSlots(false));
+  }, [date, open, bookedItemId, bookingId]);
+
+  if (booking?.bookingKind === 'revisit' || booking?.status !== 'completed') return null;
+  if (!checking && !eligibility?.eligible && items.length === 1) return null;
+
+  const uploadPhotos = async (event) => {
+    const chosen = Array.from(event.target.files || []).slice(0, Math.max(0, 5 - photos.length));
+    event.target.value = '';
+    if (!chosen.length) return;
+    setUploading(true);
+    try {
+      const { uploadToCloudinary } = await import('../../../../utils/cloudinaryUpload');
+      const urls = await Promise.all(chosen.map((file) => uploadToCloudinary(file, 'revisit-requests')));
+      setPhotos((prev) => [...prev, ...urls.filter(Boolean)].slice(0, 5));
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Photo upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const submit = async () => {
+    if (!date || !slot) return toast.error('Please select a revisit date and time.');
+    try {
+      setSubmitting(true);
+      const res = await bookingService.createRevisit(bookingId, {
+        bookedItemId: bookedItemId || undefined,
+        scheduledDate: date,
+        scheduledTime: slot.start,
+        timeSlot: { start: slot.start, end: slot.end },
+        reason: reason.trim(),
+        description: description.trim(),
+        photos
+      });
+      toast.success(res.message || 'Revisit requested successfully.');
+      setOpen(false);
+      if (res.data?._id) onCreated?.(res.data._id);
+    } catch (error) {
+      toast.error(error?.message || error?.response?.data?.message || 'Could not create revisit.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const minDate = dateInputValue(new Date());
+  const maxDate = dateInputValue(eligibility?.expiresAt);
+  return (
+    <>
+      <div className="rounded-md border border-amber-200 bg-amber-50/70 p-4">
+        <div className="flex items-start gap-3">
+          <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0"><FiRefreshCw /></div>
+          <div className="flex-1 min-w-0">
+            <h3 className="font-bold text-sm text-gray-900">{eligibility?.eligible ? 'Free revisit available' : 'Select a service for revisit'}</h3>
+            <p className="text-xs text-gray-600 mt-1">
+              {eligibility?.eligible
+                ? `Request within ${eligibility?.policy?.windowDays || 0} days of completion. ${eligibility?.remaining || 0} revisit(s) remaining.`
+                : (eligibility?.message || 'Revisit is not available for the selected service.')}
+            </p>
+            {items.length > 1 && (
+              <select value={bookedItemId} onChange={(e) => setBookedItemId(e.target.value)} className="mt-3 w-full p-2 border border-amber-200 rounded-md bg-white text-xs font-semibold">
+                {items.map((item) => <option key={item._id} value={item._id}>{item.serviceName || item.card?.title || 'Service'}</option>)}
+              </select>
+            )}
+            <button type="button" disabled={checking || !eligibility?.eligible} onClick={() => setOpen(true)} className="mt-3 px-4 py-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50">
+              {checking ? 'Checking…' : 'Request Revisit'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-3" onClick={() => !submitting && setOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex justify-between gap-3">
+              <div><h3 className="font-bold text-lg text-gray-900">Request Free Revisit</h3><p className="text-xs text-gray-500 mt-1">No payment will be charged.</p></div>
+              <button type="button" onClick={() => setOpen(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><FiX /></button>
+            </div>
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Revisit date *</label>
+                <input type="date" min={minDate} max={maxDate} value={date} onChange={(e) => setDate(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" />
+              </div>
+              {date && (
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-2">Available time *</label>
+                  {loadingSlots ? <p className="text-xs text-gray-500">Loading slots…</p> : slots.length ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {slots.map((entry) => <button key={`${entry.start}-${entry.end}`} type="button" onClick={() => setSlot(entry)} className={`p-2 rounded-lg border text-xs font-semibold ${slot?.start === entry.start ? 'bg-amber-600 border-amber-600 text-white' : 'bg-white border-gray-200 text-gray-700'}`}>{entry.start} - {entry.end}</button>)}
+                    </div>
+                  ) : <p className="text-xs text-red-600">No available slots on this date.</p>}
+                </div>
+              )}
+              <div><label className="block text-xs font-bold text-gray-700 mb-1">Reason (optional)</label><input maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" placeholder="What needs another visit?" /></div>
+              <div><label className="block text-xs font-bold text-gray-700 mb-1">Description (optional)</label><textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="w-full p-2.5 border border-gray-200 rounded-lg text-sm" placeholder="Add more details" /></div>
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-2">Photos (optional, up to 5)</label>
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((url, index) => <div key={url} className="relative w-16 h-16"><img src={toAssetUrl(url)} alt="Revisit" className="w-full h-full object-cover rounded-lg border" /><button type="button" onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== index))} className="absolute -top-1 -right-1 bg-white rounded-full border p-0.5"><FiX className="w-3 h-3" /></button></div>)}
+                  {photos.length < 5 && <label className="w-16 h-16 rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center text-[9px] text-gray-500 cursor-pointer"><FiUploadCloud className="w-4 h-4" />{uploading ? 'Uploading' : 'Add'}<input type="file" accept="image/*" multiple disabled={uploading} onChange={uploadPhotos} className="hidden" /></label>}
+                </div>
+              </div>
+            </div>
+            <button type="button" disabled={submitting || uploading || !date || !slot} onClick={submit} className="mt-5 w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50">{submitting ? 'Creating Revisit…' : 'Confirm Revisit'}</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 };
 
 const getPartnerLevelInfo = (booking, levelConfig) => {
@@ -94,6 +259,8 @@ const getPartnerLevelInfo = (booking, levelConfig) => {
 };
 
 const BookingDetails = () => {
+  // Accounts that may not pay online (e.g. App Store review login): no Razorpay buttons.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -178,6 +345,10 @@ const BookingDetails = () => {
   // Cancellation window real-time timer check
   useEffect(() => {
     if (!booking) return;
+    if (booking.bookingKind === 'revisit') {
+      setShowPaymentModal(false);
+      return;
+    }
 
     const checkTime = () => {
       setCancelCountdown(getCancelCountdownSeconds(booking.createdAt));
@@ -196,6 +367,24 @@ const BookingDetails = () => {
   };
 
   const socket = useAppNotifications();
+
+  // Painting: the quotation the partner made after the survey (shown once the admin has approved it)
+  const [paintingConsult, setPaintingConsult] = useState(null);
+  const bookingIdForQuote = booking?._id || booking?.id;
+  const isPaintingBooking = /paint/i.test(booking?.serviceCategory || '');
+  const loadPaintingConsult = React.useCallback(async () => {
+    try {
+      const res = await getMyConsultations();
+      const mine = (res?.data || []).find((c) => String(c.bookingId?._id || c.bookingId) === String(bookingIdForQuote));
+      setPaintingConsult(mine || null);
+    } catch { setPaintingConsult(null); }
+  }, [bookingIdForQuote]);
+  useEffect(() => {
+    if (!isPaintingBooking || !bookingIdForQuote) return undefined;
+    loadPaintingConsult();
+    window.addEventListener('userBookingsUpdated', loadPaintingConsult);
+    return () => window.removeEventListener('userBookingsUpdated', loadPaintingConsult);
+  }, [isPaintingBooking, bookingIdForQuote, booking?.status, loadPaintingConsult]);
 
   // Fetch support settings via centralized cached configService
   useEffect(() => {
@@ -260,6 +449,73 @@ const BookingDetails = () => {
   // customer is actively reading must never flip the page back into its loading/skeleton state,
   // which is what was unmounting and remounting the whole page (the visible "blink") and
   // resetting scroll to the top every few seconds.
+  const [orderingProducts, setOrderingProducts] = useState(false);
+  const handleOrderRecommendedProducts = async (paymentMethod = 'cash') => {
+    try {
+      setOrderingProducts(true);
+      const res = await bookingService.orderRecommendedProducts(id, { action: 'confirm', paymentMethod });
+      if (res.success) {
+        if (paymentMethod === 'online') {
+          if (!window.Razorpay) {
+            toast.error('Online payment is not available right now. Please choose cash.');
+            return;
+          }
+          const payment = res.data;
+          const razorpay = new window.Razorpay({
+            key: payment.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
+            amount: Math.round(Number(payment.amount || 0) * 100),
+            currency: payment.currency || 'INR',
+            order_id: payment.orderId,
+            name: 'DoorMeets',
+            description: 'Image consultation products',
+            handler: async (response) => {
+              try {
+                const verified = await bookingService.verifyRecommendedProductsPayment(id, {
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature
+                });
+                if (verified.success) {
+                  toast.success(verified.message || 'Payment successful');
+                  loadBooking(true);
+                }
+              } catch (error) {
+                toast.error(error?.response?.data?.message || 'Payment verification failed');
+              }
+            },
+            theme: { color: '#0F2444' }
+          });
+          razorpay.open();
+          return;
+        }
+        toast.success(res.message || 'Order placed');
+        loadBooking(true);
+      } else {
+        toast.error(res.message || 'Could not place the order');
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not place the order');
+    } finally {
+      setOrderingProducts(false);
+    }
+  };
+
+  const handleDeclineRecommendedProducts = async () => {
+    if (!window.confirm('Continue with consultation only and book no products?')) return;
+    try {
+      setOrderingProducts(true);
+      const res = await bookingService.orderRecommendedProducts(id, { action: 'decline' });
+      if (res.success) {
+        toast.success(res.message || 'Consultation completed without products');
+        loadBooking(true);
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update the booking');
+    } finally {
+      setOrderingProducts(false);
+    }
+  };
+
   const loadBooking = async (silent = false) => {
     try {
       const cacheKey = `user:booking:${id}`;
@@ -574,58 +830,7 @@ const BookingDetails = () => {
   };
 
   const handleOnlinePayment = async () => {
-    if (paying) return;
-
-    // If a Razorpay order already exists for this booking and hasn't been used, skip creating a new one
-    if (booking.razorpayOrderId && !isAddonPending) {
-      // Open Razorpay with existing order
-      const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: Math.round((booking.finalAmount || 0) * 100),
-        currency: 'INR',
-        order_id: booking.razorpayOrderId,
-        name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
-        handler: async function (response) {
-          toast.loading('Verifying payment...');
-          const verifyResponse = await paymentService.verifyPayment({
-            razorpay_order_id: response.razorpay_order_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_signature: response.razorpay_signature
-          });
-          toast.dismiss();
-
-          if (verifyResponse.success) {
-            // Payment success and booking/service completion are two different states — a hard
-            // page reload here briefly showed whatever the page's initial-load UI happens to be
-            // (e.g. "Finding Expert") stacked under the "Payment Successful" toast until the
-            // fresh page caught up. Refetching in place shows the real current booking status
-            // immediately, with no reload flash and no scroll reset.
-            toast.success('Payment successful!');
-            // Without invalidating first, getById's stale-while-revalidate cache (up to 15s TTL)
-            // hands back the pre-payment booking — paymentMethod/paymentStatus stayed showing
-            // "Cash"/pending right after a successful online payment until the cache happened
-            // to expire on its own.
-            apiCache.invalidate(`user:booking:${id}`);
-            loadBooking();
-          } else {
-            toast.error('Payment verification failed');
-          }
-          setPaying(false);
-        },
-        modal: {
-          ondismiss: function () {
-            setPaying(false);
-          }
-        },
-        prefill: { name: 'User', contact: '' },
-        theme: { color: themeColors.button }
-      };
-      setPaying(true);
-      const razorpay = new window.Razorpay(options);
-      razorpay.open();
-      return;
-    }
+    if (paying || onlineDisabled) return;
 
     try {
       setPaying(true);
@@ -633,19 +838,19 @@ const BookingDetails = () => {
       const orderResponse = await paymentService.createOrder(booking._id || booking.id, 'online');
       toast.dismiss();
 
-      if (!orderResponse.success) {
-        toast.error(orderResponse.message || 'Failed to create payment order');
+      if (!orderResponse?.success || !orderResponse?.data?.orderId) {
+        toast.error(orderResponse?.message || 'Failed to create payment order');
         setPaying(false);
         return;
       }
 
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        key: orderResponse.data.key || import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: Math.round(orderResponse.data.amount * 100),
         currency: orderResponse.data.currency || 'INR',
         order_id: orderResponse.data.orderId,
         name: 'Doormeets',
-        description: `Payment for ${booking.serviceName}`,
+        description: `Payment for ${booking.serviceName || 'service'}`,
         handler: async function (response) {
           toast.loading('Verifying payment...');
           const verifyResponse = await paymentService.verifyPayment({
@@ -665,7 +870,6 @@ const BookingDetails = () => {
           setPaying(false);
         },
         modal: {
-          onhighlight: function () { },
           ondismiss: function () {
             setPaying(false);
           }
@@ -683,7 +887,7 @@ const BookingDetails = () => {
       razorpay.open();
     } catch (error) {
       toast.dismiss();
-      toast.error('Failed to process payment');
+      toast.error(error?.response?.data?.message || 'Failed to process payment');
       setPaying(false);
     }
   };
@@ -952,6 +1156,22 @@ const BookingDetails = () => {
         <main className="max-w-xl mx-auto px-3 md:px-4 py-3 space-y-4">
           <div className="space-y-4">
 
+            {booking.bookingKind === 'revisit' && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-3.5 flex items-start gap-3">
+                <FiRefreshCw className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-amber-900">Free Service Revisit</p>
+                  <p className="text-xs text-amber-800 mt-1">This visit is linked to booking #{booking.revisit?.originalBookingId ? String(booking.revisit.originalBookingId).slice(-8).toUpperCase() : '—'} and no customer payment is required.</p>
+                  {(booking.revisit?.reason || booking.revisit?.description) && <p className="text-xs text-amber-800 mt-2">{booking.revisit.reason || booking.revisit.description}</p>}
+                  {booking.revisit?.photos?.length > 0 && (
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      {booking.revisit.photos.map((url, index) => <img key={`${url}-${index}`} src={toAssetUrl(url)} alt={`Revisit request ${index + 1}`} className="w-16 h-16 rounded-lg object-cover border border-amber-200" />)}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Cancelled/Rejected status message */}
             {['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div className="bg-red-50/90 rounded-md p-3.5 border border-red-200/80 space-y-2 text-red-800 shadow-xs">
@@ -1143,13 +1363,30 @@ const BookingDetails = () => {
                     const targetPhone = carePhone || vendorPhone;
 
                     return (
-                      <a
-                        href={`tel:${targetPhone}`}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          // Before the journey starts there is no masked call yet: keep the care-number call.
+                          if (!['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(booking.status?.toLowerCase())) {
+                            window.location.href = `tel:${targetPhone}`;
+                            return;
+                          }
+                          try {
+                            const result = await callBookingParty(booking._id || booking.id);
+                            if (result.maskingEnabled) {
+                              toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
+                            } else {
+                              window.location.href = `tel:${targetPhone}`;
+                            }
+                          } catch (error) {
+                            toast.error(error?.response?.data?.message || 'Call could not be initiated.');
+                          }
+                        }}
                         className="w-7 h-7 md:w-8 md:h-8 rounded-full bg-[#FFF7ED] border border-[#FFEDD5] flex items-center justify-center text-[#EA580C] shadow-2xs hover:bg-[#FFEDD5] transition-colors active:scale-95"
                         title="Call"
                       >
                         <FiPhone className="w-3.5 h-3.5 text-[#EA580C]" />
-                      </a>
+                      </button>
                     );
                   })()}
                 </div>
@@ -1289,7 +1526,19 @@ const BookingDetails = () => {
               )}
 
             {/* Payment Card - Show when work is done AND bill is finalized (OTP exists), paid, if online payment is pending, or if an addon is pending */}
-            {(((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
+            {booking.bookingKind === 'revisit' && booking.customerConfirmationOTP && booking.status?.toLowerCase() === 'work_done' && (
+              <section className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-center">
+                <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Revisit Completion OTP</p>
+                <div className="flex justify-center gap-2 mt-3">
+                  {String(booking.customerConfirmationOTP).split('').map((digit, index) => (
+                    <span key={index} className="w-10 h-11 rounded-lg bg-white border border-emerald-200 flex items-center justify-center text-xl font-black text-emerald-800">{digit}</span>
+                  ))}
+                </div>
+                <p className="text-[10px] text-emerald-700 mt-3">Share this code only after the revisit work is completed to your satisfaction. No payment is required.</p>
+              </section>
+            )}
+
+            {booking.bookingKind !== 'revisit' && (((booking.paymentMethod === 'online' || booking.paymentMethod === 'Qr online') && booking.paymentStatus?.toLowerCase() === 'pending') || booking.customerConfirmationOTP || booking.paymentStatus === 'success' || isAddonPending) && !booking.cashCollected && !['cancelled', 'rejected', 'no_vendors'].includes(booking.status?.toLowerCase()) && (
               <div
                 onClick={() => { if (booking.customerConfirmationOTP) setShowPaymentModal(true); }}
                 className={`relative overflow-hidden rounded-md shadow-xs border p-3 ${booking.customerConfirmationOTP ? 'cursor-pointer' : ''}`}
@@ -1319,14 +1568,14 @@ const BookingDetails = () => {
                 {/* Action Button for Online Payment - Only show if not paid and booking is not completed */}
                 {booking.paymentStatus !== 'success' && booking.status?.toLowerCase() !== 'completed' && (
                   <>
-                    <button
+                    {!onlineDisabled && (<button
                       onClick={handleOnlinePayment}
                       className="w-full py-2 mb-2.5 bg-brand text-white rounded-md font-bold text-xs shadow-xs active:scale-95 transition-all hover:bg-brand-light flex items-center justify-center gap-2 group"
                     >
                       <FaRupeeSign className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />
                       Pay Online Now
                       <FiChevronRight className="w-3.5 h-3.5" />
-                    </button>
+                    </button>)}
 
                     {booking.customerConfirmationOTP && !booking.adminNoOtp && booking.status?.toLowerCase() === 'work_done' && (
                       <div className="flex flex-col items-center mb-2.5">
@@ -1437,6 +1686,154 @@ const BookingDetails = () => {
 
 
 
+            {/* IMAGE_CONSULTANT final bill: its own section, so it stays visible after the consultation fee is paid
+                (the Order Summary below is hidden once paymentStatus is success). */}
+            {booking.consultantRecommendation?.submittedAt && (
+              <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
+                <div className="px-3.5 md:px-4 py-3 border-b border-border-color">
+                  <h3 className="font-bold text-xs md:text-sm text-dark-text">Final Bill</h3>
+                </div>
+                <div className="p-3 md:p-4">
+                    {/* 3a. IMAGE_CONSULTANT — products the consultant confirmed after the home visit.
+                        The customer books only the consultation; this list appears once the consultant
+                        has seen the home, and can then be ordered as it is. */}
+                    {booking.consultantRecommendation?.submittedAt && booking.consultantRecommendation?.items?.length === 0 && (
+                      <div className="pt-3 border-t border-dashed border-border-color">
+                        <p className="text-xs font-semibold text-gray-700 bg-light-bg border border-border-color rounded-lg px-3 py-2">
+                          No items booked - only the consultation visit was completed.
+                        </p>
+                      </div>
+                    )}
+                    {booking.consultantRecommendation?.items?.length > 0 && (() => {
+                      const rec = booking.consultantRecommendation;
+                      const orderStatus = rec.order?.status || 'none';
+                      // Keep confirmation controls available when an online payment window was
+                      // closed, so the customer can retry or switch to cash during the visit.
+                      // "final_bill" bills (made from the Final Bill page) are shown as they are - nothing to
+                      // confirm or pay here. Only older bills keep the confirm / pay flow.
+                      const isFinalBill = rec.mode === 'final_bill';
+                      const canOrder = !isFinalBill && ['none', 'awaiting_customer', 'awaiting_payment'].includes(orderStatus);
+                      const statusLabel = {
+                        awaiting_customer: 'Final bill ready - confirm or continue with consultation only',
+                        awaiting_payment: 'Online payment pending',
+                        cash_pending: 'Cash selected - pay your consultant during this visit',
+                        paid: 'Paid online - products booked',
+                        cash_collected: 'Cash paid - products booked',
+                        declined: 'No items booked - consultation only',
+                        cancelled: 'No items booked - consultation only'
+                      }[orderStatus];
+                      return (
+                        <div className="pt-3 border-t border-dashed border-border-color space-y-2">
+                          <p className="text-[10px] font-bold text-secondary-text uppercase tracking-widest">Final bill from your consultant</p>
+                          <p className="text-xs text-secondary-text">
+                            {canOrder
+                              ? 'These are the items your consultant added after seeing your home. Confirm and pay online or in cash, or choose consultation only - you are not charged for items you skip.'
+                              : (isFinalBill ? 'Items your consultant billed after seeing your home.' : 'Items confirmed with your consultant for this booking.')}
+                          </p>
+                          <div className="rounded-2xl border border-border-color divide-y divide-border-color overflow-hidden">
+                            {rec.items.map((p, idx) => (
+                              <div key={idx} className="flex items-center gap-3 p-3">
+                                {p.image ? <img src={p.image} alt={p.name} className="w-[72px] h-[60px] rounded-xl object-cover border border-border-color shrink-0" /> : <div className="w-[72px] h-[60px] rounded-xl bg-light-bg border border-border-color shrink-0" />}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-semibold text-dark-text truncate">{p.name}</p>
+                                  {(p.masterTitle || p.productTitle) && (
+                                    <p className="text-[10px] text-secondary-text truncate">{p.masterTitle}{p.masterTitle && p.productTitle ? ' › ' : ''}{p.productTitle}</p>
+                                  )}
+                                  <p className="text-[11px] text-secondary-text">Qty {p.quantity || 1} x ₹{Number(p.price || 0).toLocaleString('en-IN')}</p>
+                                </div>
+                                <span className="text-sm font-bold text-dark-text shrink-0">₹{(Number(p.price || 0) * (p.quantity || 1)).toLocaleString('en-IN')}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {rec.note ? <p className="text-xs text-secondary-text italic">Consultant note: {rec.note}</p> : null}
+                          <div className="flex justify-between items-center text-sm font-bold text-dark-text pt-1">
+                            <span>Total</span>
+                            <span>₹{Number(rec.itemsTotal || 0).toLocaleString('en-IN')}</span>
+                          </div>
+                          {statusLabel && (
+                            <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{statusLabel}</p>
+                          )}
+                          {canOrder && (
+                            <>
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('online')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-[#0F2444] text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay online
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOrderRecommendedProducts('cash')}
+                                  disabled={orderingProducts}
+                                  className="py-3 rounded-xl bg-emerald-600 text-white text-xs font-bold disabled:opacity-60"
+                                >
+                                  Pay cash now
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleDeclineRecommendedProducts}
+                                disabled={orderingProducts}
+                                className="w-full py-2.5 rounded-xl border border-border-color text-secondary-text text-xs font-bold disabled:opacity-60"
+                              >
+                                No products required - consultation only
+                              </button>
+                              <p className="text-[11px] text-secondary-text text-center">Payment is completed during the current consultant visit.</p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                </div>
+              </section>
+            )}
+
+            {/* Painting quotation from the partner */}
+            {paintingConsult?.status === 'QUOTE_GENERATED' && (
+              <QuoteApproval consultation={paintingConsult} onActionComplete={() => { loadPaintingConsult(); loadBooking(true); }} />
+            )}
+            {paintingConsult?.status === 'QUOTE_ACCEPTED' && (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-700">
+                {['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId?.status)
+                  ? `You confirmed your final bill${paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}. It has been sent to our team for approval.`
+                  : `You accepted the painting quotation${paintingConsult.quotationId?.summary?.grandTotal ? ` of ₹${paintingConsult.quotationId.summary.grandTotal}` : ''}.`}
+              </div>
+            )}
+            {paintingConsult?.status === 'QUOTE_ACCEPTED' && <QuotationDetails consultation={paintingConsult} />}
+            {isPaintingBooking && paintingConsult?.quotationId && ['SUBMITTED_TO_ADMIN', 'UNDER_REVIEW'].includes(paintingConsult.quotationId.status) && !paintingConsult.quotationId.customerConfirmedAt && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800">
+                Your painter has made the quotation. It is being checked by our team and will appear here shortly.
+              </div>
+            )}
+
+            {booking.paintingWorkPlan?.estimatedWorkDays && booking.paintingWorkPlan?.numberOfPainters && (
+              <section className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-4">
+                <div className="flex items-center gap-2 text-emerald-800">
+                  <FiCheckCircle className="h-4 w-4" />
+                  <h3 className="text-sm font-bold">Painting Work Plan</h3>
+                </div>
+                <p className="mt-1 text-xs text-emerald-700">Confirmed by DoorMeets for your painting work.</p>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div className="rounded-md border border-emerald-100 bg-white px-3 py-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-secondary-text">Estimated duration</span>
+                    <strong className="mt-1 block text-sm text-dark-text">
+                      {booking.paintingWorkPlan.estimatedWorkDays} {Number(booking.paintingWorkPlan.estimatedWorkDays) === 1 ? 'day' : 'days'}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border border-emerald-100 bg-white px-3 py-3">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-secondary-text">Team arriving</span>
+                    <strong className="mt-1 block text-sm text-dark-text">
+                      {booking.paintingWorkPlan.numberOfPainters} {Number(booking.paintingWorkPlan.numberOfPainters) === 1 ? 'painter' : 'painters'}
+                    </strong>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Service Details (Order Summary Dropdown with dynamic Badges) - Only show if Payment Summary is NOT visible */}
             {!(['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
@@ -1482,8 +1879,8 @@ const BookingDetails = () => {
                               multi-category booking (e.g. Electrician + Plumber items in one
                               cart) it only ever named the first one. allServiceCategories has
                               the full, distinct list computed from bookedItems. */}
-                          {Array.isArray(booking.allServiceCategories) && booking.allServiceCategories.length > 1
-                            ? booking.allServiceCategories.join(' + ')
+                          {realCats(booking).length > 1
+                            ? realCats(booking).join(' + ')
                             : (booking.serviceCategory || booking.serviceName || 'Service')}
                         </p>
                       </div>
@@ -1687,7 +2084,7 @@ const BookingDetails = () => {
             )}
 
             {/* Payment Summary - Only show if payment is completed/collected, if a payment request is active (Work Done), or if a bill exists (e.g. addons added) */}
-            {(hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
+            {booking.bookingKind !== 'revisit' && (hasBill || ['work_done', 'completed'].includes(booking.status?.toLowerCase()) || booking.paymentStatus === 'success' || booking.cashCollected) && (
               <section className="bg-card-bg rounded-md shadow-xs border border-border-color overflow-hidden">
                 <div
                   onClick={() => setIsPaymentSummaryExpanded(!isPaymentSummaryExpanded)}
@@ -2050,13 +2447,13 @@ const BookingDetails = () => {
                 </div>
 
                 <div className="grid grid-cols-1 gap-3">
-                  <button
+                  {!onlineDisabled && (<button
                     onClick={handleOnlinePayment}
                     className="w-full py-3.5 rounded-md font-bold text-white flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform bg-brand hover:bg-brand-light"
                   >
                     <FaRupeeSign className="w-5 h-5" />
                     {isAddonPending ? `Pay Addon ₹${(booking.finalAmount - booking.totalAmount).toFixed(2)} Online` : 'Pay Online (Razorpay/UPI)'}
-                  </button>
+                  </button>)}
 
                   {isAddonPending ? (
                     <button
@@ -2160,6 +2557,11 @@ const BookingDetails = () => {
             <ReviewCard
               booking={booking}
               onWriteReview={() => setShowRatingModal(true)}
+            />
+
+            <RevisitRequestCard
+              booking={booking}
+              onCreated={(revisitId) => navigate(`/user/booking/${revisitId}`)}
             />
           </div>
 

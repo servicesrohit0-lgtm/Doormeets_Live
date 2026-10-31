@@ -1,5 +1,16 @@
 const mongoose = require('mongoose');
 const Category = require('../../models/Category');
+// Ids of every painting category (admin-made via Admin → Painting → Categories, plus a legacy one
+// simply called "Painting"), so the customer app knows which category tap opens the painting page.
+const getPaintingCategoryIdSet = async () => {
+  try {
+    const { listPaintingCategories } = require('../../utils/paintingSurvey');
+    return new Set((await listPaintingCategories('_id')).map((c) => String(c._id)));
+  } catch (e) {
+    return new Set();
+  }
+};
+
 const Brand = require('../../models/Brand');
 const Service = require('../../models/Service');
 const HomeContent = require('../../models/HomeContent');
@@ -8,6 +19,24 @@ const VendorServiceMapping = require('../../models/VendorServiceMapping');
 const ConsultantProduct = require('../../models/ConsultantProduct');
 const ConsultantPage = require('../../models/ConsultantPage');
 const { calculateDistance } = require('../../services/locationService');
+const { statusForZone, zoneVisibilityOr, isZoneOnlyComingSoon, inList: inZoneList } = require('../../utils/categoryZoneStatus');
+
+// Zone-wise "Coming Soon" interest: for a category that is Active but coming soon only in this zone,
+// the "interested" count / flag is counted per zone (CategoryInterest rows of that zone).
+const loadZoneInterest = async (cats, zoneId, userId) => {
+  const counts = new Map();
+  const mine = new Set();
+  const ids = (cats || []).filter((c) => isZoneOnlyComingSoon(c, zoneId)).map((c) => c._id);
+  if (!ids.length || !zoneId) return { counts, mine };
+  const CategoryInterest = require('../../models/CategoryInterest');
+  const rows = await CategoryInterest.find({ categoryId: { $in: ids }, zoneId }).select('categoryId userId').lean();
+  rows.forEach((r) => {
+    const k = String(r.categoryId);
+    counts.set(k, (counts.get(k) || 0) + 1);
+    if (userId && String(r.userId) === String(userId)) mine.add(k);
+  });
+  return { counts, mine };
+};
 
 /**
  * Public Catalog Controllers
@@ -183,11 +212,7 @@ const getPublicCategories = async (req, res) => {
     // Build query — zone-specific + global categories
     const query = {
       status: { $in: ['active', 'coming_soon'] },
-      $or: [
-        { zoneIds: targetZoneId },
-        { zoneIds: { $exists: false } },
-        { zoneIds: { $size: 0 } }
-      ]
+      $or: zoneVisibilityOr(targetZoneId)
     };
 
     // Find all DB-active category titles (admin status is the source of truth)
@@ -223,8 +248,8 @@ const getPublicCategories = async (req, res) => {
     });
 
     const categories = await Category.find(query)
-      .select('title slug homeIconUrl bannerImage homeBadge hasSaleBadge homeOrder showOnHome categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds')
-      .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
+      .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge homeOrder showOnHome categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds comingSoonZoneIds')
+      .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds comingSoonZoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
       .sort({ homeOrder: 1, createdAt: -1 })
       .lean();
 
@@ -242,6 +267,9 @@ const getPublicCategories = async (req, res) => {
       }
     }
 
+    const paintingIdSet = await getPaintingCategoryIdSet();
+    const zoneInterest = await loadZoneInterest(categories, targetZoneId, userId);
+
     // Filter and map
     const initialCategories = categories
       .map(cat => {
@@ -251,12 +279,12 @@ const getPublicCategories = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId)) || inZoneList(mc.comingSoonZoneIds, targetZoneId);
         });
 
         const ownZones = cat.zoneIds || [];
         const isGlobal = ownZones.length === 0;
-        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId)) || inZoneList(cat.comingSoonZoneIds, targetZoneId);
         // A group/bundle card (e.g. "Electrician / Plumber / Carpenter") that carries no
         // zoneIds of its own is visible only if at least one of its real mapped
         // sub-categories is explicitly zoned or global here.
@@ -269,20 +297,24 @@ const getPublicCategories = async (req, res) => {
           slug: cat.slug,
           icon: cat.homeIconUrl || '',
           bannerImage: cat.bannerImage || '',
+          description: cat.description || '',
           badge: cat.homeBadge || '',
           hasSaleBadge: cat.hasSaleBadge || false,
           showOnHome: cat.showOnHome || false,
           categoryType: cat.categoryType || 'service',
-          status: cat.status || 'active',
-          interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
-          isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
+          status: statusForZone(cat, targetZoneId),
+          interestedCount: isZoneOnlyComingSoon(cat, targetZoneId) ? (zoneInterest.counts.get(String(cat._id)) || 0) : (cat.interestedUsers ? cat.interestedUsers.length : 0),
+          isInterested: isZoneOnlyComingSoon(cat, targetZoneId) ? zoneInterest.mine.has(String(cat._id)) : (userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false),
           isGroupCategory: cat.isGroupCategory || false,
+          isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
           mappedCategories: filteredMapped.map(mc => ({
             id: mc._id.toString(),
             title: mc.title,
             slug: mc.slug,
-            icon: mc.homeIconUrl || ''
+            icon: mc.homeIconUrl || '',
+            status: statusForZone(mc, targetZoneId),
+            isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
       })
@@ -319,35 +351,6 @@ const getPublicSubCategories = async (req, res) => {
       return res.status(200).json({ success: true, subCategories: [] });
     }
 
-    if (categoryId === '6a293e391e686a11ee740000' || (category && category.slug === 'painting')) {
-      return res.status(200).json({
-        success: true,
-        subCategories: [
-          {
-            id: 'sub-painting-paint',
-            title: 'Paints',
-            slug: 'paints',
-            iconUrl: 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=150',
-            description: 'Premium quality paints'
-          },
-          {
-            id: 'sub-painting-putty',
-            title: 'Putties',
-            slug: 'putties',
-            iconUrl: 'https://images.unsplash.com/photo-1589939705384-5185137a7f0f?w=150',
-            description: 'Wall putties for smooth finish'
-          },
-          {
-            id: 'sub-painting-primer',
-            title: 'Primers',
-            slug: 'primers',
-            iconUrl: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=150',
-            description: 'Undercoats and primers'
-          }
-        ]
-      });
-    }
-
     const SubCategory = require('../../models/SubCategory');
     let targetCatIds = [categoryId];
 
@@ -359,7 +362,7 @@ const getPublicSubCategories = async (req, res) => {
     // match exactly, or the admin's reorder screen and what users actually see would disagree
     // whenever sortOrder ties (i.e. before anything has been manually reordered).
     const subCategories = await SubCategory.find({ categoryId: { $in: targetCatIds }, status: 'active' })
-      .select('title slug iconUrl description')
+      .select('title slug iconUrl imageUrl description')
       .sort({ sortOrder: 1, createdAt: 1 })
       .lean();
 
@@ -370,6 +373,7 @@ const getPublicSubCategories = async (req, res) => {
         title: sub.title,
         slug: sub.slug,
         iconUrl: sub.iconUrl || '',
+        imageUrl: sub.imageUrl || '',
         description: sub.description || ''
       }))
     });
@@ -422,14 +426,14 @@ const getPublicBookingHierarchy = async (req, res) => {
       if (!hierarchy[cat._id].subCategories[sub._id]) {
         hierarchy[cat._id].subCategories[sub._id] = { id: sub._id, title: sub.title, brands: {} };
       }
-      
+
       // Grouping by Brand first for User Flow: Electrician -> AC Services -> LG -> AC Gas Filling
       if (!hierarchy[cat._id].subCategories[sub._id].brands[brd._id]) {
-        hierarchy[cat._id].subCategories[sub._id].brands[brd._id] = { 
-          id: brd._id, 
+        hierarchy[cat._id].subCategories[sub._id].brands[brd._id] = {
+          id: brd._id,
           title: brd.title,
           iconUrl: brd.iconUrl,
-          services: [] 
+          services: []
         };
       }
 
@@ -466,7 +470,7 @@ const getPublicBrands = async (req, res) => {
 
     // Build query
     const query = { status: 'active' };
-    
+
     // Find all active categories from DB (source of truth for status)
     const activeCategories = await Category.find({ status: { $in: ['active', 'coming_soon'] } }).select('_id title');
     const activeCatIds = activeCategories.map(c => c._id);
@@ -481,9 +485,9 @@ const getPublicBrands = async (req, res) => {
       const category = await Category.findById(categoryId);
       if (category && (category.status === 'active' || category.status === 'coming_soon')) {
         // Find all categories with the same title to show all vendors' brands for this category
-        const relatedCategories = await Category.find({ 
-          title: { $regex: `^${category.title.trim()}$`, $options: 'i' }, 
-          status: { $in: ['active', 'coming_soon'] } 
+        const relatedCategories = await Category.find({
+          title: { $regex: `^${category.title.trim()}$`, $options: 'i' },
+          status: { $in: ['active', 'coming_soon'] }
         }).select('_id');
         const catIds = relatedCategories.map(c => c._id);
         query.categoryIds = { $in: catIds };
@@ -549,11 +553,11 @@ const getPublicBrands = async (req, res) => {
 
     // Deduplicate by title to ensure a clean catalog
     const groupedBrands = new Map();
-    
+
     brands.forEach(brand => {
       const titleKey = brand.title.toLowerCase().trim();
       const existing = groupedBrands.get(titleKey);
-      
+
       // LOGIC: 
       // 1. If brand doesn't exist in map yet, add it.
       // 3. If distances are equal (or no location), pick the CHEAPEST (basePrice).
@@ -562,7 +566,7 @@ const getPublicBrands = async (req, res) => {
       } else {
         const currentPrice = brand.basePrice || 0;
         const existingPrice = existing.basePrice || 0;
-        
+
         if (currentPrice < existingPrice) {
           groupedBrands.set(titleKey, brand);
         }
@@ -585,12 +589,12 @@ const getPublicBrands = async (req, res) => {
       }
 
       if (category) {
-        const relatedCategories = await Category.find({ 
-          title: { $regex: `^${category.title.trim()}$`, $options: 'i' }, 
-          status: 'active' 
+        const relatedCategories = await Category.find({
+          title: { $regex: `^${category.title.trim()}$`, $options: 'i' },
+          status: 'active'
         }).select('_id');
         const catIds = relatedCategories.map(c => c._id.toString());
-        
+
         brands = brands.filter(b =>
           Array.isArray(b.categoryIds) &&
           b.categoryIds.some(id => catIds.includes(id.toString()))
@@ -675,7 +679,7 @@ const getPublicBrandBySlug = async (req, res) => {
 
     const { lat, lng, cityId } = req.query;
     const userLoc = (lat && lng) ? { lat: parseFloat(lat), lng: parseFloat(lng) } : null;
-    
+
     let closestBrand = brand;
     if (userLoc) {
       let minDistance = Infinity;
@@ -707,7 +711,7 @@ const getPublicBrandBySlug = async (req, res) => {
     }
     const initialServices = await Service.find(initialServicesQuery).select('title categoryId');
     const serviceTitles = [...new Set(initialServices.map(s => s.title.toLowerCase().trim()))];
-    
+
     // Fallback to brand title if no services found yet
     if (serviceTitles.length === 0) {
       serviceTitles.push(brand.title.toLowerCase().trim());
@@ -735,7 +739,7 @@ const getPublicBrandBySlug = async (req, res) => {
       let resolvedVariants = [];
       if (Array.isArray(svc.variants)) {
         resolvedVariants = svc.variants.map(v => {
-          const variantPricing = allPricings.find(p => 
+          const variantPricing = allPricings.find(p =>
             p.serviceId.toString() === svc._id.toString() &&
             p.variantId && p.variantId.toString() === v._id.toString()
           );
@@ -833,7 +837,7 @@ const getPublicBrandBySlug = async (req, res) => {
         price: svc.basePrice,
         vendorName: svc.vendorId?.businessName || svc.vendorId?.name,
         vendorId: svc.vendorId?._id?.toString(),
-        rating: "4.8", 
+        rating: "4.8",
         reviews: "1k+",
         image: svc.iconUrl || closestBrand.iconUrl || '', // Changed to 'image' for ServiceWithRatingCard
         features: svc.features && svc.features.length > 0 ? svc.features : (svc.description ? [svc.description] : []),
@@ -894,6 +898,8 @@ const getPublicBrandBySlug = async (req, res) => {
 };
 
 const getPublicServices = async (req, res) => {
+  const { listPaintingCategories, isSurveyTitle } = require('../../utils/paintingSurvey');
+  const { estimateForZone, loadEstimates } = require('../../utils/paintingEstimate');
   try {
     const { brandId, brandSlug, categoryId, subCategoryId, lat, lng, cityId } = req.query;
 
@@ -918,68 +924,10 @@ const getPublicServices = async (req, res) => {
       if (!category || (category.status !== 'active' && category.status !== 'coming_soon')) {
         return res.status(200).json({ success: true, services: [] });
       }
-
-      if (categoryId === '6a293e391e686a11ee740000' || category.slug === 'painting') {
-        const PaintProduct = require('../../models/PaintProduct');
-        const productQuery = { status: true };
-        if (subCategoryId) {
-          if (subCategoryId === 'sub-painting-paint') productQuery.productType = 'PAINT';
-          else if (subCategoryId === 'sub-painting-putty') productQuery.productType = 'PUTTY';
-          else if (subCategoryId === 'sub-painting-primer') productQuery.productType = 'PRIMER';
-        }
-
-        const products = await PaintProduct.find(productQuery).populate('brandId').lean();
-
-        const mappedServices = products.map((prod, index) => {
-          const features = [
-            `Application: ${prod.application === 'INTERIOR' ? 'Interior' : 'Exterior'}`,
-            `Coverage: ${prod.coverage} sqft/${prod.unit}`,
-            prod.finish ? `Finish: ${prod.finish}` : null,
-            prod.warranty ? `Warranty: ${prod.warranty}` : null,
-            prod.washable ? 'Washable' : null
-          ].filter(Boolean);
-
-          // Generate stable dynamic rating and reviewCount based on product ID
-          const idStr = prod._id.toString();
-          let hash = 0;
-          for (let i = 0; i < idStr.length; i++) {
-            hash = idStr.charCodeAt(i) + ((hash << 5) - hash);
-          }
-          const ratingVal = (4.4 + (Math.abs(hash) % 6) * 0.1).toFixed(1);
-          const reviewCountVal = (80 + (Math.abs(hash) % 770)).toString();
-
-          return {
-            id: idStr,
-            title: `${prod.brandId?.name || ''} ${prod.paintName} (${prod.application === 'INTERIOR' ? 'Interior' : 'Exterior'})`,
-            description: `${prod.brandId?.name || ''} ${prod.paintName} ${prod.productType.toLowerCase()} with ${prod.finish || 'standard'} finish. Coverage: ${prod.coverage} sqft per ${prod.unit}. ${prod.warranty ? `Warranty: ${prod.warranty}.` : ''}`,
-            image: prod.brandId?.logo || 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=300',
-            rating: parseFloat(ratingVal),
-            reviews: parseInt(reviewCountVal),
-            reviewCount: reviewCountVal,
-            price: prod.price,
-            originalPrice: prod.price,
-            features,
-            brandId: prod.brandId?._id?.toString(),
-            subCategoryId: prod.productType === 'PAINT' ? 'sub-painting-paint' : prod.productType === 'PUTTY' ? 'sub-painting-putty' : 'sub-painting-primer',
-            vendorId: null,
-            variants: [],
-            serviceType: 'package_base',
-            packages: [{
-              title: 'Standard Product',
-              price: prod.price,
-              originalPrice: prod.price,
-              isActive: true,
-              isPopular: true,
-              duration: "Standard Unit"
-            }],
-            workflow: null
-          };
-        });
-
-        return res.status(200).json({
-          success: true,
-          services: mappedServices
-        });
+      // Coming soon in the customer's zone: nothing to list or book there yet
+      const guardZoneId = req.query.zoneId || (req.zone && req.zone._id);
+      if (guardZoneId && category.status === 'active' && inZoneList(category.comingSoonZoneIds, guardZoneId)) {
+        return res.status(200).json({ success: true, services: [], comingSoon: true });
       }
 
       if (category.isGroupCategory && Array.isArray(category.mappedCategories) && category.mappedCategories.length > 0) {
@@ -1135,6 +1083,13 @@ const getPublicServices = async (req, res) => {
 
     activeServices = Array.from(groupedServices.values());
 
+    // Painting: each property (2BHK, 3BHK ...) is a normal service card; the internal "Site Survey"
+    // service of a painting category is not listed (it is only added to the cart by Book Survey).
+    // The internal "Painting Site Survey" service of a painting category is only added to the cart by
+    // "Book Consultation"; it is not a card on the category page.
+    const paintingCatIds = new Set((await listPaintingCategories('_id')).map((c) => String(c._id)));
+    activeServices = activeServices.filter((svc) => !(paintingCatIds.has(String(svc.categoryId)) && isSurveyTitle(svc.title)));
+
     const PricingConfig = require('../../models/PricingConfig');
     const serviceIds = activeServices.map(s => s._id);
     let resolvedZoneId = (req.zone && req.zone._id) ? req.zone._id : (req.query.zoneId || null);
@@ -1158,6 +1113,24 @@ const getPublicServices = async (req, res) => {
         }
       } catch (zErr) {
         console.error('[getPublicServices] Zone resolve error:', zErr);
+      }
+    }
+
+    // Painting services with an "estimate" setup: offered only in zones that have a price for every required
+    // group; the card shows "Starts at" and the hours.
+    const estimateByService = new Map();
+    {
+      const paintingSvcIds = activeServices.filter((svc) => paintingCatIds.has(String(svc.categoryId))).map((svc) => svc._id);
+      if (paintingSvcIds.length) {
+        const ests = await loadEstimates(paintingSvcIds);
+        activeServices = activeServices.filter((svc) => {
+          const est = ests.get(String(svc._id));
+          if (!est) return true;
+          const z = estimateForZone(est, resolvedZoneId);
+          if (!z || !z.available) return false;
+          estimateByService.set(String(svc._id), z);
+          return true;
+        });
       }
     }
 
@@ -1317,10 +1290,19 @@ const getPublicServices = async (req, res) => {
           minimumMinutes: svc.minimumMinutes || 30,
           pricePerMinute: svc.pricePerMinute || null,
           isPriceDisclosed: svc.isPriceDisclosed ?? true,
-          packages: svc.packages || [],
+          // painting services are never sold as packages: they open the estimate page
+          packages: paintingCatIds.has(String(svc.categoryId)) ? [] : (svc.packages || []),
           serviceGroups: svc.serviceGroups || [],
           variants: svc.variants || []
         };
+        const est = estimateByService.get(String(svc._id));
+        if (est) {
+          base.isPaintingEstimate = true;
+          base.packages = []; // booked through "Book Consultation", never as a package
+          base.estimateStartsAt = est.startsAt;
+          base.estimateHours = est.durationHours;
+          base.estimateArea = est.areaSqft;
+        }
 
         // Attach workflow for multi_visit services
         const wf = workflowMap.get(svc._id.toString());
@@ -1581,18 +1563,14 @@ const getPublicHomeData = async (req, res) => {
     const categoryQuery = {
       status: { $in: ['active', 'coming_soon'] },
       showOnHome: { $ne: false },
-      $or: [
-        { zoneIds: targetZoneId },
-        { zoneIds: { $exists: false } },
-        { zoneIds: { $size: 0 } }
-      ]
+      $or: zoneVisibilityOr(targetZoneId)
     };
 
     // 2. Fetch categories and home content
     const [categoriesRes, homeContent] = await Promise.all([
       Category.find(categoryQuery)
-        .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds')
-        .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
+        .select('title slug homeIconUrl bannerImage description homeBadge hasSaleBadge categoryType status interestedUsers isGroupCategory mappedCategories zoneIds cityIds comingSoonZoneIds')
+        .populate({ path: 'mappedCategories', select: 'title slug homeIconUrl status zoneIds comingSoonZoneIds', match: { status: { $in: ['active', 'coming_soon'] } } })
         .sort({ homeOrder: 1 })
         .lean(),
       // targetZoneId was already resolved above (query param or lat/lng point-in-polygon) and
@@ -1617,6 +1595,8 @@ const getPublicHomeData = async (req, res) => {
       }
     }
 
+    const paintingIdSet = await getPaintingCategoryIdSet();
+    const zoneInterest = await loadZoneInterest(categoriesRes, targetZoneId, userId);
     const formattedCategories = categoriesRes
       .map(cat => {
         // See getPublicCategories: a mapped sub-category must be explicitly zoned here —
@@ -1624,12 +1604,12 @@ const getPublicHomeData = async (req, res) => {
         const filteredMapped = (cat.mappedCategories || []).filter(mc => {
           if (!mc || !mc._id) return false;
           const mcZones = mc.zoneIds || [];
-          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId));
+          return mcZones.length === 0 || (targetZoneId && mcZones.some(z => z.toString() === targetZoneId)) || inZoneList(mc.comingSoonZoneIds, targetZoneId);
         });
 
         const ownZones = cat.zoneIds || [];
         const isGlobal = ownZones.length === 0;
-        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId));
+        const explicitlyZoned = isGlobal || !!(targetZoneId && ownZones.some(z => z.toString() === targetZoneId)) || inZoneList(cat.comingSoonZoneIds, targetZoneId);
         const visibleViaChildren = !!cat.isGroupCategory && filteredMapped.length > 0;
         const isVisible = cat.isGroupCategory ? (explicitlyZoned && filteredMapped.length > 0) || visibleViaChildren : explicitlyZoned;
 
@@ -1643,16 +1623,19 @@ const getPublicHomeData = async (req, res) => {
           badge: cat.homeBadge || '',
           hasSaleBadge: cat.hasSaleBadge || false,
           categoryType: cat.categoryType || 'service',
-          status: cat.status || 'active',
-          interestedCount: cat.interestedUsers ? cat.interestedUsers.length : 0,
-          isInterested: userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false,
+          status: statusForZone(cat, targetZoneId),
+          interestedCount: isZoneOnlyComingSoon(cat, targetZoneId) ? (zoneInterest.counts.get(String(cat._id)) || 0) : (cat.interestedUsers ? cat.interestedUsers.length : 0),
+          isInterested: isZoneOnlyComingSoon(cat, targetZoneId) ? zoneInterest.mine.has(String(cat._id)) : (userId && cat.interestedUsers ? cat.interestedUsers.some(id => id.toString() === userId.toString()) : false),
           isGroupCategory: cat.isGroupCategory || false,
+          isPainting: paintingIdSet.has(String(cat._id)),
           _isVisible: isVisible,
           mappedCategories: filteredMapped.map(mc => ({
             id: mc._id.toString(),
             title: mc.title,
             slug: mc.slug,
-            icon: mc.homeIconUrl || ''
+            icon: mc.homeIconUrl || '',
+            status: statusForZone(mc, targetZoneId),
+            isPainting: paintingIdSet.has(String(mc._id))
           }))
         };
       })
@@ -1675,7 +1658,7 @@ const getPublicHomeData = async (req, res) => {
     let formattedContent = null;
     if (homeContent) {
       const contentObj = homeContent.toObject();
-      
+
       // Find all active categories
       const activeCats = await Category.find({ status: { $in: ['active', 'coming_soon'] } }).select('_id');
       const activeCatIds = activeCats.map(c => c._id);
@@ -1690,13 +1673,13 @@ const getPublicHomeData = async (req, res) => {
       const findBestItem = (title, items) => {
         if (!title) return null;
         const targetTitle = title.toLowerCase().trim();
-        
+
         let best = null;
         items.forEach(item => {
           // STRICT CHECK: Item's category must be in activeCategoryIds or Titles (meaning at least one online vendor serves it)
           const itemCategoryId = item.categoryId || (item.categoryIds && item.categoryIds[0]);
           let isSupported = false;
-          
+
           if (itemCategoryId) {
             const idStr = itemCategoryId.toString();
             if (activeCategoryIds.has(idStr)) {
@@ -1709,25 +1692,25 @@ const getPublicHomeData = async (req, res) => {
               }
             }
           }
-          
+
           if (!isSupported) return;
-          
+
           if (item.title.toLowerCase().trim().includes(targetTitle) || targetTitle.includes(item.title.toLowerCase().trim())) {
-            
+
             // Without specific vendor matching, we just pick the cheapest item for now
             if (!best) {
               best = item;
             } else {
               const currentPrice = item.basePrice || 0;
               const bestPrice = best.basePrice || 0;
-              
+
               if (currentPrice < bestPrice) {
                 best = item;
               }
             }
           }
         });
-        
+
         return best;
       };
 
@@ -1781,7 +1764,7 @@ const getPublicHomeData = async (req, res) => {
             const bestService = findBestItem(card.title, allActiveServices);
             const bestBrand = findBestItem(card.title, allActiveBrands);
             const best = bestService || bestBrand;
-            
+
             let displayTitle = card.title;
             if (best && best.vendorId) {
               const vendorName = best.vendorId.businessName || best.vendorId.name;
@@ -1883,7 +1866,7 @@ const getPublicHomeData = async (req, res) => {
         popularServices: await (async () => {
           const ServiceBrandPricing = require('../../models/ServiceBrandPricing');
           let popServicesIds = contentObj.popularServices || [];
-          
+
           // Fallback to global popular services if city-specific popular services is empty
           if (popServicesIds.length === 0 && cityId) {
             const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
@@ -1923,15 +1906,15 @@ const getPublicHomeData = async (req, res) => {
             };
           });
         })(),
-        isPopularServicesVisible: contentObj.isPopularServicesVisible !== undefined 
-          ? contentObj.isPopularServicesVisible 
+        isPopularServicesVisible: contentObj.isPopularServicesVisible !== undefined
+          ? contentObj.isPopularServicesVisible
           : await (async () => {
-              if (cityId) {
-                const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
-                return defaultHomeContent ? (defaultHomeContent.isPopularServicesVisible ?? true) : true;
-              }
-              return true;
-            })()
+            if (cityId) {
+              const defaultHomeContent = await HomeContent.findOne({ cityId: null }).lean();
+              return defaultHomeContent ? (defaultHomeContent.isPopularServicesVisible ?? true) : true;
+            }
+            return true;
+          })()
       };
     }
 
@@ -2029,7 +2012,8 @@ const registerInterest = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Category not found' });
     }
 
-    if (category.status !== 'coming_soon') {
+    const zoneOnly = isZoneOnlyComingSoon(category, zoneId);
+    if (category.status !== 'coming_soon' && !zoneOnly) {
       return res.status(400).json({ success: false, message: 'Category is not coming soon' });
     }
 
@@ -2037,11 +2021,17 @@ const registerInterest = async (req, res) => {
       category.interestedUsers = [];
     }
 
-    const alreadyInterested = category.interestedUsers.some(id => id.toString() === userId.toString());
-
-    if (!alreadyInterested) {
+    // legacy flat list (global coming soon, and kept in sync for the admin "interested users" views)
+    const inLegacyList = category.interestedUsers.some(id => id.toString() === userId.toString());
+    if (!inLegacyList) {
       category.interestedUsers.push(userId);
       await category.save();
+    }
+    // zone-wise coming soon: "already interested" is judged per zone
+    let alreadyInterested = inLegacyList;
+    if (zoneOnly) {
+      const CategoryInterestModel = require('../../models/CategoryInterest');
+      alreadyInterested = !!(await CategoryInterestModel.exists({ categoryId, userId, zoneId }));
     }
 
     // Richer per-registration record for the admin view — upsert so a repeat click never
@@ -2050,7 +2040,7 @@ const registerInterest = async (req, res) => {
     try {
       const CategoryInterest = require('../../models/CategoryInterest');
       await CategoryInterest.findOneAndUpdate(
-        { categoryId, userId },
+        { categoryId, userId, zoneId: zoneId || null },
         { categoryId, userId, zoneId: zoneId || null, city: city || null, lat, lng, address },
         { upsert: true, setDefaultsOnInsert: true }
       );
@@ -2064,7 +2054,9 @@ const registerInterest = async (req, res) => {
       message: alreadyInterested
         ? 'You have already registered interest in this category!'
         : 'Thank you for your interest! We will notify you when it launches.',
-      interestedCount: category.interestedUsers.length,
+      interestedCount: zoneOnly
+        ? await require('../../models/CategoryInterest').countDocuments({ categoryId, zoneId })
+        : category.interestedUsers.length,
       isInterested: true
     });
   } catch (error) {
@@ -2228,7 +2220,7 @@ const getPublicServiceDynamicDetails = async (req, res) => {
           pricingMap[p.packageTitle] = p;
         }
       });
-      
+
       resolvedService.packages = resolvedService.packages.map(pkg => {
         const pkgPricing = pricingMap[pkg.title];
         if (pkgPricing) {
@@ -2248,7 +2240,7 @@ const getPublicServiceDynamicDetails = async (req, res) => {
         }
         return pkg;
       });
-      
+
       if (resolvedService.packages.length > 0) {
         resolvedService.basePrice = resolvedService.packages[0].price;
       } else {
@@ -2354,6 +2346,16 @@ const getPublicServiceDynamicDetails = async (req, res) => {
       resolvedService.variants = resolvedVariants;
     }
 
+    // Painting service with an "estimate" setup: the customer app shows the "Get an estimate" options
+    try {
+      const est = await require('../../models/PaintingEstimate').findOne({ serviceId: resolvedService._id }).lean();
+      if (est) {
+        resolvedService.isPaintingEstimate = true;
+        resolvedService.packages = [];
+        resolvedService.estimate = require('../../utils/paintingEstimate').estimateForZone(est, targetZoneId) || { available: false, groups: [] };
+      }
+    } catch (pErr) { console.error('[Catalog] painting estimate lookup failed:', pErr.message); }
+
     res.status(200).json({
       success: true,
       service: resolvedService,
@@ -2375,6 +2377,16 @@ const getPublicServiceDynamicDetails = async (req, res) => {
  */
 const resolveZoneByCoordinates = async (req, res) => {
   try {
+    const forcedZone = require('../../utils/reviewerZoneOverride').getForcedZone();
+    if (forcedZone) {
+      return res.status(200).json({
+        success: true,
+        matched: true,
+        isComingSoon: false,
+        zone: { id: forcedZone._id.toString(), name: forcedZone.name, isActive: forcedZone.isActive, isComingSoon: false }
+      });
+    }
+
     const { lat, lng } = req.query;
     if (!lat || !lng) {
       return res.status(400).json({ success: false, message: 'lat and lng coordinates are required' });
@@ -2468,7 +2480,8 @@ const getPublicConsultantProducts = async (req, res) => {
     const products = await ConsultantProduct.find({
       categoryId,
       isActive: true,
-      isDeleted: false
+      isDeleted: false,
+      isInteriorElement: { $ne: true } // Master Product -> Product -> Element items have their own pages
     }).sort({ displayOrder: 1, name: 1 });
 
     res.status(200).json({ success: true, data: products });
@@ -2503,7 +2516,15 @@ const getPublicConsultantPage = async (req, res) => {
 
     const [page, rawProducts] = await Promise.all([
       ConsultantPage.findOne({ categoryId }).select('-updatedBy -__v').lean(),
-      ConsultantProduct.find({ categoryId, isActive: true, isDeleted: false }).sort({ displayOrder: 1, name: 1 }).lean()
+      // Elements of the Master Product -> Product -> Element catalog never show on the old category
+      // page; the vendor's "recommend products" list asks for them too (includeInterior=1), since a
+      // catalog consultation is booked on this same category.
+      ConsultantProduct.find({
+        categoryId,
+        isActive: true,
+        isDeleted: false,
+        ...(req.query.includeInterior === '1' ? {} : { isInteriorElement: { $ne: true } })
+      }).sort({ displayOrder: 1, name: 1 }).lean()
     ]);
 
     // Apply this zone's override: its own price/MRP, or hidden when the admin switched it off there.
@@ -2517,7 +2538,14 @@ const getPublicConsultantPage = async (req, res) => {
     // What booking a consultation costs in this zone (same resolver createBooking charges with).
     const { resolveConsultationFee } = require('../../utils/consultantFee');
     const consultantService = await Service.findOne({ categoryId, serviceType: 'image_base', status: 'active' }).select('_id').lean();
-    const consultation = { ...(await resolveConsultationFee(consultantService?._id, zoneId)), hasConsultant: !!page?.consultantVendorId };
+    // serviceId: the consultation Service the customer actually books. The category page used to
+    // put the CATEGORY id in the cart as the serviceId, which no Service has — the cart and
+    // createBooking both answered "Service not found".
+    const consultation = {
+      ...(await resolveConsultationFee(consultantService?._id, zoneId, page?.consultationFee)),
+      serviceId: consultantService?._id || null,
+      hasConsultant: !!page?.consultantVendorId
+    };
 
     let outPage = null;
     if (page) {
@@ -2528,7 +2556,22 @@ const getPublicConsultantPage = async (req, res) => {
         ? { ...rest, setPrice: row.isActive === false ? 0 : row.price, setMrp: row.isActive === false ? 0 : row.mrp }
         : rest;
 
-
+      if (outPage) {
+        if (outPage.conceptBadge === 'COMPLETE WALL CONCEPT') outPage.conceptBadge = '';
+        if (outPage.dimensionNote && (outPage.dimensionNote.includes('8 × 10') || outPage.dimensionNote.includes('8 x 10'))) outPage.dimensionNote = '';
+        if (outPage.extraCostNote && (outPage.extraCostNote.includes('TV unit & LED') || outPage.extraCostNote.includes('TV unit'))) outPage.extraCostNote = '';
+        if (outPage.materialSampleText === 'Touch & feel material samples at home') outPage.materialSampleText = '';
+        if (outPage.estimatedTotalNote === 'Final quotation after site measurement and material selection.') outPage.estimatedTotalNote = '';
+        if (outPage.consultationNote === 'Adjusted in final bill') outPage.consultationNote = '';
+        if (Array.isArray(outPage.priceBreakdown)) {
+          outPage.priceBreakdown = outPage.priceBreakdown.filter(it =>
+            it.title !== 'Base wall design' &&
+            it.title !== 'Floating TV unit' &&
+            it.title !== 'Warm LED lighting' &&
+            it.title !== 'Installation & finishing'
+          );
+        }
+      }
     }
     res.status(200).json({ success: true, data: { page: outPage, products, consultation } });
   } catch (error) {
@@ -2549,7 +2592,7 @@ const getPublicInteriorStorefront = async (req, res) => {
     const or = [];
     if (template) or.push({ templateId: template._id });
     or.push({ enableConsultantBooking: true });
-    
+
     // Also include any category that has a ConsultantPage or ConsultantProduct
     const pageCatIds = await ConsultantPage.distinct('categoryId');
     if (pageCatIds.length) or.push({ _id: { $in: pageCatIds } });
@@ -2563,7 +2606,7 @@ const getPublicInteriorStorefront = async (req, res) => {
       const ImageBox = require('../../models/ImageBox');
       const boxCatIds = await ImageBox.distinct('categoryId', { isActive: true });
       if (boxCatIds.length) or.push({ _id: { $in: boxCatIds } });
-    } catch (e) {}
+    } catch (e) { }
 
     let categories = [];
     if (or.length) {
@@ -2571,9 +2614,9 @@ const getPublicInteriorStorefront = async (req, res) => {
         $or: or,
         status: { $in: ['active', 'coming_soon'] }
       })
-      .select('title slug homeIconUrl bannerImage description status homeOrder')
-      .sort({ homeOrder: 1, title: 1 })
-      .lean();
+        .select('title slug homeIconUrl bannerImage description status homeOrder')
+        .sort({ homeOrder: 1, title: 1 })
+        .lean();
     }
 
     const catIds = categories.map(c => c._id);
@@ -2582,12 +2625,13 @@ const getPublicInteriorStorefront = async (req, res) => {
     const products = await ConsultantProduct.find({
       categoryId: { $in: catIds },
       isActive: true,
-      isDeleted: false
+      isDeleted: false,
+      isInteriorElement: { $ne: true } // elements of the new catalog are shown through their Product below
     })
-    .populate('categoryId', 'title slug')
-    .sort({ displayOrder: 1, createdAt: -1 })
-    .limit(20)
-    .lean();
+      .populate('categoryId', 'title slug')
+      .sort({ displayOrder: 1, createdAt: -1 })
+      .limit(20)
+      .lean();
 
     // Fetch consultant pages for complete set info/images
     const pages = await ConsultantPage.find({
@@ -2613,18 +2657,55 @@ const getPublicInteriorStorefront = async (req, res) => {
       };
     });
 
-    const inspirations = products.map(prod => ({
-      id: String(prod._id),
-      name: prod.name,
-      description: prod.description,
-      price: prod.price,
-      mrp: prod.mrp,
-      image: prod.images?.[0]?.url || '',
-      images: prod.images?.map(img => img.url) || [],
-      categoryTitle: prod.categoryId?.title || '',
-      categorySlug: prod.categoryId?.slug || '',
-      categoryId: prod.categoryId?._id ? String(prod.categoryId._id) : String(prod.categoryId)
-    }));
+    // Inspired Spaces is admin-managed (Interior Catalog -> Storefront): only products ticked there.
+    // The old per-category consultant items are no longer pulled in automatically.
+    const inspirations = [];
+
+    // Products ticked "Show in Inspired Spaces" in the Interior Catalog.
+    try {
+      const { buildPricing, applyZone, joinLines } = require('../../utils/interiorPricing');
+      const InteriorMasterProduct = require('../../models/InteriorMasterProduct');
+      const InteriorProduct = require('../../models/InteriorProduct');
+      const zoneForMasters = req.query.zoneId && mongoose.Types.ObjectId.isValid(req.query.zoneId) ? req.query.zoneId : null;
+      const masters = await InteriorMasterProduct.find({
+        isActive: true,
+        isDeleted: false,
+        $or: [
+          ...(zoneForMasters ? [{ zoneIds: new mongoose.Types.ObjectId(zoneForMasters) }] : []),
+          { zoneIds: { $exists: false } },
+          { zoneIds: { $size: 0 } }
+        ]
+      }).select('title').lean();
+      const masterMap = new Map(masters.map((m) => [String(m._id), m]));
+      const newProducts = await InteriorProduct.find({ masterProductIds: { $in: masters.map((m) => m._id) }, isActive: true, isDeleted: false, showInInspired: true })
+        .sort({ inspiredOrder: 1, createdAt: -1 }).limit(20).lean();
+      const elIds = new Set();
+      newProducts.forEach((p) => (p.elements || []).forEach((l) => elIds.add(String(l.elementId))));
+      const elRows = await ConsultantProduct.find({ _id: { $in: Array.from(elIds) }, isInteriorElement: true, isActive: true, isDeleted: false }).lean();
+      const elMap = new Map();
+      elRows.forEach((e) => { const z = applyZone(e, zoneForMasters); if (z) elMap.set(String(z._id), z); });
+      newProducts.forEach((p) => {
+        const joined = joinLines(p.elements, elMap);
+        const image = p.images?.[0] || joined.find((e) => e.images?.[0]?.url)?.images[0].url || '';
+        if (!joined.length || !image) return;
+        const masterId = (p.masterProductIds || []).map(String).find((id) => masterMap.has(id));
+        inspirations.push({
+          id: String(p._id),
+          productId: String(p._id),
+          name: p.title,
+          description: p.description || '',
+          price: buildPricing(joined).startsAt,
+          mrp: 0,
+          image,
+          images: p.images || [],
+          categoryTitle: masterMap.get(masterId)?.title || '',
+          categorySlug: '',
+          categoryId: ''
+        });
+      });
+    } catch (e) {
+      console.error('Interior storefront: could not add catalog products to inspirations:', e);
+    }
 
     // Fetch Admin-configured Interior Storefront Banners
     const InteriorBanner = require('../../models/InteriorBanner');
@@ -2682,6 +2763,8 @@ const getPublicInteriorStorefront = async (req, res) => {
         });
     }
 
+    const pageConfig = await require('../../models/InteriorStorefrontConfig').getEffectiveConfig();
+
     res.status(200).json({
       success: true,
       data: {
@@ -2700,17 +2783,15 @@ const getPublicInteriorStorefront = async (req, res) => {
             { icon: 'wrench', label: 'Professional Installation' }
           ]
         },
-        highlights: [
-          { icon: 'leaf', title: 'Premium Materials', desc: 'Crafted with top-grade eco-friendly materials' },
-          { icon: 'water', title: 'Waterproof & Termite Proof', desc: '100% moisture resistant and durable' },
-          { icon: 'diamond', title: 'Real Textures', desc: 'Authentic touch and premium finish' },
-          { icon: 'clock', title: 'Transform in Just 8 Hours', desc: 'Quick and dust-free installation' }
-        ],
+        // Admin-managed (Admin -> Interior Storefront). Falls back to the original texts until saved.
+        highlights: pageConfig.highlights,
+        roomsTitle: pageConfig.roomsTitle,
+        inspiredTitle: pageConfig.inspiredTitle,
+        pageSections: pageConfig.pageSections || [],
         consultationOffer: {
-          title: 'Not sure what will look best?',
-          subtitle: 'Talk to our design expert for personalised recommendations.',
-          fee: 49,
-          ctaText: 'Book at Home Consultation'
+          title: pageConfig.offerTitle,
+          subtitle: pageConfig.offerSubtitle,
+          ctaText: pageConfig.offerCta
         }
       }
     });

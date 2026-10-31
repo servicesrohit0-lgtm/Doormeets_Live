@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { startActivityTracking, trackView } from '../../utils/activityTracker';
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
 import AdminBottomNav from './AdminBottomNav';
+import RolePageGuard from '../auth/RolePageGuard';
+import useAdminRole from '../../hooks/useAdminRole';
 import useAdminHeaderHeight from '../../hooks/useAdminHeaderHeight';
 import { useSocket } from '../../../../context/SocketContext';
 import { FiAlertTriangle, FiX, FiMapPin } from 'react-icons/fi';
@@ -16,6 +19,23 @@ const AdminLayout = () => {
   const navigate = useNavigate();
   const [currentSOS, setCurrentSOS] = useState(null);
   const [panelMode, setPanelMode] = useState('app');
+  const location = useLocation();
+  // latest rights, read inside socket handlers that were subscribed earlier
+  const { can, admin, isSuperAdmin } = useAdminRole();
+
+  // Activity log: pages opened and buttons clicked by admins other than the Super Admin
+  const trackPanel = !!admin && !isSuperAdmin;
+  useEffect(() => {
+    if (!trackPanel) return undefined;
+    const stop = startActivityTracking();
+    trackView(window.location.pathname);
+    return stop;
+  }, [trackPanel]);
+  useEffect(() => {
+    if (trackPanel) trackView(location.pathname);
+  }, [trackPanel, location.pathname]);
+  const canRef = useRef(can);
+  canRef.current = can;
 
   const handleTogglePanelMode = (mode) => {
     setPanelMode('app');
@@ -243,7 +263,7 @@ const AdminLayout = () => {
               >
                 Review Booking
               </button>
-              <button
+              {canRef.current('bookings_all', 'approve') && <button
                 onClick={async () => {
                   const confirmed = window.confirm('Are you sure you want to approve this cancellation request?');
                   if (!confirmed) return;
@@ -267,7 +287,7 @@ const AdminLayout = () => {
                 className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-[10px] font-bold transition-colors shadow-sm"
               >
                 Approve Cancel
-              </button>
+              </button>}
             </div>
           </div>
           <button onClick={() => toast.dismiss(t.id)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">✕</button>
@@ -339,7 +359,9 @@ const AdminLayout = () => {
           }}
         >
           <div className="w-full max-w-full overflow-x-hidden min-w-0">
-            <Outlet />
+            <RolePageGuard>
+              <Outlet />
+            </RolePageGuard>
           </div>
         </main>
       </div>

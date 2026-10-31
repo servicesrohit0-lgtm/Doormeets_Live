@@ -1,11 +1,17 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FiSearch, FiRefreshCw, FiLock, FiUnlock, FiAlertTriangle, FiX, FiCheck, FiDollarSign, FiPlus, FiMinus, FiArrowUpRight, FiArrowDownRight } from 'react-icons/fi';
+import { FiSearch, FiRefreshCw, FiLock, FiUnlock, FiAlertTriangle, FiX, FiCheck, FiDollarSign, FiPlus, FiMinus, FiArrowUpRight, FiArrowDownRight, FiClock } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import useAdminRole from '../../hooks/useAdminRole';
+import VendorWalletHistoryDrawer from './VendorWalletHistoryDrawer';
+import useWalletLimit from '../../hooks/useWalletLimit';
+import WalletLimitNote from '../../components/WalletLimitNote';
 
 const VendorWallets = () => {
-  const { canEdit } = useAdminRole();
+  const { can } = useAdminRole();
+  const canFreezeWallet = can('vendors_wallets', 'suspend');
+  const canAdjustWallet = can('vendors_wallets', 'process');
+  const canEdit = canFreezeWallet || canAdjustWallet; // the Action column
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -25,6 +31,10 @@ const VendorWallets = () => {
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustLoading, setAdjustLoading] = useState(false);
+  const walletLimit = useWalletLimit(adjustModal?.vendorId);
+
+  // Wallet history drawer (the vendor's own Transaction History, read-only)
+  const [historyVendor, setHistoryVendor] = useState(null);
 
   const [stats, setStats] = useState({
     totalVendors: 0,
@@ -63,7 +73,7 @@ const VendorWallets = () => {
   }, [fetchVendors]);
 
   const handleFreezeToggle = (vendor) => {
-    if (!canEdit) {
+    if (!canFreezeWallet) {
       toast.error('You do not have permission to freeze/unfreeze wallets (View Only mode)');
       return;
     }
@@ -99,7 +109,7 @@ const VendorWallets = () => {
   };
 
   const handleOpenAdjust = (vendor) => {
-    if (!canEdit) {
+    if (!canAdjustWallet) {
       toast.error('You do not have permission to adjust wallets (View Only mode)');
       return;
     }
@@ -329,7 +339,7 @@ const VendorWallets = () => {
                 const withdrawn = Number(vendor.wallet?.totalWithdrawn) || 0;
 
                 return (
-                  <tr key={vendor._id} className={`hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors ${isFrozen ? 'bg-red-50/40 dark:bg-red-900/10' : ''}`}>
+                  <tr key={vendor._id} onClick={() => setHistoryVendor(vendor)} title="Open wallet history" className={`cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors ${isFrozen ? 'bg-red-50/40 dark:bg-red-900/10' : ''}`}>
                     {/* Vendor Info */}
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-3">
@@ -341,6 +351,13 @@ const VendorWallets = () => {
                             {vendor.businessName || vendor.name}
                           </p>
                           <p className="text-xs text-gray-500 dark:text-gray-400">{vendor.phone}</p>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setHistoryVendor(vendor); }}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                          >
+                            <FiClock className="w-3 h-3" /> Wallet history
+                          </button>
                           {isFrozen && vendor.wallet?.blockReason && (
                             <p className="text-[10px] text-red-600 dark:text-red-400 mt-0.5 font-medium flex items-center gap-1">
                               <FiAlertTriangle className="w-3 h-3" />
@@ -394,8 +411,8 @@ const VendorWallets = () => {
                     </td>
 
                     {/* Action */}
-                    {canEdit && (
-                      <td className="px-4 py-4 text-center">
+                    {canAdjustWallet && (
+                      <td className="px-4 py-4 text-center" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1.5">
                           <button
                             onClick={() => handleOpenAdjust(vendor)}
@@ -450,6 +467,10 @@ const VendorWallets = () => {
           </div>
         )}
       </div>
+
+      {historyVendor && (
+        <VendorWalletHistoryDrawer vendor={historyVendor} onClose={() => setHistoryVendor(null)} />
+      )}
 
       {/* Freeze / Unfreeze Modal */}
       {freezeModal && (
@@ -568,6 +589,7 @@ const VendorWallets = () => {
             </div>
 
             <form onSubmit={confirmAdjustWallet} className="space-y-4">
+              <WalletLimitNote limit={walletLimit} />
               {/* Wallet Target */}
               <div>
                 <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1.5 block">

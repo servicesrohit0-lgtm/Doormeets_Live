@@ -50,6 +50,21 @@ const consultantProductSchema = new mongoose.Schema({
     content: { type: String, default: '', trim: true }
   }],
   disclaimer: { type: String, default: 'Actual product colour may vary slightly from screen and physical samples.', trim: true },
+  // Ordered page-builder sections used by interior Elements.
+  pageSections: { type: [mongoose.Schema.Types.Mixed], default: [] },
+
+  // Interior catalog (Master Product -> Product -> Element): true = this row is an Element of that
+  // catalog. Elements are a library linked into products through InteriorProduct.elements, so they
+  // never show on an old category page / old admin product list (those queries skip them).
+  isInteriorElement: { type: Boolean, default: false, index: true },
+  // Legacy fields of the first version (element tied to one product). Only read by
+  // scripts/migrateInteriorCatalog.js; the per-product values now live on InteriorProduct.elements.
+  interiorProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'InteriorProduct', default: null },
+  quantity: { type: Number, default: 1, min: 1 },
+  isOptional: { type: Boolean, default: false },
+  lineTitle: { type: String, default: '', trim: true },
+  shortNote: { type: String, default: '', trim: true },
+  lineIcon: { type: String, default: 'base', trim: true },
 
   isActive: { type: Boolean, default: true },
   displayOrder: { type: Number, default: 0 },

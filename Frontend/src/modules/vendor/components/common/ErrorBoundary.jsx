@@ -1,5 +1,10 @@
 import React from 'react';
 
+// After a new version is deployed, a phone that still has the old page open asks for page files that no
+// longer exist ("Failed to fetch dynamically imported module", Safari: "Importing a module script
+// failed"). One automatic reload fetches the new version; the flag stops a reload loop.
+const isStaleChunkError = (error) => /dynamically imported module|Importing a module script failed|Loading chunk|Loading CSS chunk|error loading dynamically/i.test(String((error && (error.message || error)) || ''));
+
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -11,6 +16,15 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    if (isStaleChunkError(error)) {
+      try {
+        if (!sessionStorage.getItem('chunk_reload_done')) {
+          sessionStorage.setItem('chunk_reload_done', '1');
+          window.location.reload();
+          return;
+        }
+      } catch (e) { /* storage blocked: fall through to the error screen */ }
+    }
     console.error('Vendor App Error:', error, errorInfo);
     this.setState({
       error,
@@ -28,6 +42,11 @@ class ErrorBoundary extends React.Component {
             <p className="text-gray-600 text-center">
               The vendor app encountered an error. Please try refreshing the page.
             </p>
+            {this.state.error && (
+              <p className="text-[11px] text-gray-500 text-center break-words max-w-full">
+                {String(this.state.error.message || this.state.error).slice(0, 180)}
+              </p>
+            )}
             <button
               onClick={() => {
                 window.location.reload();

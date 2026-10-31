@@ -3,10 +3,10 @@ const Booking = require('../../models/Booking');
 const VendorBill = require('../../models/VendorBill');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
-const { resolveTotalVendorPayoutBase } = require('../../utils/pricingResolver');
+const { resolveTotalVendorPayoutBase, bookingServiceIds } = require('../../utils/pricingResolver');
 const Worker = null; // Worker system removed
 const PlatformEarning = require('../../models/PlatformEarning');
-const { getBookingQueryFilter, getAdminFilterConfig } = require('../../utils/adminFilterHelper');
+const { getBookingQueryFilter, getAdminFilterConfig, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all transactions with pagination and filtering
@@ -25,7 +25,7 @@ const getAllTransactions = async (req, res) => {
       };
 
       const bookingFilter = await getBookingQueryFilter(req.user);
-      Object.assign(bookingQuery, bookingFilter);
+      addScope(bookingQuery, bookingFilter);
 
       // Search filter
       if (search) {
@@ -147,11 +147,11 @@ const getAllTransactions = async (req, res) => {
 
     // Apply type filter
     if (type && type !== 'all') {
-      query.type = type;
+      query.type = String(type).includes(',') ? { $in: String(type).split(',') } : type;
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Apply entity filter
     if (entity) {
@@ -292,7 +292,7 @@ const getTransactionStats = async (req, res) => {
     };
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(matchQuery, bookingFilter);
+    addScope(matchQuery, bookingFilter);
 
     // Apply entity filter
     if (entity) {
@@ -336,14 +336,14 @@ const getTransactionStats = async (req, res) => {
         status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] }
       };
       const bookingFilter = await getBookingQueryFilter(req.user);
-      Object.assign(bookingQuery, bookingFilter);
+      addScope(bookingQuery, bookingFilter);
 
       const bookingsForTaxes = await Booking.find(bookingQuery)
         .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
         .populate('vendorId', 'level vendorType')
         .lean();
 
-      const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
+      const serviceIds = Array.from(new Set(bookingsForTaxes.flatMap(bookingServiceIds)));
       const PricingConfig = require('../../models/PricingConfig');
       const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
 
@@ -388,7 +388,7 @@ const getTransactionStats = async (req, res) => {
         // No bill (e.g. booking still mid-flow, or predates VendorBill tracking) — fall back to
         // the legacy PricingConfig-based estimate.
         const sId = booking.serviceId ? booking.serviceId.toString() : '';
-        const list = pricingMap[sId] || [];
+        const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
         // Same zone/variant-aware selection the payout engine uses, so this report reflects
         // the row the booking was actually settled against. Summed across every distinct booked
         // variant (resolveTotalVendorPayoutBase) rather than one resolved row × the whole
@@ -435,7 +435,7 @@ const getTransactionStats = async (req, res) => {
     let deductionCount = 0;
     try {
       const deductionMatch = { status: 'completed', type: 'booking_acceptance' };
-      Object.assign(deductionMatch, bookingFilter);
+      addScope(deductionMatch, bookingFilter);
       const deductionStats = await Transaction.aggregate([
         { $match: deductionMatch },
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
@@ -444,6 +444,20 @@ const getTransactionStats = async (req, res) => {
       deductionCount = deductionStats[0]?.count || 0;
     } catch (deductionErr) {
       console.error('Error calculating deduction stats:', deductionErr);
+    }
+
+    // Lead fees currently frozen (held for accepted bookings, not yet returned) — not revenue.
+    let totalFrozen = 0;
+    try {
+      const LeadFeeHold = require('../../models/LeadFeeHold');
+      const frozenAgg = await LeadFeeHold.aggregate([
+        { $match: { status: 'held' } },
+        { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
+      ]);
+      totalFrozen = frozenAgg[0]?.total || 0;
+      var frozenCount = frozenAgg[0]?.count || 0;
+    } catch (frozenErr) {
+      console.error('Error calculating frozen lead fee stats:', frozenErr);
     }
 
     res.status(200).json({
@@ -456,7 +470,9 @@ const getTransactionStats = async (req, res) => {
         totalCGST,
         totalSGST,
         totalDeductions,
-        deductionCount
+        deductionCount,
+        totalFrozen,
+        frozenCount: frozenCount || 0
       }
     });
 
@@ -484,7 +500,7 @@ const getEarningsBreakdown = async (req, res) => {
     }
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(bookingQuery, bookingFilter);
+    addScope(bookingQuery, bookingFilter);
 
     if (search) {
       const searchRegex = new RegExp(search, 'i');
@@ -523,7 +539,7 @@ const getEarningsBreakdown = async (req, res) => {
     const l2Name = settingsDoc?.levelConfig?.L2?.name || 'Level 2 (Professional)';
     const l3Name = settingsDoc?.levelConfig?.L3?.name || 'Level 3 (Beginner)';
 
-    const serviceIds = bookings.map(b => b.serviceId).filter(Boolean);
+    const serviceIds = Array.from(new Set(bookings.flatMap(bookingServiceIds)));
     const PricingConfig = require('../../models/PricingConfig');
     const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
     
@@ -620,7 +636,7 @@ const getEarningsBreakdown = async (req, res) => {
       }
 
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
-      const list = pricingMap[sId] || [];
+      const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
       // Same zone/variant-aware selection the payout engine uses. Summed across every distinct
       // booked variant (resolveTotalVendorPayoutBase), not one resolved row × the whole
       // booking's quantity — see its own doc comment for why that silently dropped every
@@ -781,14 +797,14 @@ const getGstOverview = async (req, res) => {
       status: { $in: ['COMPLETED', 'completed', 'paid', 'PAID'] }
     };
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(bookingQuery, bookingFilter);
+    addScope(bookingQuery, bookingFilter);
 
     const bookingsForTaxes = await Booking.find(bookingQuery)
       .select('finalAmount basePrice serviceId cityId brandId vendorId vendorShare vendorBillId')
       .populate('vendorId', 'level vendorType')
       .lean();
 
-    const serviceIds = bookingsForTaxes.map(b => b.serviceId).filter(Boolean);
+    const serviceIds = Array.from(new Set(bookingsForTaxes.flatMap(bookingServiceIds)));
     const PricingConfig = require('../../models/PricingConfig');
     const pricings = await PricingConfig.find({ serviceId: { $in: serviceIds } });
     const pricingMap = {};
@@ -826,7 +842,7 @@ const getGstOverview = async (req, res) => {
       // No bill yet (still mid-flow, or predates VendorBill tracking) — same PricingConfig
       // fallback estimate getTransactionStats uses, summed across every distinct booked variant.
       const sId = booking.serviceId ? booking.serviceId.toString() : '';
-      const list = pricingMap[sId] || [];
+      const list = bookingServiceIds(booking).flatMap((id) => pricingMap[id] || []);
       const resolvedPayout = resolveTotalVendorPayoutBase(list, booking);
       const pricing = resolvedPayout.pricing;
       let vPayoutBase = resolvedPayout.totalPayoutBase;

@@ -554,6 +554,81 @@ exports.confirmCashCollection = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
+    // A revisit uses this familiar OTP screen, but it is completion confirmation only: there is
+    // no cash, bill, invoice or customer charge to process.
+    if (booking.bookingKind === 'revisit') {
+      const role = String(userRole || '').toLowerCase();
+      const isAdmin = ['admin', 'super_admin', 'zone_admin', 'city_admin'].includes(role);
+      const isAssignedVendor = String(booking.vendorId || '') === String(userId || '');
+      const isAssignedWorker = String(booking.workerId || '') === String(userId || '');
+      if (!isAdmin && !isAssignedVendor && !isAssignedWorker) {
+        return res.status(403).json({ success: false, message: 'You are not assigned to this revisit.' });
+      }
+      if (booking.status === BOOKING_STATUS.COMPLETED) {
+        return res.status(200).json({ success: true, message: 'Revisit is already completed.', data: { bookingId: booking._id, amount: 0 } });
+      }
+      if (booking.status !== BOOKING_STATUS.WORK_DONE) {
+        return res.status(400).json({ success: false, message: `Cannot complete revisit with status: ${booking.status}` });
+      }
+      const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
+      if (!isAdminNoOtpBooking(booking) && (!otp || String(otp) !== String(booking.customerConfirmationOTP || booking.paymentOtp || ''))) {
+        return res.status(400).json({ success: false, message: 'Invalid OTP. Please enter the correct revisit completion code.' });
+      }
+
+      const completed = await Booking.findOneAndUpdate(
+        { _id: booking._id, status: BOOKING_STATUS.WORK_DONE },
+        {
+          $set: {
+            status: BOOKING_STATUS.COMPLETED,
+            completedAt: new Date(),
+            paymentStatus: PAYMENT_STATUS.SUCCESS,
+            paymentMethod: 'revisit',
+            finalAmount: 0,
+            userPayableAmount: 0,
+            totalAmount: 0,
+            customerConfirmationOTP: null,
+            paymentOtp: null,
+            ...(booking.workerId ? { workDoneApprovalStatus: 'approved' } : {})
+          }
+        },
+        { new: true }
+      );
+      if (!completed) {
+        return res.status(409).json({ success: false, message: 'Revisit status changed. Please refresh.' });
+      }
+
+      const { processBookingCompletion } = require('../../services/commissionService');
+      await processBookingCompletion(completed._id);
+      if (completed.vendorId) await Vendor.updateWorkStatus(completed.vendorId);
+
+      try {
+        const { createNotification } = require('../notificationControllers/notificationController');
+        await createNotification({
+          userId: completed.userId,
+          type: 'work_completed',
+          title: 'Revisit Completed',
+          message: `Revisit #${completed.bookingNumber} has been completed successfully. No payment was charged.`,
+          relatedId: completed._id,
+          relatedType: 'booking',
+          pushData: { type: 'work_completed', bookingId: String(completed._id), link: `/user/booking/${completed._id}` }
+        });
+      } catch (notifyError) {
+        console.error('[Revisit] Completion notification failed:', notifyError);
+      }
+      const io = req.app.get('io');
+      if (io) io.to(`user_${completed.userId}`).emit('booking_updated', {
+        bookingId: completed._id,
+        status: completed.status,
+        bookingKind: 'revisit',
+        message: 'Revisit completed successfully.'
+      });
+      return res.status(200).json({
+        success: true,
+        message: 'Revisit completion verified. No customer payment was collected.',
+        data: { bookingId: completed._id, amount: 0 }
+      });
+    }
+
     // OTP Verification
     const { isAdminNoOtpBooking } = require('../../utils/adminNoOtp');
     const isPlanBenefitNoExtras = booking.paymentMethod === 'plan_benefit' && otp === '0000';

@@ -3,9 +3,12 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isUser, isVendor } = require('../../middleware/roleMiddleware');
+const { blockIfOnlinePaymentDisabled } = require('../../utils/onlinePaymentGuard');
+const { isOnlinePaymentDisabledFor } = require('../../utils/onlinePaymentGuard');
 const {
   createPaymentOrder,
   verifyPaymentWebhook,
+  handleRazorpayWebhook,
   processWalletPayment,
   processRefund,
   getPaymentHistory,
@@ -50,14 +53,20 @@ const refundValidation = [
 ];
 
 // Routes
-router.post('/create-order', authenticate, isUser, createOrderValidation, createPaymentOrder);
+// Public by design: authenticity is established from Razorpay's HMAC signature, not a user JWT.
+router.post('/webhook', handleRazorpayWebhook);
+// Lets the apps hide Razorpay options for accounts that are not allowed to pay online (any logged-in role).
+router.get('/online-status', authenticate, async (req, res) => {
+  res.json({ success: true, onlinePaymentDisabled: await isOnlinePaymentDisabledFor(req) });
+});
+router.post('/create-order', authenticate, isUser, blockIfOnlinePaymentDisabled, createOrderValidation, createPaymentOrder);
 router.post('/verify', authenticate, isUser, verifyPaymentValidation, verifyPaymentWebhook);
 router.post('/wallet', authenticate, isUser, walletPaymentValidation, processWalletPayment);
 router.post('/refund', authenticate, isUser, refundValidation, processRefund);
 router.post('/pay-at-home', authenticate, isUser, bookingOrGroupValidation, confirmPayAtHome);
 router.post('/confirm-cash', authenticate, isVendor, walletPaymentValidation, confirmCashCollection);
 router.get('/history', authenticate, isUser, getPaymentHistory);
-router.post('/plan/create-order', authenticate, isUser, createPlanOrder);
+router.post('/plan/create-order', authenticate, isUser, blockIfOnlinePaymentDisabled, createPlanOrder);
 router.post('/plan/verify', authenticate, isUser, verifyPlanPayment);
 router.get('/plan/upgrade-details', authenticate, isUser, getUpgradeDetails);
 

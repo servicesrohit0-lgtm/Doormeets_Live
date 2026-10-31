@@ -1,6 +1,7 @@
 const Settings = require('../../models/Settings');
 const Vendor = require('../../models/Vendor');
 
+
 // Get Global Settings
 exports.getSettings = async (req, res, next) => {
   try {
@@ -11,9 +12,17 @@ exports.getSettings = async (req, res, next) => {
       settings = await Settings.create({ type: 'global' });
     }
 
+    // Payment / storage secrets are for the Super Admin only.
+    const isSuper = ['SUPER_ADMIN', 'super_admin'].includes(req.user?.role);
+    const payload = settings.toObject ? settings.toObject() : { ...settings };
+    payload.numberMaskingProviderConfigured = require('../../services/callMaskingService').configured();
+    if (!isSuper) {
+      ['razorpayKeySecret', 'razorpayWebhookSecret', 'cloudinaryApiSecret', 'cloudinaryApiKey'].forEach((k) => delete payload[k]);
+    }
+
     res.status(200).json({
       success: true,
-      settings
+      settings: payload
     });
   } catch (error) {
     console.error('Error fetching settings:', error);
@@ -46,11 +55,14 @@ exports.updateSettings = async (req, res, next) => {
       cloudinaryCloudName,
       cloudinaryApiKey,
       cloudinaryApiSecret,
+      storageProvider,
+      reviewerKudwaZoneEnabled,
       // Billing Settings
       companyName, companyGSTIN, companyPAN, companyAddress, companyCity, companyState, companyPincode, companyPhone, companyEmail, companyCIN, companyWebsite, invoicePrefix, sacCode,
       platformSacCode, partnerInvoicePrefix, invoiceTitle, partnerInvoiceTitle, companyLogo, companySignature,
       // Support Settings
       supportEmail, supportPhone, supportWhatsapp, privacyPolicy, termsAndConditions,
+      numberMaskingEnabled, numberMaskingIvrNumber, numberMaskingIvrId,
       twitterUrl, instagramUrl, youtubeUrl, linkedinUrl,
       // Booking Timing
       maxSearchTime, waveDuration, searchRadius,
@@ -62,6 +74,8 @@ exports.updateSettings = async (req, res, next) => {
       policeVerificationDays,
       // MCQ Test
       mcqTimeLimitMinutes,
+      loginReminderEnabled,
+      loginReminderIntervalSeconds,
       mcqMinScoreL1,
       mcqMinScoreL2,
       commissionPercentage,
@@ -101,6 +115,15 @@ exports.updateSettings = async (req, res, next) => {
       slotIntervalGap
     } = req.body;
 
+    if ((numberMaskingEnabled === true || numberMaskingEnabled === 'true') &&
+        !require('../../services/callMaskingService').configured()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Add the BulkSMSPlans click-to-call endpoint and API credentials on the server before enabling number masking.'
+      });
+    }
+
+
     let settings = await Settings.findOne({ type: 'global' });
 
     if (!settings) {
@@ -121,9 +144,14 @@ exports.updateSettings = async (req, res, next) => {
         cloudinaryCloudName,
         cloudinaryApiKey,
         cloudinaryApiSecret,
+        ...(['cloudinary', 'local'].includes(storageProvider) ? { storageProvider } : {}),
+        ...(typeof reviewerKudwaZoneEnabled === 'boolean' ? { reviewerKudwaZoneEnabled } : {}),
         supportEmail,
         supportPhone,
         supportWhatsapp,
+        numberMaskingEnabled: numberMaskingEnabled === true || numberMaskingEnabled === 'true',
+        numberMaskingIvrNumber,
+        numberMaskingIvrId,
         twitterUrl,
         instagramUrl,
         youtubeUrl,
@@ -204,6 +232,8 @@ exports.updateSettings = async (req, res, next) => {
       if (cloudinaryCloudName !== undefined) settings.cloudinaryCloudName = cloudinaryCloudName;
       if (cloudinaryApiKey !== undefined) settings.cloudinaryApiKey = cloudinaryApiKey;
       if (cloudinaryApiSecret !== undefined) settings.cloudinaryApiSecret = cloudinaryApiSecret;
+      if (['cloudinary', 'local'].includes(storageProvider)) settings.storageProvider = storageProvider;
+      if (typeof reviewerKudwaZoneEnabled === 'boolean') settings.reviewerKudwaZoneEnabled = reviewerKudwaZoneEnabled;
 
       // Billing update
       if (companyName !== undefined) settings.companyName = companyName;
@@ -230,6 +260,11 @@ exports.updateSettings = async (req, res, next) => {
       if (supportEmail !== undefined) settings.supportEmail = supportEmail;
       if (supportPhone !== undefined) settings.supportPhone = supportPhone;
       if (supportWhatsapp !== undefined) settings.supportWhatsapp = supportWhatsapp;
+      if (numberMaskingEnabled !== undefined) {
+        settings.numberMaskingEnabled = numberMaskingEnabled === true || numberMaskingEnabled === 'true';
+      }
+      if (numberMaskingIvrNumber !== undefined) settings.numberMaskingIvrNumber = String(numberMaskingIvrNumber || '').replace(/\D/g, '');
+      if (numberMaskingIvrId !== undefined) settings.numberMaskingIvrId = String(numberMaskingIvrId || '').trim();
       if (privacyPolicy !== undefined) settings.privacyPolicy = privacyPolicy;
       if (termsAndConditions !== undefined) settings.termsAndConditions = termsAndConditions;
       if (twitterUrl !== undefined) settings.twitterUrl = twitterUrl;
@@ -252,6 +287,14 @@ exports.updateSettings = async (req, res, next) => {
 
       // MCQ Test update
       if (mcqTimeLimitMinutes !== undefined) settings.mcqTimeLimitMinutes = mcqTimeLimitMinutes;
+      if (loginReminderEnabled !== undefined) settings.loginReminderEnabled = Boolean(loginReminderEnabled);
+      if (loginReminderIntervalSeconds !== undefined) {
+        const seconds = Math.round(Number(loginReminderIntervalSeconds));
+        if (!Number.isFinite(seconds) || seconds < 5 || seconds > 3600) {
+          return res.status(400).json({ success: false, message: 'Login reminder interval must be between 5 and 3600 seconds' });
+        }
+        settings.loginReminderIntervalSeconds = seconds;
+      }
       if (mcqMinScoreL1 !== undefined) settings.mcqMinScoreL1 = mcqMinScoreL1;
       if (mcqMinScoreL2 !== undefined) settings.mcqMinScoreL2 = mcqMinScoreL2;
       if (commissionPercentage !== undefined) settings.commissionPercentage = Number(commissionPercentage);
@@ -359,7 +402,7 @@ exports.updateSettings = async (req, res, next) => {
 // Get Public Settings (Visited Charges, GST)
 exports.getPublicSettings = async (req, res, next) => {
   try {
-    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty tdsPercentage companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
+    let settings = await Settings.findOne({ type: 'global' }).select('visitedCharges serviceGstPercentage partsGstPercentage supportEmail supportPhone supportWhatsapp twitterUrl instagramUrl youtubeUrl linkedinUrl privacyPolicy termsAndConditions cancellationPenalty tdsPercentage companyName companyAddress companyCity companyState companyPincode companyPhone companyEmail companyGSTIN companyPAN companyCIN companyWebsite vendorCgstPercentage vendorSgstPercentage sacCode platformSacCode invoicePrefix partnerInvoicePrefix invoiceTitle partnerInvoiceTitle companyLogo companySignature isOnlinePaymentEnabled loginReminderEnabled loginReminderIntervalSeconds loyaltyPointsEarningRate loyaltyPointsRedemptionRate loyaltyPointsCancellationPenalty loyaltyPointsFixedCompletionAward referralRewardReferrer referralRewardReferee maxWalletUsagePercentage isInstantBookingEnabled instantBookingMarkup instantBookingWaitTime instantBookingWindowHours showArrivalTime instantBookingVendorShare commissionPercentage paintingRates propertyLayouts paintingPageConfig aboutPageConfig levelConfig cancellationPageConfig userPlanPageConfig');
 
     // Default if not found (fallback values)
     if (!settings) {

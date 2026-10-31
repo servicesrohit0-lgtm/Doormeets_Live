@@ -22,6 +22,8 @@ const vendorServiceCatalogSchema = new mongoose.Schema({
     ref: 'Service',
     index: true
   }],
+  // Optional photo shown to the vendor/admin when they pick this item in the add-on list.
+  imageUrl: { type: String, default: '', trim: true },
   customerPrice: {
     type: Number,
     default: 0,

@@ -147,6 +147,11 @@ const ConsultantPageRenderer = ({
   interactive = false,
   selectedProducts = [],
   onToggleProduct = () => {},
+  onUpdateProductQuantity = () => {},
+  setSelected = false,
+  onToggleSet = () => {},
+  onUpdateSetQuantity = () => {},
+  showHowItWorks = false,
   onBookConsultation = () => {},
   onBack = () => {},
   onShare = () => {},
@@ -175,11 +180,9 @@ const ConsultantPageRenderer = ({
     );
   }
 
-  // Collect all images for the top carousel
-  const images = Array.from(new Set([
-    ...(page?.setImages || []),
-    ...products.map((p) => p.images?.[0]?.url).filter(Boolean)
-  ]));
+  // The hero carousel must contain only the slides explicitly configured by the admin.
+  // Product images belong to the products section below and should not become hero slides.
+  const images = Array.from(new Set((page?.setImages || []).filter(Boolean)));
 
   const currentImages = images.length > 0 ? images : [
     'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&auto=format&fit=crop&q=80'
@@ -208,12 +211,26 @@ const ConsultantPageRenderer = ({
       style={{ fontFamily: "'Inter', system-ui, -apple-system, sans-serif" }}
     >
       {/* ── 1. TOP HERO IMAGE CAROUSEL ────────────────────────────────────────── */}
-      <div className="relative w-full aspect-[4/3] bg-gray-100 overflow-hidden">
-        <img
-          src={currentImages[displaySlide]}
-          alt={page?.setTitle || 'Concept'}
-          className="w-full h-full object-cover transition-all duration-300"
-        />
+      <div className={`relative w-full ${page?.imageAspectRatio === '1/1' ? 'aspect-square' : page?.imageAspectRatio === '16/9' ? 'aspect-[16/9]' : 'aspect-[4/3]'} bg-slate-100 overflow-hidden flex items-center justify-center`}>
+        {(page?.imageFit || 'contain') === 'contain' ? (
+          <>
+            <div
+              className="absolute inset-0 bg-cover bg-center blur-2xl opacity-20 scale-110 pointer-events-none"
+              style={{ backgroundImage: `url(${currentImages[displaySlide]})` }}
+            />
+            <img
+              src={currentImages[displaySlide]}
+              alt={page?.setTitle || 'Concept'}
+              className="relative max-w-full max-h-full object-contain pb-6 pt-2 px-3 transition-all duration-300 z-0 drop-shadow-xs"
+            />
+          </>
+        ) : (
+          <img
+            src={currentImages[displaySlide]}
+            alt={page?.setTitle || 'Concept'}
+            className="w-full h-full object-cover transition-all duration-300"
+          />
+        )}
 
         {/* Top Controls Overlay */}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
@@ -234,16 +251,6 @@ const ConsultantPageRenderer = ({
               title="Share"
             >
               <FiShare2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleLike}
-              className={`w-8 h-8 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center hover:bg-black/60 transition-all cursor-pointer shadow-xs ${
-                isLiked ? 'text-red-500' : 'text-white'
-              }`}
-              title="Favorite"
-            >
-              <FiHeart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
             </button>
           </div>
         </div>
@@ -311,75 +318,39 @@ const ConsultantPageRenderer = ({
           )}
         </div>
 
-        {/* ── 3. PRICE DETAILS BREAKDOWN ────────────────────────────────────── */}
-        {breakdownItems.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <div className="text-sm font-bold text-gray-900">
-              Price details
+        {interactive && Number(page?.setPrice) > 0 && (
+          <div className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${setSelected ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200 bg-white'}`}>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-gray-900 truncate">{page?.setTitle || 'Complete set'}</p>
+              <p className="text-[11px] text-gray-500">Complete set · {inr(page.setPrice)}</p>
             </div>
-
-            <div className="rounded-2xl border border-gray-200 divide-y divide-gray-100 bg-white shadow-2xs overflow-hidden">
-              {breakdownItems.map((item, idx) => (
-                <div key={idx} className="px-3.5 py-3 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-6 h-6 flex items-center justify-center shrink-0 text-gray-700">
-                      {getPriceDetailIcon(item)}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-gray-900 leading-tight truncate">
-                        {item.title}
-                      </p>
-                      {item.subtitle && (
-                        <p className="text-[11px] text-gray-500 mt-0.5 leading-tight truncate">
-                          {item.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    {item.isIncluded ? (
-                      <span className="inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Included
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold text-gray-900">
-                        {Number(item.price) > 0 ? (idx === 0 ? inr(item.price) : `+ ${inr(item.price)}`) : 'Included'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ── 4. ESTIMATED TOTAL HIGHLIGHT ──────────────────────────────────── */}
-        {(estimatedTotal > 0 || page?.estimatedTotalNote) && (
-          <div className="rounded-2xl bg-[#F0F5FA] border border-[#E2ECF6] px-4 py-3 flex flex-col gap-0.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-gray-900">
-                Estimated total
-              </span>
-              {estimatedTotal > 0 && (
-                <span className="text-sm font-bold text-gray-900">
-                  {inr(estimatedTotal)}*
-                </span>
-              )}
-            </div>
-            {page?.estimatedTotalNote && (
-              <p className="text-[11px] text-gray-500 leading-tight">
-                {page.estimatedTotalNote}
-              </p>
+            {setSelected ? (
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={() => onUpdateSetQuantity(-1)} className="w-7 h-7 rounded-full border border-gray-300 font-bold">−</button>
+                <span className="w-5 text-center text-sm font-bold">{selectedProducts.find((p) => p.isSet)?.quantity || 1}</span>
+                <button type="button" onClick={() => onUpdateSetQuantity(1)} className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold">+</button>
+                <button type="button" onClick={onToggleSet} className="text-[10px] font-bold text-red-600 ml-1">Remove</button>
+              </div>
+            ) : (
+              <button type="button" onClick={onToggleSet} className="px-3 py-2 rounded-xl bg-[#0F2444] text-white text-xs font-bold shrink-0">Select set</button>
             )}
           </div>
         )}
 
+        {/* Price details / Estimated total sections were removed: prices are shown only as the starting price and per product. */}
+
         {/* ── 5. EXPLORE ELEMENT IMAGES (DYNAMIC PRODUCTS) ────────────────── */}
         {products.length > 0 && (
           <div className="space-y-2 pt-1">
-            <div className="text-sm font-bold text-gray-900">
-              Explore Element Images
+            <div>
+              <div className="text-sm font-bold text-gray-900">
+                {page?.productsTitle || 'Explore Element Images'}
+              </div>
+              {page?.productsDescription && (
+                <p className="text-[11px] text-gray-500 mt-0.5 leading-snug whitespace-pre-line">
+                  {page.productsDescription}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -407,22 +378,46 @@ const ConsultantPageRenderer = ({
                       <p className="text-xs font-bold text-gray-900 truncate leading-tight group-hover:text-indigo-600 transition-colors">
                         {p.name}
                       </p>
-                      <div>
-                        {Number(p.price) > 0 ? (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700">
-                            + {inr(p.price)}
-                          </span>
-                        ) : (
-                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
-                            Included
-                          </span>
-                        )}
-                      </div>
+                      {/* Price is shown only inside the product's detail page. */}
                     </div>
                   </button>
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {showHowItWorks && (
+          <div className="rounded-2xl border border-gray-200 bg-gray-50 p-3.5 space-y-2.5">
+            <p className="text-xs font-bold text-gray-900">How it works</p>
+            {[
+              ['Book a home consultation', 'Pay only the consultation fee now.'],
+              ['Consultant visits your home', 'They measure, show the options above and note what suits your space.'],
+              ['Get the final bill', 'Review the items and prices on your booking, then pay online or in cash - or skip if you do not need any.']
+            ].map(([title, text], i) => (
+              <div key={title} className="flex gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#0F2444] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                <div>
+                  <p className="text-xs font-semibold text-gray-900 leading-tight">{title}</p>
+                  <p className="text-[11px] text-gray-500 leading-snug">{text}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {interactive && selectedProducts.some((p) => !p.isSet) && (
+          <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <p className="text-xs font-bold text-indigo-900">Selected products & quantities</p>
+            {selectedProducts.filter((p) => !p.isSet).map((selected) => (
+              <div key={selected.productId} className="flex items-center gap-2 rounded-xl bg-white border border-indigo-100 p-2">
+                {selected.image && <img src={selected.image} alt="" className="w-9 h-9 rounded-lg object-cover shrink-0" />}
+                <span className="min-w-0 flex-1 text-xs font-semibold text-gray-800 truncate">{selected.name}</span>
+                <button type="button" onClick={() => onUpdateProductQuantity(selected.productId, -1)} className="w-7 h-7 rounded-full border border-gray-300 font-bold">−</button>
+                <span className="w-5 text-center text-sm font-bold">{selected.quantity || 1}</span>
+                <button type="button" onClick={() => onUpdateProductQuantity(selected.productId, 1)} className="w-7 h-7 rounded-full bg-indigo-600 text-white font-bold">+</button>
+              </div>
+            ))}
           </div>
         )}
 
@@ -468,6 +463,81 @@ const ConsultantPageRenderer = ({
                   </div>
                 );
               }
+              // The remaining block types the admin's Page Builder can save. They used to be saved
+              // but never drawn, so anything added besides FAQ/Highlights silently never reached
+              // the customer. `set_price` and `products` are the built-in sections above.
+              const d = b.data || {};
+              if (b.type === 'heading' && d.text) {
+                return (
+                  <div key={b.id} className={`text-base font-bold text-gray-900 ${d.align === 'center' ? 'text-center' : ''}`}>
+                    {d.text}
+                  </div>
+                );
+              }
+              if (b.type === 'text' && d.text) {
+                return (
+                  <p key={b.id} className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
+                    {d.text}
+                  </p>
+                );
+              }
+              if (b.type === 'image' && d.url) {
+                return (
+                  <figure key={b.id} className="space-y-1.5">
+                    <img src={d.url} alt={d.caption || ''} className="w-full rounded-2xl object-cover border border-gray-200" />
+                    {d.caption && <figcaption className="text-[11px] text-gray-500 text-center">{d.caption}</figcaption>}
+                  </figure>
+                );
+              }
+              if (b.type === 'banner' && Array.isArray(d.images) && d.images.length > 0) {
+                return (
+                  <div key={b.id} className="relative rounded-2xl overflow-hidden border border-gray-200">
+                    <img src={d.images[0]} alt={d.title || ''} className="w-full aspect-[16/9] object-cover" />
+                    {(d.title || d.subtitle) && (
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 text-white">
+                        {d.title && <p className="text-sm font-bold leading-tight">{d.title}</p>}
+                        {d.subtitle && <p className="text-[11px] opacity-90 leading-tight mt-0.5">{d.subtitle}</p>}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              if (b.type === 'gallery' && Array.isArray(d.images) && d.images.length > 0) {
+                return (
+                  <div key={b.id} className="space-y-2">
+                    {d.title && <div className="text-sm font-bold text-gray-900">{d.title}</div>}
+                    <div className="grid grid-cols-2 gap-2">
+                      {d.images.map((src, n) => (
+                        <img key={n} src={src} alt="" className="w-full aspect-[4/3] object-cover rounded-xl border border-gray-200" />
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+              if (b.type === 'video' && d.url) {
+                const yt = String(d.url).match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/);
+                return (
+                  <div key={b.id} className="space-y-2">
+                    {d.title && <div className="text-sm font-bold text-gray-900">{d.title}</div>}
+                    <div className="rounded-2xl overflow-hidden border border-gray-200 aspect-video bg-black">
+                      {yt ? (
+                        <iframe
+                          title={d.title || 'Video'}
+                          src={`https://www.youtube.com/embed/${yt[1]}`}
+                          className="w-full h-full"
+                          allow="accelerometer; encrypted-media; picture-in-picture"
+                          allowFullScreen
+                        />
+                      ) : (
+                        <video src={d.url} controls className="w-full h-full" />
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+              if (b.type === 'spacer') {
+                return <div key={b.id} style={{ height: Math.min(Math.max(Number(d.height) || 16, 4), 120) }} />;
+              }
               return null;
             })}
           </div>
@@ -476,9 +546,9 @@ const ConsultantPageRenderer = ({
 
       {/* ── 8. STICKY BOTTOM CONSULTATION BOOKING BAR ──────────────────────── */}
       <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-gray-200 px-4 py-2.5 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-        <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center">
-            <div>
+        <div className="max-w-md mx-auto flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center">
+            <div className="shrink-0">
               <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider leading-none">
                 Consultation
               </p>
@@ -487,8 +557,8 @@ const ConsultantPageRenderer = ({
               </p>
             </div>
             {consultationNote && (
-              <div className="flex items-center pl-2.5 ml-2.5 border-l border-gray-200">
-                <span className="text-[10px] text-gray-500 font-normal leading-tight max-w-[80px]">
+              <div className="flex min-w-0 items-center pl-2 ml-2 border-l border-gray-200">
+                <span className="block min-w-0 truncate text-[10px] text-gray-500 font-normal leading-tight">
                   {consultationNote}
                 </span>
               </div>
@@ -498,10 +568,10 @@ const ConsultantPageRenderer = ({
           <button
             type="button"
             onClick={onBookConsultation}
-            className="px-4 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+            className="min-w-0 max-w-[62%] shrink-0 px-3 py-2.5 bg-[#0F2444] hover:bg-[#0A1A33] active:scale-[0.98] text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
           >
-            <span>Book at-home Consultation</span>
-            <FiChevronRight className="w-3.5 h-3.5" />
+            <span className="truncate">Book at-home Consultation</span>
+            <FiChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
       </div>

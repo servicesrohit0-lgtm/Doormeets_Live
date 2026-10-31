@@ -136,6 +136,18 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // App Store review mode: while ON, the review account (phone 7879363299) is shown the Kudwa (Gondia) zone's
+  // categories and services wherever it really is. Everyone else is unaffected. See utils/reviewerZoneOverride.js
+  reviewerKudwaZoneEnabled: {
+    type: Boolean,
+    default: false
+  },
+  // Where uploaded images/files are stored: Cloudinary, or this server's uploads folder.
+  storageProvider: {
+    type: String,
+    enum: ['cloudinary', 'local'],
+    default: 'local'
+  },
   // Cloudinary Settings
   cloudinaryCloudName: {
     type: String,
@@ -264,6 +276,20 @@ const settingsSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  // Privacy-safe calling. Provider credentials stay in server environment variables;
+  // the database only stores the admin-controlled feature switch and public DID details.
+  numberMaskingEnabled: {
+    type: Boolean,
+    default: false
+  },
+  numberMaskingIvrNumber: {
+    type: String,
+    default: '7971900043'
+  },
+  numberMaskingIvrId: {
+    type: String,
+    default: '1479'
+  },
   twitterUrl: {
     type: String,
     default: '#'
@@ -296,11 +322,19 @@ const settingsSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // When non-empty, Instant booking is offered ONLY in these zones (empty = every zone, as before).
+  instantBookingZoneIds: {
+    type: [mongoose.Schema.Types.ObjectId],
+    default: []
+  },
   policeVerificationDays: {
     type: Number,
     default: 7, // Vendors have 7 days to complete verification by default
     min: 1
   },
+  // Guest login reminder shown in the user app
+  loginReminderEnabled: { type: Boolean, default: true },
+  loginReminderIntervalSeconds: { type: Number, default: 30, min: 5, max: 3600 },
   mcqTimeLimitMinutes: {
     type: Number,
     default: 30, // 30 minutes default for MCQ test
@@ -371,7 +405,7 @@ const settingsSchema = new mongoose.Schema({
   vendorStaleJobHours: {
     type: Number,
     default: 4,
-    min: 0.5
+    min: 0 // 0 = an in-progress job never keeps a vendor busy (admin choice)
   },
   // How long a vendor has to respond (accept/reject) to a reschedule request before it's
   // auto-treated as a rejection: vendor unassigned, booking re-broadcast to all eligible
@@ -496,6 +530,9 @@ const settingsSchema = new mongoose.Schema({
       badgeText: { type: String, default: '' },        // Hero badge chip text
       heroTitle: { type: String, default: '' },        // H1 headline
       heroSubtitle: { type: String, default: '' },     // Paragraph below H1
+      heroImage: { type: String, default: '' },        // Hero photo on the painting page
+      layoutsTitle: { type: String, default: '' },     // Heading above the property packages
+      layoutsSubtitle: { type: String, default: '' },  // Text under that heading
       metaTitle: { type: String, default: '' },        // SEO meta title
       metaDescription: { type: String, default: '' },  // SEO meta description
       featureCards: [{                                  // Mini highlight cards in hero banner
@@ -670,5 +707,11 @@ const settingsSchema = new mongoose.Schema({
     restoreText: { type: String, default: 'Restore' }
   }
 }, { timestamps: true });
+
+// A changed Storage setting (cloudinary <-> local) must apply to the very next upload.
+settingsSchema.post('save', () => {
+  try { require('../services/storageService').invalidateProviderCache(); } catch (e) { /* storage service not loaded yet */ }
+  try { require('../utils/reviewerZoneOverride').invalidateCache(); } catch (e) { /* not loaded yet */ }
+});
 
 module.exports = mongoose.model('Settings', settingsSchema);

@@ -506,7 +506,7 @@ export default function AdminLocationServicePicker({
   if (!hasLocation) {
     return (
       <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50 p-4 text-sm text-amber-800">
-        Pehle address select karein — uske baad location ke hisaab se categories aur services dikhengi.
+        Select an address first — categories and services for that location will then appear.
       </div>
     );
   }
@@ -661,7 +661,7 @@ export default function AdminLocationServicePicker({
 
         {!loading && filteredServices.length === 0 && (
           <div className="text-sm text-gray-500 text-center py-10 border border-dashed border-gray-300 rounded-2xl bg-white">
-            Is category / subcategory me koi service nahi mili.
+            No service was found in this category / subcategory.
           </div>
         )}
       </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiShield } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -11,6 +12,10 @@ import { getSettings, updateSettings } from '../../services/settingsService';
 // page gets its own small, scoped local state instead of duplicating that bigger one. Contact &
 // Support (support email/phone/socials) stays exactly where it is, in System & Support.
 const PrivacySettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('privacy', 'configure');
+
   const [legalSettings, setLegalSettings] = useState({
     privacyPolicy: '',
     termsAndConditions: ''
@@ -87,9 +92,9 @@ const PrivacySettings = () => {
           </div>
 
           <div className="flex justify-end pt-4 border-t border-gray-100">
-            <button
+            <button data-perm-locked={!(mayConfigure) || undefined}
               type="submit"
-              disabled={privacyLoading}
+              disabled={!(mayConfigure) || (privacyLoading)}
               className="px-6 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-indigo-200 text-xs font-bold uppercase tracking-wider"
             >
               {privacyLoading ? 'Saving...' : 'Save Legal Policies'}

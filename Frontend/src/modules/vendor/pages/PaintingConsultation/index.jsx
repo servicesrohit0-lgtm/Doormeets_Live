@@ -1,110 +1,47 @@
-import React, { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
-import ActiveConsultations from './ActiveConsultations';
-// The Urban-Company-style room-by-room scoping flow. Replaces the old flat-total-area,
-// pick-one-brand-for-everything wizard (VendorQuoteWizard.jsx, kept on disk but no longer
-// routed anywhere — see its own header comment for why it was superseded).
-import RoomScopingFlow from './RoomScopingFlow';
-import InspectionTracker from './InspectionTracker';
-import { getAvailableConsultations } from '../../services/paintingConsultationService';
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
+import SurveyQuoteForm from './SurveyQuoteForm';
+import { getAvailableConsultations } from '../../services/paintingConsultationService';
 
-// Statuses that should show InspectionTracker instead of directly opening the quote wizard
-const TRACKING_STATUSES = ['ACCEPTED_BY_VENDOR', 'VENDOR_EN_ROUTE', 'INSPECTION_IN_PROGRESS'];
-
+// The painting survey has no screens of its own any more: the vendor runs the visit from the normal
+// booking page (Start Journey -> Reached -> ...) and its "Measure & Make Quotation" button opens
+// this one-page form for that booking's consultation.
 const PaintingConsultations = () => {
-  const [view, setView] = useState('list'); // 'list' | 'tracker' | 'wizard'
-  const [selectedConsultation, setSelectedConsultation] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const location = useLocation();
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const consultationId = new URLSearchParams(search).get('consultationId');
+  const [consultation, setConsultation] = useState(null);
+  const [loading, setLoading] = useState(!!consultationId);
 
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const consultationId = params.get('consultationId');
-    if (consultationId) {
-      const fetchAndSelect = async () => {
-        try {
-          setLoading(true);
-          const res = await getAvailableConsultations();
-          if (res.success && res.data) {
-            const matched = res.data.find(c =>
-              c._id === consultationId ||
-              c.quotationId === consultationId ||
-              (c.quotationId?._id && c.quotationId._id === consultationId)
-            );
-            if (matched) {
-              handleGenerateQuote(matched);
-            } else {
-              toast.error('Consultation not found or not assigned to you.');
-            }
-          }
-        } catch (err) {
-          console.error(err);
-          toast.error('Failed to load consultation details.');
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchAndSelect();
-    }
-  }, [location.search]);
+    if (!consultationId) { navigate('/vendor/active-jobs', { replace: true }); return undefined; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await getAvailableConsultations();
+        const found = (res?.data || []).find((c) => String(c._id) === String(consultationId) || String(c.bookingId) === String(consultationId));
+        if (cancelled) return;
+        if (found) setConsultation(found);
+        else { toast.error('This survey is not assigned to you.'); navigate(-1); }
+      } catch {
+        if (!cancelled) { toast.error('Could not load the survey.'); navigate(-1); }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [consultationId, navigate]);
 
-  const handleGenerateQuote = (consultation) => {
-    setSelectedConsultation(consultation);
-    // If consultation is in a tracking status, show tracker first
-    if (TRACKING_STATUSES.includes(consultation.status)) {
-      setView('tracker');
-    } else {
-      setView('wizard');
-    }
-  };
-
-  const handleBack = () => {
-    setSelectedConsultation(null);
-    setView('list');
-  };
-
-  const handleQuoteGenerated = () => {
-    setSelectedConsultation(null);
-    setView('list');
-  };
-
-  if (loading) {
+  if (loading || !consultation) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-50/50">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-orange-500"></div>
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="w-8 h-8 border-2 border-[#B33A35] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
-  if (view === 'tracker' && selectedConsultation) {
-    return (
-      <InspectionTracker
-        consultation={selectedConsultation}
-        onStartQuote={() => setView('wizard')}
-        onSubmitDone={handleQuoteGenerated}
-      />
-    );
-  }
-
-  if (view === 'wizard' && selectedConsultation) {
-    return (
-      <RoomScopingFlow
-        consultation={selectedConsultation}
-        onBack={() => {
-          // If still in tracking status, go back to tracker
-          if (TRACKING_STATUSES.includes(selectedConsultation.status)) {
-            setView('tracker');
-          } else {
-            handleBack();
-          }
-        }}
-        onComplete={handleQuoteGenerated}
-      />
-    );
-  }
-
-  return <ActiveConsultations onGenerateQuote={handleGenerateQuote} />;
+  return <SurveyQuoteForm consultation={consultation} onBack={() => navigate(-1)} onComplete={() => navigate(-1)} />;
 };
 
 export default PaintingConsultations;

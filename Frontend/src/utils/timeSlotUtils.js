@@ -99,6 +99,45 @@ export const formatTimeWithAmPm = (timeStr) => {
  * @param {number} intervalMinutes - e.g., 30 or 60
  * @returns {Array} Array of slot objects { value: 'HH:MM', end: 'HH:MM', display: 'H:MM AM' }
  */
+// Same rule as the server (utils/slotUtils.earliestBookableTime): the notice period (hours) is counted in OPEN
+// hours only, i.e. between the first and last slot of the day. Open 9 AM-5 PM with a 4 h notice: at 5 PM the
+// earliest slot is tomorrow 1 PM; at 2 PM it is tomorrow 10 AM.
+export const earliestBookableTime = (now, bufferHours, startMin, endMin) => {
+  let remaining = Math.round((Number(bufferHours) || 0) * 60);
+  const base = new Date(now);
+  if (!(endMin > startMin)) return new Date(base.getTime() + remaining * 60000); // no usable window: plain clock hours
+  const atMinutes = (day, mins) => { const d = new Date(day); d.setHours(0, 0, 0, 0); d.setMinutes(mins); return d; };
+  let t = base;
+  for (let i = 0; i < 60; i += 1) {
+    const open = atMinutes(t, startMin);
+    const close = atMinutes(t, endMin);
+    if (t < open) t = new Date(open);
+    if (t >= close) {
+      const next = new Date(t); next.setDate(next.getDate() + 1);
+      t = atMinutes(next, startMin);
+      continue;
+    }
+    const available = (close.getTime() - t.getTime()) / 60000;
+    if (remaining <= available) return new Date(t.getTime() + remaining * 60000);
+    remaining -= available;
+    const next = new Date(t); next.setDate(next.getDate() + 1);
+    t = atMinutes(next, startMin);
+  }
+  return t;
+};
+
+// Keeps the slots of `date` that start at or after the earliest bookable moment. `win` = { start, end } strings.
+export const filterSlotsByNotice = (slots, date, bufferHours, win, now = new Date()) => {
+  const hours = Number(bufferHours) > 0 ? Number(bufferHours) : 4;
+  const earliest = earliestBookableTime(now, hours, parseTimeStringToMinutes(win.start), parseTimeStringToMinutes(win.end));
+  const day = new Date(date);
+  return slots.filter((slot) => {
+    const [h, m] = String(slot.start24 || slot.value).split(':');
+    const at = new Date(day); at.setHours(0, 0, 0, 0); at.setMinutes((parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0));
+    return at.getTime() >= earliest.getTime();
+  });
+};
+
 export const generateDynamicSlots = (startTimeStr = '09:00 AM', endTimeStr = '09:00 PM', intervalMinutes = 60) => {
   const startMinutes = parseTimeStringToMinutes(startTimeStr);
   const endMinutes = parseTimeStringToMinutes(endTimeStr);

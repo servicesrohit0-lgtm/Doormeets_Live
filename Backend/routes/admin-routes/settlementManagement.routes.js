@@ -3,6 +3,7 @@ const router = express.Router();
 const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin, hasPermission } = require('../../middleware/roleMiddleware');
+const { vendorParamInScope, withdrawalInScope, settlementInScope } = require('../../middleware/recordScope');
 const {
   getVendorBalances,
   getVendorLedger,
@@ -23,6 +24,10 @@ const {
 
 // All routes require authentication, admin role and settlement permission
 router.use(authenticate, isAdmin, hasPermission('view_settlements'));
+// a zone admin may only touch vendors / withdrawals / settlements of their own zones
+router.use('/vendors/:vendorId', (req, res, next) => vendorParamInScope(req, res, next));
+router.use('/withdrawals/:withdrawalId', (req, res, next) => withdrawalInScope(req, res, next));
+router.use('/:settlementId/(approve|reject)', (req, res, next) => settlementInScope(req, res, next));
 
 // Dashboard summary
 router.get('/dashboard', getSettlementDashboard);

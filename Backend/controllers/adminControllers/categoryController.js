@@ -123,7 +123,8 @@ const getAllCategories = async (req, res) => {
       query.$or = [
         { zoneIds: zoneId },
         { zoneIds: { $exists: false } },
-        { zoneIds: { $size: 0 } }
+        { zoneIds: { $size: 0 } },
+        { comingSoonZoneIds: zoneId }
       ];
     } else if (cityId) {
       query.$or = [
@@ -169,6 +170,7 @@ const getAllCategories = async (req, res) => {
         isPopular: cat.isPopular,
         cityIds: cat.cityIds || [],
         zoneIds: (cat.zoneIds || []).filter(Boolean),
+        comingSoonZoneIds: (cat.comingSoonZoneIds || []).filter(Boolean),
         metaTitle: cat.metaTitle,
         metaDescription: cat.metaDescription,
         categoryType: cat.categoryType,
@@ -240,6 +242,7 @@ const getCategoryById = async (req, res) => {
         isPopular: category.isPopular,
         cityIds: category.cityIds || [],
         zoneIds: category.zoneIds || [],
+        comingSoonZoneIds: category.comingSoonZoneIds || [],
         metaTitle: category.metaTitle,
         metaDescription: category.metaDescription,
         categoryType: category.categoryType,
@@ -316,6 +319,7 @@ const createCategory = async (req, res) => {
       metaDescription,
       cityIds,
       zoneIds,
+      comingSoonZoneIds,
       categoryType,
       isGroupCategory,
       mappedCategories,
@@ -470,6 +474,7 @@ const createCategory = async (req, res) => {
       metaDescription: metaDescription?.trim() || null,
       cityIds: cityIds || [],
       zoneIds: zoneIds || [],
+      comingSoonZoneIds: Array.isArray(comingSoonZoneIds) ? comingSoonZoneIds : [],
       categoryType: categoryType || 'service',
       templateId: templateId || null,
       enableBrands: enableBrands !== undefined ? Boolean(enableBrands) : false,
@@ -519,6 +524,7 @@ const createCategory = async (req, res) => {
         enablePricingMatrix: category.enablePricingMatrix !== false,
         cityIds: category.cityIds || [],
         zoneIds: category.zoneIds || [],
+        comingSoonZoneIds: category.comingSoonZoneIds || [],
         interestedCount: category.interestedUsers ? category.interestedUsers.length : 0,
         isGroupCategory: category.isGroupCategory || false,
         mappedCategories: (category.mappedCategories || []).map(id => id.toString()),
@@ -595,6 +601,7 @@ const updateCategory = async (req, res) => {
       metaDescription,
       cityIds: updateCityIds,
       zoneIds: updateZoneIds,
+      comingSoonZoneIds,
       categoryType,
       templateId,
       enableBrands,
@@ -741,6 +748,10 @@ const updateCategory = async (req, res) => {
       category.zoneIds = finalZonesToUpdate;
       category.markModified('zoneIds');
     }
+    if (comingSoonZoneIds !== undefined) {
+      category.comingSoonZoneIds = Array.isArray(comingSoonZoneIds) ? comingSoonZoneIds : [];
+      category.markModified('comingSoonZoneIds');
+    }
     if (isGroupCategory !== undefined) category.isGroupCategory = Boolean(isGroupCategory);
     if (mappedCategories !== undefined) {
       category.mappedCategories = Array.isArray(mappedCategories) ? mappedCategories : [];
@@ -797,6 +808,7 @@ const updateCategory = async (req, res) => {
         vendorId: savedCategory.vendorId,
         cityIds: (savedCategory.cityIds || []).map(id => id.toString()),
         zoneIds: (savedCategory.zoneIds || []).map(id => id.toString()),
+        comingSoonZoneIds: (savedCategory.comingSoonZoneIds || []).map(id => id.toString()),
         interestedCount: savedCategory.interestedUsers ? savedCategory.interestedUsers.length : 0,
         isGroupCategory: savedCategory.isGroupCategory || false,
         mappedCategories: (savedCategory.mappedCategories || []).map(id => id.toString()),
@@ -847,6 +859,9 @@ const deleteCategory = async (req, res) => {
 
     // Hard delete category
     await Category.findByIdAndDelete(id);
+
+    // A deleted category must not stay listed inside any combined box (group category).
+    await Category.updateMany({ mappedCategories: id }, { $pull: { mappedCategories: id } });
 
     // Delete associated subcategories
     const SubCategory = require('../../models/SubCategory');

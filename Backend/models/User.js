@@ -99,6 +99,8 @@ const userSchema = new mongoose.Schema({
       default: 0
     }
   },
+  // App Store review / special accounts: never allowed to pay online (Razorpay). See utils/onlinePaymentGuard.js
+  onlinePaymentDisabled: { type: Boolean, default: false },
   isActive: {
     type: Boolean,
     default: true
@@ -166,10 +168,40 @@ const userSchema = new mongoose.Schema({
   deletedAt: {
     type: Date,
     default: null
+  },
+
+  /**
+   * Customer-support details (Admin > Users / Customers). Everything here is filled by the admin, by
+   * hand or through the Excel import; the app itself never writes it. A person added here keeps these
+   * details if they later install the app and sign in with the same number, because it is the same record.
+   */
+  crm: {
+    // a second number to try when the main one does not answer
+    altPhone: { type: String, trim: true, default: '' },
+    note: { type: String, trim: true, maxlength: 2000, default: '' },
+    // when support should call next
+    followUpDate: { type: Date, default: null },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag' }],
+    priority: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
+    // which zone this person belongs to, as picked by the admin (app users are matched by address)
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null, index: true },
+    // what they asked for: categories of the chosen zone...
+    serviceRequirements: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }],
+    // ...and, inside those, the exact services (Electrician > Fan, Light, Wiring)
+    subServiceRequirements: [{ type: mongoose.Schema.Types.ObjectId, ref: 'SubCategory' }],
+    // 'app' = signed up themselves, 'admin' = added by hand, 'import' = Excel upload
+    source: { type: String, enum: ['app', 'admin', 'import'], default: 'app', index: true },
+    addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    lastContactedAt: { type: Date, default: null },
+    lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }
   }
 }, {
   timestamps: true
 });
+
+// the support lists filter and sort on these
+userSchema.index({ 'crm.priority': 1, 'crm.followUpDate': 1 });
+userSchema.index({ 'crm.tags': 1 });
 
 // Hash password & passcode before saving
 userSchema.pre('save', async function (next) {

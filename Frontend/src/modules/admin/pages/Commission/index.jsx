@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiSave, FiAlertCircle, FiCheckCircle, FiInfo, FiTrendingUp } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
@@ -8,6 +9,10 @@ import api from '../../../../services/api';
 import { FaRupeeSign } from 'react-icons/fa';
 
 const CommissionSettings = () => {
+  // Roles & Permissions: buttons follow this page's rights
+  const { can: canDo } = useAdminRole();
+  const mayConfigure = canDo('commission', 'configure');
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
@@ -197,9 +202,9 @@ const CommissionSettings = () => {
               Job commissions will be applied to all **New Work Completion** bills generated after this change.
             </p>
           </div>
-          <button
+          <button data-perm-locked={!(mayConfigure) || undefined}
             onClick={handleSave}
-            disabled={saving}
+            disabled={!(mayConfigure) || (saving)}
             className={`px-8 py-4 bg-gray-900 text-white rounded-xl font-bold flex items-center gap-2 shadow-xl hover:shadow-2xl transition-all active:scale-95 ${saving ? 'opacity-50' : ''}`}
           >
             {saving ? (

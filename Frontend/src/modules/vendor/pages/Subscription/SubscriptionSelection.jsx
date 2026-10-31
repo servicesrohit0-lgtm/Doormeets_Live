@@ -5,10 +5,13 @@ import { toast } from 'react-hot-toast';
 import Logo from '../../../../components/common/Logo';
 import authService from '../../services/authService';
 import subscriptionService from '../../services/subscriptionService';
+import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 
 const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  // Accounts that may not pay online (e.g. App Store review login) cannot buy a plan here.
+  const onlineDisabled = useOnlinePaymentDisabled();
   const vendorId = location.state?.vendorId 
     || sessionStorage.getItem('pendingVendorId')
     || (() => { try { return JSON.parse(localStorage.getItem('vendorData') || '{}')?.id; } catch { return null; } })();
@@ -261,7 +264,11 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
                 ))}
               </div>
 
-              <button
+              {onlineDisabled ? (
+                <p className="w-full py-2.5 px-4 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold text-center">
+                  Online purchase is not available for this account
+                </p>
+              ) : (<button
                 onClick={() => handleSubscribe(plan)}
                 disabled={processingPlanId !== null}
                 className="w-full py-2.5 px-4 rounded-xl font-bold text-white text-xs sm:text-sm transition-all shadow-md flex items-center justify-center gap-1.5 bg-[#B33A35] hover:bg-[#9E2E2A] disabled:opacity-50 cursor-pointer active:scale-95 text-center"
@@ -271,7 +278,7 @@ const SubscriptionSelection = ({ isVerificationFlow = false, onComplete }) => {
                     Get Started <FiArrowRight className="w-4 h-4" />
                   </>
                 )}
-              </button>
+              </button>)}
             </div>
           ))}
         </div>

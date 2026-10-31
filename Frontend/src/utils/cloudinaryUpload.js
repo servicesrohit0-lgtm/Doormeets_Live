@@ -35,6 +35,22 @@ export const uploadToCloudinaryFull = async (file, folder = 'Doormeets', onProgr
       throw new Error('Failed to get upload signature');
     }
 
+    // Admin chose "Local uploads": send the file to our own server (it converts images to WebP and keeps
+    // them in the uploads folder). The response has the same shape Cloudinary's had (secure_url, ...).
+    if (signResponse.data.provider === 'local') {
+      const localForm = new FormData();
+      localForm.append('file', file);
+      localForm.append('folder', folder);
+      const localRes = await api.post('/upload/file', localForm, {
+        onUploadProgress: (progressEvent) => {
+          if (onProgress && progressEvent.total) {
+            onProgress(Math.round((progressEvent.loaded * 100) / progressEvent.total));
+          }
+        }
+      });
+      return localRes.data;
+    }
+
     const { signature, timestamp, apiKey, cloudName } = signResponse.data;
 
     // 2. Prepare Form Data

@@ -149,7 +149,8 @@ exports.savePage = async (req, res) => {
       estimatedTotalNote: str(body.estimatedTotalNote, 300),
       showMaterialSampleBanner: !!body.showMaterialSampleBanner,
       materialSampleText: str(body.materialSampleText, 200),
-      consultationFee: num(body.consultationFee),
+      productsTitle: str(body.productsTitle, 100),
+      productsDescription: str(body.productsDescription, 400),
       consultationNote: str(body.consultationNote, 150),
       setDescription: str(body.setDescription, 2000),
       setIncludes: strList(body.setIncludes, 30, 200),
@@ -160,6 +161,8 @@ exports.savePage = async (req, res) => {
 
     if (body.setPrice !== undefined) updateFields.setPrice = num(body.setPrice);
     if (body.setMrp !== undefined) updateFields.setMrp = num(body.setMrp);
+    // Same for the fee: only written when explicitly sent (the Page Builder no longer sends it).
+    if (body.consultationFee !== undefined) updateFields.consultationFee = num(body.consultationFee);
 
     const page = await ConsultantPage.findOneAndUpdate(
       { categoryId },

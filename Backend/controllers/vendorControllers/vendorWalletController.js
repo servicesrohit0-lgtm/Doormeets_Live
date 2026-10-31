@@ -7,6 +7,11 @@ const Booking = require('../../models/Booking');
 const Worker = require('../../models/Worker');
 const { uploadPaymentScreenshot } = require('../../utils/cloudinaryUpload');
 
+// Whose wallet a read handler serves: the logged-in vendor, or — for the admin's read-only view of
+// a vendor's wallet (routes/admin-routes/vendorManagement.routes.js) — the vendor the admin opened,
+// set by that route after its zone-scope check. Lets the admin see exactly what the vendor sees.
+const walletVendorId = (req) => req.walletVendorId || req.user.id;
+
 /**
  * Get vendor wallet with ledger balance
  * Get vendor wallet with ledger details
@@ -15,7 +20,7 @@ const { uploadPaymentScreenshot } = require('../../utils/cloudinaryUpload');
  */
 const getWallet = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
     // Run Vendor lookup, Settlement count query and the admin-configurable Credit rate in parallel
     const [vendor, pendingSettlements, creditRate] = await Promise.all([
@@ -46,6 +51,7 @@ const getWallet = async (req, res) => {
     const incentives = vendor.wallet?.incentives || 0;
     const credits = vendor.wallet?.credits || 0;
     const availableBalance = credits * creditRate;
+    const frozenCredits = Math.max(0, vendor.wallet?.frozenCredits || 0);
     const totalWithdrawn = vendor.wallet?.totalWithdrawn || 0;
     const totalCashCollected = vendor.wallet?.totalCashCollected || 0;
     const totalSettled = vendor.wallet?.totalSettled || 0;
@@ -59,6 +65,10 @@ const getWallet = async (req, res) => {
         totalEarnings: earnings + incentives,
         credits,
         availableBalance,
+        // Lead-acceptance fees held against accepted bookings (already out of `credits`; returned
+        // when the work is done) — see services/leadFeeHoldService.js.
+        frozenCredits,
+        frozenAmount: frozenCredits * creditRate,
         creditRate,
         amountDue: dues, // Clarification for frontend but 'dues' is self-explanatory
         balance: availableBalance - dues, // Net position for reference (optional)
@@ -88,14 +98,14 @@ const getWallet = async (req, res) => {
  */
 const getTransactions = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { page = 1, limit = 20, type, status } = req.query;
 
     // booking_acceptance and refund are admin's own revenue ledger entries for the lead-acceptance fee
     // and its reversal — the vendor's side of those same events are already the CreditTransaction
     // ('lead_deduct' and 'refund') shown via the credits history merge on the frontend (Wallet/index.jsx).
     // Showing these Transaction rows too duplicated the exact same event a second time.
-    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance', 'refund'] } };
+    const query = { vendorId, type: { $nin: ['online_collection', 'booking_acceptance', 'refund', 'lead_freeze', 'lead_unfreeze'] } };
     if (type) {
       if (type === 'cash_collected' || type === 'cash_collection') {
         query.type = { $in: ['cash_collected', 'cash_collection'] };
@@ -707,6 +717,8 @@ const getWalletSummary = async (req, res) => {
  * Pay worker for a booking
  */
 const payWorker = async (req, res) => {
+  // Worker payout is retired: the job's money settles to the vendor automatically, workers have no wallet.
+  return res.status(410).json({ success: false, message: 'Worker payout is automatic now. Nothing to pay.' });
   try {
     const vendorId = req.user.id;
     const { bookingId, amount, notes, transactionId, screenshot, paymentMethod = 'cash' } = req.body;
@@ -1187,12 +1199,12 @@ const verifyCreditsPurchase = async (req, res) => {
  */
 const getCreditHistory = async (req, res) => {
   try {
-    const vendorId = req.user.id;
+    const vendorId = walletVendorId(req);
     const { type } = req.query; // 'purchase', 'expenses', etc.
 
     let query = { vendorId };
     if (type === 'recharge') query.type = 'purchase';
-    else if (type === 'expenses') query.type = 'lead_deduct';
+    else if (type === 'expenses') query.type = { $in: ['lead_deduct', 'lead_freeze'] };
     else if (type === 'penalties') query.type = 'penalty';
 
     const history = await CreditTransaction.find(query).sort({ createdAt: -1 });

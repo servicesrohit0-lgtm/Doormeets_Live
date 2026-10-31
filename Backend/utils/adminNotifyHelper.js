@@ -32,7 +32,9 @@ const notifyBookingAdmins = async (booking, { title, message, type = 'admin_book
     const zoneAdmins = booking.zoneId
       ? await Admin.find({
           isActive: true,
-          $or: [{ zoneId: booking.zoneId }, { assignedZones: booking.zoneId }]
+          zoneScopeMode: { $ne: 'none' },
+          // role admins whose role covers all zones are responsible for every zone
+          $or: [{ zoneId: booking.zoneId }, { assignedZones: booking.zoneId }, { roleId: { $ne: null }, zoneScopeMode: 'all' }]
         }).select('_id')
       : [];
 

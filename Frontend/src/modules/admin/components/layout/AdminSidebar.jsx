@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward } from "react-icons/fi";
+import { FiHome, FiUsers, FiBriefcase, FiUser, FiShoppingBag, FiGrid, FiFileText, FiBell, FiSettings, FiChevronDown, FiChevronLeft, FiChevronRight, FiMenu, FiSearch, FiX, FiPackage, FiTrash2, FiStar, FiMessageSquare, FiPlayCircle, FiShield, FiPercent, FiBox, FiInbox, FiGift, FiSliders, FiZap, FiImage, FiInfo, FiLayers, FiHelpCircle, FiMail, FiBookOpen, FiMonitor, FiMap, FiClock, FiAlertTriangle, FiAward, FiCheckSquare, FiActivity } from "react-icons/fi";
+import approvalService from "../../services/approvalService";
 import adminMenu from "../../config/adminMenu.json";
 import dashboardService from "../../services/dashboardService";
 import useAdminRole from "../../hooks/useAdminRole";
@@ -10,6 +11,8 @@ import { FaRupeeSign } from 'react-icons/fa';
 // Icon mapping for menu items
 const iconMap = {
   Dashboard: FiHome,
+  Approvals: FiCheckSquare,
+  "Activity Logs": FiActivity,
   Users: FiUsers,
   "Zone Management": FiLayers,
   "Coverage Heatmap": FiMap,
@@ -75,6 +78,7 @@ const getChildRoute = (parentRoute, childName) => {
   const routeMap = {
     "/admin/users": {
       "All Users": "/admin/users/all",
+      "All Customers": "/admin/users/customers",
       "User Bookings": "/admin/users/bookings",
       "Transactions": "/admin/users/transactions",
       "User Analytics": "/admin/users/analytics",
@@ -140,6 +144,8 @@ const getChildRoute = (parentRoute, childName) => {
       "Normal service": "/admin/user-categories/templates/NORMAL_SERVICE/manage",
       "Subscription based": "/admin/user-categories/templates/SUBSCRIPTION_BASED/manage",
       "Image based": "/admin/user-categories/templates/IMAGE_CONSULTANT/manage",
+      "Painting": "/admin/user-categories/templates/PAINTING/manage",
+      "Interior Storefront": "/admin/user-categories/interior-storefront",
       "Multi Visit": "/admin/user-categories/templates/MULTI_VISIT/manage"
     },
     "/admin/payments": {
@@ -175,22 +181,14 @@ const getChildRoute = (parentRoute, childName) => {
       "History": "/admin/settlements/history",
     },
     "/admin/admin-management": {
-      "Zone Admins": "/admin/admin-management",
-      "Pending Proposals": "/admin/admin-management/proposals"
+      "Administrators": "/admin/admin-management",
+      "Roles & Permissions": "/admin/admin-management/roles",
+      "Pending Proposals": "/admin/admin-management/proposals",
+      "Activity Logs": "/admin/admin-management/logs"
     },
     "/admin/shop-owners": {
       "All Shop Owners": "/admin/shop-owners/all",
       "Referral Settings": "/admin/shop-owners/referrals"
-    },
-    "/admin/painting": {
-      "Paint Brands": "/admin/painting/brands",
-      "Paint Products": "/admin/painting/products",
-      "Property Templates": "/admin/painting/layouts",
-      "Pricing Config": "/admin/painting/pricing",
-      "Settings Dashboard": "/admin/painting/settings",
-      "Page Builder": "/admin/painting/page-builder",
-      "Painting Quotations": "/admin/painting/quotations",
-      "Painting Consultations": "/admin/painting/consultations"
     }
   };
 
@@ -281,6 +279,7 @@ const permissionMap = {
 const childPermissionMap = {
   // Users
   "All Users": "view_users_all",
+  "All Customers": "view_users_customers",
   "User Bookings": "view_users_bookings",
   "User Analytics": "view_users_analytics",
   "Referral Settings": "view_users_referrals",
@@ -324,8 +323,27 @@ const childPermissionMap = {
 const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMode }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { admin, role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission } = useAdminRole();
+  const { admin, role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, hasRole, catalog, can } = useAdminRole();
+
+  // Roles & Permissions: for an admin with a Role the sidebar shows exactly the pages the role can view.
+  const roleCanSeeItem = useCallback((title) => (catalog || []).some((p) => p.parent === title && !p.superOnly && can(p.id, 'view')), [catalog, can]);
+  const roleCanSeeChild = useCallback((parent, child) => {
+    const pages = (catalog || []).filter((p) => p.parent === parent);
+    const exact = pages.find((p) => p.child === child);
+    if (exact) return !exact.superOnly && can(exact.id, 'view');
+    const whole = pages.find((p) => p.child === null); // one permission for the whole item
+    return !!whole && !whole.superOnly && can(whole.id, 'view');
+  }, [catalog, can]);
   const [expandedItems, setExpandedItems] = useState({});
+  // maker-checker: requests waiting for this admin's decision
+  const [approvalCount, setApprovalCount] = useState(0);
+  useEffect(() => {
+    if (!isSuperAdmin && !hasRole) return undefined;
+    const load = () => approvalService.count().then((r) => r?.success && setApprovalCount(r.data?.todo || 0)).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [isSuperAdmin, hasRole]);
   const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [counts, setCounts] = useState({
@@ -367,11 +385,15 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
       ];
     }
 
-    return adminMenu.filter(item => {
-      // Super Admin sees everything
+    // Plans are switched off for now (temporarily hidden from the menu)
+    return adminMenu.filter(item => item.title !== 'Plans').filter(item => {
+      // Super Admin sees everything (Activity Logs sits under Admin Management for them)
       if (isSuperAdmin) {
-        return true;
+        return item.title !== 'Activity Logs';
       }
+
+      // Approvals: every role admin (they send requests and/or approve them)
+      if (hasRole) return item.title === 'Approvals' || roleCanSeeItem(item.title);
 
       // For City Admin & Zone Admin & Custom Roles, check dynamic permissions
       if (isCityAdmin || isZoneAdmin) {
@@ -386,7 +408,7 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
 
       return true;
     });
-  }, [role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, panelMode]);
+  }, [role, isSuperAdmin, isCityAdmin, isZoneAdmin, hasPermission, panelMode, hasRole, roleCanSeeItem]);
 
   // Filter menu items by search query
   const searchedMenu = useMemo(() => {
@@ -565,7 +587,8 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
       (item.title === "Vendors" && counts.vendors > 0) ||
       (item.title === "Settlements" && (counts.withdrawals + counts.pendingSettlements) > 0) ||
       (item.title === "Scrap Items" && counts.scraps > 0) ||
-      (item.title === "Vendor Requests" && counts.vendorRequests > 0)
+      (item.title === "Vendor Requests" && counts.vendorRequests > 0) ||
+      (item.title === "Approvals" && approvalCount > 0)
     );
 
     return (
@@ -622,6 +645,11 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
               {counts.scraps > 99 ? '99+' : counts.scraps}
             </span>
           )}
+          {!isCollapsed && item.title === "Approvals" && approvalCount > 0 && (
+            <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm animate-pulse mr-2">
+              {approvalCount > 99 ? '99+' : approvalCount}
+            </span>
+          )}
           {!isCollapsed && item.title === "Vendor Requests" && counts.vendorRequests > 0 && (
             <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm animate-pulse mr-2">
               {counts.vendorRequests > 99 ? '99+' : counts.vendorRequests}
@@ -649,7 +677,9 @@ const AdminSidebar = ({ isOpen, onClose, isCollapsed, onToggleCollapse, panelMod
               <div className="ml-4 mt-1 pl-4 border-l-2 border-slate-600 space-y-1">
                 {item.children.map((child, index) => {
                   const childPerm = childPermissionMap[`${item.title}_${child}`] || childPermissionMap[child];
-                  if (childPerm && isCityAdmin && !hasPermission(childPerm)) {
+                  if (hasRole) {
+                    if (!roleCanSeeChild(item.title, child)) return null;
+                  } else if (childPerm && isCityAdmin && !hasPermission(childPerm)) {
                     return null;
                   }
 

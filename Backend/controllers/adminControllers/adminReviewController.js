@@ -1,6 +1,6 @@
 const Review = require('../../models/Review');
 const Booking = require('../../models/Booking');
-const { getBookingQueryFilter } = require('../../utils/adminFilterHelper');
+const { getBookingQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
  * Get all reviews with pagination and filters
@@ -29,7 +29,7 @@ exports.getAllReviews = async (req, res) => {
     if (userId) query.userId = userId;
 
     const bookingFilter = await getBookingQueryFilter(req.user);
-    Object.assign(query, bookingFilter);
+    addScope(query, bookingFilter);
 
     // Auto-migration / Sync: Ensure all bookings with rating exist in Review collection
     const bookingsWithReviews = await Booking.find({

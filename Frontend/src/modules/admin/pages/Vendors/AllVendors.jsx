@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { fileToDataUrl } from '../../../../utils/imageCompression';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock, FiAlertTriangle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
@@ -14,7 +15,12 @@ import VendorLocationPicker from '../../components/VendorLocationPicker';
 import useAdminRole from '../../hooks/useAdminRole';
 
 const AllVendors = () => {
-  const { canEdit, canDelete } = useAdminRole();
+  const { can, canDelete } = useAdminRole();
+  const canCreateVendor = can('vendors_all', 'create');
+  const canEditVendor = can('vendors_all', 'edit');
+  const canApproveVendor = can('vendors_all', 'approve');
+  const canSuspendVendor = can('vendors_all', 'suspend');
+  const canAssignPlan = can('vendors_all', 'assign');
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all'); // 'all', 'pending', 'approved', 'rejected'
@@ -61,6 +67,9 @@ const AllVendors = () => {
   const [activePickerZoneId, setActivePickerZoneId] = useState(null);
   const [togglingVendorId, setTogglingVendorId] = useState(null);
   const [toggleConfirmVendor, setToggleConfirmVendor] = useState(null);
+  const [strikeModalVendor, setStrikeModalVendor] = useState(null);
+  const [strikeReason, setStrikeReason] = useState('');
+  const [strikeSubmitting, setStrikeSubmitting] = useState(false);
   // Admin-side KYC document editing (name/number + the document images themselves), edited from
   // the Edit Vendor Settings modal — the vendor's own profile screen locks these once approved,
   // so that's the only place left to fix a typo'd Aadhar number or replace a blurry scan.
@@ -268,6 +277,7 @@ const AllVendors = () => {
             other4: vendor.otherDocuments?.doc4,
             gstCertificate: vendor.gstCertificate
           },
+          docsOmitted: !!vendor.docsOmitted,
           gstin: vendor.gstin || null,
           vendorType: vendor.vendorType || 'unregistered',
           subscription: vendor.subscription || null,
@@ -275,6 +285,8 @@ const AllVendors = () => {
           policeVerification: vendor.policeVerification,
           training: vendor.training,
           currentLevel: vendor.currentLevel,
+          strikes: Array.isArray(vendor.strikes) ? vendor.strikes : [],
+          strikeCount: Array.isArray(vendor.strikes) ? vendor.strikes.length : 0,
           createdAt: vendor.createdAt,
           isActive: vendor.isActive,
           isOnline: vendor.isOnline,
@@ -595,7 +607,39 @@ const AllVendors = () => {
     );
   };
 
-  const handleEditClick = (vendor) => {
+  // The list leaves out big KYC photos (docsOmitted); fetch them only when a vendor is opened.
+  const withFullDocuments = async (vendor) => {
+    if (!vendor?.docsOmitted) return vendor;
+    try {
+      const res = await adminVendorService.getVendorDetails(vendor.id);
+      const v = res?.data?.vendor;
+      if (!v) return vendor;
+      const isObj = typeof v.aadhar === 'object';
+      return {
+        ...vendor,
+        docsOmitted: false,
+        profilePhoto: v.profilePhoto || vendor.profilePhoto,
+        policeVerification: v.policeVerification || vendor.policeVerification,
+        documents: {
+          profilePhoto: v.profilePhoto,
+          aadhar: isObj ? v.aadhar?.document : v.documents?.aadhar,
+          aadharBack: isObj ? v.aadhar?.backDocument : v.documents?.aadharBack,
+          pan: v.pan?.document,
+          other1: v.otherDocuments?.doc1,
+          other2: v.otherDocuments?.doc2,
+          other3: v.otherDocuments?.doc3,
+          other4: v.otherDocuments?.doc4,
+          gstCertificate: v.gstCertificate
+        }
+      };
+    } catch (e) {
+      toast.error('Could not load the documents. Please try again.');
+      return vendor;
+    }
+  };
+
+  const handleEditClick = async (listVendor) => {
+    const vendor = await withFullDocuments(listVendor);
     setSelectedVendor(vendor);
     const existingZoneIds = Array.isArray(vendor.zoneIds)
       ? vendor.zoneIds.map(z => typeof z === 'object' ? (z._id || z.id) : z)
@@ -894,7 +938,38 @@ const AllVendors = () => {
     }
   };
 
-  const handleViewDetails = (vendor) => {
+  const handleOpenStrikeModal = (vendor) => {
+    setStrikeModalVendor(vendor);
+    setStrikeReason('');
+  };
+
+  const handleAddStrike = async (e) => {
+    e.preventDefault();
+    const reason = strikeReason.trim();
+    if (!strikeModalVendor) return;
+
+    try {
+      setStrikeSubmitting(true);
+      const response = await adminVendorService.addStrike(strikeModalVendor.id, reason);
+      if (!response.success) throw new Error(response.message || 'Failed to add strike');
+
+      const strikes = response.data?.strikes || [];
+      const strikeCount = response.data?.strikeCount ?? strikes.length;
+      setVendors(prev => prev.map(v => v.id === strikeModalVendor.id ? { ...v, strikes, strikeCount } : v));
+      setSelectedVendor(prev => prev?.id === strikeModalVendor.id ? { ...prev, strikes, strikeCount } : prev);
+      toast.success('Strike added successfully. The vendor can now see it on their profile.');
+      setStrikeModalVendor(null);
+      setStrikeReason('');
+    } catch (error) {
+      console.error('Error adding vendor strike:', error);
+      toast.error(error.response?.data?.message || error.message || 'Failed to add strike');
+    } finally {
+      setStrikeSubmitting(false);
+    }
+  };
+
+  const handleViewDetails = async (listVendor) => {
+    const vendor = await withFullDocuments(listVendor);
     setSelectedVendor({
       ...vendor,
       resolvedService: vendor.resolvedService || resolveServiceNames(vendor)
@@ -904,18 +979,20 @@ const AllVendors = () => {
 
   // Reads a chosen file as base64 so it can go straight into docEditForm — same pattern
   // VerificationPage/EditProfile use for vendor-side document uploads.
-  const handleDocFileChange = (e, field) => {
+  const handleDocFileChange = async (e, field) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('File size must be less than 5MB');
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error('File size must be less than 15MB');
       return;
     }
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setDocEditForm(prev => ({ ...prev, [field]: reader.result }));
-    };
-    reader.readAsDataURL(file);
+    // photos are shrunk in the browser first; the server then saves them as WebP
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      setDocEditForm(prev => ({ ...prev, [field]: dataUrl }));
+    } catch {
+      toast.error('Could not read the file');
+    }
   };
 
   const getStatusBadge = (status) => {
@@ -1008,7 +1085,7 @@ const AllVendors = () => {
               </button>
             ))}
 
-            {canEdit && (
+            {canCreateVendor && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
                 className="px-3.5 py-2 rounded-lg text-xs font-bold bg-green-600 text-white hover:bg-green-700 transition-all shadow-sm flex items-center gap-1.5 whitespace-nowrap cursor-pointer ml-auto sm:ml-2"
@@ -1107,6 +1184,11 @@ const AllVendors = () => {
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold text-gray-900 text-xs">{vendor.name}</span>
+                              {vendor.strikeCount > 0 && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-red-50 text-red-700 text-[9px] font-bold rounded border border-red-200" title={`${vendor.strikeCount} strike(s)`}>
+                                  <FiAlertTriangle className="w-2.5 h-2.5" /> {vendor.strikeCount}
+                                </span>
+                              )}
                               <span
                                 className="px-1.5 py-0.5 bg-gray-100 text-gray-600 text-[9px] font-mono font-bold rounded border border-gray-200 shrink-0"
                                 title={`Full ID: ${vendor._id || vendor.id || 'N/A'}`}
@@ -1174,7 +1256,7 @@ const AllVendors = () => {
                               }`}>
                                 {subInfo.timeText}
                               </p>
-                              {canEdit && (
+                              {canAssignPlan && (
                                 <div className="flex items-center gap-1.5 mt-1.5">
                                   <button
                                     type="button"
@@ -1259,7 +1341,7 @@ const AllVendors = () => {
                           </button>
 
                           {/* Edit Vendor */}
-                          {canEdit && (
+                          {canEditVendor && (
                             <button
                               onClick={() => handleEditClick(vendor)}
                               className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -1269,8 +1351,19 @@ const AllVendors = () => {
                             </button>
                           )}
 
+                          {/* Only admins with vendor edit permission can issue strikes. */}
+                          {canEditVendor && (
+                            <button
+                              onClick={() => handleOpenStrikeModal(vendor)}
+                              className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                              title="Add Strike"
+                            >
+                              <FiAlertTriangle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           {/* Approve/Reject (Only for pending or training_pending) */}
-                          {canEdit && (vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
+                          {canApproveVendor && (vendor.approvalStatus === 'pending' || vendor.approvalStatus === 'training_pending') && (
                             <>
                               <button
                                 onClick={() => handleApprove(vendor.id)}
@@ -1290,7 +1383,7 @@ const AllVendors = () => {
                           )}
 
                           {/* Activate / Deactivate account */}
-                          {canEdit && vendor.approvalStatus === 'approved' && (
+                          {canSuspendVendor && vendor.approvalStatus === 'approved' && (
                             <button
                               onClick={() => handleToggleActiveClick(vendor)}
                               disabled={togglingVendorId === vendor.id}
@@ -1523,6 +1616,37 @@ const AllVendors = () => {
               </div>
             </div>
 
+            <div className={`p-4 rounded-xl border ${selectedVendor.strikeCount > 0 ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-200'}`}>
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <h4 className={`text-sm font-bold flex items-center gap-2 ${selectedVendor.strikeCount > 0 ? 'text-red-800' : 'text-gray-700'}`}>
+                  <FiAlertTriangle /> Strikes ({selectedVendor.strikeCount || 0})
+                </h4>
+                {canEditVendor && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStrikeModal(selectedVendor)}
+                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition"
+                  >
+                    Add Strike
+                  </button>
+                )}
+              </div>
+              {selectedVendor.strikes?.length > 0 ? (
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {[...selectedVendor.strikes].reverse().map((strike, index) => (
+                    <div key={strike._id || strike.id || index} className="bg-white border border-red-100 rounded-lg p-2.5">
+                      <p className="text-xs font-semibold text-gray-800">{strike.reason || 'No reason provided'}</p>
+                      <p className="text-[10px] text-gray-500 mt-1">
+                        {strike.issuedAt ? new Date(strike.issuedAt).toLocaleString('en-IN') : 'Date unavailable'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500">No strikes issued.</p>
+              )}
+            </div>
+
             {/* Training Test Results */}
             {selectedVendor.training && (selectedVendor.training.status === 'completed' || selectedVendor.trainingScore > 0 || selectedVendor.training?.score > 0) && (
               <div className="bg-purple-50 p-4 rounded-xl border border-purple-100 mt-6">
@@ -1567,7 +1691,7 @@ const AllVendors = () => {
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${getSubscriptionInfo(selectedVendor).badgeColor}`}>
                       {getSubscriptionInfo(selectedVendor).planName}
                     </span>
-                    {canEdit && (
+                    {canAssignPlan && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1752,7 +1876,7 @@ const AllVendors = () => {
                 )}
             </div>
 
-            {canEdit && (selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
+            {canApproveVendor && (selectedVendor.approvalStatus === 'pending' || selectedVendor.approvalStatus === 'training_pending') && (
               <div className="flex gap-3 pt-4 border-t border-gray-200">
                 <button
                   onClick={async () => {
@@ -2472,6 +2596,61 @@ const AllVendors = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Admin-only strike form */}
+      <Modal
+        isOpen={Boolean(strikeModalVendor)}
+        onClose={() => {
+          if (strikeSubmitting) return;
+          setStrikeModalVendor(null);
+          setStrikeReason('');
+        }}
+        title="Add Vendor Strike"
+        size="sm"
+      >
+        {strikeModalVendor && (
+          <form onSubmit={handleAddStrike} className="space-y-4">
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2">
+              <FiAlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-bold text-amber-900">{strikeModalVendor.name}</p>
+                <p className="text-xs text-amber-700">Current strikes: {strikeModalVendor.strikeCount || 0}</p>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">Reason (Optional)</label>
+              <textarea
+                value={strikeReason}
+                onChange={(e) => setStrikeReason(e.target.value.slice(0, 500))}
+                rows={4}
+                maxLength={500}
+                placeholder="Optionally explain why this strike is being issued..."
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 outline-none resize-none"
+              />
+              <p className="text-[10px] text-gray-400 text-right mt-1">{strikeReason.length}/500</p>
+            </div>
+            <p className="text-xs text-gray-500">The reason and issue date will be visible to the vendor on their Profile page.</p>
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                disabled={strikeSubmitting}
+                onClick={() => { setStrikeModalVendor(null); setStrikeReason(''); }}
+                className="flex-1 px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-bold text-sm disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={strikeSubmitting}
+                className="flex-1 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-sm disabled:opacity-60 flex items-center justify-center gap-2"
+              >
+                {strikeSubmitting ? <FiLoader className="w-4 h-4 animate-spin" /> : <FiAlertTriangle className="w-4 h-4" />}
+                {strikeSubmitting ? 'Adding...' : 'Add Strike'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Fullscreen Document (Image & PDF) Viewer Modal */}

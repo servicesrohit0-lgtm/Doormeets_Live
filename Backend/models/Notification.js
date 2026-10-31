@@ -45,6 +45,8 @@ const notificationSchema = new mongoose.Schema({
       'booking_rejected',
       'booking_rescheduled',
       'booking_addon',                // Extra services added to booking (admin/vendor)
+      'consultant_products_recommended', // Consultant confirmed which products suit the customer's home
+      'product_order_update',            // Customer ordered / vendor updated a consultant-recommended product order
       'reschedule_request',             // User requested a new time; sent to the assigned vendor for approval
       'reschedule_accepted',            // Vendor accepted the user's requested new time
       'reschedule_rejected',            // Vendor rejected/timed out; vendor freed, re-broadcasting for new time
@@ -72,6 +74,7 @@ const notificationSchema = new mongoose.Schema({
       'review_submitted',
       'vendor_approved',
       'vendor_rejected',
+      'vendor_strike',
       'wallet_topup',
       'payout_requested',
       'payout_processed',
@@ -97,6 +100,7 @@ const notificationSchema = new mongoose.Schema({
       'loyalty_points_earned',        // User notified: earned loyalty points on a completed booking
       'referral_earned',              // Referee's signup bonus, or referrer's reward after referee's first booking
       'shop_referral_earned',         // Shop owner/vendor referral reward credited
+      'admin_approval_request',       // Maker-checker: a request needs approval / was decided (Roles & Permissions)
       'admin_booking_requested',      // Admin (zone or super) notified: booking needs manual vendor assignment
       'general',
       'admin_broadcast'               // Admin manually sent broadcast/targeted notification

@@ -6,7 +6,9 @@
   <link rel="icon" type="image/png" href="/doormeets-logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- fonts load without blocking the first paint (text shows in the system font, then swaps) -->
+  <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" /></noscript>
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
   <meta http-equiv="Content-Security-Policy"
@@ -29,7 +31,8 @@
   <meta name="twitter:image" content="/doormeets-logo.png" />
 
   <title>Doormeets - Your Door. Our Service.</title>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <!-- async: Razorpay is only needed when a payment starts, so it must not hold up the first paint -->
+  <script async src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script>
     (function() {
       try {

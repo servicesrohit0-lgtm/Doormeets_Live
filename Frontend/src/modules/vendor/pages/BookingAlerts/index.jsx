@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { firstNameOnly } from '../../../../utils/customerName';import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiClock, FiMapPin, FiCheckCircle, FiXCircle } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import Header from '../../components/layout/Header';
@@ -78,7 +78,7 @@ const BookingAlerts = () => {
             ...b,
             serviceName: b.serviceName || b.serviceId?.title || 'New Booking Request',
             serviceCategory: b.serviceCategory || b.serviceId?.categoryId?.title || 'General Service',
-            customerName: b.userId?.name || 'Customer'
+            customerName: firstNameOnly(b.userId?.name)
           }));
 
           setAlerts(mappedAlerts);

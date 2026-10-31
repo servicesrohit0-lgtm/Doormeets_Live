@@ -5,6 +5,7 @@ const { body } = require('express-validator');
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin } = require('../../middleware/roleMiddleware');
 const { adminAsBookingVendor } = require('../../middleware/adminBookingMiddleware');
+const { bookingInScope } = require('../../middleware/recordScope');
 const {
   getAllBookings,
   getBookingById,
@@ -15,7 +16,8 @@ const {
   rescheduleByAdmin,
   getRescheduleSlots,
   approveCancelBooking,
-  rejectCancelBooking
+  rejectCancelBooking,
+  updatePaintingWorkPlan
 } = require('../../controllers/bookingControllers/adminBookingController');
 const {
   getBookingById: getVendorBookingById,
@@ -53,6 +55,7 @@ const {
 const { getSlotAvailability } = require('../../controllers/bookingControllers/userBookingController');
 const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
 const VendorPartsCatalog = require('../../models/VendorPartsCatalog');
+const { getRevisitEligibility, getRevisitSlots, createRevisit, assignRevisitVendor } = require('../../controllers/bookingControllers/revisitController');
 
 const cancelBookingValidation = [
   body('cancellationReason').optional().trim()
@@ -77,6 +80,11 @@ const updateStatusValidation = [
 
 const addNotesValidation = [
   body('notes').trim().notEmpty().withMessage('Notes are required')
+];
+
+const paintingWorkPlanValidation = [
+  body('estimatedWorkDays').isInt({ min: 1, max: 365 }).withMessage('Work days must be between 1 and 365'),
+  body('numberOfPainters').isInt({ min: 1, max: 100 }).withMessage('Number of painters must be between 1 and 100')
 ];
 
 // Admin self-booking creation (userPhone-based, COD only)
@@ -119,21 +127,26 @@ const adminCreateSelfBookingGroupValidation = [
   body('timeSlot.end').if((value, { req }) => req.body.bookingType !== 'instant').trim().notEmpty().withMessage('Time slot end is required')
 ];
 
-const manage = [authenticate, isAdmin, adminAsBookingVendor];
+const manage = [authenticate, isAdmin, bookingInScope, adminAsBookingVendor];
 
 // ── Read-only admin booking views ──────────────────────────────────────────
 router.get('/bookings', authenticate, isAdmin, getAllBookings);
 router.get('/bookings/analytics', authenticate, isAdmin, getBookingAnalytics);
 router.get('/bookings/lookup-customer', authenticate, isAdmin, lookupCustomerByPhone);
 router.get('/bookings/eligible-vendors', authenticate, isAdmin, listEligibleVendorsForBooking);
-router.get('/bookings/:id', authenticate, isAdmin, getBookingById);
-router.post('/bookings/:id/cancel', authenticate, isAdmin, cancelBookingValidation, cancelBooking);
-router.post('/bookings/:id/assign', authenticate, isAdmin, assignVendor);
-router.post('/bookings/:id/broadcast', authenticate, isAdmin, broadcastToZone);
-router.post('/bookings/:id/reschedule', authenticate, isAdmin, rescheduleByAdmin);
-router.get('/bookings/:id/reschedule-slots', authenticate, isAdmin, getRescheduleSlots);
-router.post('/bookings/:id/approve-cancel', authenticate, isAdmin, approveCancelBooking);
-router.post('/bookings/:id/reject-cancel', authenticate, isAdmin, rejectCancelBooking);
+router.get('/bookings/:id/revisit-eligibility', authenticate, isAdmin, bookingInScope, getRevisitEligibility);
+router.get('/bookings/:id/revisit-slots', authenticate, isAdmin, bookingInScope, getRevisitSlots);
+router.post('/bookings/:id/revisit', authenticate, isAdmin, bookingInScope, createRevisit);
+router.post('/bookings/:id/revisit/assign', authenticate, isAdmin, bookingInScope, assignRevisitVendor);
+router.put('/bookings/:id/painting-work-plan', authenticate, isAdmin, bookingInScope, paintingWorkPlanValidation, updatePaintingWorkPlan);
+router.get('/bookings/:id', authenticate, isAdmin, bookingInScope, getBookingById);
+router.post('/bookings/:id/cancel', authenticate, isAdmin, bookingInScope, cancelBookingValidation, cancelBooking);
+router.post('/bookings/:id/assign', authenticate, isAdmin, bookingInScope, assignVendor);
+router.post('/bookings/:id/broadcast', authenticate, isAdmin, bookingInScope, broadcastToZone);
+router.post('/bookings/:id/reschedule', authenticate, isAdmin, bookingInScope, rescheduleByAdmin);
+router.get('/bookings/:id/reschedule-slots', authenticate, isAdmin, bookingInScope, getRescheduleSlots);
+router.post('/bookings/:id/approve-cancel', authenticate, isAdmin, bookingInScope, approveCancelBooking);
+router.post('/bookings/:id/reject-cancel', authenticate, isAdmin, bookingInScope, rejectCancelBooking);
 
 router.post(
   '/bookings/slot-availability',

@@ -171,8 +171,10 @@ const BottomNav = React.memo(() => {
           WebkitBackdropFilter: 'blur(20px)',
           boxShadow: '0 -4px 30px rgba(0, 0, 0, 0.15)',
           borderTop: '1px solid var(--border)',
-          // Fixed 10px bottom gap — matches the cart/checkout bottom button bar (p-2.5). No safe-area inset, so no device gets extra space.
-          paddingBottom: '10px',
+          // Auto bottom gap: 10px (same as cart button bar) on normal screens; on phones whose
+          // gesture bar / 3-button back navigation sits over the page, grow to exactly that bar's
+          // height so icons never overlap it. max() (not +) so the 10px is never stacked on top.
+          paddingBottom: 'max(10px, env(safe-area-inset-bottom, 0px))',
         }}
       >
         <div ref={navRef} className="flex items-center justify-between w-full max-w-md mx-auto relative px-2">

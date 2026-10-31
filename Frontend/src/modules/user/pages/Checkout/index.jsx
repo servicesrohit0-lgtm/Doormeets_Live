@@ -3292,7 +3292,7 @@ const Checkout = () => {
       {/* Bottom Action Button (Mobile View Only) */}
       <div className="fixed bottom-0 left-0 right-0 z-50 border-t lg:hidden" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
 
-        <div className="p-2.5">
+        <div className="p-2.5" style={{ paddingBottom: 'var(--bottom-bar-pb)' }}>
           <button
             onClick={plan ? handlePlanPayment :
               (houseNumber || addressDetails) ?

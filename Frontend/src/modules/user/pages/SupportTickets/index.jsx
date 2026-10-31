@@ -246,7 +246,7 @@ const SupportTickets = () => {
       </main>
 
       {/* Fixed bottom action button */}
-      <div className="fixed bottom-0 left-0 right-0 bg-transparent px-4 pb-4 pointer-events-none z-30">
+      <div className="fixed bottom-0 left-0 right-0 bg-transparent px-4 pointer-events-none z-30" style={{ paddingBottom: 'var(--bottom-bar-pb)' }}>
         <div className="max-w-[1360px] mx-auto pointer-events-auto">
           <button
             onClick={handleOpenContactForm}

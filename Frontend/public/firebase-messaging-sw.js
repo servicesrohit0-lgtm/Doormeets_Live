@@ -4,6 +4,10 @@
  * Like Ola/Uber/Rapido - works even when app is closed
  */
 
+// Take over from an older cached worker immediately instead of waiting for every tab to close.
+self.addEventListener('install', () => { self.skipWaiting(); });
+self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
+
 // Handle notification clicks before Firebase Messaging installs its own click handler.
 // This keeps FCM from opening its default link (the app home) instead of our admin target.
 self.addEventListener('notificationclick', (event) => {
@@ -90,6 +94,13 @@ if (messaging) {
     const data = payload.data || {};
     const notification = payload.notification || {};
     const notificationType = data.type || 'default';
+
+    // A push with a `notification` block is already shown by FCM/the browser: drawing it again here
+    // would be a duplicate. Only data-only pushes are drawn by this worker.
+    if (payload.notification && notificationType !== 'booking_removed') {
+      console.log('[SW] notification block present, FCM shows it');
+      return;
+    }
 
     // A 'new_booking'/'job_assigned' alert already shown in the OS tray (requireInteraction:
     // true, so it sits there until the vendor acts) has no way to be taken back once the booking

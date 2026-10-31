@@ -295,6 +295,9 @@ const getCityOnlyFilter = async (admin, cityField = 'addresses.city') => {
     const userIds = await resolveZoneUserIds(assignedZonesDocs);
     const or = [{ [cityField]: { $in: zoneNames } }];
     if (userIds.length > 0) or.push({ _id: { $in: userIds } });
+    //   4. the admin / the Excel import put them in this zone by hand (Admin > Users, crm.zoneId):
+    //      a person added for support calls may have no address and no booking yet.
+    or.push({ 'crm.zoneId': { $in: toObjectIds(config.zoneIds) } });
     return { $or: or };
   }
 

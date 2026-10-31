@@ -36,6 +36,7 @@ const PERMISSION_KEYS = [
   'view_workers_payments',
   'view_users',
   'view_users_all',
+  'view_users_customers',
   'view_users_bookings',
   'view_users_analytics',
   'view_users_referrals',

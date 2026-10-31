@@ -54,7 +54,16 @@ const bookingOk = async (admin, id) => {
   return !!(await require('../models/Booking').exists({ $and: [{ _id: id }, f] }));
 };
 const bookingInScope = guard('Booking', bookingOk);
+
+// a customer belongs to the zone their address, bookings or support record puts them in
+const customerOk = async (admin, id) => {
+  const { getCityOnlyFilter } = require('../utils/adminFilterHelper');
+  const f = await getCityOnlyFilter(admin);
+  if (Object.keys(f).length === 0) return true;
+  return !!(await require('../models/User').exists({ $and: [{ _id: id }, f] }));
+};
+const customerInScope = guard('User', customerOk);
 const withdrawalInScope = guard('Withdrawal', ownerOk('Withdrawal'), 'withdrawalId');
 const settlementInScope = guard('Settlement', ownerOk('Settlement'), 'settlementId');
 
-module.exports = { bookingInScope, vendorInScope, vendorParamInScope, workerInScope, shopOwnerInScope, withdrawalInScope, settlementInScope };
+module.exports = { bookingInScope, customerInScope, vendorInScope, vendorParamInScope, workerInScope, shopOwnerInScope, withdrawalInScope, settlementInScope };

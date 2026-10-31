@@ -16,7 +16,8 @@ const SUPER = 'SUPER';
 const BOOKING_VIEW = ['bookings_all', 'bookings_create', 'bookings_tracking', 'bookings_notifications', 'bookings_instant', 'bookings_reassign', 'users_bookings', 'vendors_bookings', 'vendors_manual'];
 const BOOKING_ASSIGN = ['bookings_all', 'vendors_manual', 'bookings_reassign', 'bookings_create'];
 const VENDOR_VIEW = ['vendors_all', 'vendors_manual', 'vendors_bookings', 'vendors_analytics', 'vendors_police', 'vendors_incentives', 'vendors_wallets', 'vendor_leaderboard', 'settlements_dues', 'training', 'bookings_all', 'bookings_reassign', 'vendor_subscriptions'];
-const USER_VIEW = ['users_all', 'users_bookings', 'users_analytics'];
+const USER_VIEW = ['users_all', 'users_bookings', 'users_analytics', 'users_customers'];
+const PEOPLE_EDIT = ['users_all', 'users_customers'];
 const WORKER_VIEW = ['workers_all', 'workers_jobs', 'workers_analytics', 'workers_payments', 'bookings_all'];
 const PAYMENT_VIEW = ['payments_overview', 'payments_taxes', 'payments_gst', 'payments_users', 'payments_workers', 'payments_vendors', 'payments_revenue', 'payments_reports'];
 const REPORT_VIEW = ['reports_revenue', 'reports_bookings', 'payments_reports'];
@@ -74,6 +75,21 @@ const RULES = [
   ['GET', '/api/admin/users/:id/bookings', USER_VIEW, 'view'],
   ['GET', '/api/admin/users/:id/wallet', USER_VIEW, 'view'],
   ['POST', '/api/admin/users/:id/wallet/adjust', 'users_all', 'process'],
+
+  // Customer-support lists (Admin > Users / Customers) — controllers/adminControllers/crm*.js
+  ['GET', '/api/admin/crm/people', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/people/stats', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/people/template', 'users_all', 'create'],
+  ['GET', '/api/admin/crm/people/export', PEOPLE_EDIT, 'export'],
+  ['POST', '/api/admin/crm/people/import', 'users_all', 'create'],
+  ['POST', '/api/admin/crm/people', 'users_all', 'create'],
+  ['PUT', '/api/admin/crm/people/:id', PEOPLE_EDIT, 'edit'],
+  ['POST', '/api/admin/crm/people/:id/contacted', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/zone-services', SHARED, 'view'],
+  ['GET', '/api/admin/crm/tags', SHARED, 'view'],
+  ['POST', '/api/admin/crm/tags', PEOPLE_EDIT, 'edit'],
+  ['PUT', '/api/admin/crm/tags/:id', PEOPLE_EDIT, 'edit'],
+  ['DELETE', '/api/admin/crm/tags/:id', PEOPLE_EDIT, 'delete'],
 
   // ── vendors ────────────────────────────────────────────────────────
   ['GET', '/api/admin/vendors/incentives/stats', 'vendors_incentives', 'view'],

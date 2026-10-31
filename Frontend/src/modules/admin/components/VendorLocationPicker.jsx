@@ -202,6 +202,14 @@ const VendorLocationPicker = ({
     if (autocompleteRef.current && activePath.length > 0 && window.google?.maps?.LatLngBounds) {
       const bounds = new window.google.maps.LatLngBounds();
       activePath.forEach(pt => bounds.extend(new window.google.maps.LatLng(pt.lat, pt.lng)));
+      // A zone can be only a few streets wide. Searching that exact box hides the landmarks people
+      // actually type, so look a little past the edge; the pick is still checked against the real
+      // boundary in onPlaceChanged.
+      const ne = bounds.getNorthEast();
+      const sw = bounds.getSouthWest();
+      const pad = Math.max(0.05, (ne.lat() - sw.lat()) * 0.5);
+      bounds.extend(new window.google.maps.LatLng(ne.lat() + pad, ne.lng() + pad));
+      bounds.extend(new window.google.maps.LatLng(sw.lat() - pad, sw.lng() - pad));
       autocompleteRef.current.setBounds(bounds);
     }
   }, [activePath]);
@@ -459,6 +467,10 @@ const VendorLocationPicker = ({
             <Autocomplete
               onLoad={(auto) => { autocompleteRef.current = auto; }}
               onPlaceChanged={onPlaceChanged}
+              options={{
+                componentRestrictions: { country: 'in' },
+                fields: ['formatted_address', 'geometry', 'name', 'address_components']
+              }}
             >
               <div className="relative flex items-center">
                 <FiSearch className="absolute left-3 w-4 h-4 text-purple-500 pointer-events-none" />

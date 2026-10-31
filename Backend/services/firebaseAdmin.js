@@ -248,8 +248,22 @@ async function sendSplit(tokens, message, data) {
     tokens: appTokens,
     data,
     notification: { title: data.title, body: data.body, ...(image ? { imageUrl: image } : {}) },
-    android: { priority: 'high', notification: { ...(image ? { imageUrl: image } : {}), clickAction: 'FLUTTER_NOTIFICATION_CLICK' } },
-    apns: { payload: { aps: { 'mutable-content': 1, sound: 'default' } }, ...(image ? { fcmOptions: { imageUrl: image } } : {}) }
+    // same shape as the Dietvala project's working push: the phone itself plays the sound / vibrates / shows the image
+    android: {
+      priority: 'high',
+      notification: {
+        ...(image ? { imageUrl: image } : {}),
+        sound: 'default',
+        defaultVibrateTimings: true,
+        defaultLightSettings: true,
+        clickAction: 'FLUTTER_NOTIFICATION_CLICK'
+      }
+    },
+    apns: {
+      headers: { 'apns-priority': '10', 'apns-push-type': 'alert' },
+      payload: { aps: { 'mutable-content': 1, sound: 'default', alert: { title: data.title, body: data.body } } },
+      ...(image ? { fcmOptions: { imageUrl: image } } : {})
+    }
   };
   const [app, web] = await Promise.all([
     messaging.sendEachForMulticast(appMessage),

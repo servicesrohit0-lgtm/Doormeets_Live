@@ -20,6 +20,7 @@
     ],
     "children": [
       "All Users",
+      "All Customers",
       "User Bookings",
       "User Analytics",
       "Referral Settings"

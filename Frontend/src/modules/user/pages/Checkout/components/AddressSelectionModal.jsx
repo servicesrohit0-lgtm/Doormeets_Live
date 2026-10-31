@@ -4,6 +4,7 @@ import { Autocomplete, useJsApiLoader } from '@react-google-maps/api';
 import { themeColors } from '../../../../../theme';
 import LocationPicker from './LocationPicker';
 import { addressHelper } from '../../../../../utils/addressHelper';
+import { biasAutocomplete, savedSearchCenter } from '../../../../../utils/placesBias';
 
 const libraries = ['places', 'geometry'];
 
@@ -13,6 +14,14 @@ const AddressSelectionModal = ({ isOpen, onClose, address = '', houseNumber = ''
   const [mapAddress, setMapAddress] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [autocomplete, setAutocomplete] = useState(null);
+
+  // Suggest the streets around the customer before anything else in the country.
+  useEffect(() => {
+    const center = (selectedLocation?.lat && selectedLocation?.lng)
+      ? { lat: selectedLocation.lat, lng: selectedLocation.lng }
+      : savedSearchCenter();
+    biasAutocomplete(autocomplete, center);
+  }, [autocomplete, selectedLocation]);
 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',

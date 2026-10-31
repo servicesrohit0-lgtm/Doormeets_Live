@@ -49,9 +49,16 @@ const FOLLOW_UPS = [
   { id: 'none', label: 'No date set' }
 ];
 
+const CALLED = [
+  { id: '', label: 'Called any time' },
+  { id: 'today', label: "Called today" },
+  { id: 'week', label: 'Called in the last 7 days' },
+  { id: 'never', label: 'Never called' }
+];
+
 const EMPTY_FILTERS = {
   search: '', zoneId: '', priority: '', tags: [], service: '', followUp: '',
-  isActive: '', source: '', neverContacted: false, from: '', to: '', sort: 'recent'
+  isActive: '', source: '', called: '', from: '', to: '', sort: 'recent'
 };
 
 const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
@@ -135,7 +142,7 @@ const PeopleList = ({ segment }) => {
     if (filters.followUp) q.followUp = filters.followUp;
     if (filters.isActive) q.isActive = filters.isActive;
     if (filters.source) q.source = filters.source;
-    if (filters.neverContacted) q.neverContacted = 'true';
+    if (filters.called) q.called = filters.called;
     if (filters.from) q.from = filters.from;
     if (filters.to) q.to = filters.to;
     return q;
@@ -183,8 +190,8 @@ const PeopleList = ({ segment }) => {
 
   const activeFilterCount = useMemo(() => {
     const f = filters;
-    return [f.zoneId, f.priority, f.service, f.followUp, f.isActive, f.source, f.from, f.to].filter(Boolean).length
-      + (f.tags.length ? 1 : 0) + (f.neverContacted ? 1 : 0);
+    return [f.zoneId, f.priority, f.service, f.followUp, f.isActive, f.source, f.called, f.from, f.to].filter(Boolean).length
+      + (f.tags.length ? 1 : 0);
   }, [filters]);
 
   const setF = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); };
@@ -315,6 +322,14 @@ const PeopleList = ({ segment }) => {
           <select value={filters.sort} onChange={setF('sort')} className={`${FIELD} sm:w-52 py-3`}>
             {SORTS.filter((s) => isCustomers || !['bookings', 'spent'].includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
+          {showSupport && (
+            <button type="button"
+              onClick={() => patchFilters((f) => ({ ...f, called: f.called === 'today' ? '' : 'today' }))}
+              title="Everyone support rang today"
+              className={`flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold border transition-colors whitespace-nowrap ${filters.called === 'today' ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+              <FiPhoneCall className="w-4 h-4" /> Today&apos;s calls
+            </button>
+          )}
           <button type="button" onClick={() => setShowFilters((v) => !v)}
             className={`flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold border transition-colors ${activeFilterCount ? 'bg-green-50 border-green-400 text-green-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
             <FiFilter className="w-4 h-4" /> Filters
@@ -390,12 +405,11 @@ const PeopleList = ({ segment }) => {
                 </div>
               </div>
               {showSupport && (
-                <div className="flex items-end">
-                  <label className="flex items-center gap-2.5 w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
-                    <input type="checkbox" className="w-4 h-4 accent-green-600" checked={filters.neverContacted}
-                      onChange={(e) => patchFilters((f) => ({ ...f, neverContacted: e.target.checked }))} />
-                    Never called yet
-                  </label>
+                <div>
+                  <span className={FILTER_LABEL}>Calls made</span>
+                  <select value={filters.called} onChange={setF('called')} className={FIELD}>
+                    {CALLED.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </select>
                 </div>
               )}
             </div>

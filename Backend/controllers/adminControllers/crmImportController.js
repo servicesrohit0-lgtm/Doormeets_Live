@@ -5,6 +5,7 @@ const Category = require('../../models/Category');
 const SubCategory = require('../../models/SubCategory');
 const CrmTag = require('../../models/CrmTag');
 const people = require('./crmPeopleController');
+const crmHistory = require('../../utils/crmHistory');
 
 const { normalizePhone, phoneVariants, parseDate, clean, buildMatch, STATS_STAGES, LABEL_STAGES, shapeRow, generateUniqueReferralCode } = people._internals;
 
@@ -301,6 +302,8 @@ const importPeople = async (req, res) => {
     let created = 0;
     let updated = 0;
     const failures = [];
+    const history = [];
+    const adminName = (await require('../../models/Admin').findById(adminId).select('name').lean())?.name || '';
 
     for (const p of plans) {
       if (p.action === 'skip') continue;
@@ -310,10 +313,19 @@ const importPeople = async (req, res) => {
           Object.entries(crmOf(p, undefined)).forEach(([k, v]) => { if (k !== 'source' && v !== undefined) set[`crm.${k}`] = v; });
           if (p.name) set.name = p.name;
           if (p.email) set.email = p.email;
+          const before = await User.findById(p.existing._id).select('name crm').lean();
           await User.updateOne({ _id: p.existing._id }, { $set: set });
+          const after = {};
+          Object.entries(set).forEach(([path, value]) => {
+            const parts = path.split('.');
+            let node = after;
+            parts.slice(0, -1).forEach((k) => { node[k] = node[k] || {}; node = node[k]; });
+            node[parts[parts.length - 1]] = value;
+          });
+          history.push({ userId: p.existing._id, adminId, adminName, kind: 'imported', changes: await crmHistory.diff(before, after) });
           updated += 1;
         } else {
-          await User.create({
+          const made = await User.create({
             name: p.name,
             phone: p.phone,
             email: p.email || undefined,
@@ -323,12 +335,15 @@ const importPeople = async (req, res) => {
             referralCode: await generateUniqueReferralCode(),
             crm: crmOf(p, 'import')
           });
+          history.push({ userId: made._id, adminId, adminName, kind: 'imported', changes: await crmHistory.diff({}, made.toObject()) });
           created += 1;
         }
       } catch (err) {
         failures.push({ line: p.line, name: p.name, phone: p.phone, problems: [err?.code === 11000 ? 'already on the list' : (err.message || 'could not be saved')] });
       }
     }
+
+    await crmHistory.recordMany(history);
 
     res.json({
       success: true,

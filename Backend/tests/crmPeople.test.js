@@ -84,7 +84,8 @@ test.before(async () => {
     name: 'Indore Support', code: 'INDORE_SUPPORT', zoneScope: 'assigned', zones: [W.indore._id],
     permissions: sanitizePermissions([
       { page: 'users_all', actions: ['view', 'create', 'edit', 'delete', 'export'] },
-      { page: 'users_customers', actions: ['view', 'edit', 'export'] }
+      { page: 'users_customers', actions: ['view', 'edit', 'export'] },
+      { page: 'crm_logs', actions: ['view'] }
     ])
   });
   const za = applyRoleToAdmin(new Admin({ name: 'Indore Support', email: 'za@crm.test', password: 'Passw0rd!x', role: 'ZONE_ADMIN' }), role);
@@ -488,4 +489,213 @@ test('search works on the Customers list too', async () => {
   assert.deepStrictEqual(names(hit), ['Real Customer']);
   const miss = await get(W.boss, '/api/admin/crm/people?segment=customers&limit=50&search=Lead Only');
   assert.deepStrictEqual(names(miss), [], 'someone who is not a customer does not show up here');
+});
+
+// ── today's calls, and the history of one person ────────────────────────────
+
+test('the "called" filter finds today\'s calls, the week\'s, and the people never rung', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  await CrmActivity.deleteMany({});
+  await User.updateMany({}, { $set: { 'crm.lastContactedAt': null } });
+
+  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+  await User.updateOne({ _id: W.lead._id }, { $set: { 'crm.lastContactedAt': new Date() } });
+  await User.updateOne({ _id: W.dewasLead._id }, { $set: { 'crm.lastContactedAt': daysAgo(3) } });
+  await User.updateOne({ _id: W.pending._id }, { $set: { 'crm.lastContactedAt': daysAgo(40) } });
+
+  const list = async (called) => names(await get(W.boss, `/api/admin/crm/people?segment=users&limit=50&called=${called}`));
+  assert.deepStrictEqual(await list('today'), ['Lead Only'], 'only the one rung today');
+  assert.deepStrictEqual((await list('week')).sort(), ['Dewas Lead', 'Lead Only'], 'today and the last 7 days');
+  const never = await list('never');
+  assert.ok(!never.includes('Lead Only') && !never.includes('Dewas Lead'), 'the ones already rung drop out');
+});
+
+test('a call and a change are both written to that person\'s history, in words', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  await CrmActivity.deleteMany({ userId: W.dewasLead._id });
+
+  // 1. support rings them from the list
+  await post(W.boss, `/api/admin/crm/people/${W.dewasLead._id}/contacted`, { note: 'Wants a quote on Monday' });
+  // 2. and then writes down what they asked for
+  const hot = await post(W.boss, '/api/admin/crm/tags', { name: 'Site visit', kind: 'tag' });
+  await put(W.boss, `/api/admin/crm/people/${W.dewasLead._id}`, {
+    serviceRequirements: [String(W.plumber._id)],
+    tags: [hot.body.data._id],
+    followUpDate: '2026-12-31'
+  });
+
+  const res = await get(W.boss, `/api/admin/crm/people/${W.dewasLead._id}/history`);
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  const rows = res.body.data;
+  assert.strictEqual(rows.length, 2, 'the call and the change are separate lines');
+  assert.ok(new Date(rows[0].at) >= new Date(rows[1].at), 'newest first');
+
+  const update = rows.find((r) => r.kind === 'updated');
+  const byLabel = Object.fromEntries(update.changes.map((c) => [c.label, c]));
+  assert.strictEqual(byLabel['Service requirement'].to, 'Plumber', 'what they asked for, by name');
+  assert.strictEqual(byLabel.Tags.to, 'Site visit');
+  assert.match(byLabel['Next call on'].to, /Dec 2026/);
+
+  const call = rows.find((r) => r.kind === 'call');
+  assert.ok(call.calledAt, 'the time of the call is kept');
+  assert.strictEqual(call.by, 'Boss', 'and who made it');
+  const noteChange = call.changes.find((c) => c.label === 'Note');
+  assert.strictEqual(noteChange.to, 'Wants a quote on Monday');
+});
+
+test('the history remembers what a requirement used to be, even after the tag is deleted', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  const tag = await post(W.boss, '/api/admin/crm/tags', { name: 'Temporary', kind: 'tag' });
+  await put(W.boss, `/api/admin/crm/people/${W.lead._id}`, { tags: [tag.body.data._id] });
+  await request(app).delete(`/api/admin/crm/tags/${tag.body.data._id}?force=true`).set('Authorization', `Bearer ${W.boss}`);
+
+  const rows = (await get(W.boss, `/api/admin/crm/people/${W.lead._id}/history`)).body.data;
+  const line = rows.flatMap((r) => r.changes).find((c) => c.to === 'Temporary');
+  assert.ok(line, 'the old value still reads "Temporary" although the tag is gone');
+  await CrmActivity.deleteMany({ userId: W.lead._id });
+});
+
+test('adding someone, and importing them, are both written down', async () => {
+  const made = await post(W.boss, '/api/admin/crm/people', { name: 'History Test', phone: '9700000099', note: 'from the form' });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  const first = (await get(W.boss, `/api/admin/crm/people/${made.body.data._id}/history`)).body.data;
+  assert.strictEqual(first[0].kind, 'created');
+  assert.ok(first[0].changes.some((c) => c.label === 'Note' && c.to === 'from the form'));
+
+  const buf = await sheetBuffer([['Name', 'Phone', 'Note'], ['History Test', '9700000099', 'changed by the sheet']]);
+  await upload(W.boss, buf, 'commit');
+  const after = (await get(W.boss, `/api/admin/crm/people/${made.body.data._id}/history`)).body.data;
+  assert.strictEqual(after[0].kind, 'imported');
+  const note = after[0].changes.find((c) => c.label === 'Note');
+  assert.deepStrictEqual([note.from, note.to], ['from the form', 'changed by the sheet'], 'old and new, both kept');
+});
+
+test('a zone admin cannot read the history of someone in another zone', async () => {
+  assert.strictEqual((await get(W.za, `/api/admin/crm/people/${W.dewasLead._id}/history`)).status, 403);
+  assert.strictEqual((await get(W.za, `/api/admin/crm/people/${W.lead._id}/history`)).status, 200);
+});
+
+// ── the form opens empty, so saving it clears what is not filled in ─────────
+
+test('saving an empty support form clears the old details, and the history keeps them', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  const made = await post(W.boss, '/api/admin/crm/people', {
+    name: 'Clear Me', phone: '9700000077', altPhone: '9700000078',
+    zoneId: String(W.indore._id), serviceRequirements: [String(W.electrician._id)],
+    subServiceRequirements: [String(W.fan._id)], note: 'wanted a fan fitted',
+    followUpDate: '2026-12-01'
+  });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.data._id;
+  await CrmActivity.deleteMany({ userId: id });
+
+  const before = (await get(W.boss, '/api/admin/crm/people?segment=users&search=9700000077')).body.data[0];
+  assert.strictEqual(before.crm.zone.name, 'Indore');
+  assert.strictEqual(before.crm.note, 'wanted a fan fitted');
+
+  // this is exactly what the empty form sends back after one more call
+  const res = await put(W.boss, `/api/admin/crm/people/${id}`, {
+    name: 'Clear Me', altPhone: '9700000078', email: '',
+    zoneId: null, serviceRequirements: [], subServiceRequirements: [],
+    tags: [], priority: null, followUpDate: null, lastContactedAt: null, note: 'called again, not interested'
+  });
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+
+  const after = (await get(W.boss, '/api/admin/crm/people?segment=users&search=9700000077')).body.data[0];
+  assert.strictEqual(after.crm.zone, null, 'the zone it was left empty is cleared');
+  assert.deepStrictEqual(after.crm.serviceRequirements, [], 'and so is what they used to ask for');
+  assert.deepStrictEqual(after.crm.subServiceRequirements, []);
+  assert.strictEqual(after.crm.followUpDate, null);
+  assert.strictEqual(after.crm.note, 'called again, not interested', 'what was filled in is saved');
+  assert.strictEqual(after.crm.altPhone, '9700000078', 'their number is not a per-call detail');
+
+  const history = (await get(W.boss, `/api/admin/crm/people/${id}/history`)).body.data;
+  const changes = Object.fromEntries(history[0].changes.map((c) => [c.label, c]));
+  assert.deepStrictEqual([changes.Zone.from, changes.Zone.to], ['Indore', ''], 'was Indore, now nothing');
+  assert.deepStrictEqual(
+    [changes['Service requirement'].from, changes['Service requirement'].to], ['Electrician', ''],
+    'the old requirement is still readable in the history'
+  );
+  assert.deepStrictEqual([changes['Services inside'].from, changes['Services inside'].to], ['Fan', '']);
+  assert.deepStrictEqual([changes.Note.from, changes.Note.to], ['wanted a fan fitted', 'called again, not interested']);
+});
+
+// ── the CRM Logs page ────────────────────────────────────────────────────────
+
+test('CRM Logs shows calls and changes for everyone, newest first', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  await CrmActivity.deleteMany({});
+
+  await post(W.boss, `/api/admin/crm/people/${W.lead._id}/contacted`, {});
+  await put(W.boss, `/api/admin/crm/people/${W.lead._id}`, { note: 'wants a quote' });
+
+  const res = await get(W.boss, '/api/admin/crm/logs?limit=50');
+  assert.strictEqual(res.status, 200, JSON.stringify(res.body));
+  assert.strictEqual(res.body.data.length, 2);
+  assert.ok(new Date(res.body.data[0].at) >= new Date(res.body.data[1].at), 'newest first');
+
+  const row = res.body.data[0];
+  assert.strictEqual(row.person.name, 'Lead Only', 'the line says who it is about');
+  assert.strictEqual(row.person.phone, '9000000001');
+  assert.strictEqual(row.by, 'Boss', 'and who did it');
+  assert.ok(['call', 'updated'].includes(row.kind));
+});
+
+test('CRM Logs can be narrowed by what happened, by who did it and by date', async () => {
+  const onlyCalls = await get(W.boss, '/api/admin/crm/logs?kind=call&limit=50');
+  assert.ok(onlyCalls.body.data.length >= 1);
+  assert.ok(onlyCalls.body.data.every((r) => r.kind === 'call'));
+
+  const byPerson = await get(W.boss, '/api/admin/crm/logs?limit=50&search=9000000001');
+  assert.ok(byPerson.body.data.every((r) => r.person.phone === '9000000001'));
+
+  const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  const future = await get(W.boss, `/api/admin/crm/logs?limit=50&from=${tomorrow.toISOString().slice(0, 10)}`);
+  assert.strictEqual(future.body.data.length, 0, 'nothing was logged tomorrow');
+
+  const admins = await get(W.boss, '/api/admin/crm/logs/admins');
+  assert.ok(admins.body.data.some((a) => a.name === 'Boss'));
+});
+
+test('a zone admin reads the logs of their own zone only, and nothing for people with no zone', async () => {
+  const CrmActivity = require('../models/CrmActivity');
+  await CrmActivity.deleteMany({});
+
+  // three people: one in Indore, one in Dewas, one with no zone at all
+  await put(W.boss, `/api/admin/crm/people/${W.lead._id}`, { zoneId: String(W.indore._id), note: 'indore person' });
+  await put(W.boss, `/api/admin/crm/people/${W.dewasLead._id}`, { zoneId: String(W.dewas._id), note: 'dewas person' });
+  const noZone = await post(W.boss, '/api/admin/crm/people', { name: 'No Zone Person', phone: '9700000055', note: 'nobody owns me' });
+  await put(W.boss, `/api/admin/crm/people/${noZone.body.data._id}`, { note: 'still nobody' });
+
+  const boss = await get(W.boss, '/api/admin/crm/logs?limit=50');
+  const bossNames = [...new Set(boss.body.data.map((r) => r.person.name))].sort();
+  assert.deepStrictEqual(bossNames, ['Dewas Lead', 'Lead Only', 'No Zone Person'], 'the Super Admin sees everyone');
+
+  const za = await get(W.za, '/api/admin/crm/logs?limit=50');
+  assert.strictEqual(za.status, 200, JSON.stringify(za.body));
+  const zaNames = [...new Set(za.body.data.map((r) => r.person.name))];
+  assert.deepStrictEqual(zaNames, ['Lead Only'], 'only their own zone; no Dewas, and nobody without a zone');
+  assert.ok(za.body.data.every((r) => r.zone === 'Indore'));
+});
+
+test('moving someone to another zone moves their whole history with them', async () => {
+  const before = await get(W.za, '/api/admin/crm/logs?limit=50');
+  assert.ok(before.body.data.some((r) => r.person.name === 'Lead Only'), 'the Indore admin can read them now');
+
+  await put(W.boss, `/api/admin/crm/people/${W.lead._id}`, { zoneId: String(W.dewas._id) });
+
+  const after = await get(W.za, '/api/admin/crm/logs?limit=50');
+  assert.ok(!after.body.data.some((r) => r.person.name === 'Lead Only'),
+    'once they are in Dewas the Indore admin can read none of their history, not even the older lines');
+
+  const boss = await get(W.boss, '/api/admin/crm/logs?limit=50&search=Lead Only');
+  assert.ok(boss.body.data.length >= 2, 'the history itself is untouched');
+  assert.ok(boss.body.data.every((r) => r.zone === 'Dewas'), 'and now reads as Dewas');
+
+  await put(W.boss, `/api/admin/crm/people/${W.lead._id}`, { zoneId: String(W.indore._id) });
+});
+
+test('an admin without the CRM Logs right cannot open them', async () => {
+  assert.strictEqual((await get(W.readOnly, '/api/admin/crm/logs')).status, 403);
+  assert.strictEqual((await get(W.readOnly, '/api/admin/crm/logs/admins')).status, 403);
 });

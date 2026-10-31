@@ -46,6 +46,24 @@ export const adminCrmService = {
     catch (e) { return fail(e, 'Could not save'); }
   },
 
+  /** The CRM Logs page: calls and changes across everyone the admin may see. */
+  logs: async (params) => {
+    try { return unwrap(await api.get('/admin/crm/logs', { params })); }
+    catch (e) { return fail(e, 'Failed to load the CRM logs'); }
+  },
+
+  /** Who appears in the logs, for the "Done by" filter. */
+  logAdmins: async () => {
+    try { return unwrap(await api.get('/admin/crm/logs/admins')); }
+    catch (e) { return fail(e, 'Failed to load the admin list'); }
+  },
+
+  /** Every call and change made on this person, newest first. */
+  history: async (id) => {
+    try { return unwrap(await api.get(`/admin/crm/people/${id}/history`)); }
+    catch (e) { return fail(e, 'Failed to load the history'); }
+  },
+
   /** Support pressed Call: remember when, and optionally the note / next call date. */
   markContacted: async (id, payload = {}) => {
     try { return unwrap(await api.post(`/admin/crm/people/${id}/contacted`, payload)); }

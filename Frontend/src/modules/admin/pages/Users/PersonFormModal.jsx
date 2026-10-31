@@ -13,7 +13,6 @@ const input = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg tex
 
 const pad = (n) => String(n).padStart(2, '0');
 const todayISO = () => new Date().toISOString().slice(0, 10);
-const asDateInput = (v) => (v ? new Date(v).toISOString().slice(0, 10) : '');
 /** A Date as the browser's datetime-local value, in the admin's own time, not UTC. */
 const asDateTimeInput = (v) => {
   if (!v) return '';
@@ -78,20 +77,23 @@ const ChipPicker = ({ title, items, value, multi, onChange, onCreate, creating, 
 const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, onClose, onSaved }) => {
   const zoneList = Array.isArray(zones) ? zones : [];
   const editing = !!person;
+  // Opening this form is "write down this round of contact", so the support fields start empty every
+  // time — what was there before is in the History at the bottom. Who they are (name, numbers, email)
+  // is not a per-call detail, so it stays filled in.
   const [form, setForm] = useState(() => ({
     name: person?.name || '',
     phone: person?.phone || '',
     altPhone: person?.crm?.altPhone || '',
     email: person?.email || '',
-    zoneId: person?.crm?.zone?._id ? String(person.crm.zone._id) : '',
-    serviceRequirements: (person?.crm?.serviceRequirements || []).map((s) => String(s._id)),
-    subServiceRequirements: (person?.crm?.subServiceRequirements || []).map((s) => String(s._id)),
-    tags: (person?.crm?.tags || []).map((t) => String(t._id)),
-    priority: person?.crm?.priority?._id ? String(person.crm.priority._id) : '',
-    followUpDate: asDateInput(person?.crm?.followUpDate),
-    callDone: !!person?.crm?.lastContactedAt,
-    contactedAt: asDateTimeInput(person?.crm?.lastContactedAt),
-    note: person?.crm?.note || ''
+    zoneId: '',
+    serviceRequirements: [],
+    subServiceRequirements: [],
+    tags: [],
+    priority: '',
+    followUpDate: '',
+    callDone: false,
+    contactedAt: '',
+    note: ''
   }));
   const [services, setServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(false);
@@ -217,6 +219,12 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
         </div>
 
         <div className="p-5 space-y-5">
+          {editing && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              <b>This form starts empty each time.</b> Fill in what came out of this call and save.
+              Anything you leave empty is cleared on their record — what was there before is kept in CRM Logs.
+            </p>
+          )}
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <span className={label}>Name *</span>
@@ -337,6 +345,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             <textarea rows={3} maxLength={2000} className={input} value={form.note} onChange={set('note')}
               placeholder="What they asked for, when to call, anything useful before dialling." />
           </section>
+
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">

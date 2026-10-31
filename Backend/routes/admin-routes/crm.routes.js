@@ -40,6 +40,11 @@ router.post('/people/import', canZoneEdit, readSheetFile, imports.importPeople);
 router.post('/people', canZoneEdit, people.createPerson);
 router.put('/people/:id', customerInScope, canZoneEdit, people.updatePerson);
 router.post('/people/:id/contacted', customerInScope, people.markContacted);
+router.get('/people/:id/history', customerInScope, people.personHistory);
+
+// ── the CRM Logs page ──
+router.get('/logs', people.crmLogs);
+router.get('/logs/admins', people.crmLogAdmins);
 
 // ── helpers the forms need ──
 router.get('/zone-services', people.zoneServices);

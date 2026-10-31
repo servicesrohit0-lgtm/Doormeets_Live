@@ -37,6 +37,7 @@ const PERMISSION_KEYS = [
   'view_users',
   'view_users_all',
   'view_users_customers',
+  'view_crm_logs',
   'view_users_bookings',
   'view_users_analytics',
   'view_users_referrals',

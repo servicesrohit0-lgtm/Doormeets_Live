@@ -79,6 +79,7 @@ const getChildRoute = (parentRoute, childName) => {
     "/admin/users": {
       "All Users": "/admin/users/all",
       "All Customers": "/admin/users/customers",
+      "CRM Logs": "/admin/users/crm-logs",
       "User Bookings": "/admin/users/bookings",
       "Transactions": "/admin/users/transactions",
       "User Analytics": "/admin/users/analytics",
@@ -280,6 +281,7 @@ const childPermissionMap = {
   // Users
   "All Users": "view_users_all",
   "All Customers": "view_users_customers",
+  "CRM Logs": "view_crm_logs",
   "User Bookings": "view_users_bookings",
   "User Analytics": "view_users_analytics",
   "Referral Settings": "view_users_referrals",

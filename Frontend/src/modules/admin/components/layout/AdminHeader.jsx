@@ -44,6 +44,7 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
       { path: '/admin/dashboard', title: 'Dashboard', description: "Welcome back! Here's your business overview." },
       { path: '/admin/users/all', title: 'All Users', description: 'People support still has to win over — no completed job yet' },
       { path: '/admin/users/customers', title: 'All Customers', description: 'People who have had at least one job completed' },
+      { path: '/admin/users/crm-logs', title: 'CRM Logs', description: 'Every call support made and every support detail they changed' },
       { path: '/admin/users/bookings', title: 'User Bookings', description: 'Track customer booking history' },
       { path: '/admin/users/analytics', title: 'User Analytics', description: 'Analyze customer behavior and growth' },
       { path: '/admin/users/transactions', title: 'User Transactions', description: 'Monitor customer financial transactions' },

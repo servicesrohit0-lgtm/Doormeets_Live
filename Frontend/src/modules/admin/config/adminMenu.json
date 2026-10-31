@@ -21,6 +21,7 @@
     "children": [
       "All Users",
       "All Customers",
+      "CRM Logs",
       "User Bookings",
       "User Analytics",
       "Referral Settings"

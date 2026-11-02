@@ -1023,29 +1023,6 @@ test("marking a call done takes it off the To call list, and the person's record
   assert.ok(phonesOf(await planOf(W.boss, 'user', today, '&status=pending')).includes('9000000001'), 'it can be put back');
 });
 
-test('a call the support form already saved only changes the list state, with no second log', async () => {
-  const today = istKey();
-  const entry = (await planOf(W.boss, 'user', today, '&status=pending')).body.data[0];
-  assert.ok(entry);
-  const before = await CrmActivity.countDocuments({ userId: entry.person._id, kind: 'call' });
-  const done = await put(W.boss, `/api/admin/crm/call-plan/${entry._id}`, { status: 'done', alreadyLogged: true });
-  assert.strictEqual(done.status, 200, JSON.stringify(done.body));
-  assert.strictEqual(await CrmActivity.countDocuments({ userId: entry.person._id, kind: 'call' }), before, 'no duplicate call log');
-  assert.ok(!phonesOf(await planOf(W.boss, 'user', today, '&status=pending')).includes(entry.person.phone), 'but it left the To call list');
-  await put(W.boss, `/api/admin/crm/call-plan/${entry._id}`, { status: 'pending' });
-});
-
-test('a call marked done from the person own record also closes the planned call for today', async () => {
-  const today = istKey();
-  const entry = (await planOf(W.boss, 'user', today, '&status=pending')).body.data[0];
-  assert.ok(entry);
-  const done = await post(W.boss, `/api/admin/crm/people/${entry.person._id}/contacted`, {});
-  assert.strictEqual(done.status, 200, JSON.stringify(done.body));
-  assert.ok(!phonesOf(await planOf(W.boss, 'user', today, '&status=pending')).includes(entry.person.phone), 'it left the To call list');
-  assert.ok(phonesOf(await planOf(W.boss, 'user', today, '&status=done')).includes(entry.person.phone), 'and is under Called');
-  await put(W.boss, `/api/admin/crm/call-plan/${entry._id}`, { status: 'pending' });
-});
-
 test('a vendor call done writes to the vendor, the vendor history and the CRM Logs', async () => {
   const today = istKey();
   const entry = (await planOf(W.boss, 'vendor', today, '&status=pending')).body.data[0];

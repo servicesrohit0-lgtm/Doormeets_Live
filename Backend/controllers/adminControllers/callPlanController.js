@@ -169,7 +169,7 @@ const rowStages = [
       subjectType: 1, dayKey: 1, status: 1, note: 1, doneAt: 1, source: 1,
       person: {
         _id: 1, name: 1, businessName: 1, phone: 1, alternatePhone: 1, approvalStatus: 1,
-        crm: { altPhone: 1, note: 1, lastContactedAt: 1, followUpDate: 1 }
+        crm: { altPhone: 1, note: 1, lastContactedAt: 1, followUpDate: 1, leadSource: 1 }
       },
       zoneDocs: { _id: 1, name: 1 },
       serviceDocs: { _id: 1, title: 1 },
@@ -194,6 +194,7 @@ const shapeEntry = (r) => ({
     phone: r.person.phone,
     altPhone: r.person.alternatePhone || r.person.crm?.altPhone || '',
     note: r.person.crm?.note || '',
+    crm: { altPhone: r.person.alternatePhone || r.person.crm?.altPhone || '', leadSource: r.person.crm?.leadSource || null },
     approvalStatus: r.person.approvalStatus || '',
     lastContactedAt: r.person.crm?.lastContactedAt || null,
     followUpDate: r.person.crm?.followUpDate || null
@@ -405,7 +406,8 @@ const updateEntry = async (req, res) => {
     await entry.save();
 
     // marking it done is a call: the person's own record and their history both say so
-    if (entry.status === 'done' && was !== 'done') {
+    // alreadyLogged: the support form just saved this call (and logged it), so only the list state changes here
+    if (entry.status === 'done' && was !== 'done' && req.body.alreadyLogged !== true) {
       const isVendor = entry.subjectType === 'vendor';
       const Subject = isVendor ? Vendor : User;
       const adminId = req.user?._id || req.user?.id || null;

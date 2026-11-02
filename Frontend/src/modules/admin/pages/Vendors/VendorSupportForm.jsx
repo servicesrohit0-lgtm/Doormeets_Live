@@ -60,7 +60,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, onLabelsCha
         tags: form.tags,
         note: form.note.trim()
       });
-      if (res.success) { toast.success(res.message || 'Saved'); onSaved(); }
+      if (res.success) { toast.success(res.message || 'Saved'); onSaved({ callDone: form.callDone }); }
     } catch (err) {
       toast.error(err.message || 'Could not save');
     } finally {

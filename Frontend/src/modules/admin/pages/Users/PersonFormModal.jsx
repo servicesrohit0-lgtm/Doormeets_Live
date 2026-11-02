@@ -23,7 +23,8 @@ const asDateTimeInput = (v) => {
 };
 const nowInput = () => asDateTimeInput(new Date());
 
-const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, onClose, onSaved }) => {
+// callMode = opened from Today's Calls: only the call part of the form (Call done and below), nothing about who they are
+const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, callMode = false, onClose, onSaved }) => {
   const zoneList = Array.isArray(zones) ? zones : [];
   const editing = !!person;
   // Opening this form is "write down this round of contact", so the support fields start empty every
@@ -39,7 +40,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
     subServiceRequirements: [],
     tags: [],
     priority: '',
-    leadSource: person?.crm?.leadSource?._id || '', // who they are, not a per-call detail: stays filled in
+    leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
     followUpDate: '',
     callDone: false,
     contactedAt: '',
@@ -122,17 +123,16 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return toast.error('Enter the name.');
+    if (!callMode && !form.name.trim()) return toast.error('Enter the name.');
     if (!editing && !/^[6-9]\d{9}$/.test(phoneDigits)) return toast.error('Enter a valid 10-digit mobile number.');
     if (form.callDone && !form.contactedAt) return toast.error('Pick the date and time of the call.');
     if (form.callDone && new Date(form.contactedAt) > new Date()) return toast.error('The call cannot be in the future.');
     try {
       setSaving(true);
+      // from Today's Calls only the call details are sent; who they are (name, numbers, zone) is left as it is
+      const who = callMode ? {} : { name: form.name.trim(), altPhone: form.altPhone.trim(), email: form.email.trim(), zoneId: form.zoneId || null };
       const payload = {
-        name: form.name.trim(),
-        altPhone: form.altPhone.trim(),
-        email: form.email.trim(),
-        zoneId: form.zoneId || null,
+        ...who,
         serviceRequirements: form.serviceRequirements,
         subServiceRequirements: form.subServiceRequirements,
         tags: form.tags,
@@ -147,7 +147,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
         : await adminCrmService.create({ ...payload, phone: phoneDigits });
       if (res.success) {
         toast.success(res.message || 'Saved');
-        onSaved();
+        onSaved({ callDone: form.callDone });
       }
     } catch (err) {
       toast.error(err.message || 'Could not save');
@@ -161,7 +161,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
       <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-2xl my-6 shadow-2xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit support details' : 'Add user'}</h3>
+            <h3 className="text-lg font-bold text-gray-900">{callMode ? 'Call details' : editing ? 'Edit support details' : 'Add user'}</h3>
             <p className="text-sm text-gray-500">
               {editing ? `${person.name} · ${person.phone}` : 'Someone support should call. They move to Customers once their first job is done.'}
             </p>
@@ -176,6 +176,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
               Anything you leave empty is cleared on their record — what was there before is kept in CRM Logs.
             </p>
           )}
+          {!callMode && (
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <span className={label}>Name *</span>
@@ -197,7 +198,10 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             </div>
           </section>
 
+          )}
+
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {!callMode && (
             <div>
               <span className={label}>Zone</span>
               <select className={input} value={form.zoneId} onChange={set('zoneId')}>
@@ -205,6 +209,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
                 {zoneList.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
               </select>
             </div>
+            )}
             <div>
               <span className={label}>Next call on</span>
               <input type="date" className={input} value={form.followUpDate} min={editing ? undefined : todayISO()} onChange={set('followUpDate')} />

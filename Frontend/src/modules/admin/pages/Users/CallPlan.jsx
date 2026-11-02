@@ -7,6 +7,8 @@ import {
 import { toast } from 'react-hot-toast';
 import adminCrmService from '../../../../services/adminCrmService';
 import useAdminRole from '../../hooks/useAdminRole';
+import PersonFormModal from './PersonFormModal';
+import VendorSupportForm from '../Vendors/VendorSupportForm';
 
 /**
  * Admin > User Management > Today's Calls.
@@ -40,6 +42,13 @@ const niceDay = (key) => {
   return longDay(key);
 };
 const dialHref = (phone) => `tel:+91${String(phone || '').replace(/\D/g, '').slice(-10)}`;
+// a phone can dial a tel: link; a computer cannot, and Chrome would ask for an app to open it with
+const IS_PHONE = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && /Android|iPhone|iPad|Mobi/i.test(navigator.userAgent);
+const copyNumber = async (phone) => {
+  const ten = String(phone || '').replace(/\D/g, '').slice(-10);
+  try { await navigator.clipboard.writeText(ten); toast.success(`${ten} copied`); }
+  catch { toast.error('Could not copy the number'); }
+};
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -276,10 +285,8 @@ const CallPlan = () => {
   const [days, setDays] = useState({ schedule: [], upcoming: [], overdue: [] });
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [doneFor, setDoneFor] = useState(null); // the row whose "Call done" form is open
-  const [doneNote, setDoneNote] = useState('');
-  const [doneNext, setDoneNext] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [formFor, setFormFor] = useState(null); // the row whose call form (the same one as Add / Edit user) is open
+  const [labels, setLabels] = useState({ tags: [], priorities: [], sources: [] });
   const [ticked, setTicked] = useState(() => new Set()); // call ids ticked for assigning
   const [target, setTarget] = useState('');               // the IVR number to give them to
   const [assigning, setAssigning] = useState(false);
@@ -319,7 +326,7 @@ const CallPlan = () => {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { loadDays(); }, [loadDays]);
-  useEffect(() => { setPage(1); setDoneFor(null); }, [type, date, status, agentId]);
+  useEffect(() => { setPage(1); setFormFor(null); }, [type, date, status, agentId]);
   // a tick means "this call, on this list": a new list starts with nothing ticked
   useEffect(() => { setTicked(new Set()); }, [type, date, status, agentId, page, debounced]);
   useEffect(() => {
@@ -344,18 +351,34 @@ const CallPlan = () => {
 
   const mark = async (entry, next, extra = {}) => {
     try {
-      setSaving(true);
       const res = await adminCrmService.callPlan.update(entry._id, { status: next, ...extra });
       if (res.success) {
-        toast.success(next === 'done' ? 'Call saved' : next === 'skipped' ? 'Skipped' : 'Back on the list');
-        setDoneFor(null); setDoneNote(''); setDoneNext('');
+        toast.success(next === 'skipped' ? 'Skipped' : 'Back on the list');
         refresh();
       }
     } catch (err) { toast.error(err.message || 'Could not save'); }
-    finally { setSaving(false); }
   };
 
-  const openDone = (entry) => { setDoneFor(entry._id); setDoneNote(''); setDoneNext(''); };
+  const loadLabels = useCallback(async () => {
+    try {
+      const res = await adminCrmService.tags.list();
+      if (res.success) setLabels({ tags: [], priorities: [], sources: [], ...res.data });
+    } catch { /* the form still works without labels */ }
+  }, []);
+  useEffect(() => { loadLabels(); }, [loadLabels]);
+
+  const openDone = (entry) => setFormFor(entry);
+
+  // the form saved the person; if "Call done" was ticked, the call also leaves the To call list
+  const formSaved = async (info) => {
+    const entry = formFor;
+    setFormFor(null);
+    if (entry && info?.callDone) {
+      try { await adminCrmService.callPlan.update(entry._id, { status: 'done', alreadyLogged: true }); }
+      catch (err) { toast.error(err.message || 'Saved, but the call could not be moved to Called'); }
+    }
+    refresh();
+  };
 
   const isToday = date === todayKey();
   const label = (r) => r.person.businessName || r.person.name || '—';
@@ -537,7 +560,6 @@ const CallPlan = () => {
           <ol className="divide-y divide-gray-100">
             {rows.map((r) => {
               const st = STATUS[r.status] || STATUS.pending;
-              const open = doneFor === r._id;
               return (
                 <li key={r._id} className={`px-5 py-4 transition-colors ${r.status === 'pending' ? 'hover:bg-green-50/40' : 'bg-gray-50/40'}`}>
                   <div className="flex flex-wrap items-start gap-3">
@@ -563,7 +585,7 @@ const CallPlan = () => {
                       {r.services.length > 0 && <p className="text-xs text-gray-600 mt-1">{r.services.map((s) => s.title).join(', ')}</p>}
                       {(r.note || r.person.note) && <p className="text-xs text-gray-600 mt-1 whitespace-pre-wrap"><span className="font-bold text-gray-400 uppercase">Note </span>{r.note || r.person.note}</p>}
                       {r.person.altPhone && (
-                        <a href={dialHref(r.person.altPhone)} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 mt-1"><FiPhone className="w-3 h-3" /> also {r.person.altPhone}</a>
+                        <a href={IS_PHONE ? dialHref(r.person.altPhone) : undefined} onClick={() => { if (!IS_PHONE) copyNumber(r.person.altPhone); }} className="cursor-pointer inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 mt-1"><FiPhone className="w-3 h-3" /> also {r.person.altPhone}</a>
                       )}
                       {r.status === 'done' && r.doneAt && (
                         <p className="flex items-center gap-1 text-xs text-green-700 mt-1"><FiCheck className="w-3 h-3" /> Called {when(r.doneAt)}</p>
@@ -574,16 +596,20 @@ const CallPlan = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a href={dialHref(r.person.phone)}
-                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
+                      {/* the number opens the call form below: how it went, next call, save.
+                          A phone dials it; a computer has no calling app, so it copies the number instead */}
+                      <a href={IS_PHONE ? dialHref(r.person.phone) : undefined} role="button" tabIndex={0}
+                        onClick={() => {
+                          if (!IS_PHONE) copyNumber(r.person.phone);
+                          if (r.status === 'pending') openDone(r);
+                        }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.click(); }}
+                        title={IS_PHONE ? 'Call' : 'Copy the number and note the call'}
+                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm cursor-pointer">
                         <FiPhoneCall className="w-4 h-4" /> {r.person.phone}
                       </a>
                       {r.status === 'pending' ? (
                         <>
-                          <button type="button" onClick={() => (open ? setDoneFor(null) : openDone(r))}
-                            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border ${open ? 'bg-green-50 border-green-400 text-green-800' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
-                            <FiCheck className="w-4 h-4" /> Call done
-                          </button>
                           <button type="button" onClick={() => mark(r, 'skipped')} title="Skip this call" aria-label="Skip this call"
                             className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 border border-gray-200"><FiSlash className="w-4 h-4" /></button>
                         </>
@@ -594,26 +620,6 @@ const CallPlan = () => {
                     </div>
                   </div>
 
-                  {open && (
-                    <div className="mt-3 ml-0 sm:ml-[52px] rounded-lg border border-green-200 bg-green-50/50 p-3 space-y-3">
-                      <p className="text-sm font-bold text-gray-800">How did the call go?</p>
-                      <textarea rows={2} maxLength={2000} value={doneNote} onChange={(e) => setDoneNote(e.target.value)} autoFocus
-                        placeholder="What was said, what they need, anything the next caller should know (optional)"
-                        className={FIELD} />
-                      <div className="flex flex-wrap items-end gap-3">
-                        <div>
-                          <span className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Call again on (optional)</span>
-                          <input type="date" value={doneNext} min={todayKey()} onChange={(e) => setDoneNext(e.target.value)} className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm" />
-                        </div>
-                        <button type="button" disabled={saving} onClick={() => mark(r, 'done', { note: doneNote.trim(), ...(doneNext ? { nextCallDate: doneNext } : {}) })}
-                          className="px-5 py-2.5 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 disabled:opacity-60">
-                          {saving ? 'Saving…' : 'Save — call done'}
-                        </button>
-                        <button type="button" onClick={() => setDoneFor(null)} className="px-3 py-2.5 text-sm text-gray-600 hover:underline">Cancel</button>
-                      </div>
-                      <p className="text-xs text-gray-500">Saving takes it off the To call list and writes the call to {r.type === 'vendor' ? "the vendor's" : "the person's"} record and CRM Logs.</p>
-                    </div>
-                  )}
                 </li>
               );
             })}
@@ -636,6 +642,14 @@ const CallPlan = () => {
         )}
       </div>
 
+      {formFor && formFor.type === 'user' && (
+        <PersonFormModal callMode person={formFor.person} zones={[]} labels={labels} onLabelsChanged={loadLabels}
+          canManageLabels={can('users_all', 'edit')} onClose={() => setFormFor(null)} onSaved={formSaved} />
+      )}
+      {formFor && formFor.type === 'vendor' && (
+        <VendorSupportForm vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
+          onLabelsChanged={loadLabels} onClose={() => setFormFor(null)} onSaved={formSaved} />
+      )}
       {uploading && <UploadModal date={date} type={type} onClose={() => setUploading(false)} onDone={refresh} />}
     </div>
   );

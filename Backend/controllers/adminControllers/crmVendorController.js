@@ -134,6 +134,19 @@ const LABEL_STAGES = [
   { $lookup: { from: 'crmtags', localField: 'crm.tags', foreignField: '_id', as: 'tagDocs' } },
   { $lookup: { from: 'crmtags', localField: 'crm.priority', foreignField: '_id', as: 'priorityDoc' } },
   { $lookup: { from: 'ivrnumbers', localField: 'crm.ivrAgentId', foreignField: '_id', as: 'ivrDoc' } },
+  // the next call still to make for this vendor, and the IVR number it was assigned to
+  {
+    $lookup: {
+      from: 'callplans', let: { id: '$_id' }, as: 'nextCall',
+      pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ['$subjectId', '$$id'] }, { $eq: ['$subjectType', 'vendor'] }, { $eq: ['$status', 'pending'] }] } } },
+        { $sort: { dayKey: 1 } }, { $limit: 1 },
+        { $project: { dayKey: 1, ivrAgentId: 1 } }
+      ]
+    }
+  },
+  { $addFields: { callIvrId: { $arrayElemAt: ['$nextCall.ivrAgentId', 0] } } },
+  { $lookup: { from: 'ivrnumbers', localField: 'callIvrId', foreignField: '_id', as: 'callIvr' } },
   {
     $project: {
       name: 1, businessName: 1, phone: 1, alternatePhone: 1, email: 1, approvalStatus: 1, isActive: 1, createdAt: 1,
@@ -142,7 +155,9 @@ const LABEL_STAGES = [
       serviceDocs: { _id: 1, title: 1 },
       tagDocs: { _id: 1, name: 1, color: 1 },
       priorityDoc: { _id: 1, name: 1, color: 1, order: 1 },
-      ivrDoc: { _id: 1, name: 1, number: 1 }
+      ivrDoc: { _id: 1, name: 1, number: 1 },
+      callIvr: { _id: 1, name: 1, number: 1 },
+      nextCall: { dayKey: 1 }
     }
   }
 ];
@@ -165,7 +180,10 @@ const shapeRow = (r) => ({
     lastContactedAt: r.crm?.lastContactedAt || null,
     tags: r.tagDocs || [],
     priority: (r.priorityDoc || [])[0] || null,
-    ivr: (r.ivrDoc || [])[0] ? { _id: r.ivrDoc[0]._id, name: r.ivrDoc[0].name, number: r.ivrDoc[0].number } : null
+    // the number the next pending call is assigned to (with its day), else the vendor's default number
+    ivr: (r.callIvr || [])[0]
+      ? { ...r.callIvr[0], date: r.nextCall?.[0]?.dayKey || null, kind: 'call' }
+      : ((r.ivrDoc || [])[0] ? { ...r.ivrDoc[0], date: null, kind: 'default' } : null)
   },
   stats: {
     totalBookings: r.stats?.total || 0,

@@ -16,9 +16,20 @@ const FIELDS = [
   ['crm.lastContactedAt', 'Call done', 'datetime'],
   ['crm.zoneId', 'Zone', 'Zone'],
   ['crm.priority', 'Priority', 'CrmTag'],
+  ['crm.leadSource', 'Source', 'CrmTag'],
   ['crm.tags', 'Tags', 'CrmTag'],
   ['crm.serviceRequirements', 'Service requirement', 'Category'],
   ['crm.subServiceRequirements', 'Services inside', 'SubCategory']
+];
+
+// A vendor's zone and services belong to the vendor record and are changed in Vendor Settings, so
+// support only ever changes these.
+const VENDOR_FIELDS = [
+  ['crm.note', 'Note', 'text'],
+  ['crm.followUpDate', 'Next call on', 'date'],
+  ['crm.lastContactedAt', 'Call done', 'datetime'],
+  ['crm.priority', 'Priority', 'CrmTag'],
+  ['crm.tags', 'Tags', 'CrmTag']
 ];
 
 const TITLE_FIELD = { Zone: 'name', CrmTag: 'name', Category: 'title', SubCategory: 'title' };
@@ -31,9 +42,9 @@ const fmtDate = (v) => (v ? new Date(v).toLocaleDateString('en-IN', { day: '2-di
 const fmtDateTime = (v) => (v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 /** Reads the names of every id either side of the change refers to, in one go per collection. */
-const loadNames = async (before, after) => {
+const loadNames = async (before, after, fields = FIELDS) => {
   const wanted = new Map(); // model -> Set of id
-  FIELDS.forEach(([path, , kind]) => {
+  fields.forEach(([path, , kind]) => {
     if (!TITLE_FIELD[kind]) return;
     [...asArray(at(before, path)), ...asArray(at(after, path))].forEach((v) => {
       const id = idText(v);
@@ -66,10 +77,10 @@ const render = (value, kind, names) => {
 };
 
 /** The list of changes between two versions of a person, already written out in words. */
-const diff = async (before, after) => {
-  const names = await loadNames(before, after);
+const diff = async (before, after, fields = FIELDS) => {
+  const names = await loadNames(before, after, fields);
   const changes = [];
-  FIELDS.forEach(([path, label, kind]) => {
+  fields.forEach(([path, label, kind]) => {
     if (at(after, path) === undefined) return; // this save did not touch the field
     const from = render(at(before, path), kind, names);
     const to = render(at(after, path), kind, names);
@@ -79,12 +90,13 @@ const diff = async (before, after) => {
 };
 
 /** Writes one line of history. Never throws. */
-const record = async ({ userId, admin, kind, changes = [], calledAt = null }) => {
+const record = async ({ userId = null, vendorId = null, admin, kind, changes = [], calledAt = null }) => {
   try {
-    if (!userId) return null;
+    if (!userId && !vendorId) return null;
     if (kind === 'updated' && changes.length === 0) return null; // nothing actually changed
     return await CrmActivity.create({
       userId,
+      vendorId,
       adminId: admin?._id || admin?.id || null,
       adminName: admin?.name || '',
       kind,
@@ -100,11 +112,11 @@ const record = async ({ userId, admin, kind, changes = [], calledAt = null }) =>
 /** Same, for the Excel import, where there can be thousands in one go. */
 const recordMany = async (rows) => {
   try {
-    const docs = rows.filter((r) => r.userId && (r.kind !== 'updated' || (r.changes || []).length));
+    const docs = rows.filter((r) => (r.userId || r.vendorId) && (r.kind !== 'updated' || (r.changes || []).length));
     if (docs.length) await CrmActivity.insertMany(docs, { ordered: false });
   } catch (err) {
     console.error('[CRM history] import history could not be written:', err.message);
   }
 };
 
-module.exports = { diff, record, recordMany, FIELDS };
+module.exports = { diff, record, recordMany, FIELDS, VENDOR_FIELDS };

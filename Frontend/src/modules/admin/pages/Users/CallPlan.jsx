@@ -1,0 +1,644 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  FiPhoneCall, FiPhone, FiUploadCloud, FiDownload, FiRefreshCw, FiCheck, FiSlash, FiRotateCcw, FiSearch, FiX,
+  FiMapPin, FiCalendar, FiFile, FiLoader, FiAlertTriangle, FiCheckCircle, FiUsers, FiBriefcase, FiHeadphones
+} from 'react-icons/fi';
+import { toast } from 'react-hot-toast';
+import adminCrmService from '../../../../services/adminCrmService';
+import useAdminRole from '../../hooks/useAdminRole';
+
+/**
+ * Admin > User Management > Today's Calls.
+ *
+ * Who to ring today, as two lists: Users and Vendors. The admin uploads one sheet per list (from the
+ * tab they are on) with a Date against each person: a row dated today opens here, any other date waits
+ * in the date-wise list, which shows how many calls fall on each day. A call
+ * that is marked done leaves the To call list, and the person's record says when they were rung.
+ * The Super Admin ticks calls and assigns them to an IVR number; the zone admin of that number's
+ * zone sees the calls assigned to it. A call assigned to no number is seen by the Super Admin only.
+ */
+
+const PAGE_SIZE = 25;
+const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
+
+// Doormeets runs in India, so a "day" is a day in India whatever the browser's clock says
+const IST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+const todayKey = () => IST.format(new Date());
+const shiftDay = (key, days) => {
+  const d = new Date(`${key}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const longDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+const niceDay = (key) => {
+  const t = todayKey();
+  if (key === t) return 'Today';
+  if (key === shiftDay(t, 1)) return 'Tomorrow';
+  if (key === shiftDay(t, -1)) return 'Yesterday';
+  return longDay(key);
+};
+const dialHref = (phone) => `tel:+91${String(phone || '').replace(/\D/g, '').slice(-10)}`;
+const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
+const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+const STATUS = {
+  pending: { label: 'To call', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
+  done: { label: 'Called', cls: 'bg-green-100 text-green-700 border-green-300' },
+  skipped: { label: 'Skipped', cls: 'bg-gray-100 text-gray-600 border-gray-300' }
+};
+const TYPE = {
+  user: { label: 'Users', one: 'user', Icon: FiUsers },
+  vendor: { label: 'Vendors', one: 'vendor', Icon: FiBriefcase }
+};
+
+// ── the Excel upload ─────────────────────────────────────────────────────────
+
+const UploadModal = ({ date, type, onClose, onDone }) => {
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const [createMissing, setCreateMissing] = useState(true);
+  const picker = useRef(null);
+
+  const send = (f, mode, create = createMissing) => adminCrmService.callPlan.import(f, { mode, defaultDate: date, defaultType: type, createMissing: create });
+
+  const pick = async (chosen) => {
+    if (!chosen) return;
+    if (!/\.(xlsx|xlsm|csv)$/i.test(chosen.name)) return toast.error('Choose an .xlsx or .csv file.');
+    setFile(chosen); setPreview(null); setResult(null);
+    try {
+      setBusy('preview');
+      const res = await send(chosen, 'preview');
+      if (res.success) setPreview(res.data);
+    } catch (err) { toast.error(err.message || 'Could not read the file'); setFile(null); }
+    finally { setBusy(''); }
+  };
+
+  const toggleCreate = async (on) => {
+    setCreateMissing(on);
+    if (!file) return;
+    try {
+      setBusy('preview');
+      const res = await send(file, 'preview', on);
+      if (res.success) setPreview(res.data);
+    } catch (err) { toast.error(err.message || 'Could not read the file'); }
+    finally { setBusy(''); }
+  };
+
+  const commit = async () => {
+    try {
+      setBusy('commit');
+      const res = await send(file, 'commit');
+      if (res.success) { setResult(res.data); toast.success(res.message); onDone(); }
+    } catch (err) { toast.error(err.message || 'Could not save the plan'); }
+    finally { setBusy(''); }
+  };
+
+  const s = result?.summary || preview?.summary;
+  const problems = preview?.problemRows || [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
+      <div className="bg-white rounded-2xl w-full max-w-3xl my-6 shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div>
+            <h3 className="text-lg font-bold text-gray-900">Upload {TYPE[type].label.toLowerCase()} call plan</h3>
+            <p className="text-sm text-gray-500">Every row in this file goes on the <b>{TYPE[type].label}</b> list. Each row says who to ring and on which day.</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {!result && (
+            <div className="rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-3 flex items-start justify-between gap-3">
+              <div className="text-sm text-gray-700 leading-relaxed">
+                <p className="font-bold text-gray-900">The sheet needs a Phone and a Date.</p>
+                <p>A name alone cannot find anyone, so every row needs the <b>phone number</b>.</p>
+                <p>A row dated <b>today</b> lands on today&apos;s list; any other date waits for its day.</p>
+                <p className="text-gray-500 mt-0.5">
+                  A row with no date goes on <b>{niceDay(date)}</b>.
+                  {type === 'vendor' ? ' Vendors register in the app, so a vendor has to have signed up already.' : ' Want to call vendors? Upload from the Vendors tab.'}
+                </p>
+              </div>
+              <button type="button" onClick={() => adminCrmService.callPlan.downloadTemplate(type).catch((e) => toast.error(e.message))}
+                className="shrink-0 flex items-center gap-2 px-4 py-2.5 bg-white border border-blue-200 text-blue-700 rounded-lg text-sm font-bold hover:bg-blue-50">
+                <FiDownload className="w-4 h-4" /> Sample file
+              </button>
+            </div>
+          )}
+
+          {!result && (
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files?.[0]); }}
+              onClick={() => picker.current?.click()}
+              className={`rounded-xl border-2 border-dashed px-4 py-8 text-center cursor-pointer transition-colors ${dragging ? 'border-green-500 bg-green-50' : 'border-gray-200 hover:border-green-400 hover:bg-gray-50'}`}>
+              <input ref={picker} type="file" accept=".xlsx,.xlsm,.csv" className="hidden"
+                onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
+              {busy === 'preview' ? (
+                <p className="flex items-center justify-center gap-2 text-sm text-gray-600"><FiLoader className="w-4 h-4 animate-spin" /> Reading the file…</p>
+              ) : file ? (
+                <p className="flex items-center justify-center gap-2 text-sm font-semibold text-gray-800">
+                  <FiFile className="w-4 h-4 text-green-600" /> {file.name}
+                  <span className="font-normal text-gray-400">· click to choose another</span>
+                </p>
+              ) : (
+                <>
+                  <FiUploadCloud className="w-7 h-7 mx-auto text-gray-400" />
+                  <p className="mt-2 text-base font-semibold text-gray-700">Drop the Excel file here, or click to choose</p>
+                  <p className="text-xs text-gray-400 mt-0.5">.xlsx or .csv · up to 8 MB · 5000 rows</p>
+                </>
+              )}
+            </div>
+          )}
+
+          {!result && (
+            <label className="flex items-start gap-2.5 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 cursor-pointer">
+              <input type="checkbox" className="mt-0.5 w-4 h-4 accent-green-600" checked={createMissing} onChange={(e) => toggleCreate(e.target.checked)} />
+              <span>
+                Add users who are not on the Users list yet
+                <span className="block text-xs text-gray-500">A user row with a number we do not have, and a name, is added as a new person. Vendors are never added.</span>
+              </span>
+            </label>
+          )}
+
+          {s && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  [s.rows, 'Rows read', 'border-gray-200 text-gray-700'],
+                  [result ? s.added : s.plan, result ? 'Planned' : 'Will be planned', 'border-green-200 bg-green-50 text-green-800'],
+                  [s.today, "On today's list", 'border-blue-200 bg-blue-50 text-blue-800'],
+                  [s.skip, 'Skipped', 'border-red-200 bg-red-50 text-red-800']
+                ].map(([n, title, cls]) => (
+                  <div key={title} className={`rounded-xl border px-3 py-2 ${cls}`}>
+                    <p className="text-2xl font-bold leading-tight">{n}</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide opacity-80">{title}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-sm">
+                {s.newPeople > 0 && <span className="px-3 py-1.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-800"><b>{result ? s.created : s.newPeople}</b> new {s.newPeople === 1 ? 'person' : 'people'} added</span>}
+              </div>
+
+              {s.noZone > 0 && (
+                <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
+                  <b>{s.noZone}</b> call{s.noZone === 1 ? ' has' : 's have'} no zone, so only you will see {s.noZone === 1 ? 'it' : 'them'}. Add a Zone column to put them in a zone admin&apos;s list.
+                </p>
+              )}
+
+              {s.byDate?.length > 0 && (
+                <div className="rounded-xl border border-gray-200 px-3 py-2.5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-1.5">Spread over the days</p>
+                  <div className="flex flex-wrap gap-2">
+                    {s.byDate.map((d) => (
+                      <span key={d.date} className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${d.date === todayKey() ? 'bg-green-100 text-green-800 border-green-300' : 'bg-gray-50 text-gray-700 border-gray-200'}`}>
+                        {niceDay(d.date)}: {d.n}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {s.truncated && (
+                <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">Only the first 5000 rows were read. Split the file and upload the rest after.</p>
+              )}
+
+              {!result && problems.length > 0 && (
+                <details className="border border-red-200 rounded-xl bg-red-50/50">
+                  <summary className="px-3 py-2.5 text-sm font-bold text-red-700 cursor-pointer flex items-center gap-1.5">
+                    <FiAlertTriangle className="w-3.5 h-3.5" /> {problems.length} row{problems.length === 1 ? '' : 's'} could not be used
+                  </summary>
+                  <div className="max-h-44 overflow-auto px-3 pb-2 space-y-1">
+                    {problems.map((p, i) => (
+                      <p key={i} className="text-xs text-gray-700">
+                        <b>Line {p.line}</b> {p.name || p.phone ? `(${[p.name, p.phone].filter(Boolean).join(' · ')})` : ''} — {p.problems.join('; ')}
+                      </p>
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {result && (
+                <p className="flex items-center gap-2 text-sm font-semibold text-green-700 bg-green-50 border border-green-200 rounded-lg px-3 py-2.5">
+                  <FiCheckCircle className="w-4 h-4" /> Done. The list behind this window is already updated.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">
+          <button type="button" onClick={onClose} className="px-4 py-2 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50">
+            {result ? 'Close' : 'Cancel'}
+          </button>
+          {!result && (
+            <button type="button" onClick={commit} disabled={!preview || busy !== '' || preview.summary.plan === 0}
+              className="px-5 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 disabled:opacity-50">
+              {busy === 'commit' ? 'Saving…' : preview ? `Plan ${preview.summary.plan} call(s)` : 'Choose a file first'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── the page ─────────────────────────────────────────────────────────────────
+
+const CallPlan = () => {
+  const { can } = useAdminRole();
+  const canUpload = can('call_plan', 'create');
+  const canAssign = can('call_plan', 'edit');
+
+  const [params, setParams] = useSearchParams();
+  const type = params.get('type') === 'vendor' ? 'vendor' : 'user';
+  const setType = (t) => setParams(t === 'user' ? {} : { type: t }, { replace: true });
+
+  const [date, setDate] = useState(todayKey());
+  const [status, setStatus] = useState('pending'); // the To call list is what opens
+  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState({ pending: 0, done: 0, skipped: 0 });
+  const [byZone, setByZone] = useState([]);
+  const [typeCounts, setTypeCounts] = useState({ user: 0, vendor: 0 });
+  const [pagination, setPagination] = useState({ page: 1, total: 0, pages: 1 });
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [agents, setAgents] = useState([]);
+  const [agentId, setAgentId] = useState('');
+  const [days, setDays] = useState({ schedule: [], upcoming: [], overdue: [] });
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [doneFor, setDoneFor] = useState(null); // the row whose "Call done" form is open
+  const [doneNote, setDoneNote] = useState('');
+  const [doneNext, setDoneNext] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [ticked, setTicked] = useState(() => new Set()); // call ids ticked for assigning
+  const [target, setTarget] = useState('');               // the IVR number to give them to
+  const [assigning, setAssigning] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setDebounced(search); setPage(1); }, 450);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const requestRef = useRef(0);
+  const load = useCallback(async () => {
+    const ticket = ++requestRef.current;
+    try {
+      setLoading(true);
+      const q = { type, date, status, page, limit: PAGE_SIZE };
+      if (agentId) q.ivrAgentId = agentId;
+      if (debounced.trim()) q.search = debounced.trim();
+      const res = await adminCrmService.callPlan.list(q);
+      if (ticket !== requestRef.current) return;
+      if (res.success) {
+        setRows(res.data); setSummary(res.summary); setByZone(res.byZone || []);
+        setTypeCounts(res.typeCounts); setPagination(res.pagination);
+      }
+    } catch (err) {
+      if (ticket === requestRef.current) toast.error(err.message || 'Failed to load the calls');
+    } finally {
+      if (ticket === requestRef.current) setLoading(false);
+    }
+  }, [type, date, status, page, agentId, debounced]);
+
+  const loadDays = useCallback(async () => {
+    try {
+      const res = await adminCrmService.callPlan.days(type);
+      if (res.success) setDays({ schedule: res.schedule || [], upcoming: res.upcoming, overdue: res.overdue });
+    } catch { setDays({ schedule: [], upcoming: [], overdue: [] }); }
+  }, [type]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadDays(); }, [loadDays]);
+  useEffect(() => { setPage(1); setDoneFor(null); }, [type, date, status, agentId]);
+  // a tick means "this call, on this list": a new list starts with nothing ticked
+  useEffect(() => { setTicked(new Set()); }, [type, date, status, agentId, page, debounced]);
+  useEffect(() => {
+    adminCrmService.ivr.list().then((r) => setAgents((r.data || []).filter((a) => a.isActive))).catch(() => setAgents([]));
+  }, []);
+
+  const toggleTick = (id) => setTicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allTicked = rows.length > 0 && rows.every((r) => ticked.has(r._id));
+  const toggleAll = () => setTicked(allTicked ? new Set() : new Set(rows.map((r) => r._id)));
+
+  const assign = async (ivrId) => {
+    if (!ticked.size) return;
+    try {
+      setAssigning(true);
+      const res = await adminCrmService.callPlan.assign([...ticked], ivrId);
+      if (res.success) { toast.success(res.message); setTicked(new Set()); setTarget(''); refresh(); }
+    } catch (err) { toast.error(err.message || 'Could not assign the calls'); }
+    finally { setAssigning(false); }
+  };
+
+  const refresh = () => { load(); loadDays(); };
+
+  const mark = async (entry, next, extra = {}) => {
+    try {
+      setSaving(true);
+      const res = await adminCrmService.callPlan.update(entry._id, { status: next, ...extra });
+      if (res.success) {
+        toast.success(next === 'done' ? 'Call saved' : next === 'skipped' ? 'Skipped' : 'Back on the list');
+        setDoneFor(null); setDoneNote(''); setDoneNext('');
+        refresh();
+      }
+    } catch (err) { toast.error(err.message || 'Could not save'); }
+    finally { setSaving(false); }
+  };
+
+  const openDone = (entry) => { setDoneFor(entry._id); setDoneNote(''); setDoneNext(''); };
+
+  const isToday = date === todayKey();
+  const label = (r) => r.person.businessName || r.person.name || '—';
+
+  const StatusTab = ({ id, n, title, cls, activeCls }) => (
+    <button type="button" onClick={() => setStatus(id)}
+      className={`text-left rounded-xl border-2 px-4 py-2.5 transition-all min-w-[120px] ${status === id ? `${activeCls} shadow-sm` : `${cls} hover:shadow-sm`}`}>
+      <p className="text-2xl font-bold leading-tight">{n}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide opacity-80">{title}</p>
+    </button>
+  );
+
+  const TypeTab = ({ id }) => {
+    const t = TYPE[id];
+    const Icon = t.Icon;
+    const on = type === id;
+    return (
+      <button type="button" onClick={() => setType(id)}
+        className={`flex items-center gap-3 px-4 py-3 rounded-xl border-2 transition-all min-w-[190px] ${on ? 'border-green-600 bg-green-50 shadow-sm' : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50'}`}>
+        <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${on ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-500'}`}><Icon className="w-5 h-5" /></span>
+        <span className="text-left">
+          <span className={`block text-base font-bold ${on ? 'text-green-800' : 'text-gray-800'}`}>{t.label}</span>
+          <span className="block text-xs text-gray-500">{typeCounts[id]} to call {isToday ? 'today' : `on ${shortDay(date)}`}</span>
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 space-y-4">
+        <div className="flex flex-col xl:flex-row gap-3 xl:items-center justify-between">
+          <div className="flex flex-wrap gap-2">
+            <TypeTab id="user" />
+            <TypeTab id="vendor" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canUpload && (
+              <button type="button" onClick={() => setUploading(true)}
+                className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
+                <FiUploadCloud className="w-4 h-4" /> Upload plan
+              </button>
+            )}
+            <button type="button" onClick={refresh} title="Refresh" aria-label="Refresh"
+              className="p-2.5 bg-white border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50">
+              <FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setDate((d) => shiftDay(d, -1))} aria-label="Previous day"
+            className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">←</button>
+          <div className="relative">
+            <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value || todayKey())}
+              className="pl-9 pr-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-green-500/25" />
+          </div>
+          <button type="button" onClick={() => setDate((d) => shiftDay(d, 1))} aria-label="Next day"
+            className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">→</button>
+          <button type="button" onClick={() => setDate(todayKey())}
+            className={`px-4 py-2.5 rounded-lg text-sm font-bold border ${isToday ? 'bg-green-600 border-green-600 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>Today</button>
+          <span className="text-lg font-bold text-gray-900 ml-1">{niceDay(date)}</span>
+          {isToday && <span className="text-sm text-gray-500">· {longDay(date)}</span>}
+        </div>
+
+        <div className="flex flex-wrap items-stretch gap-2">
+          <StatusTab id="pending" n={summary.pending} title="To call" cls="border-amber-200 bg-amber-50 text-amber-800" activeCls="border-amber-500 bg-amber-100 text-amber-900" />
+          <StatusTab id="done" n={summary.done} title="Called" cls="border-green-200 bg-green-50 text-green-800" activeCls="border-green-600 bg-green-100 text-green-900" />
+          <StatusTab id="skipped" n={summary.skipped} title="Skipped" cls="border-gray-200 bg-white text-gray-700" activeCls="border-gray-500 bg-gray-100 text-gray-900" />
+          {byZone.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5 ml-1">
+              <span className="text-xs font-bold uppercase tracking-wide text-gray-500">To call by zone</span>
+              {byZone.map((z) => (
+                <span key={z.zone} className="px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-50 border border-gray-200 text-gray-700">{z.zone}: <b>{z.n}</b></span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or number…"
+              className="w-full pl-10 pr-9 py-2.5 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500" />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700"><FiX className="w-4 h-4" /></button>
+            )}
+          </div>
+          {agents.length > 0 && (
+            <select value={agentId} onChange={(e) => setAgentId(e.target.value)} className={`${FIELD} sm:w-56`}>
+              <option value="">Any IVR number</option>
+              <option value="none">Not assigned</option>
+              {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number})</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+
+      {days.schedule.length > 0 && (
+        <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 space-y-3">
+          <p className="text-sm font-bold text-gray-900">
+            Calls by date <span className="font-normal text-gray-500">— {TYPE[type].label.toLowerCase()} planned for each day. Click a date to open it.</span>
+          </p>
+          {!days.schedule.some((d) => d.date === todayKey()) && (
+            <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              Nothing is planned for today. The days below have calls.
+            </p>
+          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
+            {days.schedule.map((d) => {
+              const tag = d.date === todayKey() ? 'Today' : d.date < todayKey() ? (d.pending > 0 ? 'Missed' : 'Past') : 'Coming up';
+              const on = date === d.date;
+              const tone = on ? 'border-green-600 bg-green-50 ring-2 ring-green-500/20'
+                : tag === 'Missed' ? 'border-red-200 bg-red-50/60 hover:bg-red-50'
+                  : tag === 'Today' ? 'border-green-300 bg-white hover:bg-green-50/50'
+                    : 'border-gray-200 bg-white hover:bg-gray-50';
+              return (
+                <button key={d.date} type="button" onClick={() => { setDate(d.date); setStatus('pending'); }}
+                  className={`text-left rounded-xl border px-3 py-2.5 transition-colors ${tone}`}>
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500">{tag}</p>
+                  <p className="text-sm font-bold text-gray-900">{shortDay(d.date)}</p>
+                  <p className="text-2xl font-bold leading-tight text-gray-900">{d.total}</p>
+                  <p className="text-xs text-gray-500">{d.pending} to call · {d.done} called</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {canAssign && ticked.size > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-green-300 bg-green-50 px-4 py-3 shadow-md">
+          <p className="text-sm font-bold text-green-900">{ticked.size} call{ticked.size === 1 ? '' : 's'} ticked</p>
+          <select value={target} onChange={(e) => setTarget(e.target.value)} className={`${FIELD} sm:w-64`} aria-label="IVR number to assign to">
+            <option value="">Pick an IVR number…</option>
+            {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number}){a.zone ? ` · ${a.zone.name}` : ''}</option>)}
+          </select>
+          <button type="button" disabled={!target || assigning} onClick={() => assign(target)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 disabled:opacity-50">
+            <FiHeadphones className="w-4 h-4" /> {assigning ? 'Assigning…' : 'Assign'}
+          </button>
+          <button type="button" disabled={assigning} onClick={() => assign(null)}
+            className="px-3 py-2.5 text-sm font-semibold text-gray-700 border border-gray-200 bg-white rounded-lg hover:bg-gray-50 disabled:opacity-50">Unassign</button>
+          <button type="button" onClick={() => setTicked(new Set())} className="px-2 py-2.5 text-sm text-gray-600 hover:underline">Clear</button>
+        </div>
+      )}
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        {canAssign && !loading && rows.length > 0 && (
+          <label className="flex items-center gap-2.5 px-5 py-2.5 border-b border-gray-100 bg-gray-50/60 text-xs font-bold uppercase tracking-wide text-gray-500 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4 accent-green-600" checked={allTicked} onChange={toggleAll} />
+            Tick all on this page to assign them to an IVR number
+          </label>
+        )}
+        {loading ? (
+          <p className="px-5 py-16 text-center text-sm text-gray-500">Loading…</p>
+        ) : rows.length === 0 ? (
+          <div className="px-5 py-16 text-center">
+            {status === 'pending' && summary.done > 0 && summary.pending === 0 ? (
+              <>
+                <FiCheckCircle className="w-10 h-10 mx-auto text-green-500" />
+                <p className="mt-3 text-base font-bold text-gray-800">All done for {isToday ? 'today' : niceDay(date).toLowerCase()}.</p>
+                <p className="text-sm text-gray-500 mt-1">{summary.done} call{summary.done === 1 ? '' : 's'} made.{' '}
+                  <button type="button" onClick={() => setStatus('done')} className="font-bold text-green-700 hover:underline">See who was called</button></p>
+              </>
+            ) : (
+              <>
+                <FiPhoneCall className="w-10 h-10 mx-auto text-gray-300" />
+                <p className="mt-3 text-base font-bold text-gray-700">
+                  {status === 'pending' ? `No ${TYPE[type].one} calls to make on ${niceDay(date).toLowerCase()}.` : `Nobody ${status === 'done' ? 'called' : 'skipped'} on ${niceDay(date).toLowerCase()}.`}
+                </p>
+                <p className="text-sm text-gray-500 mt-1">{canUpload ? 'Upload a plan, or pick another day.' : 'Pick another day.'}</p>
+              </>
+            )}
+          </div>
+        ) : (
+          <ol className="divide-y divide-gray-100">
+            {rows.map((r) => {
+              const st = STATUS[r.status] || STATUS.pending;
+              const open = doneFor === r._id;
+              return (
+                <li key={r._id} className={`px-5 py-4 transition-colors ${r.status === 'pending' ? 'hover:bg-green-50/40' : 'bg-gray-50/40'}`}>
+                  <div className="flex flex-wrap items-start gap-3">
+                    {canAssign && (
+                      <input type="checkbox" className="w-4 h-4 mt-3 accent-green-600 shrink-0" checked={ticked.has(r._id)}
+                        onChange={() => toggleTick(r._id)} aria-label={`Tick ${label(r)}`} />
+                    )}
+                    <span className="w-10 h-10 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-sm font-extrabold shrink-0">{initials(label(r))}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span className="text-sm font-bold text-gray-900">{label(r)}</span>
+                        {r.type === 'vendor' && r.person.businessName && r.person.name && <span className="text-xs text-gray-500">{r.person.name}</span>}
+                        <span className={`px-2.5 py-0.5 rounded-full border text-xs font-bold ${st.cls}`}>{st.label}</span>
+                        {r.type === 'vendor' && r.person.approvalStatus && (
+                          <span className={`px-2 py-0.5 rounded border text-xs font-semibold capitalize ${r.person.approvalStatus === 'approved' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{r.person.approvalStatus}</span>
+                        )}
+                        {r.zones.length > 0 && <span className="inline-flex items-center gap-1 text-xs text-gray-500"><FiMapPin className="w-3 h-3" />{r.zones.join(', ')}</span>}
+                        {r.agent
+                          ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700"><FiHeadphones className="w-3 h-3" />{r.agent.name} ({r.agent.number})</span>
+                          : canAssign && <span className="text-xs text-gray-400 italic">Not assigned</span>}
+                      </div>
+
+                      {r.services.length > 0 && <p className="text-xs text-gray-600 mt-1">{r.services.map((s) => s.title).join(', ')}</p>}
+                      {(r.note || r.person.note) && <p className="text-xs text-gray-600 mt-1 whitespace-pre-wrap"><span className="font-bold text-gray-400 uppercase">Note </span>{r.note || r.person.note}</p>}
+                      {r.person.altPhone && (
+                        <a href={dialHref(r.person.altPhone)} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 mt-1"><FiPhone className="w-3 h-3" /> also {r.person.altPhone}</a>
+                      )}
+                      {r.status === 'done' && r.doneAt && (
+                        <p className="flex items-center gap-1 text-xs text-green-700 mt-1"><FiCheck className="w-3 h-3" /> Called {when(r.doneAt)}</p>
+                      )}
+                      {r.status === 'pending' && r.person.lastContactedAt && (
+                        <p className="text-xs text-gray-400 mt-1">Last called {when(r.person.lastContactedAt)}</p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={dialHref(r.person.phone)}
+                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
+                        <FiPhoneCall className="w-4 h-4" /> {r.person.phone}
+                      </a>
+                      {r.status === 'pending' ? (
+                        <>
+                          <button type="button" onClick={() => (open ? setDoneFor(null) : openDone(r))}
+                            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold border ${open ? 'bg-green-50 border-green-400 text-green-800' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+                            <FiCheck className="w-4 h-4" /> Call done
+                          </button>
+                          <button type="button" onClick={() => mark(r, 'skipped')} title="Skip this call" aria-label="Skip this call"
+                            className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 border border-gray-200"><FiSlash className="w-4 h-4" /></button>
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => mark(r, 'pending')} title="Put back on the list" aria-label="Put back on the list"
+                          className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 border border-gray-200"><FiRotateCcw className="w-4 h-4" /></button>
+                      )}
+                    </div>
+                  </div>
+
+                  {open && (
+                    <div className="mt-3 ml-0 sm:ml-[52px] rounded-lg border border-green-200 bg-green-50/50 p-3 space-y-3">
+                      <p className="text-sm font-bold text-gray-800">How did the call go?</p>
+                      <textarea rows={2} maxLength={2000} value={doneNote} onChange={(e) => setDoneNote(e.target.value)} autoFocus
+                        placeholder="What was said, what they need, anything the next caller should know (optional)"
+                        className={FIELD} />
+                      <div className="flex flex-wrap items-end gap-3">
+                        <div>
+                          <span className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Call again on (optional)</span>
+                          <input type="date" value={doneNext} min={todayKey()} onChange={(e) => setDoneNext(e.target.value)} className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm" />
+                        </div>
+                        <button type="button" disabled={saving} onClick={() => mark(r, 'done', { note: doneNote.trim(), ...(doneNext ? { nextCallDate: doneNext } : {}) })}
+                          className="px-5 py-2.5 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 disabled:opacity-60">
+                          {saving ? 'Saving…' : 'Save — call done'}
+                        </button>
+                        <button type="button" onClick={() => setDoneFor(null)} className="px-3 py-2.5 text-sm text-gray-600 hover:underline">Cancel</button>
+                      </div>
+                      <p className="text-xs text-gray-500">Saving takes it off the To call list and writes the call to {r.type === 'vendor' ? "the vendor's" : "the person's"} record and CRM Logs.</p>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {!loading && rows.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-t border-gray-100 bg-gray-50/60">
+            <p className="text-sm text-gray-600">
+              Showing <b className="text-gray-900">{(pagination.page - 1) * PAGE_SIZE + 1}–{(pagination.page - 1) * PAGE_SIZE + rows.length}</b> of <b className="text-gray-900">{pagination.total}</b>
+            </p>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Previous</button>
+              <span className="text-sm text-gray-600 px-2">Page <b className="text-gray-900">{pagination.page}</b> of {pagination.pages}</span>
+              <button onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages}
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Next</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {uploading && <UploadModal date={date} type={type} onClose={() => setUploading(false)} onDone={refresh} />}
+    </div>
+  );
+};
+
+export default CallPlan;

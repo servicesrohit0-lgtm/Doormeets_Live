@@ -9,7 +9,7 @@ const User = require('../../models/User');
  */
 
 const clean = (v, max = 40) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const KINDS = ['tag', 'priority'];
+const KINDS = ['tag', 'priority', 'source'];
 const readKind = (v) => (KINDS.includes(String(v)) ? String(v) : null);
 const readColor = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : null);
 
@@ -22,7 +22,8 @@ const listTags = async (req, res) => {
       success: true,
       data: {
         tags: all.filter((t) => t.kind === 'tag').map(strip),
-        priorities: all.filter((t) => t.kind === 'priority').map(strip)
+        priorities: all.filter((t) => t.kind === 'priority').map(strip),
+        sources: all.filter((t) => t.kind === 'source').map(strip)
       }
     });
   } catch (error) {
@@ -37,7 +38,7 @@ const createTag = async (req, res) => {
     const name = clean(req.body.name);
     const kind = readKind(req.body.kind);
     if (!name) return res.status(400).json({ success: false, message: 'Enter a name.' });
-    if (!kind) return res.status(400).json({ success: false, message: 'Say whether this is a tag or a priority.' });
+    if (!kind) return res.status(400).json({ success: false, message: 'Say whether this is a tag, a priority or a source.' });
 
     const existing = await CrmTag.findOne({ kind, name })
       .collation({ locale: 'en', strength: 2 }).lean();
@@ -98,9 +99,8 @@ const deleteTag = async (req, res) => {
     const tag = await CrmTag.findById(id).lean();
     if (!tag) return res.status(404).json({ success: false, message: 'Not found' });
 
-    const inUse = await User.countDocuments(
-      tag.kind === 'priority' ? { 'crm.priority': id } : { 'crm.tags': id }
-    );
+    const usedBy = tag.kind === 'priority' ? { 'crm.priority': id } : tag.kind === 'source' ? { 'crm.leadSource': id } : { 'crm.tags': id };
+    const inUse = await User.countDocuments(usedBy);
     if (inUse > 0 && req.query.force !== 'true') {
       return res.status(409).json({
         success: false,
@@ -111,6 +111,7 @@ const deleteTag = async (req, res) => {
     }
 
     if (tag.kind === 'priority') await User.updateMany({ 'crm.priority': id }, { $set: { 'crm.priority': null } });
+    else if (tag.kind === 'source') await User.updateMany({ 'crm.leadSource': id }, { $set: { 'crm.leadSource': null } });
     else await User.updateMany({ 'crm.tags': id }, { $pull: { 'crm.tags': id } });
     await CrmTag.deleteOne({ _id: id });
 

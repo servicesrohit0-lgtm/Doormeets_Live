@@ -21,7 +21,8 @@
     "children": [
       "All Users",
       "All Customers",
-      "CRM Logs",
+      "Today's Calls",
+      "IVR Numbers",
       "User Bookings",
       "User Analytics",
       "Referral Settings"
@@ -60,6 +61,8 @@
     ],
     "children": [
       "All Vendors",
+      "Signup Vendors",
+      "Active Vendors",
       "Manual Assignment",
       "Vendor Bookings",
       "Vendor Analytics",
@@ -475,6 +478,16 @@
     "section": "SYSTEM MANAGEMENT",
     "allowedRoles": [
       "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "CRM Logs",
+    "route": "/admin/settings/crm-logs",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
     ],
     "children": []
   },

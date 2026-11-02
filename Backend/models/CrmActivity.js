@@ -8,7 +8,9 @@ const mongoose = require('mongoose');
  * happened at the time.
  */
 const crmActivitySchema = new mongoose.Schema({
-  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  // exactly one of these says who the line is about: a user, or a vendor
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+  vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null, index: true },
   adminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
   adminName: { type: String, default: '' },
   // created = added to the list, call = support rang them, updated = details changed, imported = Excel
@@ -24,7 +26,13 @@ const crmActivitySchema = new mongoose.Schema({
   }]
 }, { timestamps: true });
 
+crmActivitySchema.pre('validate', function requireOneSubject(next) {
+  if (!this.userId && !this.vendorId) return next(new Error('A history line needs a user or a vendor.'));
+  return next();
+});
+
 crmActivitySchema.index({ userId: 1, createdAt: -1 });
+crmActivitySchema.index({ vendorId: 1, createdAt: -1 });
 // the history is for working with, not for keeping forever: two years is plenty
 crmActivitySchema.index({ createdAt: 1 }, { expireAfterSeconds: 2 * 365 * 24 * 3600 });
 

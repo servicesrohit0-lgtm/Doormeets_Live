@@ -581,6 +581,24 @@ const vendorSchema = new mongoose.Schema({
 });
 
 // Indexes for faster queries
+// Customer-support details (Admin > Vendor Management > Signup Vendors / Active Vendors). Filled by
+// the admin, never by the vendor's own app. A vendor's zone and services already live on the vendor
+// (zoneIds, categories), so only what support adds is kept here.
+vendorSchema.add({
+  crm: {
+    note: { type: String, trim: true, maxlength: 2000, default: '' },
+    // when support should ring them next
+    followUpDate: { type: Date, default: null },
+    tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag' }],
+    priority: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
+    lastContactedAt: { type: Date, default: null },
+    lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    // the IVR number new calls of this vendor are given by default (a call can still be moved to another)
+    ivrAgentId: { type: mongoose.Schema.Types.ObjectId, ref: 'IvrNumber', default: null, index: true }
+  }
+});
+vendorSchema.index({ 'crm.priority': 1, 'crm.followUpDate': 1 });
+vendorSchema.index({ 'crm.tags': 1 });
 vendorSchema.index({ approvalStatus: 1 });
 vendorSchema.index({ 'wallet.earnings': -1 });
 vendorSchema.index({ geoLocation: '2dsphere' }); // Fast geo queries

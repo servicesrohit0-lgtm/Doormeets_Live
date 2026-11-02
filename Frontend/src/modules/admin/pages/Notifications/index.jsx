@@ -327,6 +327,10 @@ const Notifications = () => {
     fetchCatalogOptions();
   }, []);
 
+  // Categories are pages of the customer app. A vendor tapping one would land nowhere, so the
+  // category pickers are only offered when the notification is going to customers.
+  const vendorTarget = target === 'all_vendors' || target === 'specific_vendor';
+
   // Update redirect URL automatically when Category is selected
   const handleCategoryRedirect = (catId) => {
     setSelectedCatId(catId);
@@ -701,6 +705,12 @@ const Notifications = () => {
                           setSelectedUser(null);
                           setSelectedVendor(null);
                           setSelectedWorker(null);
+                          // a category link picked for customers must not travel to a vendor
+                          if (opt.id === 'all_vendors' || opt.id === 'specific_vendor') {
+                            setSelectedCatId('');
+                            setSelectedSubCatId('');
+                            setForm(f => (/^\/user\//.test(f.actionUrl || '') ? { ...f, actionUrl: '' } : f));
+                          }
                         }}
                         className={`p-3 rounded-xl border-2 text-left transition-all ${
                           isSelected
@@ -841,6 +851,7 @@ const Notifications = () => {
                     <label className="block text-xs font-semibold text-gray-600 mb-1.5 flex items-center gap-1">
                       <FiLink className="text-gray-400" /> Redirect Options <span className="text-gray-400 font-normal">(Target page on notification click)</span>
                     </label>
+                    {!vendorTarget && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2.5">
                       {/* Category Select */}
                       <div>
@@ -877,17 +888,20 @@ const Notifications = () => {
                         </select>
                       </div>
                     </div>
+                    )}
 
                     <input
                       type="text"
                       value={form.actionUrl}
                       onChange={e => setForm(f => ({ ...f, actionUrl: e.target.value }))}
-                      placeholder="/category/plumbing or /subcategory/ac-service or custom URL..."
+                      placeholder={vendorTarget ? '/vendor/bookings or any page of the vendor app...' : '/category/plumbing or /subcategory/ac-service or custom URL...'}
                       className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                     />
                     <p className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
                       <FiInfo className="text-[10px]" />
-                      Selecting a category/subcategory automatically populates the redirect URL.
+                      {vendorTarget
+                        ? 'Categories are customer pages, so they are not offered here. Type a vendor page if you want one.'
+                        : 'Selecting a category/subcategory automatically populates the redirect URL.'}
                     </p>
                   </div>
                 </div>

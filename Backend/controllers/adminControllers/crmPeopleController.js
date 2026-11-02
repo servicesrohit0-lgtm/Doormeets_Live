@@ -85,6 +85,7 @@ const buildMatch = async (req) => {
   if (q.source && ['app', 'admin', 'import'].includes(q.source)) match['crm.source'] = q.source;
   if (OID(q.zoneId)) match['crm.zoneId'] = OID(q.zoneId);
   if (OID(q.priority)) match['crm.priority'] = OID(q.priority);
+  if (OID(q.leadSource)) match['crm.leadSource'] = OID(q.leadSource);
   if (q.tags) {
     const tags = oidList(q.tags);
     if (tags.length) match['crm.tags'] = { $in: tags };
@@ -163,15 +164,32 @@ const STATS_STAGES = [
 const LABEL_STAGES = [
   { $lookup: { from: 'crmtags', localField: 'crm.tags', foreignField: '_id', as: 'tagDocs' } },
   { $lookup: { from: 'crmtags', localField: 'crm.priority', foreignField: '_id', as: 'priorityDoc' } },
+  { $lookup: { from: 'crmtags', localField: 'crm.leadSource', foreignField: '_id', as: 'sourceDoc' } },
   { $lookup: { from: 'zones', localField: 'crm.zoneId', foreignField: '_id', as: 'zoneDoc' } },
   { $lookup: { from: 'categories', localField: 'crm.serviceRequirements', foreignField: '_id', as: 'serviceDocs' } },
   { $lookup: { from: 'subcategories', localField: 'crm.subServiceRequirements', foreignField: '_id', as: 'subServiceDocs' } },
+  // the next call still to make for this person, and the IVR number it was assigned to
+  {
+    $lookup: {
+      from: 'callplans', let: { id: '$_id' }, as: 'nextCall',
+      pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ['$subjectId', '$$id'] }, { $eq: ['$subjectType', 'user'] }, { $eq: ['$status', 'pending'] }] } } },
+        { $sort: { dayKey: 1 } }, { $limit: 1 },
+        { $project: { dayKey: 1, ivrAgentId: 1 } }
+      ]
+    }
+  },
+  { $addFields: { callIvrId: { $arrayElemAt: ['$nextCall.ivrAgentId', 0] } } },
+  { $lookup: { from: 'ivrnumbers', localField: 'callIvrId', foreignField: '_id', as: 'callIvr' } },
+  { $lookup: { from: 'ivrnumbers', localField: 'crm.ivrAgentId', foreignField: '_id', as: 'defaultIvr' } },
   {
     $project: {
+      nextCall: { dayKey: 1 }, callIvr: { _id: 1, name: 1, number: 1 }, defaultIvr: { _id: 1, name: 1, number: 1 },
       name: 1, phone: 1, email: 1, isActive: 1, createdAt: 1, loyaltyPoints: 1, addresses: 1, wallet: 1,
       crm: 1, stats: 1,
       tagDocs: { _id: 1, name: 1, color: 1 },
       priorityDoc: { _id: 1, name: 1, color: 1, order: 1 },
+      sourceDoc: { _id: 1, name: 1, color: 1 },
       zoneDoc: { _id: 1, name: 1 },
       serviceDocs: { _id: 1, title: 1 },
       subServiceDocs: { _id: 1, title: 1, categoryId: 1 }
@@ -197,7 +215,12 @@ const shapeRow = (r) => ({
     lastContactedAt: r.crm?.lastContactedAt || null,
     tags: r.tagDocs || [],
     priority: (r.priorityDoc || [])[0] || null,
+    leadSource: (r.sourceDoc || [])[0] || null,
     zone: (r.zoneDoc || [])[0] || null,
+    // the number the next pending call is assigned to (with its day), else the person's default number
+    ivr: (r.callIvr || [])[0]
+      ? { ...r.callIvr[0], date: r.nextCall?.[0]?.dayKey || null, kind: 'call' }
+      : ((r.defaultIvr || [])[0] ? { ...r.defaultIvr[0], date: null, kind: 'default' } : null),
     serviceRequirements: r.serviceDocs || [],
     subServiceRequirements: r.subServiceDocs || []
   },
@@ -298,6 +321,7 @@ const readCrmFields = async (body, adminId) => {
   if (body.followUpDate !== undefined) crm['crm.followUpDate'] = parseDate(body.followUpDate);
   if (body.zoneId !== undefined) crm['crm.zoneId'] = OID(body.zoneId);
   if (body.priority !== undefined) crm['crm.priority'] = OID(body.priority);
+  if (body.leadSource !== undefined) crm['crm.leadSource'] = OID(body.leadSource);
   if (body.tags !== undefined) crm['crm.tags'] = oidList(body.tags);
   if (body.serviceRequirements !== undefined) crm['crm.serviceRequirements'] = oidList(body.serviceRequirements);
   if (body.subServiceRequirements !== undefined) crm['crm.subServiceRequirements'] = oidList(body.subServiceRequirements);
@@ -385,6 +409,7 @@ const createPerson = async (req, res) => {
         followUpDate: crm['crm.followUpDate'] || null,
         zoneId: crm['crm.zoneId'] || null,
         priority: crm['crm.priority'] || null,
+        leadSource: crm['crm.leadSource'] || null,
         tags: crm['crm.tags'] || [],
         serviceRequirements: crm['crm.serviceRequirements'] || [],
         subServiceRequirements: crm['crm.subServiceRequirements'] || [],
@@ -555,6 +580,8 @@ const crmLogs = async (req, res) => {
     const match = {};
     if (['created', 'updated', 'call', 'imported'].includes(q.kind)) match.kind = q.kind;
     if (OID(q.adminId)) match.adminId = OID(q.adminId);
+    if (q.type === 'user') match.userId = { $ne: null };
+    if (q.type === 'vendor') match.vendorId = { $ne: null };
     const from = parseDate(q.from);
     const to = parseDate(q.to);
     if (from || to) {
@@ -569,34 +596,53 @@ const crmLogs = async (req, res) => {
     if (!scope.isSuperAdmin) {
       const mine = (scope.zoneIds || []).map((z) => new mongoose.Types.ObjectId(String(z)));
       if (!mine.length) return res.json({ success: true, data: [], pagination: { page, limit, total: 0, pages: 1 } });
-      personMatch['person.crm.zoneId'] = { $in: mine };
+      personMatch.zoneIds = { $in: mine };
     }
-    if (OID(q.zoneId)) personMatch['person.crm.zoneId'] = OID(q.zoneId);
+    if (OID(q.zoneId)) personMatch.zoneIds = OID(q.zoneId);
     const search = clean(q.search, 80);
     if (search) {
       const re = new RegExp(escapeRegex(search), 'i');
       const digits = search.replace(/\D/g, '');
       const phoneRe = digits.length >= 3 ? new RegExp(escapeRegex(digits.length > 10 ? digits.slice(-10) : digits)) : re;
-      personMatch.$or = [{ 'person.name': re }, { 'person.phone': phoneRe }, { adminName: re }, { 'changes.to': re }, { 'changes.from': re }];
+      personMatch.$or = [{ 'person.name': re }, { 'person.businessName': re }, { 'person.phone': phoneRe }, { adminName: re }, { 'changes.to': re }, { 'changes.from': re }];
     }
 
     const rows = await CrmActivity.aggregate([
       { $match: match },
       { $sort: { createdAt: -1 } },
-      { $lookup: { from: 'users', localField: 'userId', foreignField: '_id', as: 'person' } },
-      { $unwind: '$person' },
+      { $lookup: { from: 'users', localField: 'userId', foreignField: '_id', as: 'u' } },
+      { $lookup: { from: 'vendors', localField: 'vendorId', foreignField: '_id', as: 'v' } },
+      {
+        $addFields: {
+          type: { $cond: [{ $ifNull: ['$vendorId', false] }, 'vendor', 'user'] },
+          person: { $ifNull: [{ $arrayElemAt: ['$v', 0] }, { $arrayElemAt: ['$u', 0] }] }
+        }
+      },
+      { $match: { person: { $ne: null } } },
+      {
+        $addFields: {
+          // a vendor serves the zones on their record; a user belongs to the zone an admin gave them
+          zoneIds: {
+            $cond: [
+              { $eq: ['$type', 'vendor'] },
+              { $setDifference: [{ $setUnion: [{ $ifNull: ['$person.zoneIds', []] }, ['$person.zoneId']] }, [null]] },
+              { $setDifference: [['$person.crm.zoneId'], [null]] }
+            ]
+          }
+        }
+      },
       ...(Object.keys(personMatch).length ? [{ $match: personMatch }] : []),
       {
         $facet: {
           rows: [
             { $skip: (page - 1) * limit },
             { $limit: limit },
-            { $lookup: { from: 'zones', localField: 'person.crm.zoneId', foreignField: '_id', as: 'zone' } },
+            { $lookup: { from: 'zones', localField: 'zoneIds', foreignField: '_id', as: 'zone' } },
             {
               $project: {
-                createdAt: 1, kind: 1, calledAt: 1, adminName: 1, changes: 1,
-                person: { _id: 1, name: 1, phone: 1 },
-                zone: { $arrayElemAt: ['$zone.name', 0] }
+                createdAt: 1, kind: 1, type: 1, calledAt: 1, adminName: 1, changes: 1,
+                person: { _id: 1, name: 1, businessName: 1, phone: 1 },
+                zone: { $map: { input: '$zone', as: 'z', in: '$$z.name' } }
               }
             }
           ],
@@ -612,10 +658,11 @@ const crmLogs = async (req, res) => {
         _id: r._id,
         at: r.createdAt,
         kind: r.kind,
+        type: r.type,
         calledAt: r.calledAt,
         by: r.adminName || 'Admin',
-        zone: r.zone || '',
-        person: { _id: r.person._id, name: r.person.name, phone: r.person.phone },
+        zone: (r.zone || []).join(', '),
+        person: { _id: r.person._id, name: r.person.businessName || r.person.name, phone: r.person.phone },
         changes: r.changes || []
       })),
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }

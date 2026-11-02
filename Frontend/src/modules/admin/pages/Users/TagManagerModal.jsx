@@ -57,7 +57,7 @@ const Row = ({ item, kind, onChanged, canDelete }) => {
       <span className="inline-flex items-center px-3 py-1.5 rounded-full text-sm font-semibold text-white" style={{ backgroundColor: item.color || '#2563eb' }}>
         {item.name}
       </span>
-      <span className="text-xs text-gray-400">{kind === 'priority' ? 'priority' : 'tag'}</span>
+      <span className="text-xs text-gray-400">{kind}</span>
       <div className="ml-auto flex gap-1">
         <button type="button" onClick={() => setEditing(true)} title="Rename" className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><FiEdit2 className="w-3.5 h-3.5" /></button>
         {canDelete && (
@@ -94,7 +94,7 @@ const Section = ({ title, hint, kind, items, onChanged, canDelete }) => {
         {items.length === 0 && <p className="px-3 py-5 text-sm text-gray-400 italic">Nothing here yet.</p>}
       </div>
       <form onSubmit={add} className="flex gap-2 px-3 py-2 bg-gray-50/60">
-        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder={kind === 'priority' ? 'e.g. Hot' : 'e.g. Call back'}
+        <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder={kind === 'priority' ? 'e.g. Hot' : kind === 'source' ? 'e.g. Instagram' : 'e.g. Call back'}
           className="flex-1 px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500/25" />
         <button type="submit" disabled={busy || !name.trim()} className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs font-bold disabled:opacity-50">
           <FiPlus className="w-3.5 h-3.5" /> Add
@@ -106,15 +106,16 @@ const Section = ({ title, hint, kind, items, onChanged, canDelete }) => {
 
 const TagManagerModal = ({ labels, onChanged, onClose, canDelete = true }) => (
   <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
-    <div className="bg-white rounded-2xl w-full max-w-xl my-6 shadow-2xl">
+    <div className="bg-white rounded-2xl w-full max-w-3xl my-6 shadow-2xl">
       <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
         <div>
-          <h3 className="text-lg font-bold text-gray-900">Tags &amp; priorities</h3>
+          <h3 className="text-lg font-bold text-gray-900">Tags, priorities &amp; sources</h3>
           <p className="text-sm text-gray-500">Used on both the Users and Customers lists.</p>
         </div>
         <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
       </div>
-      <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Section title="Sources" hint="Where the person came from. One per person." kind="source" items={labels.sources || []} onChanged={onChanged} canDelete={canDelete} />
         <Section title="Priorities" hint="How urgent the call is. One per person." kind="priority" items={labels.priorities} onChanged={onChanged} canDelete={canDelete} />
         <Section title="Tags" hint="Free labels. A person can have many." kind="tag" items={labels.tags} onChanged={onChanged} canDelete={canDelete} />
       </div>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiUsers, FiBriefcase, FiActivity, FiChevronRight, FiMapPin, FiAlertTriangle } from 'react-icons/fi';
+import { FiUsers, FiBriefcase, FiActivity, FiChevronRight, FiMapPin, FiAlertTriangle, FiUserPlus, FiUserCheck } from 'react-icons/fi';
 
 // Import sub-components
 import AllVendors from './AllVendors';
@@ -12,6 +12,8 @@ import VendorsZone from '../VendorsZone';
 import ManualAssignment from './ManualAssignment';
 import PoliceVerification from './PoliceVerification';
 import Leaderboard from './Leaderboard';
+import SignupVendors from './SignupVendors';
+import ActiveVendors from './ActiveVendors';
 import { FiShield, FiAward } from 'react-icons/fi';
 import useAdminRole from '../../hooks/useAdminRole';
 
@@ -23,6 +25,8 @@ import useAdminRole from '../../hooks/useAdminRole';
 // permission filtering entirely.
 const ALL_TABS = [
   { name: 'All Vendors', path: '/admin/vendors/all', icon: FiUsers, perm: 'view_vendors_all' },
+  { name: 'Signup Vendors', path: '/admin/vendors/signups', icon: FiUserPlus, perm: 'view_vendor_signups' },
+  { name: 'Active Vendors', path: '/admin/vendors/active', icon: FiUserCheck, perm: 'view_vendor_active' },
   { name: 'Manual Assignment', path: '/admin/vendors/manual', icon: FiAlertTriangle, perm: 'view_vendors_manual' },
   { name: 'Vendor Bookings', path: '/admin/vendors/bookings', icon: FiBriefcase, perm: 'view_vendors_bookings' },
   { name: 'Vendor Analytics', path: '/admin/vendors/analytics', icon: FiActivity, perm: 'view_vendors_analytics' },
@@ -78,6 +82,8 @@ const Vendors = () => {
         <Routes>
           <Route path="/" element={<Navigate to={firstAllowedPath.replace('/admin/vendors/', '')} replace />} />
           <Route path="all" element={allowed('view_vendors_all') ? <AllVendors /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="signups" element={allowed('view_vendor_signups') ? <SignupVendors /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="active" element={allowed('view_vendor_active') ? <ActiveVendors /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="manual" element={allowed('view_vendors_manual') ? <ManualAssignment /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="bookings" element={allowed('view_vendors_bookings') ? <VendorBookings /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="analytics" element={allowed('view_vendors_analytics') ? <VendorAnalytics /> : <Navigate to={firstAllowedPath} replace />} />

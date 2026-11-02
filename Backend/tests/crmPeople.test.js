@@ -1023,6 +1023,18 @@ test("marking a call done takes it off the To call list, and the person's record
   assert.ok(phonesOf(await planOf(W.boss, 'user', today, '&status=pending')).includes('9000000001'), 'it can be put back');
 });
 
+test('a call the support form already saved only changes the list state, with no second log', async () => {
+  const today = istKey();
+  const entry = (await planOf(W.boss, 'user', today, '&status=pending')).body.data[0];
+  assert.ok(entry);
+  const before = await CrmActivity.countDocuments({ userId: entry.person._id, kind: 'call' });
+  const done = await put(W.boss, `/api/admin/crm/call-plan/${entry._id}`, { status: 'done', alreadyLogged: true });
+  assert.strictEqual(done.status, 200, JSON.stringify(done.body));
+  assert.strictEqual(await CrmActivity.countDocuments({ userId: entry.person._id, kind: 'call' }), before, 'no duplicate call log');
+  assert.ok(!phonesOf(await planOf(W.boss, 'user', today, '&status=pending')).includes(entry.person.phone), 'but it left the To call list');
+  await put(W.boss, `/api/admin/crm/call-plan/${entry._id}`, { status: 'pending' });
+});
+
 test('a vendor call done writes to the vendor, the vendor history and the CRM Logs', async () => {
   const today = istKey();
   const entry = (await planOf(W.boss, 'vendor', today, '&status=pending')).body.data[0];
@@ -1117,6 +1129,31 @@ test('the Super Admin assigns calls to a number; the zone admin sees only those'
   const row = (await get(W.boss, '/api/admin/crm/people?segment=users&search=9000000001')).body.data[0];
   assert.strictEqual(row.crm.ivr.number, '9811112222');
   assert.strictEqual(row.crm.ivr.kind, 'call');
+});
+
+test('vendors work the same: a vendor call is assigned to a number, the list shows it, the Indore admin sees only theirs', async () => {
+  const today = istKey();
+  await CallPlan.deleteMany({ subjectType: 'vendor' });
+  await post(W.boss, '/api/admin/crm/vendors/assign-ivr', { vendorIds: [String(W.vIND)], ivrAgentId: null }); // no default number
+  await uploadPlan(W.boss, await sheetBuffer([['Phone', 'Date'], ['9300000001', dmyOf(today)], ['9300000002', dmyOf(today)]]), 'commit', { defaultType: 'vendor' });
+  const all = (await planOf(W.boss, 'vendor', today)).body.data;
+  assert.strictEqual(all.length, 2);
+  assert.deepStrictEqual(phonesOf(await planOf(W.za, 'vendor', today)), [], 'nothing assigned: the Indore admin sees none');
+
+  const indore = all.find((r) => r.person.phone === '9300000001');
+  const dewas = all.find((r) => r.person.phone === '9300000002');
+  assert.strictEqual((await post(W.boss, '/api/admin/crm/call-plan/assign', { ids: [indore._id], ivrId: W.agent })).status, 200);
+  assert.strictEqual((await post(W.boss, '/api/admin/crm/call-plan/assign', { ids: [dewas._id], ivrId: W.agent2 })).status, 200);
+  assert.deepStrictEqual(phonesOf(await planOf(W.za, 'vendor', today)), ['9300000001'], 'only the one on an Indore number');
+
+  const row = (await get(W.boss, '/api/admin/crm/vendors?segment=active&search=9300000001')).body.data[0];
+  assert.strictEqual(row.crm.ivr.number, '9811112222');
+  assert.strictEqual(row.crm.ivr.kind, 'call');
+
+  // from the vendor list: the open call moves with the vendor
+  const moved = await post(W.boss, '/api/admin/crm/vendors/assign-ivr', { vendorIds: [String(W.vDWS)], ivrAgentId: W.agent });
+  assert.ok(moved.body.data.movedCalls >= 1, JSON.stringify(moved.body));
+  assert.deepStrictEqual(phonesOf(await planOf(W.za, 'vendor', today)), ['9300000001', '9300000002']);
 });
 
 test('a zone admin can only assign to numbers of their own zone, and only calls they can see', async () => {

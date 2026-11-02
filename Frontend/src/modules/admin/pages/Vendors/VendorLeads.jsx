@@ -469,7 +469,20 @@ const VendorLeads = ({ segment }) => {
                             ? `Called ${new Date(v.crm.lastContactedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}`
                             : 'Never called'}
                         </p>
-                        {v.crm.ivr && <p className="flex items-center gap-1 text-xs text-gray-500 mt-0.5"><FiHeadphones className="w-3 h-3" />{v.crm.ivr.name}</p>}
+                        {v.crm.ivr ? (
+                          <p className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-700"
+                            title={v.crm.ivr.kind === 'call' ? 'The IVR number their next call is assigned to' : 'Default IVR number: used when their call is planned'}>
+                            <FiHeadphones className="w-3 h-3" />
+                            {v.crm.ivr.name} ({v.crm.ivr.number})
+                            <span className="font-normal text-blue-500">
+                              {v.crm.ivr.kind === 'call' && v.crm.ivr.date
+                                ? `· call ${new Date(`${v.crm.ivr.date}T12:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })}`
+                                : '· default'}
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-xs text-gray-400 italic">No IVR number</p>
+                        )}
                       </td>
 
                       <td className="px-5 py-4 max-w-[230px]">

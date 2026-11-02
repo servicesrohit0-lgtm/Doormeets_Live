@@ -647,7 +647,7 @@ const CallPlan = () => {
           canManageLabels={can('users_all', 'edit')} onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
       {formFor && formFor.type === 'vendor' && (
-        <VendorSupportForm vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
+        <VendorSupportForm callMode vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
           onLabelsChanged={loadLabels} onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
       {uploading && <UploadModal date={date} type={type} onClose={() => setUploading(false)} onDone={refresh} />}

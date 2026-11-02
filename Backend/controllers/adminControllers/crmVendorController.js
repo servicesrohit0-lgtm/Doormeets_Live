@@ -4,6 +4,7 @@ const Vendor = require('../../models/Vendor');
 const CrmActivity = require('../../models/CrmActivity');
 const { getVendorQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 const crmHistory = require('../../utils/crmHistory');
+const { closeOpenCalls } = require('../../utils/callPlanSync');
 const people = require('./crmPeopleController');
 
 const { normalizePhone, parseDate, clean, OID, oidList } = people._internals;
@@ -318,6 +319,7 @@ const updateVendor = async (req, res) => {
       calledAt: calledNow ? set['crm.lastContactedAt'] : null,
       changes
     });
+    if (calledNow) await closeOpenCalls('vendor', vendor._id, req.user, set['crm.lastContactedAt']);
 
     res.json({ success: true, message: 'Saved.' });
   } catch (error) {
@@ -348,6 +350,7 @@ const vendorContacted = async (req, res) => {
       calledAt: when,
       changes: await crmHistory.diff(before, after, crmHistory.VENDOR_FIELDS)
     });
+    await closeOpenCalls('vendor', req.params.id, req.user, when);
     res.json({ success: true, data: { lastContactedAt: when } });
   } catch (error) {
     console.error('[CRM vendors] vendorContacted error:', error);

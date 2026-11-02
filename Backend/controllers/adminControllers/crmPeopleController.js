@@ -6,6 +6,7 @@ const SubCategory = require('../../models/SubCategory');
 const CrmTag = require('../../models/CrmTag');
 const { getCityOnlyFilter, addScope, getAdminZoneScope } = require('../../utils/adminFilterHelper');
 const crmHistory = require('../../utils/crmHistory');
+const { closeOpenCalls } = require('../../utils/callPlanSync');
 const CrmActivity = require('../../models/CrmActivity');
 
 /**
@@ -476,6 +477,7 @@ const updatePerson = async (req, res) => {
       calledAt: calledNow ? crm['crm.lastContactedAt'] : null,
       changes
     });
+    if (calledNow) await closeOpenCalls('user', user._id, req.user, crm['crm.lastContactedAt']);
 
     res.json({ success: true, message: 'Saved.' });
   } catch (error) {
@@ -506,6 +508,7 @@ const markContacted = async (req, res) => {
       calledAt: when,
       changes: await crmHistory.diff(before, after)
     });
+    await closeOpenCalls('user', req.params.id, req.user, when);
 
     res.json({ success: true, data: { lastContactedAt: when } });
   } catch (error) {

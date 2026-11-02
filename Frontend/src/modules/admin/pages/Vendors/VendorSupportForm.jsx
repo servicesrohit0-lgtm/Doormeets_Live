@@ -15,7 +15,6 @@ const label = 'block text-xs font-bold text-gray-500 uppercase tracking-wider mb
 const input = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
 
 const pad = (n) => String(n).padStart(2, '0');
-const todayISO = () => new Date().toISOString().slice(0, 10);
 /** A Date as the browser's datetime-local value, in the admin's own time. */
 const asDateTimeInput = (v) => {
   const d = v ? new Date(v) : null;
@@ -24,8 +23,9 @@ const asDateTimeInput = (v) => {
 };
 const nowInput = () => asDateTimeInput(new Date());
 
-const VendorSupportForm = ({ vendor, labels, canManageLabels = true, onLabelsChanged, onClose, onSaved }) => {
-  const [form, setForm] = useState({ followUpDate: '', callDone: false, contactedAt: '', priority: '', tags: [], note: '' });
+const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = false, onLabelsChanged, onClose, onSaved }) => {
+  // opened from Today's Calls the vendor is being called right now, so "Call done" starts ticked
+  const [form, setForm] = useState({ followUpDate: '', callDone: callMode, contactedAt: callMode ? nowInput() : '', priority: '', tags: [], note: '' });
   const [creating, setCreating] = useState('');
   const [saving, setSaving] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -54,7 +54,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, onLabelsCha
     try {
       setSaving(true);
       const res = await adminCrmService.vendors.update(vendor._id, {
-        followUpDate: form.followUpDate || null,
+        followUpDate: form.followUpDate ? new Date(form.followUpDate).toISOString() : null,
         lastContactedAt: form.callDone ? form.contactedAt : null,
         priority: form.priority || null,
         tags: form.tags,
@@ -94,7 +94,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, onLabelsCha
 
           <div>
             <span className={label}>Next call on</span>
-            <input type="date" className={input} value={form.followUpDate} min={todayISO()} onChange={set('followUpDate')} />
+            <input type="datetime-local" className={input} value={form.followUpDate} onChange={set('followUpDate')} />
             <span className="block text-xs text-gray-500 mt-1">A reminder: the day support should ring them again.</span>
           </div>
 

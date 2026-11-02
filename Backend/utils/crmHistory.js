@@ -12,7 +12,7 @@ const FIELDS = [
   ['name', 'Name', 'text'],
   ['crm.altPhone', 'Alternate number', 'text'],
   ['crm.note', 'Note', 'text'],
-  ['crm.followUpDate', 'Next call on', 'date'],
+  ['crm.followUpDate', 'Next call on', 'followup'],
   ['crm.lastContactedAt', 'Call done', 'datetime'],
   ['crm.zoneId', 'Zone', 'Zone'],
   ['crm.priority', 'Priority', 'CrmTag'],
@@ -26,7 +26,7 @@ const FIELDS = [
 // support only ever changes these.
 const VENDOR_FIELDS = [
   ['crm.note', 'Note', 'text'],
-  ['crm.followUpDate', 'Next call on', 'date'],
+  ['crm.followUpDate', 'Next call on', 'followup'],
   ['crm.lastContactedAt', 'Call done', 'datetime'],
   ['crm.priority', 'Priority', 'CrmTag'],
   ['crm.tags', 'Tags', 'CrmTag']
@@ -67,6 +67,8 @@ const loadNames = async (before, after, fields = FIELDS) => {
 
 const render = (value, kind, names) => {
   if (kind === 'date') return fmtDate(value);
+  // a next call without a time is stored at midnight UTC: show the day only; otherwise the day and time
+  if (kind === 'followup') { const d = new Date(value); return value && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 ? fmtDate(value) : fmtDateTime(value); }
   if (kind === 'datetime') return fmtDateTime(value);
   if (kind === 'text') return String(value ?? '').trim();
   return asArray(value)

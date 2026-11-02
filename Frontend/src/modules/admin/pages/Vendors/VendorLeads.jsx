@@ -59,6 +59,13 @@ const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg tex
 const FILTER_LABEL = 'block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1';
 
 const shortDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '');
+// a next call with no time (older ones, and sheet uploads) is stored at midnight UTC: show the day only
+const followText = (d) => {
+  if (!d) return '';
+  const x = new Date(d);
+  const dayOnly = x.getUTCHours() === 0 && x.getUTCMinutes() === 0;
+  return dayOnly ? shortDate(d) : `${shortDate(d)}, ${x.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
+};
 const dialHref = (phone) => `tel:+91${String(phone || '').replace(/\D/g, '').slice(-10)}`;
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const AVATARS = ['bg-emerald-100 text-emerald-700', 'bg-blue-100 text-blue-700', 'bg-purple-100 text-purple-700', 'bg-amber-100 text-amber-700', 'bg-rose-100 text-rose-700', 'bg-cyan-100 text-cyan-700'];
@@ -511,7 +518,7 @@ const VendorLeads = ({ segment }) => {
                         {due ? (
                           <>
                             <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${due.cls}`}>{due.text}</span>
-                            <p className="text-xs text-gray-500 mt-1">{shortDate(v.crm.followUpDate)}</p>
+                            <p className="text-xs text-gray-500 mt-1">{followText(v.crm.followUpDate)}</p>
                           </>
                         ) : <span className="text-sm text-gray-400 italic">Not set</span>}
                       </td>

@@ -13,7 +13,6 @@ const label = 'block text-xs font-bold text-gray-500 uppercase tracking-wider mb
 const input = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
 
 const pad = (n) => String(n).padStart(2, '0');
-const todayISO = () => new Date().toISOString().slice(0, 10);
 /** A Date as the browser's datetime-local value, in the admin's own time, not UTC. */
 const asDateTimeInput = (v) => {
   if (!v) return '';
@@ -42,8 +41,9 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
     priority: '',
     leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
     followUpDate: '',
-    callDone: false,
-    contactedAt: '',
+    // opened from Today's Calls the person is being called right now, so "Call done" starts ticked
+    callDone: callMode,
+    contactedAt: callMode ? nowInput() : '',
     note: ''
   }));
   const [services, setServices] = useState([]);
@@ -138,7 +138,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
         tags: form.tags,
         priority: form.priority || null,
         leadSource: form.leadSource || null,
-        followUpDate: form.followUpDate || null,
+        followUpDate: form.followUpDate ? new Date(form.followUpDate).toISOString() : null,
         lastContactedAt: form.callDone ? form.contactedAt : null,
         note: form.note.trim()
       };
@@ -212,8 +212,8 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             )}
             <div>
               <span className={label}>Next call on</span>
-              <input type="date" className={input} value={form.followUpDate} min={editing ? undefined : todayISO()} onChange={set('followUpDate')} />
-              <span className="block text-xs text-gray-500 mt-1">A reminder: the day support should ring them again.</span>
+              <input type="datetime-local" className={input} value={form.followUpDate} onChange={set('followUpDate')} />
+              <span className="block text-xs text-gray-500 mt-1">A reminder: the day and time support should ring them again.</span>
             </div>
           </section>
 

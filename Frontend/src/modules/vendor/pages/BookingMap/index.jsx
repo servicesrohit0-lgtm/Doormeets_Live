@@ -548,6 +548,24 @@ const BookingMap = () => {
 
   if (!isLoaded || loading) return <div className="h-screen bg-gray-100 flex items-center justify-center"><div className="w-8 h-8 border-4 border-teal-600 border-t-transparent rounded-full animate-spin"></div></div>;
 
+  const awaitingAcceptance = ['requested', 'searching', 'pending_admin', 'bidding'].includes(
+    String(booking?.status || '').toLowerCase()
+  ) && !booking?.acceptedAt;
+  if (awaitingAcceptance) {
+    return (
+      <div className="h-screen bg-gray-50 flex items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-lg">
+          <FiMapPin className="mx-auto mb-3 h-8 w-8 text-teal-600" />
+          <h1 className="text-lg font-bold text-gray-900">Customer location is locked</h1>
+          <p className="mt-2 text-sm text-gray-600">Accept this booking first to view the address and map.</p>
+          <button type="button" onClick={() => navigate(-1)} className="mt-5 rounded-lg bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white">
+            Go back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen flex flex-col relative bg-white overflow-hidden">
       {/* Top Floating Header */}

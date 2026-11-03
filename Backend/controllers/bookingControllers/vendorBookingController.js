@@ -26,8 +26,6 @@ const BOOKING_LIST_FIELDS = {
           categoryIcon: 1,
           isSelfJob: 1,
           createdAt: 1,
-          'address.addressLine1': 1,
-          'address.city': 1,
           userId: 1,
           workerId: 1,
           serviceId: 1,
@@ -205,7 +203,7 @@ const getVendorBookings = async (req, res) => {
         b.requiredCredits = credits;
         b.deductionAmount = credits;
         b.location = {
-          address: b.address?.addressLine1 || 'Location shared',
+          address: 'Accept the booking to view the location',
           distance: null
         };
       }));
@@ -272,6 +270,14 @@ const getBookingById = async (req, res) => {
     }
 
     const bookingData = booking.toObject();
+    // An assignment is only an offer until the vendor accepts it. Keep the customer's
+    // precise address and coordinates out of the vendor/worker response until then.
+    // The map consumes this same endpoint, so this also protects direct map URLs.
+    const awaitingVendorAcceptance = !booking.acceptedAt &&
+      ['requested', 'searching', 'pending_admin', 'bidding'].includes(String(booking.status || '').toLowerCase());
+    if (awaitingVendorAcceptance && !req.adminBookingOverride) {
+      bookingData.address = undefined;
+    }
     const callPrivacySettings = await require('../../models/Settings').findOne({ type: 'global' })
       .select('numberMaskingEnabled')
       .lean();
@@ -3942,7 +3948,8 @@ const getPendingBookings = async (req, res) => {
         customerName: r.bookingId.userId?.name,
         scheduledDate: r.bookingId.scheduledDate,
         scheduledTime: r.bookingId.scheduledTime,
-        address: r.bookingId.address,
+        // Pending offers must not disclose the customer's precise location before acceptance.
+        address: 'Accept the booking to view the location',
         price: r.bookingId.finalAmount,
         distance: r.distance,
         wave: r.wave,

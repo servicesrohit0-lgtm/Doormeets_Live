@@ -1501,7 +1501,8 @@ const assignVendor = async (req, res) => {
           vendorEarnings: booking.vendorShare || 0,
           requiredCredits: requiredCredits,
           deductionAmount: requiredCredits,
-          address: booking.address,
+          // This is only an offer; the vendor gets the precise location after accepting.
+          address: 'Accept the booking to view the location',
           distance: 0,
           serviceCategory: booking.serviceCategory,
           brandName: booking.brandName,

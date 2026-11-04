@@ -45,7 +45,7 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
       { path: '/admin/users/all', title: 'All Users', description: 'People support still has to win over — no completed job yet' },
       { path: '/admin/users/customers', title: 'All Customers', description: 'People who have had at least one job completed' },
       { path: '/admin/users/call-plan', title: "Today's Calls", description: 'Who to ring today, and what is planned for other days' },
-      { path: '/admin/users/ivr', title: 'IVR Numbers', description: 'The callers, their numbers and the people pointed at each one' },
+      { path: '/admin/users/ivr', title: 'Agent Numbers', description: 'The agents, their phone numbers and the people pointed at each one' },
       { path: '/admin/settings/crm-logs', title: 'CRM Logs', description: 'Every call support made and every support detail they changed' },
       { path: '/admin/users/bookings', title: 'User Bookings', description: 'Track customer booking history' },
       { path: '/admin/users/analytics', title: 'User Analytics', description: 'Analyze customer behavior and growth' },

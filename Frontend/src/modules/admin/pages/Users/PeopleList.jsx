@@ -501,12 +501,12 @@ const PeopleList = ({ segment }) => {
           <select defaultValue="" disabled={assigning}
             onChange={(e) => { const v = e.target.value; e.target.value = ''; if (v) assignToIvr(v === 'none' ? '' : v); }}
             className="px-3 py-2 rounded-lg text-sm text-gray-800 font-semibold focus:outline-none">
-            <option value="">Choose an IVR number…</option>
+            <option value="">Choose an agent number…</option>
             {ivrAgents.filter((a) => a.isActive).map((a) => (
               <option key={a._id} value={a._id}>{a.name} ({a.number}){a.zone?.name ? ` · ${a.zone.name}` : ''}</option>
             ))}
           </select>
-          {ivrAgents.length === 0 && <span className="text-sm opacity-90">Add an IVR number first.</span>}
+          {ivrAgents.length === 0 && <span className="text-sm opacity-90">Add an agent number first.</span>}
           <button type="button" onClick={() => setPicked([])} className="ml-auto text-sm font-bold underline">Clear</button>
         </div>
       )}
@@ -602,7 +602,7 @@ const PeopleList = ({ segment }) => {
                             </p>
                             {p.crm.ivr ? (
                               <p className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-700"
-                                title={p.crm.ivr.kind === 'call' ? "The IVR number their next call is assigned to" : 'Default IVR number: used when their call is planned'}>
+                                title={p.crm.ivr.kind === 'call' ? "The agent number their next call is assigned to" : 'Default agent number: used when their call is planned'}>
                                 <FiHeadphones className="w-3 h-3" />
                                 {p.crm.ivr.name} ({p.crm.ivr.number})
                                 <span className="font-normal text-blue-500">
@@ -612,7 +612,7 @@ const PeopleList = ({ segment }) => {
                                 </span>
                               </p>
                             ) : (
-                              <p className="mt-1.5 text-xs text-gray-400 italic">No IVR number</p>
+                              <p className="mt-1.5 text-xs text-gray-400 italic">No agent number</p>
                             )}
                           </>
                         ) : (

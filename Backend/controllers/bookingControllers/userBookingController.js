@@ -273,12 +273,14 @@ const createBooking = async (req, res) => {
       // are unaffected; this only closes scheduled slots for the configured calendar days.
       if (bookingType !== 'instant' && scheduledDate) {
         const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
-        const zoneBlock = await getZoneSlotBookingBlock(resolvedBookingZone._id, scheduledDate);
+        const zoneBlock = await getZoneSlotBookingBlock(resolvedBookingZone._id, scheduledDate, timeSlot?.start || scheduledTime);
         if (zoneBlock.blocked) {
           return res.status(409).json({
             success: false,
             code: 'ZONE_SLOT_BLOCKED',
-            message: `Scheduled slots in ${resolvedBookingZone.name} are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`
+            message: zoneBlock.message || `Scheduled slots in ${resolvedBookingZone.name} are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`,
+            reopensOn: zoneBlock.reopensOn,
+            reopensAt: zoneBlock.reopensAt
           });
         }
       }
@@ -2244,12 +2246,14 @@ const rescheduleBooking = async (req, res) => {
 
     if (booking.bookingType === 'scheduled' && booking.zoneId && scheduledDate) {
       const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
-      const zoneBlock = await getZoneSlotBookingBlock(booking.zoneId, scheduledDate);
+      const zoneBlock = await getZoneSlotBookingBlock(booking.zoneId, scheduledDate, timeSlot?.start || scheduledTime);
       if (zoneBlock.blocked) {
         return res.status(409).json({
           success: false,
           code: 'ZONE_SLOT_BLOCKED',
-          message: `Scheduled slots in this zone are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`
+          message: zoneBlock.message || `Scheduled slots in this zone are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`,
+          reopensOn: zoneBlock.reopensOn,
+          reopensAt: zoneBlock.reopensAt
         });
       }
     }
@@ -2850,6 +2854,8 @@ const getSlotAvailability = async (req, res) => {
 
     // Resolve the zone from coordinates, exactly as createBooking does.
     let zone = null;
+    let zoneClosedStarts = new Set();
+    let zoneClosedInfo = null;
     if (typeof lat === 'number' && typeof lng === 'number') {
       const { findZoneByLocation } = require('../../services/zoneService');
       zone = await findZoneByLocation(lat, lng);
@@ -2857,9 +2863,12 @@ const getSlotAvailability = async (req, res) => {
 
     const isAdminRequest = ['admin', 'super_admin', 'zone_admin', 'city_admin'].includes(String(req.user?.role || '').toLowerCase());
     if (zone && !isAdminRequest) {
-      const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
-      const zoneBlock = await getZoneSlotBookingBlock(zone._id, date);
-      if (zoneBlock.blocked) {
+      const { getZoneSlotRule, evaluateZoneSlotRule } = require('../../services/slotAvailabilityService');
+      const slotRule = await getZoneSlotRule(zone._id);
+      const rulePerSlot = slots.map((slot) => evaluateZoneSlotRule(slotRule, date, slot.start));
+      const closedStarts = new Set(slots.filter((_, i) => rulePerSlot[i].blocked).map((slot) => slot.start));
+      const zoneBlock = rulePerSlot.find((r) => r.blocked) || rulePerSlot[0] || { days: 0 };
+      if (closedStarts.size > 0 && closedStarts.size === slots.length) {
         return res.status(200).json({
           success: true,
           data: {
@@ -2867,10 +2876,16 @@ const getSlotAvailability = async (req, res) => {
             hasEligibleVendors: false,
             zoneSlotBlocked: true,
             zoneSlotBlockDays: zoneBlock.days,
+            zoneSlotMessage: zoneBlock.message || '',
+            zoneSlotReopensOn: zoneBlock.reopensOn,
+            zoneSlotReopensAt: zoneBlock.reopensAt,
             slots: slots.map((slot) => ({ ...slot, available: false, freeVendorCount: 0, blockedByAdmin: true }))
           }
         });
       }
+      // only the early part of the day is closed (the closure ends in the middle of it): those slots show as booked
+      zoneClosedStarts = closedStarts;
+      zoneClosedInfo = zoneBlock;
     }
 
     // Without a zone there is no vendor set to search; createBooking routes such a booking to
@@ -2912,16 +2927,24 @@ const getSlotAvailability = async (req, res) => {
     const availability = eligibleVendorIds.length === 0
       ? slots.map((s) => ({ ...s, available: true, freeVendorCount: 0 }))
       : await getDaySlotAvailability(eligibleVendorIds, date, slots);
+    const finalSlots = zoneClosedStarts.size
+      ? availability.map((s) => (zoneClosedStarts.has(s.start) ? { ...s, available: false, freeVendorCount: 0, blockedByAdmin: true } : s))
+      : availability;
 
     res.status(200).json({
       success: true,
       data: {
         zoneResolved: true,
+        // some (not all) of this day's slots are closed by the zone's blocked-slot setting
+        zoneSlotClosedSome: zoneClosedStarts.size > 0,
+        zoneSlotMessage: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.message || '') : '',
+        zoneSlotReopensAt: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.reopensAt || null) : null,
+        zoneSlotReopensOn: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.reopensOn || null) : null,
         // false here means nobody serves this service in this zone at all — a different time
         // won't help, which is a different message than "this slot is full".
         hasEligibleVendors: eligibleVendorIds.length > 0,
         totalVendors: eligibleVendorIds.length,
-        slots: availability
+        slots: finalSlots
       }
     });
   } catch (error) {

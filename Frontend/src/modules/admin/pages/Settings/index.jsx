@@ -465,12 +465,27 @@ const AdminSettings = () => {
     }
   };
 
+  const updateZoneSlotMessage = (zoneId, message) => {
+    setZoneSlotBookingDays((current) => {
+      const exists = current.some((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId));
+      return exists
+        ? current.map((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId) ? { ...rule, zoneId, message } : rule)
+        : [...current, { zoneId, days: 0, message }];
+    });
+  };
+
+  // when a closure ends, to the minute, in Indian time: the saved end time, else "now + days x 24 h" for a length not saved yet
+  const reopenAt = (days, savedUntil) => {
+    const at = savedUntil ? new Date(savedUntil) : new Date(Date.now() + Number(days) * 24 * 60 * 60 * 1000);
+    return at.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+  };
+
   const updateZoneSlotDays = (zoneId, days) => {
     setZoneSlotBookingDays((current) => {
       const existing = current.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId));
       if (existing) {
         return current.map((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId)
-          ? { ...rule, zoneId, days: Number(days) }
+          ? { ...rule, zoneId, days: Number(days), blockedUntil: Number(days) === Number(rule.days) ? rule.blockedUntil : null }
           : rule);
       }
       return [...current, { zoneId, days: Number(days) }];
@@ -482,7 +497,8 @@ const AdminSettings = () => {
     try {
       const rules = slotZones.map((zone) => ({
         zoneId: zone._id,
-        days: Number(zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zone._id))?.days || 0)
+        days: Number(zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zone._id))?.days || 0),
+        message: String(zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zone._id))?.message || '').trim()
       }));
       const response = await updateSettings({ zoneSlotBookingDays: rules });
       if (response?.success) {
@@ -1019,7 +1035,7 @@ const AdminSettings = () => {
                           placeholder="Enter the IVR/DID number from BulkSMSPlans"
                           className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
                         />
-                        <span className="block mt-1 text-[11px] text-gray-500">This provider bridge line is separate from agent contacts added under IVR Numbers.</span>
+                        <span className="block mt-1 text-[11px] text-gray-500">This provider bridge line is separate from agent contacts added under Agent Numbers.</span>
                       </label>
                       <label className="text-xs font-medium text-gray-600">
                         Provider IVR ID
@@ -1579,25 +1595,51 @@ const AdminSettings = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                         {slotZones.map((zone) => {
                           const zoneId = String(zone._id);
-                          const days = zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === zoneId)?.days ?? 0;
+                          const rule = zoneSlotBookingDays.find((r) => String(r.zoneId?._id || r.zoneId) === zoneId);
+                          const days = rule?.days ?? 0;
+                          const message = rule?.message || '';
                           return (
-                            <label key={zoneId} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-gray-200 bg-gray-50">
-                              <span className="text-sm font-medium text-gray-700 truncate">{zone.name}</span>
-                              <span className="flex items-center gap-2 shrink-0">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="90"
-                                  step="1"
-                                  value={days}
+                            <div key={zoneId} className="p-3 rounded-lg border border-gray-200 bg-gray-50 space-y-2.5">
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-sm font-medium text-gray-700 truncate">{zone.name}</span>
+                                <span className="flex items-center gap-2 shrink-0">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="90"
+                                    step="1"
+                                    value={days}
+                                    disabled={!maySettings}
+                                    onChange={(event) => updateZoneSlotDays(zoneId, Math.max(0, Math.min(90, Number(event.target.value) || 0)))}
+                                    className="w-20 px-2.5 py-2 bg-white border border-gray-200 rounded-md outline-none focus:border-blue-500 text-sm text-center"
+                                    aria-label={`Booked slot days for ${zone.name}`}
+                                  />
+                                  <span className="text-xs text-gray-500">days</span>
+                                </span>
+                              </div>
+                              {days > 0 ? (
+                                <p className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-100 rounded-md px-2.5 py-1.5">
+                                  {rule?.blockedUntil
+                                    ? <>Slots are closed. Bookings open again on {reopenAt(days, rule.blockedUntil)} and this goes back to 0 by itself.</>
+                                    : <>After you save, slots stay closed for {days} day{days === 1 ? '' : 's'} ({days * 24} hours) and open again on {reopenAt(days)}.</>}
+                                </p>
+                              ) : (
+                                <p className="text-xs text-gray-400">Normal availability. Nothing is closed.</p>
+                              )}
+                              <div>
+                                <textarea
+                                  rows={2}
+                                  maxLength={300}
+                                  value={message}
                                   disabled={!maySettings}
-                                  onChange={(event) => updateZoneSlotDays(zoneId, Math.max(0, Math.min(90, Number(event.target.value) || 0)))}
-                                  className="w-20 px-2.5 py-2 bg-white border border-gray-200 rounded-md outline-none focus:border-blue-500 text-sm text-center"
-                                  aria-label={`Booked slot days for ${zone.name}`}
+                                  onChange={(event) => updateZoneSlotMessage(zoneId, event.target.value)}
+                                  placeholder="Message customers will see, e.g. All slots are full for now. Please try again later."
+                                  className="w-full px-2.5 py-2 bg-white border border-gray-200 rounded-md outline-none focus:border-blue-500 text-xs text-gray-700 resize-none"
+                                  aria-label={`Message for customers in ${zone.name}`}
                                 />
-                                <span className="text-xs text-gray-500">days</span>
-                              </span>
-                            </label>
+                                <p className="text-[10px] text-gray-400 text-right">{message.length}/300 · empty = default message</p>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>

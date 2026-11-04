@@ -127,7 +127,12 @@ const settingsSchema = new mongoose.Schema({
   // calendar days. A missing entry or 0 keeps the zone's normal availability.
   zoneSlotBookingDays: [{
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
-    days: { type: Number, min: 0, max: 90, default: 0 }
+    days: { type: Number, min: 0, max: 90, default: 0 },
+    // The exact moment the closure ends: the moment the admin saved + days x 24 h. After it the zone is
+    // back to normal on its own. Empty on rules saved before this existed (those keep the old day-count rule).
+    blockedUntil: { type: Date, default: null },
+    // what the customer reads when this zone's slots are closed; empty = the default wording
+    message: { type: String, default: '', maxlength: 300, trim: true }
   }],
   // Razorpay Settings
   razorpayKeyId: {

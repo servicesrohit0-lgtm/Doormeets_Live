@@ -118,6 +118,7 @@ const Checkout = () => {
   const [slotAvailability, setSlotAvailability] = useState({});
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [zoneSlotBlockDays, setZoneSlotBlockDays] = useState(0);
+  const [zoneSlotNotice, setZoneSlotNotice] = useState({ message: '', reopensOn: '', reopensAt: '' });
   // True when nobody serves this service in this zone at all — a different time won't help,
   // so the UI says so instead of showing every slot as full.
   const [noVendorsInArea, setNoVendorsInArea] = useState(false);
@@ -1697,8 +1698,11 @@ const Checkout = () => {
         });
         setSlotAvailability(map);
         setZoneSlotBlockDays(Number(res.data?.zoneSlotBlocked ? res.data.zoneSlotBlockDays : 0));
+        setZoneSlotNotice((res.data?.zoneSlotBlocked || res.data?.zoneSlotClosedSome) ? { message: res.data.zoneSlotMessage || '', reopensOn: res.data.zoneSlotReopensOn || '', reopensAt: res.data.zoneSlotReopensAt || '' } : { message: '', reopensOn: '', reopensAt: '' });
         setNoVendorsInArea(res.data?.zoneResolved === true && res.data?.hasEligibleVendors === false && !res.data?.zoneSlotBlocked);
         if (res.data?.zoneSlotBlocked) setSelectedTime(null);
+        // a slot the zone has closed cannot stay picked
+        setSelectedTime((t) => (t && map[t]?.blockedByAdmin ? null : t));
       }
     } catch (err) {
       // Non-fatal: leave slots unmarked and let booking creation be the enforcement point.
@@ -3450,6 +3454,7 @@ const Checkout = () => {
         loadingSlots={loadingSlots}
         noVendorsInArea={noVendorsInArea}
         zoneSlotBlockDays={zoneSlotBlockDays}
+        zoneSlotNotice={zoneSlotNotice}
         bookingType={bookingType}
         setBookingType={setBookingType}
         isInstantBookingEnabled={isInstantBookingEnabled}

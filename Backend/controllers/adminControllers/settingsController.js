@@ -3,6 +3,23 @@ const Vendor = require('../../models/Vendor');
 
 
 // Get Global Settings
+// A closure that has run out is back to 0 on its own: the admin page and the booking checks both see it that way.
+const withLiveSlotRules = (rules) => (rules || []).map((r) => (
+  r.blockedUntil && new Date(r.blockedUntil) <= new Date() ? { ...r, days: 0, blockedUntil: null } : r
+));
+
+// What gets stored: days = 0 clears it; the same still-running closure keeps its end time (so editing the
+// message does not restart the clock); a new or changed length starts now and ends days x 24 h from now.
+const stampBlockedUntil = (rules, existingRules) => {
+  const now = Date.now();
+  return rules.map((r) => {
+    if (!r.days) return { ...r, blockedUntil: null };
+    const ex = (existingRules || []).find((e) => String(e.zoneId) === String(r.zoneId));
+    const running = ex && ex.blockedUntil && new Date(ex.blockedUntil).getTime() > now && Number(ex.days) === r.days;
+    return { ...r, blockedUntil: running ? ex.blockedUntil : new Date(now + r.days * 24 * 60 * 60 * 1000) };
+  });
+};
+
 exports.getSettings = async (req, res, next) => {
   try {
     let settings = await Settings.findOne({ type: 'global' });
@@ -15,6 +32,7 @@ exports.getSettings = async (req, res, next) => {
     // Payment / storage secrets are for the Super Admin only.
     const isSuper = ['SUPER_ADMIN', 'super_admin'].includes(req.user?.role);
     const payload = settings.toObject ? settings.toObject() : { ...settings };
+    payload.zoneSlotBookingDays = withLiveSlotRules(payload.zoneSlotBookingDays);
     payload.numberMaskingProviderConfigured = require('../../services/callMaskingService').configured();
     if (!isSuper) {
       ['razorpayKeySecret', 'razorpayWebhookSecret', 'cloudinaryApiSecret', 'cloudinaryApiKey'].forEach((k) => delete payload[k]);
@@ -131,7 +149,11 @@ exports.updateSettings = async (req, res, next) => {
         if (!mongoose.Types.ObjectId.isValid(zoneId) || !Number.isInteger(days) || days < 0 || days > 90) {
           return res.status(400).json({ success: false, message: 'Each zone must have a valid blackout duration from 0 to 90 days.' });
         }
-        uniqueRules.set(zoneId, { zoneId, days });
+        const message = String(rule?.message ?? '').trim();
+        if (message.length > 300) {
+          return res.status(400).json({ success: false, message: 'The message for customers can be at most 300 characters.' });
+        }
+        uniqueRules.set(zoneId, { zoneId, days, message });
       }
 
       // A zone admin may only change the zones returned by their own zone scope. Preserve
@@ -236,7 +258,7 @@ exports.updateSettings = async (req, res, next) => {
         vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
         vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
         vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined,
-        zoneSlotBookingDays: validatedZoneSlotBookingDays
+        zoneSlotBookingDays: stampBlockedUntil(validatedZoneSlotBookingDays || [], [])
       });
     } else {
       // Update fields if provided
@@ -370,7 +392,7 @@ exports.updateSettings = async (req, res, next) => {
         const updatedZoneIds = new Set(validatedZoneSlotBookingDays.map((rule) => String(rule.zoneId)));
         const untouchedRules = (settings.zoneSlotBookingDays || [])
           .filter((rule) => !updatedZoneIds.has(String(rule.zoneId)));
-        settings.zoneSlotBookingDays = [...untouchedRules, ...validatedZoneSlotBookingDays];
+        settings.zoneSlotBookingDays = [...untouchedRules, ...stampBlockedUntil(validatedZoneSlotBookingDays, settings.zoneSlotBookingDays)];
       }
 
       await settings.save();
@@ -426,10 +448,14 @@ exports.updateSettings = async (req, res, next) => {
       }
     }
 
+    const savedSettings = settings.toObject ? settings.toObject() : settings;
+    if (savedSettings && Array.isArray(savedSettings.zoneSlotBookingDays)) {
+      savedSettings.zoneSlotBookingDays = withLiveSlotRules(savedSettings.zoneSlotBookingDays);
+    }
     res.status(200).json({
       success: true,
       message: 'System settings updated successfully',
-      settings
+      settings: savedSettings
     });
   } catch (error) {
     console.error('Error updating settings:', error);

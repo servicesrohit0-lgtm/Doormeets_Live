@@ -120,7 +120,7 @@ const IvrNumbers = () => {
       const res = await adminCrmService.ivr.list();
       if (res.success) setAgents(res.data);
     } catch (err) {
-      toast.error(err.message || 'Failed to load the IVR numbers');
+      toast.error(err.message || 'Failed to load the agent numbers');
     } finally {
       setLoading(false);
     }
@@ -175,7 +175,7 @@ const IvrNumbers = () => {
       ) : agents.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-100 px-5 py-16 text-center">
           <FiPhone className="w-10 h-10 mx-auto text-gray-300" />
-          <p className="mt-3 text-base font-bold text-gray-700">No IVR number yet.</p>
+          <p className="mt-3 text-base font-bold text-gray-700">No agent number yet.</p>
           <p className="text-sm text-gray-500 mt-1">Add one, then assign Today's Calls to it.</p>
         </div>
       ) : (

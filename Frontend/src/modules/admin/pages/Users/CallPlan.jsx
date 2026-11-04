@@ -296,6 +296,17 @@ const CallPlan = () => {
   const [uploading, setUploading] = useState(false);
   const [formFor, setFormFor] = useState(null); // the row whose call form (the same one as Add / Edit user) is open
   const [callDetailsFor, setCallDetailsFor] = useState(null);
+  const [callHistory, setCallHistory] = useState({ loading: false, calls: [] }); // every call ever made to the person in the open "details" window
+  useEffect(() => {
+    if (!callDetailsFor) return undefined;
+    let alive = true;
+    setCallHistory({ loading: true, calls: [] });
+    const load = callDetailsFor.type === 'vendor' ? adminCrmService.vendors.history : adminCrmService.history;
+    load(callDetailsFor.person._id)
+      .then((res) => { if (alive) setCallHistory({ loading: false, calls: (res.data || []).filter((h) => h.kind === 'call') }); })
+      .catch(() => { if (alive) setCallHistory({ loading: false, calls: [] }); });
+    return () => { alive = false; };
+  }, [callDetailsFor]);
   const [callingId, setCallingId] = useState('');
   // the call in progress: { entry, phase: 'connecting' | 'calling', startedAt }. The form opens only when the admin says it ended.
   const [liveCall, setLiveCall] = useState(null);
@@ -395,7 +406,7 @@ const CallPlan = () => {
     }
 
     if (!entry.agent) {
-      toast.error('No IVR agent is assigned. Assign an agent to start a connected call.');
+      toast.error('No agent is assigned. Assign an agent to start a connected call.');
       return;
     }
 
@@ -529,7 +540,7 @@ const CallPlan = () => {
           </div>
           {agents.length > 0 && (
             <select value={agentId} onChange={(e) => setAgentId(e.target.value)} className={`${FIELD} sm:w-56`}>
-              <option value="">Any IVR number</option>
+              <option value="">Any agent number</option>
               <option value="none">Not assigned</option>
               {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number})</option>)}
             </select>
@@ -572,8 +583,8 @@ const CallPlan = () => {
       {canAssign && ticked.size > 0 && (
         <div className="sticky top-2 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-green-300 bg-green-50 px-4 py-3 shadow-md">
           <p className="text-sm font-bold text-green-900">{ticked.size} call{ticked.size === 1 ? '' : 's'} ticked</p>
-          <select value={target} onChange={(e) => setTarget(e.target.value)} className={`${FIELD} sm:w-64`} aria-label="IVR number to assign to">
-            <option value="">Pick an IVR number…</option>
+          <select value={target} onChange={(e) => setTarget(e.target.value)} className={`${FIELD} sm:w-64`} aria-label="Agent number to assign to">
+            <option value="">Pick an agent number…</option>
             {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number}){a.zone ? ` · ${a.zone.name}` : ''}</option>)}
           </select>
           <button type="button" disabled={!target || assigning} onClick={() => assign(target)}
@@ -590,7 +601,7 @@ const CallPlan = () => {
         {canAssign && !loading && rows.length > 0 && (
           <label className="flex items-center gap-2.5 px-5 py-2.5 border-b border-gray-100 bg-gray-50/60 text-xs font-bold uppercase tracking-wide text-gray-500 cursor-pointer">
             <input type="checkbox" className="w-4 h-4 accent-green-600" checked={allTicked} onChange={toggleAll} />
-            Tick all on this page to assign them to an IVR number
+            Tick all on this page to assign them to an agent number
           </label>
         )}
         {loading ? (
@@ -652,7 +663,7 @@ const CallPlan = () => {
                         <button type="button" onClick={() => setCallDetailsFor(r)}
                           className="mt-2 w-full rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-left text-xs text-gray-700 hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-400/30">
                           <span className="font-bold text-blue-900">Previous call details</span>
-                          <span className="block mt-1"><b>Last call:</b> {when(r.lastCall?.calledAt || r.person.lastContactedAt)} <span className="text-blue-700 underline">View details</span></span>
+                          <span className="block mt-1"><b>Last call:</b> {when(r.lastCall?.calledAt || r.person.lastContactedAt)}{r.callCount > 0 && <> · <b>{r.callCount}</b> call{r.callCount === 1 ? '' : 's'} so far</>} <span className="text-blue-700 underline">{r.callCount > 1 ? 'View all calls' : 'View details'}</span></span>
                           <span className="block"><b>Next follow-up:</b> {r.person.followUpDate ? dateOnly(r.person.followUpDate) : 'Not scheduled'}</span>
                         </button>
                       )}
@@ -720,20 +731,38 @@ const CallPlan = () => {
                 </dl>
               </div>
               <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-blue-800">What was discussed</p>
-                {callDetailsFor.lastCall?.changes?.length ? (
-                  <div className="mt-3 max-h-72 space-y-3 overflow-y-auto">
-                    {callDetailsFor.lastCall.changes.map((change, i) => (
-                      <div key={`${change.field || change.label}-${i}`} className="rounded-lg border border-blue-100 bg-white p-3">
-                        <p className="text-xs font-bold text-gray-500">{change.label || 'Call detail'}</p>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-800">{change.to || 'No detail recorded'}</p>
-                      </div>
+                <p className="text-xs font-bold uppercase tracking-wide text-blue-800">
+                  All calls{!callHistory.loading && callHistory.calls.length > 0 ? ` (${callHistory.calls.length})` : ''} · what was discussed
+                </p>
+                {callHistory.loading ? (
+                  <p className="mt-3 flex items-center gap-2 text-sm text-gray-500"><FiLoader className="w-4 h-4 animate-spin" /> Loading the call history…</p>
+                ) : callHistory.calls.length > 0 ? (
+                  <ol className="mt-3 max-h-96 space-y-3 overflow-y-auto pr-1">
+                    {callHistory.calls.map((c, idx) => (
+                      <li key={c._id} className="rounded-lg border border-blue-100 bg-white p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs">
+                          <span className="font-bold text-gray-800">#{callHistory.calls.length - idx} · {fullWhen(c.calledAt || c.at)}</span>
+                          <span className="text-gray-500">by {c.by || 'Admin'}</span>
+                        </div>
+                        {c.changes?.length ? (
+                          <div className="mt-2 space-y-1.5">
+                            {c.changes.map((change, i) => (
+                              <p key={`${change.field || change.label}-${i}`} className="text-sm text-gray-800 break-words">
+                                <span className="text-xs font-bold text-gray-500">{change.label || 'Detail'}: </span>
+                                <span className="whitespace-pre-wrap">{change.to || '—'}</span>
+                              </p>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-sm text-gray-400">No details were saved for this call.</p>
+                        )}
+                      </li>
                     ))}
-                  </div>
+                  </ol>
                 ) : callDetailsFor.person.note ? (
                   <p className="mt-3 whitespace-pre-wrap break-words text-sm text-gray-800">{callDetailsFor.person.note}</p>
                 ) : (
-                  <p className="mt-3 text-sm text-gray-500">No call notes were saved for this call.</p>
+                  <p className="mt-3 text-sm text-gray-500">No call notes were saved for this person.</p>
                 )}
               </div>
             </div>

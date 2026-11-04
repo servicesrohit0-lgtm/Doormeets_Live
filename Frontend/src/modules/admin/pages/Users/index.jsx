@@ -22,7 +22,7 @@ const ALL_TABS = [
   { name: 'All Users', path: '/admin/users/all', icon: FiUsers, perm: 'view_users_all' },
   { name: 'All Customers', path: '/admin/users/customers', icon: FiUserCheck, perm: 'view_users_customers' },
   { name: "Today's Calls", path: '/admin/users/call-plan', icon: FiPhoneCall, perm: 'view_call_plan' },
-  { name: 'IVR Numbers', path: '/admin/users/ivr', icon: FiPhone, perm: 'view_ivr_numbers' },
+  { name: 'Agent Numbers', path: '/admin/users/ivr', icon: FiPhone, perm: 'view_ivr_numbers' },
   { name: 'User Bookings', path: '/admin/users/bookings', icon: FiShoppingBag, perm: 'view_users_bookings' },
   { name: 'User Analytics', path: '/admin/users/analytics', icon: FiActivity, perm: 'view_users_analytics' },
   { name: 'Referral Settings', path: '/admin/users/referrals', icon: FaRupeeSign, perm: 'view_users_referrals' },

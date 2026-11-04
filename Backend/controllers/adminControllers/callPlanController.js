@@ -179,10 +179,21 @@ const rowStages = [
       { $project: { _id: 1, calledAt: 1, createdAt: 1, adminName: 1, changes: 1 } }
     ], as: 'lastCallActivity'
   } },
+  { $lookup: {
+    from: CrmActivity.collection.name,
+    let: { personId: '$person._id', personType: '$subjectType' },
+    pipeline: [
+      { $match: { kind: 'call', $expr: { $or: [
+        { $and: [{ $eq: ['$$personType', 'user'] }, { $eq: ['$userId', '$$personId'] }] },
+        { $and: [{ $eq: ['$$personType', 'vendor'] }, { $eq: ['$vendorId', '$$personId'] }] }
+      ] } } },
+      { $count: 'n' }
+    ], as: 'callCountDocs'
+  } },
   {
     $project: {
       subjectType: 1, dayKey: 1, status: 1, note: 1, doneAt: 1, source: 1,
-      lastCallActivity: 1,
+      lastCallActivity: 1, callCountDocs: 1,
       person: {
         _id: 1, name: 1, businessName: 1, phone: 1, alternatePhone: 1, approvalStatus: 1,
         crm: { altPhone: 1, note: 1, lastContactedAt: 1, followUpDate: 1, leadSource: 1 }
@@ -202,6 +213,7 @@ const shapeEntry = (r) => ({
   doneAt: r.doneAt,
   source: r.source,
     lastCall: (r.lastCallActivity || [])[0] || null,
+  callCount: (r.callCountDocs || [])[0]?.n || 0,
   zones: (r.zoneDocs || []).map((z) => z.name),
   agent: (r.agentDoc || [])[0] ? { _id: r.agentDoc[0]._id, name: r.agentDoc[0].name, number: r.agentDoc[0].number, zoneId: r.agentDoc[0].zoneId } : null,
   person: {
@@ -366,7 +378,7 @@ const assignCalls = async (req, res) => {
     if (ids.length > 2000) return res.status(400).json({ success: false, message: 'Tick at most 2000 calls at a time.' });
 
     const ivrId = req.body.ivrId ? OID(req.body.ivrId) : null;
-    if (req.body.ivrId && !ivrId) return res.status(400).json({ success: false, message: 'Pick an IVR number.' });
+    if (req.body.ivrId && !ivrId) return res.status(400).json({ success: false, message: 'Pick an agent number.' });
     let ivr = null;
     if (ivrId) {
       const r = await usableNumber(req, ivrId);
@@ -695,7 +707,7 @@ const planSheet = async (req, sheet, options) => {
 
     if (row.ivr) {
       const agent = agentByNumber.get(normalizePhone(row.ivr)) || agentByName.get(lower(row.ivr)) || null;
-      if (!agent) problems.push(`no IVR number called "${row.ivr}"`);
+      if (!agent) problems.push(`no agent number called "${row.ivr}"`);
       else if (mine && !mine.has(String(agent.zoneId))) problems.push(`you do not manage the zone of "${row.ivr}"`);
       else { plan.agent = agent; plan.sheetAgent = agent; }
     } else if (plan.subject?.crm?.ivrAgentId) {
@@ -855,7 +867,7 @@ const downloadTemplate = async (req, res) => {
     const sheet = wb.addWorksheet('Call plan');
     sheet.columns = [
       { header: 'Phone*', key: 'phone' }, { header: 'Name', key: 'name' },
-      { header: 'Date*', key: 'date' }, { header: 'Zone', key: 'zone' }, { header: 'IVR Number', key: 'ivr' },
+      { header: 'Date*', key: 'date' }, { header: 'Zone', key: 'zone' }, { header: 'Agent Number', key: 'ivr' },
       { header: 'Note', key: 'note' }
     ];
     sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -883,7 +895,7 @@ const downloadTemplate = async (req, res) => {
       ['Name', 'Needed only for a NEW user (a number not on your Users list yet): they are added with this name. Ignored otherwise.'],
       ['Date*', 'DD/MM/YYYY (or a real Excel date) — the day to ring them. Today\'s date goes on today\'s list, any other date waits for that day.'],
       ['Zone', `Needed for a new user, or a user with no zone yet. One of: ${zones.map((z) => z.name).join(', ') || '(no zones yet)'}`],
-      ['IVR Number', agents.length ? `Optional. One of: ${agents.map((a) => `${a.name} (${a.number})`).join(', ')}. Empty = the Super Admin assigns it later on Today's Calls.` : 'Optional. Add an IVR number first, or leave this empty and assign on Today\'s Calls.'],
+      ['Agent Number', agents.length ? `Optional. One of: ${agents.map((a) => `${a.name} (${a.number})`).join(', ')}. Empty = the Super Admin assigns it later on Today's Calls.` : 'Optional. Add an IVR number first, or leave this empty and assign on Today\'s Calls.'],
       ['Note', 'Anything the caller should know.'],
       ['', ''],
       ['Vendors', 'On the Vendors tab: vendors register in the app, so a vendor is never created from this sheet: the number must belong to a vendor who has already signed up.'],

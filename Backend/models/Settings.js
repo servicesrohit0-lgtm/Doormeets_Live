@@ -123,6 +123,12 @@ const settingsSchema = new mongoose.Schema({
     type: Number,
     default: 30
   },
+  // Per-zone booking blackout: every scheduled time slot is shown as booked for the next N
+  // calendar days. A missing entry or 0 keeps the zone's normal availability.
+  zoneSlotBookingDays: [{
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
+    days: { type: Number, min: 0, max: 90, default: 0 }
+  }],
   // Razorpay Settings
   razorpayKeyId: {
     type: String,

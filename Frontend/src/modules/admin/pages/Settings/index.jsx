@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
+import { zoneService } from '../../../../services/catalogService';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
 import ImageUploader from '../../components/ImageUploader';
@@ -87,6 +88,9 @@ const AdminSettings = () => {
     companyLogo: ''
   });
   const [billingLoading, setBillingLoading] = useState(false);
+  const [slotZones, setSlotZones] = useState([]);
+  const [zoneSlotBookingDays, setZoneSlotBookingDays] = useState([]);
+  const [zoneSlotSaving, setZoneSlotSaving] = useState(false);
 
   // Support Settings State
   const [supportSettings, setSupportSettings] = useState({
@@ -255,6 +259,12 @@ const AdminSettings = () => {
   const isSuperAdmin = profile.role === 'super_admin' || profile.role === 'SUPER_ADMIN' || profile.role?.toLowerCase() === 'superadmin';
 
   useEffect(() => {
+    zoneService.getAll()
+      .then((res) => setSlotZones(Array.isArray(res?.zones) ? res.zones : []))
+      .catch((error) => console.error('Failed to load zones for slot booking settings:', error));
+  }, []);
+
+  useEffect(() => {
     const loadProfile = async () => {
       try {
         const res = await getAdminProfile();
@@ -279,6 +289,7 @@ const AdminSettings = () => {
       try {
         const res = await getSettings();
         if (res.success && res.settings) {
+          setZoneSlotBookingDays(Array.isArray(res.settings.zoneSlotBookingDays) ? res.settings.zoneSlotBookingDays : []);
           setFinancialSettings({
             visitedCharges: res.settings.visitedCharges || 0,
             serviceGstPercentage: res.settings.serviceGstPercentage ?? 18,
@@ -451,6 +462,39 @@ const AdminSettings = () => {
       toast.error('Failed to update settings');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const updateZoneSlotDays = (zoneId, days) => {
+    setZoneSlotBookingDays((current) => {
+      const existing = current.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId));
+      if (existing) {
+        return current.map((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zoneId)
+          ? { ...rule, zoneId, days: Number(days) }
+          : rule);
+      }
+      return [...current, { zoneId, days: Number(days) }];
+    });
+  };
+
+  const handleZoneSlotDaysSave = async () => {
+    setZoneSlotSaving(true);
+    try {
+      const rules = slotZones.map((zone) => ({
+        zoneId: zone._id,
+        days: Number(zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === String(zone._id))?.days || 0)
+      }));
+      const response = await updateSettings({ zoneSlotBookingDays: rules });
+      if (response?.success) {
+        setZoneSlotBookingDays(response.settings?.zoneSlotBookingDays || rules);
+        toast.success('Zone-wise booked-slot settings saved');
+      } else {
+        toast.error(response?.message || 'Could not save zone-wise slot settings');
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not save zone-wise slot settings');
+    } finally {
+      setZoneSlotSaving(false);
     }
   };
 
@@ -1511,6 +1555,55 @@ const AdminSettings = () => {
                       <p className="text-[10px] text-gray-400 mt-1">Time duration difference in minutes between consecutive slots</p>
                     </div>
                   </div>
+
+                  <div className="border-t border-gray-100 pt-5 mt-5">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-700">ZONE-WISE BOOKED SLOTS</h3>
+                        <p className="text-xs text-gray-500 mt-1">Mark every scheduled time slot as booked for the next 0–90 days in each zone. 0 keeps normal availability.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleZoneSlotDaysSave}
+                        disabled={!maySettings || zoneSlotSaving || slotZones.length === 0}
+                        className="shrink-0 px-4 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                      >
+                        {zoneSlotSaving ? <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <FiSave className="w-3.5 h-3.5" />}
+                        Save Zone Slots
+                      </button>
+                    </div>
+
+                    {slotZones.length === 0 ? (
+                      <p className="text-xs text-gray-400 bg-gray-50 rounded-lg p-3">No zones are available for your admin account.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {slotZones.map((zone) => {
+                          const zoneId = String(zone._id);
+                          const days = zoneSlotBookingDays.find((rule) => String(rule.zoneId?._id || rule.zoneId) === zoneId)?.days ?? 0;
+                          return (
+                            <label key={zoneId} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-gray-200 bg-gray-50">
+                              <span className="text-sm font-medium text-gray-700 truncate">{zone.name}</span>
+                              <span className="flex items-center gap-2 shrink-0">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="90"
+                                  step="1"
+                                  value={days}
+                                  disabled={!maySettings}
+                                  onChange={(event) => updateZoneSlotDays(zoneId, Math.max(0, Math.min(90, Number(event.target.value) || 0)))}
+                                  className="w-20 px-2.5 py-2 bg-white border border-gray-200 rounded-md outline-none focus:border-blue-500 text-sm text-center"
+                                  aria-label={`Booked slot days for ${zone.name}`}
+                                />
+                                <span className="text-xs text-gray-500">days</span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex justify-end pt-4">
                     <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (loading)}
                       className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-green-200">

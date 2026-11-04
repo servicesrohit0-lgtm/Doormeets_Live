@@ -112,8 +112,41 @@ exports.updateSettings = async (req, res, next) => {
       // Booking Slot Configuration
       slotsStartTime,
       slotsEndTime,
-      slotIntervalGap
+      slotIntervalGap,
+      zoneSlotBookingDays
     } = req.body;
+
+    let validatedZoneSlotBookingDays;
+    if (zoneSlotBookingDays !== undefined) {
+      if (!Array.isArray(zoneSlotBookingDays)) {
+        return res.status(400).json({ success: false, message: 'Zone slot settings must be a list.' });
+      }
+
+      const mongoose = require('mongoose');
+      const Zone = require('../../models/Zone');
+      const uniqueRules = new Map();
+      for (const rule of zoneSlotBookingDays) {
+        const zoneId = String(rule?.zoneId || '');
+        const days = Number(rule?.days);
+        if (!mongoose.Types.ObjectId.isValid(zoneId) || !Number.isInteger(days) || days < 0 || days > 90) {
+          return res.status(400).json({ success: false, message: 'Each zone must have a valid blackout duration from 0 to 90 days.' });
+        }
+        uniqueRules.set(zoneId, { zoneId, days });
+      }
+
+      // A zone admin may only change the zones returned by their own zone scope. Preserve
+      // settings for every other zone when a scoped admin saves this page.
+      const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+      const zoneScope = await getZoneMatchFilter(req.user, '_id');
+      const requestedIds = [...uniqueRules.keys()];
+      const allowedZones = requestedIds.length
+        ? await Zone.find({ $and: [{ _id: { $in: requestedIds } }, zoneScope] }).select('_id').lean()
+        : [];
+      if (allowedZones.length !== requestedIds.length) {
+        return res.status(403).json({ success: false, message: 'You can only update slot settings for your assigned zones.' });
+      }
+      validatedZoneSlotBookingDays = [...uniqueRules.values()];
+    }
 
     if ((numberMaskingEnabled === true || numberMaskingEnabled === 'true') &&
         !require('../../services/callMaskingService').configured()) {
@@ -202,7 +235,8 @@ exports.updateSettings = async (req, res, next) => {
         userPlanPageConfig: userPlanPageConfig !== undefined ? userPlanPageConfig : undefined,
         vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
         vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
-        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined
+        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined,
+        zoneSlotBookingDays: validatedZoneSlotBookingDays
       });
     } else {
       // Update fields if provided
@@ -332,6 +366,12 @@ exports.updateSettings = async (req, res, next) => {
       if (slotsStartTime !== undefined) settings.slotsStartTime = slotsStartTime;
       if (slotsEndTime !== undefined) settings.slotsEndTime = slotsEndTime;
       if (slotIntervalGap !== undefined) settings.slotIntervalGap = Number(slotIntervalGap);
+      if (validatedZoneSlotBookingDays !== undefined) {
+        const updatedZoneIds = new Set(validatedZoneSlotBookingDays.map((rule) => String(rule.zoneId)));
+        const untouchedRules = (settings.zoneSlotBookingDays || [])
+          .filter((rule) => !updatedZoneIds.has(String(rule.zoneId)));
+        settings.zoneSlotBookingDays = [...untouchedRules, ...validatedZoneSlotBookingDays];
+      }
 
       await settings.save();
 

@@ -18,6 +18,7 @@ const TimeSlotModal = ({
   instantBookingWindowHours = 4,
   loadingSlots = false,
   noVendorsInArea = false,
+  zoneSlotBlockDays = 0,
   bookingType = 'scheduled',
   setBookingType,
   isInstantBookingEnabled = true,
@@ -235,7 +236,9 @@ const TimeSlotModal = ({
               {/* Slots exist for this date, but every one of them is fully booked. */}
               {!noVendorsInArea && getTimeSlots().length > 0 && getTimeSlots().every(s => s.isUnavailable) && (
                 <div className="mb-3 p-3 rounded-md border text-xs" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
-                  All time slots are fully booked on this date. Please pick another day.
+                  {zoneSlotBlockDays > 0
+                    ? `All time slots in this zone are marked booked for the next ${zoneSlotBlockDays} day(s). Please pick another day.`
+                    : 'All time slots are fully booked on this date. Please pick another day.'}
                 </div>
               )}
 
@@ -291,7 +294,8 @@ const TimeSlotModal = ({
                                 }
                         }
                       >
-                        {slot.display}
+                        <span>{slot.display}</span>
+                        {isFull && <span className="absolute right-1 bottom-0.5 text-[8px] font-bold uppercase tracking-wide">Booked</span>}
                       </button>
                     );
                   })}

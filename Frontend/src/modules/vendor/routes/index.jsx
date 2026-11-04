@@ -125,6 +125,10 @@ const prefetchMainPages = () => {
   ].forEach((load, i) => setTimeout(() => { load().catch(() => {}); }, i * 400));
 };
 
+// /vendor/support shows the ticket list for a logged-in vendor, but a visitor who is not logged in
+// should land on the public contact page instead of being bounced to /vendor/login.
+const hasVendorToken = () => !!(sessionStorage.getItem('vendorAccessToken') || localStorage.getItem('vendorAccessToken'));
+
 const VendorRoutes = () => {
   const location = useLocation();
 
@@ -138,6 +142,9 @@ const VendorRoutes = () => {
   const shouldHideBottomNav = location.pathname === '/vendor/login' ||
     location.pathname === '/vendor/signup' ||
     location.pathname === '/vendor/contact-support' ||
+    location.pathname === '/vendor/privacy-policy' ||
+    location.pathname === '/vendor/terms-and-conditions' ||
+    (location.pathname === '/vendor/support' && !hasVendorToken()) ||
     location.pathname === '/vendor/verification' ||
     location.pathname === '/vendor/policy-consent' ||
     location.pathname === '/vendor/pending-approval' ||
@@ -199,7 +206,7 @@ const VendorRoutes = () => {
               <Route path="/categories" element={<ProtectedRoute userType="vendor"><Categories /></ProtectedRoute>} />
               <Route path="/categories/:categoryId" element={<ProtectedRoute userType="vendor"><CategoryDetail /></ProtectedRoute>} />
               <Route path="/products" element={<ProtectedRoute userType="vendor"><Categories /></ProtectedRoute>} />
-              <Route path="/support" element={<ProtectedRoute userType="vendor"><SupportList /></ProtectedRoute>} />
+              <Route path="/support" element={hasVendorToken() ? <ProtectedRoute userType="vendor"><SupportList /></ProtectedRoute> : <PublicSupport app="vendor" />} />
               <Route path="/support/:id" element={<ProtectedRoute userType="vendor"><TicketDetails /></ProtectedRoute>} />
               <Route path="/painting-consultations" element={<ProtectedRoute userType="vendor"><PaintingConsultations /></ProtectedRoute>} />
 
@@ -207,8 +214,8 @@ const VendorRoutes = () => {
               <Route path="/training" element={<ProtectedRoute userType="vendor"><Training /></ProtectedRoute>} />
               <Route path="/training/test" element={<ProtectedRoute userType="vendor"><MCQTest /></ProtectedRoute>} />
               <Route path="/training/result" element={<ProtectedRoute userType="vendor"><TrainingResult /></ProtectedRoute>} />
-              <Route path="/privacy-policy" element={<PublicRoute userType="vendor"><PrivacyPolicy /></PublicRoute>} />
-              <Route path="/terms-and-conditions" element={<PublicRoute userType="vendor"><TermsAndConditions /></PublicRoute>} />
+              <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+              <Route path="/terms-and-conditions" element={<TermsAndConditions />} />
             </Routes>
           </PageTransition>
         </Suspense>

@@ -112,6 +112,32 @@ const getBusyBufferMs = async () => {
   return hours * 60 * 60 * 1000;
 };
 
+const dateKeyInIndia = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date);
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day}`;
+};
+
+/** Admin-controlled zone-wide blackout for the next N Indian calendar days. */
+const getZoneSlotBookingBlock = async (zoneId, scheduledDate) => {
+  if (!zoneId || !scheduledDate) return { blocked: false, days: 0 };
+  const Settings = mongoose.model('Settings');
+  const settings = await Settings.findOne({ type: 'global' }).select('zoneSlotBookingDays').lean();
+  const rule = (settings?.zoneSlotBookingDays || []).find((item) => String(item.zoneId) === String(zoneId));
+  const days = Math.max(0, Math.min(90, Math.floor(Number(rule?.days) || 0)));
+  if (!days) return { blocked: false, days: 0 };
+
+  const targetKey = dateKeyInIndia(scheduledDate);
+  const todayKey = dateKeyInIndia(new Date());
+  if (!targetKey || !todayKey) return { blocked: false, days };
+  const dayOffset = Math.floor((Date.parse(`${targetKey}T00:00:00Z`) - Date.parse(`${todayKey}T00:00:00Z`)) / 86400000);
+  return { blocked: dayOffset >= 0 && dayOffset < days, days };
+};
+
 /**
  * Load, in ONE round trip for the whole day, what each vendor's capacity and commitments are.
  * Callers then evaluate as many slots as they like against this snapshot in memory.
@@ -301,6 +327,7 @@ const getDaySlotAvailability = async (vendorIds, date, slots) => {
 
 module.exports = {
   ACTIVE_STATUSES,
+  getZoneSlotBookingBlock,
   parseSlotTime,
   parseDurationMinutes,
   resolveWindow,

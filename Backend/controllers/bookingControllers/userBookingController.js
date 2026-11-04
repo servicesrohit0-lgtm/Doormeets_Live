@@ -269,6 +269,20 @@ const createBooking = async (req, res) => {
         });
       }
 
+      // Enforce the zone blackout on the server as well as in the picker. Instant bookings
+      // are unaffected; this only closes scheduled slots for the configured calendar days.
+      if (bookingType !== 'instant' && scheduledDate) {
+        const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
+        const zoneBlock = await getZoneSlotBookingBlock(resolvedBookingZone._id, scheduledDate);
+        if (zoneBlock.blocked) {
+          return res.status(409).json({
+            success: false,
+            code: 'ZONE_SLOT_BLOCKED',
+            message: `Scheduled slots in ${resolvedBookingZone.name} are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`
+          });
+        }
+      }
+
       // Zone-wise "Coming Soon": the category is Active elsewhere but not open in this zone yet
       if (category && require('../../utils/categoryZoneStatus').isZoneOnlyComingSoon(category, resolvedBookingZone._id)) {
         return res.status(400).json({
@@ -2228,6 +2242,18 @@ const rescheduleBooking = async (req, res) => {
       });
     }
 
+    if (booking.bookingType === 'scheduled' && booking.zoneId && scheduledDate) {
+      const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
+      const zoneBlock = await getZoneSlotBookingBlock(booking.zoneId, scheduledDate);
+      if (zoneBlock.blocked) {
+        return res.status(409).json({
+          success: false,
+          code: 'ZONE_SLOT_BLOCKED',
+          message: `Scheduled slots in this zone are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`
+        });
+      }
+    }
+
     if (booking.bookingType === 'scheduled' && booking.vendorId) {
       // Slot booking with assigned vendor: send approval request
       const Settings = require('../../models/Settings');
@@ -2827,6 +2853,24 @@ const getSlotAvailability = async (req, res) => {
     if (typeof lat === 'number' && typeof lng === 'number') {
       const { findZoneByLocation } = require('../../services/zoneService');
       zone = await findZoneByLocation(lat, lng);
+    }
+
+    const isAdminRequest = ['admin', 'super_admin', 'zone_admin', 'city_admin'].includes(String(req.user?.role || '').toLowerCase());
+    if (zone && !isAdminRequest) {
+      const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
+      const zoneBlock = await getZoneSlotBookingBlock(zone._id, date);
+      if (zoneBlock.blocked) {
+        return res.status(200).json({
+          success: true,
+          data: {
+            zoneResolved: true,
+            hasEligibleVendors: false,
+            zoneSlotBlocked: true,
+            zoneSlotBlockDays: zoneBlock.days,
+            slots: slots.map((slot) => ({ ...slot, available: false, freeVendorCount: 0, blockedByAdmin: true }))
+          }
+        });
+      }
     }
 
     // Without a zone there is no vendor set to search; createBooking routes such a booking to

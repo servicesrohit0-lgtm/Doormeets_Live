@@ -117,6 +117,7 @@ const Checkout = () => {
   // Server-reported slot availability for the selected date, keyed by slot start ("11:00").
   const [slotAvailability, setSlotAvailability] = useState({});
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [zoneSlotBlockDays, setZoneSlotBlockDays] = useState(0);
   // True when nobody serves this service in this zone at all — a different time won't help,
   // so the UI says so instead of showing every slot as full.
   const [noVendorsInArea, setNoVendorsInArea] = useState(false);
@@ -1676,6 +1677,9 @@ const Checkout = () => {
     if (!date || !serviceId) return;
 
     setLoadingSlots(true);
+    setSlotAvailability({});
+    setZoneSlotBlockDays(0);
+    setNoVendorsInArea(false);
     try {
       const res = await bookingService.getSlotAvailability({
         serviceId,
@@ -1689,15 +1693,18 @@ const Checkout = () => {
       if (res?.success) {
         const map = {};
         (res.data?.slots || []).forEach(s => {
-          map[s.start] = { available: s.available, freeVendorCount: s.freeVendorCount };
+          map[s.start] = { available: s.available, freeVendorCount: s.freeVendorCount, blockedByAdmin: !!s.blockedByAdmin };
         });
         setSlotAvailability(map);
-        setNoVendorsInArea(res.data?.zoneResolved === true && res.data?.hasEligibleVendors === false);
+        setZoneSlotBlockDays(Number(res.data?.zoneSlotBlocked ? res.data.zoneSlotBlockDays : 0));
+        setNoVendorsInArea(res.data?.zoneResolved === true && res.data?.hasEligibleVendors === false && !res.data?.zoneSlotBlocked);
+        if (res.data?.zoneSlotBlocked) setSelectedTime(null);
       }
     } catch (err) {
       // Non-fatal: leave slots unmarked and let booking creation be the enforcement point.
       console.error('[Checkout] Slot availability lookup failed:', err);
       setSlotAvailability({});
+      setZoneSlotBlockDays(0);
       setNoVendorsInArea(false);
     } finally {
       setLoadingSlots(false);
@@ -2146,6 +2153,7 @@ const Checkout = () => {
       return {
         ...slot,
         isUnavailable: info ? info.available === false : false,
+        blockedByAdmin: info ? info.blockedByAdmin === true : false,
         freeVendorCount: info ? info.freeVendorCount : undefined
       };
     });
@@ -3441,6 +3449,7 @@ const Checkout = () => {
         instantBookingWindowHours={instantBookingWindowHours}
         loadingSlots={loadingSlots}
         noVendorsInArea={noVendorsInArea}
+        zoneSlotBlockDays={zoneSlotBlockDays}
         bookingType={bookingType}
         setBookingType={setBookingType}
         isInstantBookingEnabled={isInstantBookingEnabled}

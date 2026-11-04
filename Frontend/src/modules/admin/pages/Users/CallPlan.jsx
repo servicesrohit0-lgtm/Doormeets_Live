@@ -9,6 +9,7 @@ import adminCrmService from '../../../../services/adminCrmService';
 import useAdminRole from '../../hooks/useAdminRole';
 import PersonFormModal from './PersonFormModal';
 import VendorSupportForm from '../Vendors/VendorSupportForm';
+import DmyDateInput from './DmyDateInput';
 
 /**
  * Admin > User Management > Today's Calls.
@@ -469,8 +470,8 @@ const CallPlan = () => {
             className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">←</button>
           <div className="relative">
             <FiCalendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value || todayKey())}
-              className="pl-9 pr-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-green-500/25" />
+            <DmyDateInput value={date} onChange={(e) => setDate(e.target.value || todayKey())}
+              className="pl-9 pr-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-800 min-w-[9.5rem]" />
           </div>
           <button type="button" onClick={() => setDate((d) => shiftDay(d, 1))} aria-label="Next day"
             className="px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50">→</button>

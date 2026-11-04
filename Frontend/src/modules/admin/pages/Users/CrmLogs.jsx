@@ -6,6 +6,7 @@ import {
 import { toast } from 'react-hot-toast';
 import api from '../../../../services/api';
 import adminCrmService from '../../../../services/adminCrmService';
+import DmyDateInput from './DmyDateInput';
 
 /**
  * Admin > User Management > CRM Logs.
@@ -150,11 +151,11 @@ const CrmLogs = () => {
           </div>
           <div>
             <span className={LABEL}>From</span>
-            <input type="date" value={filters.from} onChange={setF('from')} className={FIELD} />
+            <DmyDateInput value={filters.from} onChange={setF('from')} className={FIELD} />
           </div>
           <div>
             <span className={LABEL}>To</span>
-            <input type="date" value={filters.to} onChange={setF('to')} className={FIELD} />
+            <DmyDateInput value={filters.to} onChange={setF('to')} className={FIELD} />
           </div>
         </div>
 

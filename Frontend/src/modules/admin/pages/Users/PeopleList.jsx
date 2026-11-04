@@ -15,6 +15,7 @@ import AdjustUserWalletModal from './AdjustUserWalletModal';
 import PersonFormModal from './PersonFormModal';
 import BulkImportModal from './BulkImportModal';
 import TagManagerModal from './TagManagerModal';
+import DmyDateInput from './DmyDateInput';
 
 /**
  * The customer-support list, used by both Admin > Users and Admin > Customers.
@@ -450,8 +451,8 @@ const PeopleList = ({ segment }) => {
               <div>
                 <span className={FILTER_LABEL}>Added between</span>
                 <div className="flex items-center gap-2">
-                  <input type="date" value={filters.from} onChange={setF('from')} title="From" className={FIELD} />
-                  <input type="date" value={filters.to} onChange={setF('to')} title="To" className={FIELD} />
+                  <DmyDateInput value={filters.from} onChange={setF('from')} title="From" className={FIELD} />
+                  <DmyDateInput value={filters.to} onChange={setF('to')} title="To" className={FIELD} />
                 </div>
               </div>
               {showSupport && (

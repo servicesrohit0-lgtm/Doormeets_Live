@@ -108,6 +108,7 @@ const Dashboard = memo(() => {
   const [vendorProfile, setVendorProfile] = useState({
     name: 'Vendor Name',
     businessName: 'Business Name',
+    phone: '',
     photo: null,
     service: []
   });
@@ -379,6 +380,7 @@ const Dashboard = memo(() => {
     setVendorProfile({
       name: profile.name || 'Vendor Name',
       businessName: profile.businessName || 'Business Name',
+      phone: profile.phone || profile.phoneNumber || profile.mobile || profile.mobileNumber || '',
       photo: profile.profilePhoto || null,
       service: profile.service || []
     });
@@ -1030,7 +1032,9 @@ const Dashboard = memo(() => {
 
         {/* Stats Cards - Optimized Component */}
         <Suspense fallback={<div className="h-32 bg-white/10 rounded-2xl mx-4 animate-pulse"></div>}>
-          <StatsCards stats={stats} />
+          <StatsCards stats={stats} hideSubscriptionCard={
+            !stats.isWorkerRole && String(vendorProfile.phone).replace(/\D/g, '').slice(-10) === '7879363299'
+          } />
         </Suspense>
 
         {/* Content Section (below gradient) */}

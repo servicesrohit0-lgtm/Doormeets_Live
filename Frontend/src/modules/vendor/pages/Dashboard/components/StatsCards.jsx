@@ -5,7 +5,7 @@ import { FaWallet } from 'react-icons/fa';
 
 import { vendorTheme as themeColors } from '../../../../../theme';
 
-const StatsCards = memo(({ stats }) => {
+const StatsCards = memo(({ stats, hideSubscriptionCard = false }) => {
   const navigate = useNavigate();
 
   // Every ₹ figure on this dashboard reads in Credits instead — same unit as the Wallet page.
@@ -57,13 +57,13 @@ const StatsCards = memo(({ stats }) => {
       subtext: "Manage offerings",
       onClick: () => navigate('/vendor/my-services')
     },
-    {
+    ...(!hideSubscriptionCard ? [{
       title: 'Subscription',
       value: stats.isSubscriptionActive ? 'Active' : 'Locked',
       icon: FiCreditCard,
       subtext: stats.isSubscriptionActive ? 'Plan is active' : 'Renew membership',
       onClick: () => navigate('/vendor/subscription')
-    },
+    }] : []),
     {
       title: 'Training',
       value: stats.hasNewTrainingVideo

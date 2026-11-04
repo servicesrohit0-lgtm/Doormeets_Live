@@ -1,4 +1,4 @@
-import React, { useEffect, useState, cloneElement } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 /**
@@ -7,40 +7,17 @@ import { useLocation } from 'react-router-dom';
  */
 const PageTransition = ({ children }) => {
   const location = useLocation();
-  const [displayLocation, setDisplayLocation] = useState(location);
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   useEffect(() => {
-    const pathnameChanged = location.pathname !== displayLocation.pathname;
-    const locationChanged = location.key !== displayLocation.key
-      || location.search !== displayLocation.search
-      || location.hash !== displayLocation.hash
-      || location.state !== displayLocation.state;
+    setIsTransitioning(true);
+    const timeout = setTimeout(() => {
+      setIsTransitioning(false);
+      window.scrollTo(0, 0);
+    }, 100);
 
-    if (!locationChanged) return;
-
-    // Same-page navigations commonly update search params or transient state (for example,
-    // clearing a one-time dashboard alert). Keep those in sync immediately so child effects
-    // don't keep seeing stale location state and repeat the same replace navigation.
-    if (!pathnameChanged) {
-      setDisplayLocation(location);
-      return;
-    }
-
-    if (pathnameChanged) {
-      // Start transition immediately
-      setIsTransitioning(true);
-
-      // Quick fade out then swap content
-      const timeout = setTimeout(() => {
-        setDisplayLocation(location);
-        setIsTransitioning(false);
-        window.scrollTo(0, 0);
-      }, 100); // Very quick transition (100ms)
-
-      return () => clearTimeout(timeout);
-    }
-  }, [location, displayLocation]);
+    return () => clearTimeout(timeout);
+  }, [location.pathname]);
 
   return (
     <div
@@ -50,7 +27,9 @@ const PageTransition = ({ children }) => {
         willChange: 'opacity',
       }}
     >
-      {cloneElement(children, { location: displayLocation })}
+      {/* Always render the router at the live location. Holding an old <Routes> location
+          during an animation can keep a redirect mounted and repeatedly replace history. */}
+      {children}
     </div>
   );
 };

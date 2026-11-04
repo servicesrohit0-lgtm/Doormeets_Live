@@ -497,7 +497,7 @@ const initiatePlanCall = async (req, res) => {
 // ── the Excel upload ─────────────────────────────────────────────────────────
 
 const COLUMNS = [
-  { key: 'phone', aliases: ['phone', 'phone number', 'mobile', 'mobile number', 'number', 'contact', 'contact number'] },
+  { key: 'phone', aliases: ['phone', 'phone number', 'phone no', 'phone num', 'mobile', 'mobile number', 'mobile no', 'mobile num', 'mob', 'mob no', 'number', 'no', 'contact', 'contact number', 'contact no', 'cell', 'cell number', 'whatsapp', 'whatsapp number', 'whatsapp no', 'customer phone', 'customer number', 'customer mobile', 'user phone', 'user number', 'user mobile', 'vendor phone', 'vendor number', 'vendor mobile'] },
   { key: 'name', aliases: ['name', 'full name', 'customer name', 'user name', 'vendor name', 'person'] },
   { key: 'date', aliases: ['date', 'call date', 'call on', 'calling date', 'day'] },
   { key: 'ivr', aliases: ['ivr', 'ivr number', 'agent', 'agent number', 'assigned to', 'caller'] },
@@ -505,7 +505,7 @@ const COLUMNS = [
   { key: 'note', aliases: ['note', 'notes', 'remark', 'remarks', 'comment'] }
 ];
 const headerKey = (text) => {
-  const t = String(text ?? '').toLowerCase().replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
+  const t = String(text ?? '').toLowerCase().replace(/[*_.:()#-]/g, ' ').replace(/\s+/g, ' ').trim();
   return COLUMNS.find((c) => c.aliases.includes(t))?.key || null;
 };
 
@@ -565,16 +565,19 @@ const readSheet = async (file) => {
   }
   if (!grid.length) throw new Error('The file is empty.');
 
-  const header = grid[0].map(headerKey);
-  if (!header.includes('phone')) {
-    throw new Error('The sheet needs a "Phone" column. Download the sample file and use its headings.');
+  // the headings are normally on the first row, but a sheet may start with a title or blank lines: look at the first 10
+  let headerAt = grid.slice(0, 10).findIndex((r) => r.map(headerKey).includes('phone'));
+  if (headerAt < 0) {
+    const seen = (grid[0] || []).map((h) => String(h ?? '').trim()).filter(Boolean).slice(0, 8).join(', ');
+    throw new Error(`The sheet needs a "Phone" column. Download the sample file and use its headings.${seen ? ` Headings found in your file: ${seen}.` : ''}`);
   }
-  const rows = grid.slice(1, MAX_ROWS + 1).map((cells, i) => {
-    const row = { _line: i + 2 };
+  const header = grid[headerAt].map(headerKey);
+  const rows = grid.slice(headerAt + 1, headerAt + 1 + MAX_ROWS).map((cells, i) => {
+    const row = { _line: headerAt + i + 2 };
     header.forEach((key, col) => { if (key) row[key] = String(cells[col] ?? '').trim(); });
     return row;
   });
-  return { rows, ignored: grid[0].filter((_, i) => !header[i]).map((h) => String(h).trim()).filter(Boolean), truncated: grid.length - 1 > MAX_ROWS };
+  return { rows, ignored: grid[headerAt].filter((_, i) => !header[i]).map((h) => String(h).trim()).filter(Boolean), truncated: grid.length - headerAt - 1 > MAX_ROWS };
 };
 
 /** Reads one sheet and says, row by row, what would happen. Writes nothing. */

@@ -23,9 +23,9 @@ const asDateTimeInput = (v) => {
 };
 const nowInput = () => asDateTimeInput(new Date());
 
-const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = false, onLabelsChanged, onClose, onSaved }) => {
+const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = false, callStartedAt = null, onLabelsChanged, onClose, onSaved }) => {
   // Starting an IVR call does not prove the parties connected; the admin records completion explicitly.
-  const [form, setForm] = useState({ followUpDate: '', callDone: false, contactedAt: '', priority: '', tags: [], note: '' });
+  const [form, setForm] = useState({ followUpDate: '', callDone: !!(callMode && callStartedAt), contactedAt: callMode && callStartedAt ? asDateTimeInput(callStartedAt) : '', priority: '', tags: [], note: '' });
   const [creating, setCreating] = useState('');
   const [saving, setSaving] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -98,6 +98,12 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = 
             <span className="block text-xs text-gray-500 mt-1">A reminder: the day support should ring them again.</span>
           </div>
 
+          {callMode && callStartedAt ? (
+            <section className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+              <b>Call time recorded:</b> {new Date(callStartedAt).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              <span className="block text-xs text-green-700 mt-0.5">Saved automatically from the moment the number was tapped.</span>
+            </section>
+          ) : (
           <section className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
             <label className="flex items-center gap-2.5 cursor-pointer w-fit">
               <input type="checkbox" className="w-4 h-4 accent-green-600" checked={form.callDone}
@@ -117,6 +123,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = 
               </div>
             )}
           </section>
+          )}
 
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <ChipPicker title="Priority" items={labels.priorities} value={form.priority} canCreate={canManageLabels}

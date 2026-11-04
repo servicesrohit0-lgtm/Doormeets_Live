@@ -386,7 +386,6 @@ const CallPlan = () => {
   }, []);
   useEffect(() => { loadLabels(); }, [loadLabels]);
 
-  const openDone = (entry) => setFormFor(entry);
 
   const callPlannedPerson = async (entry) => {
     if (entry.status !== 'pending') {
@@ -407,10 +406,11 @@ const CallPlan = () => {
 
     try {
       setCallingId(entry._id);
-      setLiveCall({ entry, phase: 'connecting', startedAt: Date.now() });
+      const clickedAt = Date.now(); // the call time that gets recorded: the moment the number was tapped
+      setLiveCall({ entry, phase: 'connecting', startedAt: clickedAt, clickedAt });
       const result = await adminCrmService.callPlan.initiateCall(entry._id);
       if (!result.success) throw new Error(result.message || 'Could not start the call');
-      setLiveCall({ entry, phase: 'calling', startedAt: Date.now(), message: result.message });
+      setLiveCall({ entry, phase: 'calling', startedAt: Date.now(), clickedAt, message: result.message });
     } catch (err) {
       setLiveCall(null);
       toast.error(err.message || 'Could not start the call');
@@ -422,8 +422,9 @@ const CallPlan = () => {
   // "Call ended": close the panel and open the form to note what was talked about
   const endLiveCall = () => {
     const entry = liveCall?.entry;
+    const clickedAt = liveCall?.clickedAt;
     setLiveCall(null);
-    if (entry) openDone(entry);
+    if (entry) setFormFor({ ...entry, callStartedAt: new Date(clickedAt || Date.now()).toISOString() });
   };
 
   // the form saved the person; if "Call done" was ticked, the call also leaves the To call list
@@ -744,11 +745,11 @@ const CallPlan = () => {
       )}
 
       {formFor && formFor.type === 'user' && (
-        <PersonFormModal callMode person={formFor.person} zones={[]} labels={labels} onLabelsChanged={loadLabels}
+        <PersonFormModal callMode callStartedAt={formFor.callStartedAt} person={formFor.person} zones={[]} labels={labels} onLabelsChanged={loadLabels}
           canManageLabels={can('users_all', 'edit')} onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
       {formFor && formFor.type === 'vendor' && (
-        <VendorSupportForm callMode vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
+        <VendorSupportForm callMode callStartedAt={formFor.callStartedAt} vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
           onLabelsChanged={loadLabels} onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
       {liveCall && (() => {
@@ -771,11 +772,13 @@ const CallPlan = () => {
             <p className="mt-2 text-xs text-gray-500">
               {connecting
                 ? 'Starting the call. Keep your phone ready.'
-                : `Answer your agent phone${liveCall.entry.agent?.name ? ` (${liveCall.entry.agent.name})` : ''}; ${who} is connected after that. When the call is over, tap "Call ended" to note what was said.`}
+                : `Answer your agent phone${liveCall.entry.agent?.name ? ` (${liveCall.entry.agent.name})` : ''}; ${who} is connected after that. When the call is over, tick the box to note what was said.`}
             </p>
             <div className="mt-3 flex gap-2">
-              <button type="button" disabled={connecting} onClick={endLiveCall}
-                className="flex-1 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 disabled:opacity-50">Call ended</button>
+              <label className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-bold ${connecting ? 'opacity-50 cursor-not-allowed border-gray-200 text-gray-500' : 'cursor-pointer border-green-300 bg-green-50 text-green-800 hover:bg-green-100'}`}>
+                <input type="checkbox" className="w-4 h-4 accent-green-600" disabled={connecting} checked={false} onChange={endLiveCall} />
+                Call ended — tick to add details
+              </label>
               <button type="button" onClick={() => setLiveCall(null)}
                 className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-semibold text-gray-600 hover:bg-gray-50">Dismiss</button>
             </div>

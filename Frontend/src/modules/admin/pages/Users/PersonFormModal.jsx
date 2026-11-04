@@ -23,7 +23,7 @@ const asDateTimeInput = (v) => {
 const nowInput = () => asDateTimeInput(new Date());
 
 // callMode = opened from Today's Calls: only the call part of the form (Call done and below), nothing about who they are
-const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, callMode = false, onClose, onSaved }) => {
+const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, callMode = false, callStartedAt = null, onClose, onSaved }) => {
   const zoneList = Array.isArray(zones) ? zones : [];
   const editing = !!person;
   // Opening this form is "write down this round of contact", so the support fields start empty every
@@ -42,8 +42,9 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
     leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
     followUpDate: '',
     // Starting an IVR call does not prove the parties connected; the admin records completion explicitly.
-    callDone: false,
-    contactedAt: '',
+    // opened right after a call was started from Today's Calls: the call time is the moment the number was tapped
+    callDone: !!(callMode && callStartedAt),
+    contactedAt: callMode && callStartedAt ? asDateTimeInput(callStartedAt) : '',
     note: ''
   }));
   const [services, setServices] = useState([]);
@@ -217,6 +218,12 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             </div>
           </section>
 
+          {callMode && callStartedAt ? (
+            <section className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+              <b>Call time recorded:</b> {new Date(callStartedAt).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              <span className="block text-xs text-green-700 mt-0.5">Saved automatically from the moment the number was tapped.</span>
+            </section>
+          ) : (
           <section className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
             <label className="flex items-center gap-2.5 cursor-pointer w-fit">
               <input type="checkbox" className="w-4 h-4 accent-green-600" checked={form.callDone}
@@ -243,6 +250,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
               </div>
             )}
           </section>
+          )}
 
           <section>
             <span className={label}>

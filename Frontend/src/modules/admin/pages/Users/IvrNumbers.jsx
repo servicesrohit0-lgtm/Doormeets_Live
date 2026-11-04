@@ -31,8 +31,10 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return toast.error('Enter a name for this number.');
-    if (!/^[6-9]\d{9}$/.test(form.number.replace(/\D/g, '').slice(-10))) return toast.error('Enter a valid 10-digit IVR number.');
+    if (!form.name.trim()) return toast.error('Enter a name for this agent.');
+    const digits = form.number.replace(/\D/g, '');
+    const number = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
+    if (!/^\d{6,15}$/.test(number)) return toast.error('Enter a numeric agent contact number (6–15 digits).');
     if (!form.zoneId) return toast.error('Pick the zone this number works in.');
 
     try {
@@ -54,7 +56,7 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
       <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-lg my-6 shadow-2xl">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit IVR number' : 'Add IVR number'}</h3>
+            <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit call agent' : 'Add call agent'}</h3>
             <p className="text-sm text-gray-500">
               {editing ? `${agent.name} · ${agent.number}` : "Add the line, then assign calls to it on Today's Calls."}
             </p>
@@ -69,8 +71,9 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
               <input className={FIELD} value={form.name} onChange={set('name')} placeholder="Rohit (line 1)" maxLength={80} />
             </div>
             <div>
-              <span className={LABEL}>IVR number *</span>
-              <input className={FIELD} value={form.number} onChange={set('number')} placeholder="9876543210" inputMode="numeric" maxLength={15} />
+              <span className={LABEL}>Provider agent contact number *</span>
+              <input className={FIELD} value={form.number} onChange={set('number')} placeholder="Agent number from provider panel" inputMode="numeric" maxLength={18} />
+              <span className="block text-xs text-gray-500 mt-1">Digits only, 6–15 digits. The provider IVR/DID bridge number is set separately in Settings.</span>
             </div>
           </div>
 
@@ -151,13 +154,13 @@ const IvrNumbers = () => {
     <div className="space-y-4">
       <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">
-          Keep your IVR numbers here, one zone each. Assign calls to them on Today's Calls: a zone admin sees only the calls assigned to their zone's numbers.
+          Add the provider's agent contact numbers here and assign each to a zone. For click-to-call, assign an active agent to the call; the provider IVR/DID bridge is configured separately in Settings.
         </p>
         <div className="flex items-center gap-2">
           {canCreate && (
             <button type="button" onClick={() => setEditing({})}
               className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
-              <FiPlus className="w-4 h-4" /> Add IVR number
+              <FiPlus className="w-4 h-4" /> Add agent
             </button>
           )}
           <button type="button" onClick={load} title="Refresh" aria-label="Refresh"

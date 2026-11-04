@@ -61,7 +61,7 @@ const AdminSettings = () => {
     reviewerKudwaZoneEnabled: false,
     numberMaskingEnabled: false,
     numberMaskingProviderConfigured: false,
-    numberMaskingIvrNumber: '7971900043',
+    numberMaskingIvrNumber: '',
     numberMaskingIvrId: '1479'
   });
 
@@ -302,7 +302,7 @@ const AdminSettings = () => {
             reviewerKudwaZoneEnabled: !!res.settings.reviewerKudwaZoneEnabled,
             numberMaskingEnabled: !!res.settings.numberMaskingEnabled,
             numberMaskingProviderConfigured: !!res.settings.numberMaskingProviderConfigured,
-            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '7971900043',
+            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '',
             numberMaskingIvrId: res.settings.numberMaskingIvrId || '1479',
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
             loginReminderEnabled: res.settings.loginReminderEnabled !== false,
@@ -966,14 +966,16 @@ const AdminSettings = () => {
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="text-xs font-medium text-gray-600">
-                        Masked IVR Number
+                        BulkSMSPlans IVR / DID bridge number
                         <input
                           type="text"
                           inputMode="numeric"
                           value={financialSettings.numberMaskingIvrNumber || ''}
                           onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrNumber: e.target.value.replace(/\D/g, '') }))}
+                          placeholder="Enter the IVR/DID number from BulkSMSPlans"
                           className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
                         />
+                        <span className="block mt-1 text-[11px] text-gray-500">This provider bridge line is separate from agent contacts added under IVR Numbers.</span>
                       </label>
                       <label className="text-xs font-medium text-gray-600">
                         Provider IVR ID

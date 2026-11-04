@@ -1695,7 +1695,8 @@ const getBookingById = async (req, res) => {
     const showVendorNameToUser = globalSettings ? globalSettings.showVendorNameToUser !== false : true;
     const showVendorPhoneToUser = globalSettings ? globalSettings.showVendorPhoneToUser !== false : true;
 
-    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
+    // Hide both parties' real numbers after the booking is completed, even when number masking is off.
+    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted', 'awaiting_next_visit', 'final_settlement'];
     // With masking enabled, the opposite party's real number must never be serialized to the
     // browser, even after journey start. Calls are bridged server-side instead.
     const canSeePhone = !globalSettings?.numberMaskingEnabled && phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;

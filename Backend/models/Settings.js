@@ -284,7 +284,7 @@ const settingsSchema = new mongoose.Schema({
   },
   numberMaskingIvrNumber: {
     type: String,
-    default: '7971900043'
+    default: ''
   },
   numberMaskingIvrId: {
     type: String,

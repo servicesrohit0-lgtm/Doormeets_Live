@@ -113,6 +113,7 @@ const Dashboard = memo(() => {
   });
   const [recentJobs, setRecentJobs] = useState([]);
   const [pendingBookings, setPendingBookings] = useState([]);
+  const handledOpenBookingId = useRef(null);
   const [banners, setBanners] = useState([]);
   const [selectedVideo, setSelectedVideo] = useState(null); // For video preview modal
   const [playingVideoId, setPlayingVideoId] = useState(null); // For inline video playback
@@ -458,8 +459,10 @@ const Dashboard = memo(() => {
   useEffect(() => {
     if (location.state?.openBookingId && pendingBookings.length > 0) {
       const bId = String(location.state.openBookingId);
+      if (handledOpenBookingId.current === bId) return;
       const booking = pendingBookings.find(b => String(b.id || b._id) === bId);
       if (booking) {
+        handledOpenBookingId.current = bId;
         // Same channel PendingBookings uses to raise an alert (see setActiveAlertBooking below).
         window.dispatchEvent(new CustomEvent('showDashboardBookingAlert', { detail: booking }));
         // Clear state to avoid reopening on refresh

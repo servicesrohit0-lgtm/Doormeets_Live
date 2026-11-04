@@ -274,6 +274,13 @@ const getDashboardStats = async (req, res) => {
     // Same admin-configurable ₹-per-Credit rate the Wallet page uses (Settings.walletCreditValue)
     // — sent along so the dashboard can show todayEarnings/walletBalance in Credits too, instead
     // of only wallet.credits (already a Credits figure) having a unit the vendor recognizes.
+    const phoneRevealStatuses = new Set(['journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted', 'awaiting_next_visit', 'final_settlement']);
+    for (const booking of recentBookings) {
+      const canRevealCustomerPhone = !globalSettings?.numberMaskingEnabled && phoneRevealStatuses.has(booking.status);
+      if (!canRevealCustomerPhone && booking.userId && typeof booking.userId === 'object') booking.userId.phone = undefined;
+      if (!canRevealCustomerPhone) booking.customerPhone = undefined;
+    }
+
     const { getWalletCreditValue } = require('../../utils/walletCreditHelper');
     const creditRate = await getWalletCreditValue();
 

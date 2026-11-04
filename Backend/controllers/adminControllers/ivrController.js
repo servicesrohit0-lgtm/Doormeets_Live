@@ -21,8 +21,10 @@ const clean = (v, max = 80) => String(v ?? '').replace(/\s+/g, ' ').trim().slice
 const OID = (v) => (mongoose.isValidObjectId(v) ? new mongoose.Types.ObjectId(String(v)) : null);
 const phoneOf = (v) => {
   const digits = String(v ?? '').replace(/\D/g, '');
-  const ten = digits.length > 10 ? digits.slice(-10) : digits;
-  return /^[6-9]\d{9}$/.test(ten) ? ten : '';
+  const normalized = digits.length === 12 && digits.startsWith('91')
+    ? digits.slice(2)
+    : digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
+  return /^\d{6,15}$/.test(normalized) ? normalized : '';
 };
 const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
 
@@ -106,7 +108,7 @@ const createAgent = async (req, res) => {
     const zoneId = OID(req.body.zoneId);
 
     if (!name) return res.status(400).json({ success: false, message: 'Enter a name for this number.' });
-    if (!number) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit IVR number.' });
+    if (!number) return res.status(400).json({ success: false, message: 'Enter a numeric agent contact number (6–15 digits).' });
     if (!zoneId) return res.status(400).json({ success: false, message: 'Pick the zone this number works in.' });
     if (!(await Zone.exists({ _id: zoneId }))) return res.status(400).json({ success: false, message: 'That zone no longer exists.' });
     if (!(await zoneAllowed(req, zoneId))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
@@ -135,7 +137,7 @@ const updateAgent = async (req, res) => {
     }
     if (req.body.number !== undefined) {
       const number = phoneOf(req.body.number);
-      if (!number) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit IVR number.' });
+      if (!number) return res.status(400).json({ success: false, message: 'Enter a numeric agent contact number (6–15 digits).' });
       if (await IvrNumber.exists({ number, _id: { $ne: ivr._id } })) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
       ivr.number = number;
     }

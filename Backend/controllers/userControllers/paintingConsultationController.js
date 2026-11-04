@@ -1,7 +1,11 @@
 const PaintingConsultation = require('../../models/PaintingConsultation');
 const PaintingQuotation = require('../../models/PaintingQuotation');
 const PaintingRateCard = require('../../models/PaintingRateCard');
+const Settings = require('../../models/Settings');
 const { addOnAreaOf, activeAddOns, selectAddOns, priceWithAddOns, buildAreaSummary } = require('../../utils/paintingAddOns');
+
+const canRevealConsultationPhone = (status, maskingEnabled) =>
+  !maskingEnabled && ['VENDOR_EN_ROUTE', 'INSPECTION_IN_PROGRESS'].includes(String(status || '').toUpperCase());
 
 exports.requestConsultation = async (req, res) => {
   try {
@@ -28,6 +32,12 @@ exports.requestConsultation = async (req, res) => {
     if (!hasRealAddress || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       try {
         const User = require('../../models/User');
+const Settings = require('../../models/Settings');
+
+const numberMaskingEnabled = async () => {
+  const settings = await Settings.findOne({ type: 'global' }).select('numberMaskingEnabled').lean();
+  return Boolean(settings?.numberMaskingEnabled);
+};
         const u = await User.findById(userId).select('addresses').lean();
         const saved = (u?.addresses || []).find((a) => a.isDefault) || (u?.addresses || [])[0];
         if (saved) {
@@ -95,7 +105,6 @@ exports.requestConsultation = async (req, res) => {
           consultationId: consultation._id,
           propertyType: consultation.propertyType,
           customerName: populatedConsultation.userId?.name || 'Customer',
-          customerPhone: populatedConsultation.userId?.phone || 'N/A',
           city: consultation.address?.city || 'Location shared',
           bookingType: consultation.bookingType,
           scheduledSlot: consultation.scheduledSlot,
@@ -126,6 +135,7 @@ exports.getMyConsultations = async (req, res) => {
       .populate('vendorId', 'name phone email businessName profilePic rating yearsExperience')
       .populate('quotationId')
       .sort({ createdAt: -1 });
+    const maskingEnabled = await numberMaskingEnabled();
 
     // Categorize for the frontend
     const pending = consultations.filter(c => c.status === 'PENDING');
@@ -139,6 +149,10 @@ exports.getMyConsultations = async (req, res) => {
 
     const data = consultations.map((c) => {
       const o = c.toObject();
+      if (!canRevealConsultationPhone(o.status, maskingEnabled) && o.vendorId && typeof o.vendorId === 'object') {
+        o.vendorId.phone = undefined;
+        o.vendorId.email = undefined;
+      }
       if (o.quotationId && typeof o.quotationId === 'object') o.quotationId.areaSummary = buildAreaSummary(o.quotationId);
       return o;
     });

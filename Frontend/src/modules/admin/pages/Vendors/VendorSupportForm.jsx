@@ -24,8 +24,8 @@ const asDateTimeInput = (v) => {
 const nowInput = () => asDateTimeInput(new Date());
 
 const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = false, onLabelsChanged, onClose, onSaved }) => {
-  // opened from Today's Calls the vendor is being called right now, so "Call done" starts ticked
-  const [form, setForm] = useState({ followUpDate: '', callDone: callMode, contactedAt: callMode ? nowInput() : '', priority: '', tags: [], note: '' });
+  // Starting an IVR call does not prove the parties connected; the admin records completion explicitly.
+  const [form, setForm] = useState({ followUpDate: '', callDone: false, contactedAt: '', priority: '', tags: [], note: '' });
   const [creating, setCreating] = useState('');
   const [saving, setSaving] = useState(false);
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -70,7 +70,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = 
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
-      <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-xl my-6 shadow-2xl">
+      <form onSubmit={submit} className={`bg-white rounded-2xl w-full ${callMode ? 'max-w-5xl' : 'max-w-xl'} my-6 shadow-2xl`}>
         <div className="flex items-start justify-between px-5 py-4 border-b border-gray-100">
           <div className="min-w-0">
             <h3 className="text-lg font-bold text-gray-900">Support details</h3>
@@ -86,7 +86,7 @@ const VendorSupportForm = ({ vendor, labels, canManageLabels = true, callMode = 
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className={`p-5 ${callMode ? 'grid grid-cols-1 gap-4 lg:grid-cols-2' : 'space-y-5'}`}>
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
             <b>This form starts empty each time.</b> Fill in what came out of this call and save.
             Anything you leave empty is cleared on their record — what was there before is kept in CRM Logs.

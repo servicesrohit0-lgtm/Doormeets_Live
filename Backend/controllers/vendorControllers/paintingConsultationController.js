@@ -5,6 +5,23 @@ const { sendSMS } = require('../../services/smsService');
 const { sendPushNotification } = require('../../services/firebaseAdmin');
 const Vendor = require('../../models/Vendor');
 const User = require('../../models/User');
+const Settings = require('../../models/Settings');
+
+const numberMaskingEnabled = async () => {
+  const settings = await Settings.findOne({ type: 'global' }).select('numberMaskingEnabled').lean();
+  return Boolean(settings?.numberMaskingEnabled);
+};
+const canRevealConsultationPhone = (status, maskingEnabled) =>
+  !maskingEnabled && ['VENDOR_EN_ROUTE', 'INSPECTION_IN_PROGRESS'].includes(String(status || '').toUpperCase());
+
+const hideCustomerPhone = (consultation) => {
+  const data = consultation?.toObject ? consultation.toObject() : { ...consultation };
+  if (data?.userId && typeof data.userId === 'object') data.userId.phone = undefined;
+  if (data?.quotationId && typeof data.quotationId === 'object') data.quotationId.customerPhone = undefined;
+  // Keep the denormalized number in storage for server-side OTP delivery, never in vendor responses.
+  data.userPhone = undefined;
+  return data;
+};
 
 // ─── Helper: Generate a 4-digit OTP ──────────────────────────────────────────
 const generateOtp = () => Math.floor(1000 + Math.random() * 9000).toString();
@@ -47,10 +64,14 @@ exports.getAvailableConsultations = async (req, res) => {
     .populate('quotationId')
     .sort({ createdAt: -1 });
 
+    const maskingEnabled = await numberMaskingEnabled();
+    const responseConsultations = consultations.map((consultation) =>
+      canRevealConsultationPhone(consultation.status, maskingEnabled) ? consultation : hideCustomerPhone(consultation)
+    );
     res.status(200).json({
       success: true,
       count: consultations.length,
-      data: consultations
+      data: responseConsultations
     });
   } catch (error) {
     console.error('Error fetching available consultations:', error);
@@ -77,7 +98,7 @@ exports.acceptConsultation = async (req, res) => {
       }
     }
 
-    const vendor = await Vendor.findById(vendorId).select('name phone businessName');
+    const vendor = await Vendor.findById(vendorId).select('name businessName');
 
     const consultation = await PaintingConsultation.findOneAndUpdate(
       { _id: id, status: 'PENDING' },
@@ -91,13 +112,11 @@ exports.acceptConsultation = async (req, res) => {
     // Notify user: vendor assigned
     const userFcmTokens = consultation.userId?.fcmTokens || [];
     const vendorDisplay = vendor?.businessName || vendor?.name || 'Your vendor';
-    const vendorPhone = vendor?.phone || 'N/A';
-
     await saveAndPushNotification({
       userId: consultation.userId._id,
       type: 'painting_vendor_assigned',
       title: '🎨 Vendor Assigned!',
-      message: `${vendorDisplay} has accepted your painting request. Contact: ${vendorPhone}`,
+      message: `${vendorDisplay} has accepted your painting request. Contact them through the app.`,
       relatedId: consultation._id,
       fcmTokens: userFcmTokens
     });
@@ -117,7 +136,7 @@ exports.acceptConsultation = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Consultation accepted successfully',
-      data: consultation
+      data: hideCustomerPhone(consultation)
     });
   } catch (error) {
     console.error('Error accepting consultation:', error);
@@ -154,7 +173,11 @@ exports.markEnRoute = async (req, res) => {
       fcmTokens: consultation.userId?.fcmTokens || []
     });
 
-    res.status(200).json({ success: true, message: 'Marked as en route', data: consultation });
+    const maskingEnabled = await numberMaskingEnabled();
+    const responseConsultation = canRevealConsultationPhone(consultation.status, maskingEnabled)
+      ? consultation
+      : hideCustomerPhone(consultation);
+    res.status(200).json({ success: true, message: 'Marked as en route', data: responseConsultation });
   } catch (error) {
     console.error('Error marking en route:', error);
     res.status(500).json({ success: false, message: 'Failed to update status', error: error.message });
@@ -588,7 +611,7 @@ exports.declineConsultation = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'Consultation declined',
-      data: consultation
+      data: hideCustomerPhone(consultation)
     });
   } catch (error) {
     console.error('Error declining consultation:', error);

@@ -6,7 +6,6 @@ import html2pdf from 'html2pdf.js';
 import { FiMapPin, FiClock, FiUser, FiPhone, FiMail, FiCalendar, FiNavigation, FiArrowRight, FiEdit, FiCheckCircle, FiCreditCard, FiX, FiCheck, FiTool, FiXCircle, FiAward, FiPackage, FiAlertCircle, FiPlus, FiTrash2, FiFileText, FiChevronUp, FiChevronDown } from 'react-icons/fi';
 import { motion, AnimatePresence } from 'framer-motion';
 import { vendorTheme as themeColors } from '../../../../theme';
-import { getCleanSupportPhone } from '../../../../utils/phoneUtils';
 import { formatTimeWithAmPm } from '../../../../utils/timeSlotUtils';
 import Header from '../../components/layout/Header';
 import BottomNav from '../../components/layout/BottomNav';
@@ -46,9 +45,7 @@ import { toast } from 'react-hot-toast';
 import ConsultantProductRecommendation from '../../components/bookings/ConsultantProductRecommendation';
 import { useAppNotifications } from '../../../../hooks/useAppNotifications';
 import { useLocationTracking } from '../../../../hooks/useLocationTracking';
-import { configService } from '../../../../services/configService';
 import { getWorkers } from '../../services/workerService';
-import { callBookingParty } from '../../../../services/callMaskingService';
 
 // The cart gives a line the placeholder label "Service" when it has no category title; it is not a real category.
 const realCats = (b) => (Array.isArray(b?.allServiceCategories) ? b.allServiceCategories : []).filter((c) => c && !/^service$/i.test(String(c).trim()));
@@ -264,15 +261,6 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     vendorSgstPercentage: 2.5,
     sacCode: '998599'
   });
-
-  const [supportPhone, setSupportPhone] = useState('');
-
-  // Fetch public support phone from admin settings
-  useEffect(() => {
-    configService.getSettings().then(res => {
-      if (res?.settings?.supportPhone) setSupportPhone(res.settings.supportPhone);
-    }).catch(() => { });
-  }, []);
 
   // See hasWorkers' own comment above.
   // Re-runs whenever `booking` changes so the category filter uses the correct categoryId
@@ -994,13 +982,15 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       }
 
       // Map API response to Component State structure
+      const isBookingCompleted = String(apiData.status || '').toLowerCase() === 'completed';
+      const customer = apiData.userId || apiData.user || { name: apiData.customerName || 'Customer' };
       const mappedBooking = {
         ...apiData,
         bill: billData || apiData.bill, // Prioritize fetched bill
         id: apiData._id || apiData.id,
-        user: apiData.userId || apiData.user || { name: apiData.customerName || 'Customer', phone: apiData.customerPhone || 'Hidden' },
+        user: { ...customer, phone: isBookingCompleted ? undefined : customer.phone },
         customerName: apiData.userId?.name || apiData.customerName || 'Customer',
-        customerPhone: apiData.userId?.phone || apiData.customerPhone || 'Hidden',
+        customerPhone: isBookingCompleted ? 'Hidden' : (apiData.userId?.phone || apiData.customerPhone || 'Hidden'),
         serviceType: apiData.serviceId?.title || apiData.serviceName || apiData.serviceType || 'Service',
         items: apiData.bookedItems || [],
         location: {
@@ -1728,36 +1718,6 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
       </div>
     );
   }
-
-  const handleCallUser = async () => {
-    const phone = booking.user?.phone || booking.customerPhone;
-    const isPhoneHidden = !phone || phone === 'Hidden' || phone === 'Phone hidden';
-    const directCall = () => {
-      if (isPhoneHidden) {
-        const carePhone = getCleanSupportPhone(supportPhone);
-        window.location.href = `tel:${carePhone}`;
-      } else {
-        window.location.href = `tel:${phone}`;
-      }
-    };
-
-    if (adminMode) return directCall();
-    // Masked calling opens only once the journey has started; before that keep the care-number call.
-    if (!['journey_started', 'visited', 'in_progress', 'work_done', 'completed'].includes(String(booking.status || '').toLowerCase())) {
-      return directCall();
-    }
-
-    try {
-      const result = await callBookingParty(booking._id || booking.id || id);
-      if (result.maskingEnabled) {
-        toast.success(result.message || 'Call initiated. Please answer the incoming IVR call.');
-      } else {
-        directCall();
-      }
-    } catch (error) {
-      toast.error(error?.response?.data?.message || 'Call could not be initiated.');
-    }
-  };
 
   const openBookingMap = () => {
     if (adminMode) {
@@ -2549,9 +2509,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                               return (
                                                 <p className="text-[11px] text-gray-600">
                                                   {isHidden ? (
-                                                    <span className="text-[10px] text-amber-600 font-medium flex items-center gap-1">
-                                                      <FiPhone className="w-3 h-3 inline shrink-0" /> Available after journey starts
-                                                    </span>
+                                                    String(booking.status || '').toLowerCase() === 'completed' ? null : (
+                                                      <span className="text-[10px] text-amber-600 font-medium flex items-center gap-1">
+                                                        <FiPhone className="w-3 h-3 inline shrink-0" /> Available after journey starts
+                                                      </span>
+                                                    )
                                                   ) : (
                                                     <a href={`tel:${phone}`} className="text-blue-600 hover:underline">{phone}</a>
                                                   )}
@@ -2560,20 +2522,6 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                             })()}
                                           </div>
                                         </div>
-                                        <button
-                                          onClick={handleCallUser}
-                                          className="flex flex-col items-center justify-center p-1.5 rounded-lg hover:bg-gray-100 transition-colors"
-                                          style={{ backgroundColor: `${themeColors.button}15` }}
-                                        >
-                                          <FiPhone className="w-4 h-4" style={{ color: themeColors.button }} />
-                                          {(() => {
-                                            const phone = booking.user?.phone || booking.customerPhone;
-                                            const isHidden = !phone || phone === 'Hidden' || phone === 'Phone hidden';
-                                            return isHidden ? (
-                                              <span className="text-[8px] font-bold text-amber-600 uppercase tracking-wide leading-none mt-0.5">Care</span>
-                                            ) : null;
-                                          })()}
-                                        </button>
                                       </div>
 
                                       {/* Address Section */}

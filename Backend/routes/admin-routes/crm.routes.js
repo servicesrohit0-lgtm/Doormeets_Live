@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const router = express.Router();
 
@@ -11,6 +12,14 @@ const imports = require('../../controllers/adminControllers/crmImportController'
 const vendorsCrm = require('../../controllers/adminControllers/crmVendorController');
 const ivr = require('../../controllers/adminControllers/ivrController');
 const callPlan = require('../../controllers/adminControllers/callPlanController');
+
+const callPlanCallLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many call attempts. Please wait a minute.' }
+});
 
 /**
  * Customer-support lists: Admin > User Management > All Users / All Customers.
@@ -68,6 +77,7 @@ router.get('/call-plan/summary', callPlan.planSummary);
 router.get('/call-plan/template', callPlan.downloadTemplate);
 router.post('/call-plan/import', canZoneEdit, readSheetFile, callPlan.importPlan);
 router.post('/call-plan/assign', canZoneEdit, callPlan.assignCalls);
+router.post('/call-plan/:id/call', callPlanCallLimiter, callPlan.initiatePlanCall);
 router.put('/call-plan/:id', callPlan.updateEntry);
 
 // ── the CRM Logs page ──

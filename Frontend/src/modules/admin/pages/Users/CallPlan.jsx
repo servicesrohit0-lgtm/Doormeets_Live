@@ -51,6 +51,8 @@ const copyNumber = async (phone) => {
 };
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
+const dateOnly = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+const fullWhen = (d) => d ? new Date(d).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not recorded';
 
 const STATUS = {
   pending: { label: 'To call', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
@@ -286,6 +288,8 @@ const CallPlan = () => {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [formFor, setFormFor] = useState(null); // the row whose call form (the same one as Add / Edit user) is open
+  const [callDetailsFor, setCallDetailsFor] = useState(null);
+  const [callingId, setCallingId] = useState('');
   const [labels, setLabels] = useState({ tags: [], priorities: [], sources: [] });
   const [ticked, setTicked] = useState(() => new Set()); // call ids ticked for assigning
   const [target, setTarget] = useState('');               // the IVR number to give them to
@@ -368,6 +372,31 @@ const CallPlan = () => {
   useEffect(() => { loadLabels(); }, [loadLabels]);
 
   const openDone = (entry) => setFormFor(entry);
+
+  const callPlannedPerson = async (entry) => {
+    if (entry.status !== 'pending') {
+      if (IS_PHONE) window.location.href = dialHref(entry.person.phone);
+      else copyNumber(entry.person.phone);
+      return;
+    }
+
+    if (!entry.agent) {
+      toast.error('No IVR agent is assigned. Assign an agent to start a connected call.');
+      return;
+    }
+
+    try {
+      setCallingId(entry._id);
+      const result = await adminCrmService.callPlan.initiateCall(entry._id);
+      if (!result.success) throw new Error(result.message || 'Could not start the call');
+      toast.success(result.message || 'Call started. Answer your agent phone.');
+      openDone(entry);
+    } catch (err) {
+      toast.error(err.message || 'Could not start the call');
+    } finally {
+      setCallingId('');
+    }
+  };
 
   // the form saved the person; if "Call done" was ticked, the call also leaves the To call list
   const formSaved = async (info) => {
@@ -590,24 +619,22 @@ const CallPlan = () => {
                       {r.status === 'done' && r.doneAt && (
                         <p className="flex items-center gap-1 text-xs text-green-700 mt-1"><FiCheck className="w-3 h-3" /> Called {when(r.doneAt)}</p>
                       )}
-                      {r.status === 'pending' && r.person.lastContactedAt && (
-                        <p className="text-xs text-gray-400 mt-1">Last called {when(r.person.lastContactedAt)}</p>
+                      {(r.lastCall?.calledAt || r.person.lastContactedAt || r.person.followUpDate) && (
+                        <button type="button" onClick={() => setCallDetailsFor(r)}
+                          className="mt-2 w-full rounded-lg border border-blue-100 bg-blue-50/60 px-3 py-2 text-left text-xs text-gray-700 hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-400/30">
+                          <span className="font-bold text-blue-900">Previous call details</span>
+                          <span className="block mt-1"><b>Last call:</b> {when(r.lastCall?.calledAt || r.person.lastContactedAt)} <span className="text-blue-700 underline">View details</span></span>
+                          <span className="block"><b>Next follow-up:</b> {r.person.followUpDate ? dateOnly(r.person.followUpDate) : 'Not scheduled'}</span>
+                        </button>
                       )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {/* the number opens the call form below: how it went, next call, save.
-                          A phone dials it; a computer has no calling app, so it copies the number instead */}
-                      <a href={IS_PHONE ? dialHref(r.person.phone) : undefined} role="button" tabIndex={0}
-                        onClick={() => {
-                          if (!IS_PHONE) copyNumber(r.person.phone);
-                          if (r.status === 'pending') openDone(r);
-                        }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.click(); }}
-                        title={IS_PHONE ? 'Call' : 'Copy the number and note the call'}
-                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm cursor-pointer">
-                        <FiPhoneCall className="w-4 h-4" /> {r.person.phone}
-                      </a>
+                      <button type="button" disabled={callingId === r._id} onClick={() => callPlannedPerson(r)}
+                        title={r.status === 'pending' && r.agent ? 'Start a call through this assigned agent' : 'Call or copy the number'}
+                        className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-wait">
+                        {callingId === r._id ? <FiLoader className="w-4 h-4 animate-spin" /> : <FiPhoneCall className="w-4 h-4" />} {r.person.phone}
+                      </button>
                       {r.status === 'pending' ? (
                         <>
                           <button type="button" onClick={() => mark(r, 'skipped')} title="Skip this call" aria-label="Skip this call"
@@ -641,6 +668,52 @@ const CallPlan = () => {
           </div>
         )}
       </div>
+
+      {callDetailsFor && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setCallDetailsFor(null); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="call-history-title" className="my-auto w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-600">Previous call</p>
+                <h2 id="call-history-title" className="mt-1 text-xl font-bold text-gray-900">{label(callDetailsFor)}</h2>
+                <p className="mt-1 text-sm text-gray-500">{callDetailsFor.person.phone}</p>
+              </div>
+              <button type="button" onClick={() => setCallDetailsFor(null)} aria-label="Close call details" className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"><FiX className="h-5 w-5" /></button>
+            </div>
+            <div className="grid gap-4 p-6 md:grid-cols-2">
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Call information</p>
+                <dl className="mt-3 space-y-3 text-sm">
+                  <div><dt className="text-gray-500">Last called</dt><dd className="font-semibold text-gray-900">{fullWhen(callDetailsFor.lastCall?.calledAt || callDetailsFor.person.lastContactedAt)}</dd></div>
+                  <div><dt className="text-gray-500">Recorded by</dt><dd className="font-semibold text-gray-900">{callDetailsFor.lastCall?.adminName || 'Admin details unavailable'}</dd></div>
+                  <div><dt className="text-gray-500">Next follow-up</dt><dd className="font-semibold text-gray-900">{callDetailsFor.person.followUpDate ? fullWhen(callDetailsFor.person.followUpDate) : 'Not scheduled'}</dd></div>
+                  {callDetailsFor.agent && <div><dt className="text-gray-500">Assigned IVR</dt><dd className="font-semibold text-gray-900">{callDetailsFor.agent.name} · {callDetailsFor.agent.number}</dd></div>}
+                </dl>
+              </div>
+              <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-blue-800">What was discussed</p>
+                {callDetailsFor.lastCall?.changes?.length ? (
+                  <div className="mt-3 max-h-72 space-y-3 overflow-y-auto">
+                    {callDetailsFor.lastCall.changes.map((change, i) => (
+                      <div key={`${change.field || change.label}-${i}`} className="rounded-lg border border-blue-100 bg-white p-3">
+                        <p className="text-xs font-bold text-gray-500">{change.label || 'Call detail'}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-800">{change.to || 'No detail recorded'}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : callDetailsFor.person.note ? (
+                  <p className="mt-3 whitespace-pre-wrap break-words text-sm text-gray-800">{callDetailsFor.person.note}</p>
+                ) : (
+                  <p className="mt-3 text-sm text-gray-500">No call notes were saved for this call.</p>
+                )}
+              </div>
+            </div>
+            <div className="flex justify-end border-t border-gray-100 px-6 py-4">
+              <button type="button" onClick={() => setCallDetailsFor(null)} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800">Close</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {formFor && formFor.type === 'user' && (
         <PersonFormModal callMode person={formFor.person} zones={[]} labels={labels} onLabelsChanged={loadLabels}

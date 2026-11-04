@@ -41,9 +41,9 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
     priority: '',
     leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
     followUpDate: '',
-    // opened from Today's Calls the person is being called right now, so "Call done" starts ticked
-    callDone: callMode,
-    contactedAt: callMode ? nowInput() : '',
+    // Starting an IVR call does not prove the parties connected; the admin records completion explicitly.
+    callDone: false,
+    contactedAt: '',
     note: ''
   }));
   const [services, setServices] = useState([]);
@@ -158,7 +158,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
-      <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-2xl my-6 shadow-2xl">
+      <form onSubmit={submit} className={`bg-white rounded-2xl w-full ${callMode ? 'max-w-5xl' : 'max-w-2xl'} my-6 shadow-2xl`}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>
             <h3 className="text-lg font-bold text-gray-900">{callMode ? 'Call details' : editing ? 'Edit support details' : 'Add user'}</h3>
@@ -169,7 +169,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className={`p-5 ${callMode ? 'grid grid-cols-1 gap-4 lg:grid-cols-2' : 'space-y-5'}`}>
           {editing && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
               <b>This form starts empty each time.</b> Fill in what came out of this call and save.

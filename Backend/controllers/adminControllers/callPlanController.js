@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
 const ExcelJS = require('exceljs');
 const CallPlan = require('../../models/CallPlan');
+const CrmActivity = require('../../models/CrmActivity');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
 const Zone = require('../../models/Zone');
 const IvrNumber = require('../../models/IvrNumber');
+const Settings = require('../../models/Settings');
 const { getAdminZoneScope, getCityOnlyFilter, getVendorQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 const crmHistory = require('../../utils/crmHistory');
 const people = require('./crmPeopleController');
@@ -31,6 +33,7 @@ const lower = (v) => String(v ?? '').trim().toLowerCase();
 const pad = (n) => String(n).padStart(2, '0');
 
 const { normalizePhone, phoneVariants } = people._internals;
+const { configured: callProviderConfigured, initiateMaskedCall } = require('../../services/callMaskingService');
 
 // ── days ─────────────────────────────────────────────────────────────────────
 // Doormeets runs in India, so "today" is today in India whatever time zone the server is set to.
@@ -164,9 +167,22 @@ const rowStages = [
   },
   { $lookup: { from: 'zones', localField: 'zoneIds', foreignField: '_id', as: 'zoneDocs' } },
   { $lookup: { from: 'categories', localField: 'svcIds', foreignField: '_id', as: 'serviceDocs' } },
+  { $lookup: {
+    from: CrmActivity.collection.name,
+    let: { personId: '$person._id', personType: '$subjectType' },
+    pipeline: [
+      { $match: { kind: 'call', $expr: { $or: [
+        { $and: [{ $eq: ['$$personType', 'user'] }, { $eq: ['$userId', '$$personId'] }] },
+        { $and: [{ $eq: ['$$personType', 'vendor'] }, { $eq: ['$vendorId', '$$personId'] }] }
+      ] } } },
+      { $sort: { calledAt: -1, createdAt: -1 } }, { $limit: 1 },
+      { $project: { _id: 1, calledAt: 1, createdAt: 1, adminName: 1, changes: 1 } }
+    ], as: 'lastCallActivity'
+  } },
   {
     $project: {
       subjectType: 1, dayKey: 1, status: 1, note: 1, doneAt: 1, source: 1,
+      lastCallActivity: 1,
       person: {
         _id: 1, name: 1, businessName: 1, phone: 1, alternatePhone: 1, approvalStatus: 1,
         crm: { altPhone: 1, note: 1, lastContactedAt: 1, followUpDate: 1, leadSource: 1 }
@@ -185,6 +201,7 @@ const shapeEntry = (r) => ({
   note: r.note || '',
   doneAt: r.doneAt,
   source: r.source,
+    lastCall: (r.lastCallActivity || [])[0] || null,
   zones: (r.zoneDocs || []).map((z) => z.name),
   agent: (r.agentDoc || [])[0] ? { _id: r.agentDoc[0]._id, name: r.agentDoc[0].name, number: r.agentDoc[0].number, zoneId: r.agentDoc[0].zoneId } : null,
   person: {
@@ -197,7 +214,8 @@ const shapeEntry = (r) => ({
     crm: { altPhone: r.person.alternatePhone || r.person.crm?.altPhone || '', leadSource: r.person.crm?.leadSource || null },
     approvalStatus: r.person.approvalStatus || '',
     lastContactedAt: r.person.crm?.lastContactedAt || null,
-    followUpDate: r.person.crm?.followUpDate || null
+    followUpDate: r.person.crm?.followUpDate || null,
+    lastCallNote: r.person.crm?.note || ''
   },
   services: r.serviceDocs || []
 });
@@ -436,6 +454,43 @@ const updateEntry = async (req, res) => {
   } catch (error) {
     console.error('[CallPlan] updateEntry error:', error);
     res.status(500).json({ success: false, message: 'Could not save. Please try again.' });
+  }
+};
+
+/** POST /api/admin/crm/call-plan/:id/call — ring the assigned agent, then the listed person. */
+const initiatePlanCall = async (req, res) => {
+  try {
+    const entry = await visibleEntry(req, req.params.id);
+    if (!entry) return res.status(404).json({ success: false, message: 'This call is not on your list.' });
+    if (entry.status !== 'pending') return res.status(409).json({ success: false, message: 'This call is no longer pending.' });
+    if (!entry.ivrAgentId) return res.status(409).json({ success: false, message: 'Assign an IVR agent to this call first.' });
+    if (!callProviderConfigured()) return res.status(503).json({ success: false, message: 'BulkSMSPlans calling is not configured on the server.' });
+
+    const Subject = entry.subjectType === 'vendor' ? Vendor : User;
+    const [agent, subject, settings] = await Promise.all([
+      IvrNumber.findById(entry.ivrAgentId).select('number name isActive').lean(),
+      Subject.findById(entry.subjectId).select('phone').lean(),
+      Settings.findOne({ type: 'global' }).select('numberMaskingIvrNumber').lean()
+    ]);
+    if (!agent || agent.isActive === false) return res.status(409).json({ success: false, message: 'The assigned IVR agent is unavailable. Assign an active agent first.' });
+    if (!subject?.phone) return res.status(409).json({ success: false, message: 'This person does not have a valid phone number.' });
+
+    const result = await initiateMaskedCall({
+      settings,
+      customerPhone: subject.phone,
+      professionalPhone: agent.number,
+      firstDial: 'agent'
+    });
+    return res.json({
+      success: true,
+      initiated: true,
+      message: `Call started. ${agent.name} should answer first; the receiver will be connected after that.`,
+      providerCallId: result.providerCallId
+    });
+  } catch (error) {
+    console.error('[CallPlan] initiatePlanCall error:', error.message);
+    const status = error.code === 'MASKING_NOT_CONFIGURED' || error.code === 'MASKING_IVR_NOT_CONFIGURED' ? 503 : 502;
+    return res.status(status).json({ success: false, code: error.code || 'CALL_PROVIDER_ERROR', message: error.message || 'Could not start the call.' });
   }
 };
 
@@ -844,4 +899,4 @@ const downloadTemplate = async (req, res) => {
   }
 };
 
-module.exports = { listPlan, planSummary, planDays, assignCalls, updateEntry, importPlan, downloadTemplate, _internals: { dayKeyOf, todayKey, shiftKey, dateOfKey, personStages, scopeStages } };
+module.exports = { listPlan, planSummary, planDays, assignCalls, updateEntry, initiatePlanCall, importPlan, downloadTemplate, _internals: { dayKeyOf, todayKey, shiftKey, dateOfKey, personStages, scopeStages } };

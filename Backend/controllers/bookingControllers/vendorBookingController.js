@@ -281,7 +281,8 @@ const getBookingById = async (req, res) => {
     const callPrivacySettings = await require('../../models/Settings').findOne({ type: 'global' })
       .select('numberMaskingEnabled')
       .lean();
-    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
+    // Hide both parties' real numbers after the booking is completed, even when number masking is off.
+    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted', 'awaiting_next_visit', 'final_settlement'];
     const canSeePhone = req.adminBookingOverride || (!callPrivacySettings?.numberMaskingEnabled && (
       phoneRevealedStatuses.includes(booking.status) &&
       (isWorkerRole || (booking.vendorId && booking.vendorId._id.toString() === vendorId.toString()))
@@ -1836,7 +1837,6 @@ const assignWorker = async (req, res) => {
         bookingId: booking._id,
         serviceName: booking.serviceId?.title || booking.serviceName || 'Service',
         customerName: booking.userId?.name || 'Customer',
-        customerPhone: booking.userId?.phone,
         address: booking.address,
         price: booking.finalAmount,
         scheduledDate: booking.scheduledDate,
@@ -1851,7 +1851,6 @@ const assignWorker = async (req, res) => {
         workerId: {
           _id: worker._id,
           name: worker.name,
-          phone: worker.phone,
           rating: worker.rating || 0,
           totalJobs: worker.totalJobs || 0,
           profilePhoto: worker.profilePhoto

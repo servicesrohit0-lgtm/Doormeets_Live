@@ -10,7 +10,8 @@ const mongoose = require('mongoose');
  */
 const ivrNumberSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
-  number: { type: String, required: true, trim: true, match: /^[6-9]\d{9}$/, unique: true },
+  // Provider agent contacts may be shorter numeric extensions; customer numbers are validated separately.
+  number: { type: String, required: true, trim: true, match: /^\d{6,15}$/, unique: true },
   zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true, index: true },
   isActive: { type: Boolean, default: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }

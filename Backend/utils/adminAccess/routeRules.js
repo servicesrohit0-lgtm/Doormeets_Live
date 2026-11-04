@@ -107,6 +107,7 @@ const RULES = [
   ['GET', '/api/admin/crm/call-plan/template', 'call_plan', 'create'],
   ['POST', '/api/admin/crm/call-plan/import', 'call_plan', 'create'],
   ['POST', '/api/admin/crm/call-plan/assign', 'call_plan', 'edit'],
+  ['POST', '/api/admin/crm/call-plan/:id/call', 'call_plan', 'edit'],
   ['PUT', '/api/admin/crm/call-plan/:id', 'call_plan', 'view'],
 
   ['GET', '/api/admin/crm/logs', 'crm_logs', 'view'],

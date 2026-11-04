@@ -11,7 +11,23 @@ const PageTransition = ({ children }) => {
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   useEffect(() => {
-    if (location.pathname !== displayLocation.pathname) {
+    const pathnameChanged = location.pathname !== displayLocation.pathname;
+    const locationChanged = location.key !== displayLocation.key
+      || location.search !== displayLocation.search
+      || location.hash !== displayLocation.hash
+      || location.state !== displayLocation.state;
+
+    if (!locationChanged) return;
+
+    // Same-page navigations commonly update search params or transient state (for example,
+    // clearing a one-time dashboard alert). Keep those in sync immediately so child effects
+    // don't keep seeing stale location state and repeat the same replace navigation.
+    if (!pathnameChanged) {
+      setDisplayLocation(location);
+      return;
+    }
+
+    if (pathnameChanged) {
       // Start transition immediately
       setIsTransitioning(true);
 
@@ -24,7 +40,7 @@ const PageTransition = ({ children }) => {
 
       return () => clearTimeout(timeout);
     }
-  }, [location.pathname, displayLocation.pathname]);
+  }, [location, displayLocation]);
 
   return (
     <div

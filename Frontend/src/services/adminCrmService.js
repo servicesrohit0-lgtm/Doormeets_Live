@@ -127,6 +127,10 @@ export const adminCrmService = {
       try { return unwrap(await api.post('/admin/crm/call-plan/assign', { ids, ivrId: ivrId || null })); }
       catch (e) { return fail(e, 'Could not assign the calls'); }
     },
+    initiateCall: async (id) => {
+      try { return unwrap(await api.post(`/admin/crm/call-plan/${id}/call`)); }
+      catch (e) { return fail(e, 'Could not start the call'); }
+    },
     update: async (id, payload) => {
       try { return unwrap(await api.put(`/admin/crm/call-plan/${id}`, payload)); }
       catch (e) { return fail(e, 'Could not save'); }

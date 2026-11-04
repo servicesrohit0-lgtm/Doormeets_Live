@@ -297,6 +297,14 @@ const CallPlan = () => {
   const [formFor, setFormFor] = useState(null); // the row whose call form (the same one as Add / Edit user) is open
   const [callDetailsFor, setCallDetailsFor] = useState(null);
   const [callingId, setCallingId] = useState('');
+  // the call in progress: { entry, phase: 'connecting' | 'calling', startedAt }. The form opens only when the admin says it ended.
+  const [liveCall, setLiveCall] = useState(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (liveCall?.phase !== 'calling') return undefined;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [liveCall?.phase]);
   const [labels, setLabels] = useState({ tags: [], priorities: [], sources: [] });
   const [ticked, setTicked] = useState(() => new Set()); // call ids ticked for assigning
   const [target, setTarget] = useState('');               // the IVR number to give them to
@@ -392,17 +400,30 @@ const CallPlan = () => {
       return;
     }
 
+    if (liveCall) {
+      toast.error('Finish the call in progress first.');
+      return;
+    }
+
     try {
       setCallingId(entry._id);
+      setLiveCall({ entry, phase: 'connecting', startedAt: Date.now() });
       const result = await adminCrmService.callPlan.initiateCall(entry._id);
       if (!result.success) throw new Error(result.message || 'Could not start the call');
-      toast.success(result.message || 'Call started. Answer your agent phone.');
-      openDone(entry);
+      setLiveCall({ entry, phase: 'calling', startedAt: Date.now(), message: result.message });
     } catch (err) {
+      setLiveCall(null);
       toast.error(err.message || 'Could not start the call');
     } finally {
       setCallingId('');
     }
+  };
+
+  // "Call ended": close the panel and open the form to note what was talked about
+  const endLiveCall = () => {
+    const entry = liveCall?.entry;
+    setLiveCall(null);
+    if (entry) openDone(entry);
   };
 
   // the form saved the person; if "Call done" was ticked, the call also leaves the To call list
@@ -730,6 +751,38 @@ const CallPlan = () => {
         <VendorSupportForm callMode vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}
           onLabelsChanged={loadLabels} onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
+      {liveCall && (() => {
+        const secs = Math.max(0, Math.floor((Date.now() - liveCall.startedAt) / 1000));
+        const clock = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+        const connecting = liveCall.phase === 'connecting';
+        const who = liveCall.entry.person.businessName || liveCall.entry.person.name || liveCall.entry.person.phone;
+        return (
+          <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] bg-white border border-gray-200 rounded-2xl shadow-2xl p-4">
+            <div className="flex items-center gap-3">
+              <span className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${connecting ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>
+                {connecting ? <FiLoader className="w-5 h-5 animate-spin" /> : <FiPhoneCall className="w-5 h-5 animate-pulse" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-bold text-gray-900">{connecting ? 'Connecting…' : 'Calling…'}</p>
+                <p className="text-sm text-gray-600 truncate">{who} · {liveCall.entry.person.phone}</p>
+              </div>
+              {!connecting && <span className="text-sm font-mono font-bold text-gray-700">{clock}</span>}
+            </div>
+            <p className="mt-2 text-xs text-gray-500">
+              {connecting
+                ? 'Starting the call. Keep your phone ready.'
+                : `Answer your agent phone${liveCall.entry.agent?.name ? ` (${liveCall.entry.agent.name})` : ''}; ${who} is connected after that. When the call is over, tap "Call ended" to note what was said.`}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button type="button" disabled={connecting} onClick={endLiveCall}
+                className="flex-1 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 disabled:opacity-50">Call ended</button>
+              <button type="button" onClick={() => setLiveCall(null)}
+                className="px-3 py-2 border border-gray-200 rounded-lg text-sm font-semibold text-gray-600 hover:bg-gray-50">Dismiss</button>
+            </div>
+          </div>
+        );
+      })()}
+
       {uploading && <UploadModal date={date} type={type} onClose={() => setUploading(false)} onDone={refresh} />}
     </div>
   );

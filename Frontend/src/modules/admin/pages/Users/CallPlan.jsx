@@ -32,8 +32,8 @@ const shiftDay = (key, days) => {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 };
-const longDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const shortDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' });
+const longDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
+const shortDay = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
 const niceDay = (key) => {
   const t = todayKey();
   if (key === t) return 'Today';
@@ -50,9 +50,9 @@ const copyNumber = async (phone) => {
   catch { toast.error('Could not copy the number'); }
 };
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
-const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
-const dateOnly = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
-const fullWhen = (d) => d ? new Date(d).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not recorded';
+const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit' });
+const dateOnly = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
+const fullWhen = (d) => d ? new Date(d).toLocaleString('en-IN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not recorded';
 
 const STATUS = {
   pending: { label: 'To call', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
@@ -201,6 +201,12 @@ const UploadModal = ({ date, type, onClose, onDone }) => {
               {s.noZone > 0 && (
                 <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
                   <b>{s.noZone}</b> call{s.noZone === 1 ? ' has' : 's have'} no zone, so only you will see {s.noZone === 1 ? 'it' : 'them'}. Add a Zone column to put them in a zone admin&apos;s list.
+                </p>
+              )}
+
+              {s.byDate?.some((d) => d.date < todayKey()) && (
+                <p className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5">
+                  <b>{s.byDate.filter((d) => d.date < todayKey()).reduce((n, d) => n + d.n, 0)}</b> call(s) are dated in the past, so they will not show on today&apos;s list. Check the date column: if Excel is on US settings, <b>04/11/2026</b> is read as 11 April, not 4 November. Format the Date column as Text and type DD/MM/YYYY, or leave the date empty to use today.
                 </p>
               )}
 

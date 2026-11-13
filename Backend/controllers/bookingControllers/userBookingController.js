@@ -13,6 +13,7 @@ const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { sendNotificationToUser, sendNotificationToVendor, sendNotificationToWorker } = require('../../services/firebaseAdmin');
 const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
+const { isInstantBookingEnabledForZone } = require('../../utils/instantBookingAvailability');
 
 /**
  * Create a new booking
@@ -237,10 +238,39 @@ const createBooking = async (req, res) => {
     if (bookingLocation && typeof bookingLocation.lat === 'number' && typeof bookingLocation.lng === 'number') {
       resolvedBookingZone = await findZoneByLocation(bookingLocation.lat, bookingLocation.lng);
     }
+    // Fallback: If coordinates failed to resolve a zone, match by city name
+    if (!resolvedBookingZone && (address?.city || req.body?.cityName)) {
+      const searchCity = (address?.city || req.body?.cityName || '').trim();
+      if (searchCity) {
+        const Zone = require('../../models/Zone');
+        resolvedBookingZone = await Zone.findOne({
+          isActive: true,
+          name: new RegExp(`^${searchCity}`, 'i')
+        });
+        if (resolvedBookingZone) {
+          console.log(`[CreateBooking] Resolved booking zone via city fallback: ${resolvedBookingZone.name} (${resolvedBookingZone._id})`);
+        }
+      }
+    }
     if (resolvedBookingZone) {
       console.log(`[CreateBooking] Resolved booking zone: ${resolvedBookingZone.name} (${resolvedBookingZone._id})`);
     } else {
       console.warn('[CreateBooking] Could not resolve a zone for this booking address. Booking will require manual admin assignment.');
+    }
+
+    let instantBookingSettings = null;
+    if (bookingType === 'instant') {
+      const Settings = require('../../models/Settings');
+      instantBookingSettings = await Settings.findOne({ type: 'global' })
+        .select('isInstantBookingEnabled instantBookingZoneIds instantBookingZoneSettings')
+        .populate('instantBookingZoneSettings.zoneId', 'name isActive').lean();
+      if (!isInstantBookingEnabledForZone(instantBookingSettings, resolvedBookingZone?._id, address?.city || resolvedBookingZone?.name)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INSTANT_BOOKING_DISABLED_FOR_ZONE',
+          message: `Instant booking is currently unavailable in ${resolvedBookingZone?.name || address?.city || 'this area'}. Please choose a scheduled time.`
+        });
+      }
     }
 
     // Zone consistency validation — "Customer Zone, Category Zone, Price Matrix Zone, Vendor
@@ -872,11 +902,8 @@ const createBooking = async (req, res) => {
     let instantMarkupCharged = 0;
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
-      const globalSettings = await Settings.findOne({ type: 'global' }).lean();
-      const instantZones = (globalSettings?.instantBookingZoneIds || []).map(String);
-      const zoneAllowsInstant = instantZones.length === 0 ||
-        (resolvedBookingZone && instantZones.includes(String(resolvedBookingZone._id)));
-      if (globalSettings?.isInstantBookingEnabled !== false && zoneAllowsInstant) {
+      const globalSettings = instantBookingSettings || await Settings.findOne({ type: 'global' }).lean();
+      if (isInstantBookingEnabledForZone(globalSettings, resolvedBookingZone?._id, address?.city || resolvedBookingZone?.name)) {
         instantMarkupCharged = globalSettings?.instantBookingMarkup !== undefined ? globalSettings.instantBookingMarkup : 99;
         finalAmount = parseFloat((finalAmount + instantMarkupCharged).toFixed(2));
       }

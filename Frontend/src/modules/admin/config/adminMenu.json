@@ -20,6 +20,7 @@
     ],
     "children": [
       "All Users",
+      "Search Details",
       "All Customers",
       "Today's Calls",
       "Agent Numbers",

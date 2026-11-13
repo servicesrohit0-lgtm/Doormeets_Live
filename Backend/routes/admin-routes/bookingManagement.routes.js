@@ -52,6 +52,7 @@ const {
   lookupCustomerByPhone,
   listEligibleVendorsForBooking
 } = require('../../controllers/bookingControllers/adminUserBookingController');
+const { reviewVendorQrPayment } = require('../../controllers/bookingControllers/vendorQrPaymentController');
 const { getSlotAvailability } = require('../../controllers/bookingControllers/userBookingController');
 const VendorServiceCatalog = require('../../models/VendorServiceCatalog');
 const VendorPartsCatalog = require('../../models/VendorPartsCatalog');
@@ -140,6 +141,7 @@ router.post('/bookings/:id/revisit', authenticate, isAdmin, bookingInScope, crea
 router.post('/bookings/:id/revisit/assign', authenticate, isAdmin, bookingInScope, assignRevisitVendor);
 router.put('/bookings/:id/painting-work-plan', authenticate, isAdmin, bookingInScope, paintingWorkPlanValidation, updatePaintingWorkPlan);
 router.get('/bookings/:id', authenticate, isAdmin, bookingInScope, getBookingById);
+router.post('/bookings/:id/vendor-qr-payment/review', authenticate, isAdmin, bookingInScope, reviewVendorQrPayment);
 router.post('/bookings/:id/cancel', authenticate, isAdmin, bookingInScope, cancelBookingValidation, cancelBooking);
 router.post('/bookings/:id/assign', authenticate, isAdmin, bookingInScope, assignVendor);
 router.post('/bookings/:id/broadcast', authenticate, isAdmin, bookingInScope, broadcastToZone);

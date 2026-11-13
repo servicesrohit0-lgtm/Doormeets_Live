@@ -546,6 +546,25 @@ test('a call and a change are both written to that person\'s history, in words',
   assert.strictEqual(noteChange.to, 'Wants a quote on Monday');
 });
 
+test('Search Details returns user bookings, CRM call logs, and respects admin scope', async () => {
+  await post(W.boss, `/api/admin/crm/people/${W.customer._id}/contacted`, { note: 'Search details call' });
+  const found = await get(W.boss, '/api/admin/crm/search-details?phone=%2B91%2090000%2000003');
+  assert.strictEqual(found.status, 200, JSON.stringify(found.body));
+  const [user] = found.body.data;
+  assert.strictEqual(user.type, 'user');
+  assert.strictEqual(user.profile.email, undefined);
+  assert.strictEqual(user.bookingCount, 1);
+  assert.strictEqual(user.bookingStatusCounts.completed, 1);
+  assert.strictEqual(user.bookings[0].bookingNumber, 'BK-DONE');
+  assert.strictEqual(user.callCount, 1);
+  assert.strictEqual(user.logs[0].kind, 'call');
+
+  const hidden = await get(W.za, '/api/admin/crm/search-details?phone=9000000004');
+  assert.deepStrictEqual(hidden.body.data, [], 'a zone admin cannot find a person outside their zone');
+  const visible = await get(W.za, '/api/admin/crm/search-details?phone=9000000001');
+  assert.strictEqual(visible.body.data[0].profile.name, 'Lead Only');
+});
+
 test('the history remembers what a requirement used to be, even after the tag is deleted', async () => {
   const CrmActivity = require('../models/CrmActivity');
   const tag = await post(W.boss, '/api/admin/crm/tags', { name: 'Temporary', kind: 'tag' });
@@ -835,6 +854,16 @@ test('a vendor row takes support details, a call, and keeps the history', async 
   assert.strictEqual(history[0].kind, 'call');
   assert.ok(history[0].changes.some((c) => c.label === 'Note' && c.to === 'KYC photo is blurred'));
   assert.ok(history[0].changes.some((c) => c.label === 'Tags' && c.to === 'Docs pending'));
+
+  await addBooking('NOZ_SEARCH', W.vNOZ, 'accepted');
+  const details = await get(W.boss, '/api/admin/crm/search-details?phone=9300000003');
+  assert.strictEqual(details.status, 200, JSON.stringify(details.body));
+  const vendor = details.body.data.find((row) => row.type === 'vendor');
+  assert.strictEqual(vendor.profile.businessName, 'Biz NOZ');
+  assert.strictEqual(vendor.bookingCount, 1);
+  assert.strictEqual(vendor.bookings[0].bookingNumber, 'VB-NOZ_SEARCH');
+  assert.strictEqual(vendor.callCount, 1);
+  assert.strictEqual(vendor.logs[0].kind, 'call');
 
   const future = await put(W.boss, `/api/admin/crm/vendors/${W.vNOZ}`, { lastContactedAt: new Date(Date.now() + 86400000).toISOString() });
   assert.strictEqual(future.status, 400, 'a call cannot be in the future');

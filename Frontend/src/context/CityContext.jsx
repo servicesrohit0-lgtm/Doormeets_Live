@@ -11,6 +11,29 @@ export const CityProvider = ({ children }) => {
   const [cities, setCities] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const syncCityZone = async (city) => {
+    if (!city || !city.name) return;
+    try {
+      const { zoneService, publicCatalogService } = await import('../services/catalogService');
+      const res = await zoneService.resolveByCity(city.name);
+      if (res.success && res.zone?.id) {
+        localStorage.setItem('user_zone_id', res.zone.id);
+        localStorage.setItem('user_zone_name', res.zone.name);
+        localStorage.setItem('currentCity', city.name);
+        if (res.zone.coordinates?.lat && res.zone.coordinates?.lng) {
+          localStorage.setItem('user_lat', String(res.zone.coordinates.lat));
+          localStorage.setItem('user_lng', String(res.zone.coordinates.lng));
+        }
+        if (publicCatalogService?.invalidateCache) {
+          publicCatalogService.invalidateCache();
+        }
+        window.dispatchEvent(new CustomEvent('zoneChanged', { detail: res.zone }));
+      }
+    } catch (err) {
+      console.warn('[CityContext] Failed to sync zone for city:', city.name, err);
+    }
+  };
+
   // Load cities and restore selection on mount
   useEffect(() => {
     const initCity = async () => {
@@ -48,6 +71,11 @@ export const CityProvider = ({ children }) => {
           setCurrentCity(selected);
           if (selected) {
             localStorage.setItem('selectedCityId', selected._id || selected.id);
+            const currentZoneName = localStorage.getItem('user_zone_name');
+            const currentZoneId = localStorage.getItem('user_zone_id');
+            if (!currentZoneId || !currentZoneName || currentZoneName.toLowerCase() !== selected.name.toLowerCase()) {
+              syncCityZone(selected);
+            }
           }
         }
       } catch (error) {
@@ -64,6 +92,7 @@ export const CityProvider = ({ children }) => {
     setCurrentCity(city);
     if (city) {
       localStorage.setItem('selectedCityId', city._id || city.id);
+      syncCityZone(city);
     } else {
       localStorage.removeItem('selectedCityId');
     }

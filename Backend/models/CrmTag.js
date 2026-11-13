@@ -12,7 +12,7 @@ const mongoose = require('mongoose');
  */
 const crmTagSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 40 },
-  kind: { type: String, enum: ['tag', 'priority', 'source'], required: true, index: true },
+  kind: { type: String, enum: ['tag', 'priority', 'source', 'city'], required: true, index: true },
   // tailwind-free: a plain hex the UI paints the chip with
   color: { type: String, default: '#2563eb', match: /^#[0-9a-fA-F]{6}$/ },
   // priorities are shown most-urgent first; lower sorts first

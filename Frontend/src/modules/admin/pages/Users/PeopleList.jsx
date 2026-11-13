@@ -26,7 +26,8 @@ import DmyDateInput from './DmyDateInput';
  * The two pages are the same table with a different segment, so support learns one screen.
  */
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [20, 30, 40, 50, 100, 200];
+const DEFAULT_PAGE_SIZE = 20;
 const SOURCE = {
   app: { label: 'Signed up', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
   admin: { label: 'Added by admin', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
@@ -119,6 +120,24 @@ const PeopleList = ({ segment }) => {
   const [counts, setCounts] = useState({ users: 0, customers: 0 });
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(() => {
+    try {
+      const saved = parseInt(localStorage.getItem('admin_crm_page_size'), 10);
+      if (saved && saved >= 1 && saved <= 200) return saved;
+    } catch {}
+    return DEFAULT_PAGE_SIZE;
+  });
+  const [isCustomSize, setIsCustomSize] = useState(() => !PAGE_SIZE_OPTIONS.includes(pageSize));
+
+  const handlePageSizeChange = (newSize) => {
+    const val = Math.min(200, Math.max(1, parseInt(newSize, 10) || DEFAULT_PAGE_SIZE));
+    setPageSize(val);
+    setPage(1);
+    try {
+      localStorage.setItem('admin_crm_page_size', String(val));
+    } catch {}
+  };
+
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [debounced, setDebounced] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -146,7 +165,7 @@ const PeopleList = ({ segment }) => {
   }, [filters.search]);
 
   const query = useMemo(() => {
-    const q = { segment, page, limit: PAGE_SIZE, sort: filters.sort };
+    const q = { segment, page, limit: pageSize, sort: filters.sort };
     if (debounced.trim()) q.search = debounced.trim();
     if (filters.zoneId) q.zoneId = filters.zoneId;
     if (filters.priority) q.priority = filters.priority;
@@ -160,7 +179,7 @@ const PeopleList = ({ segment }) => {
     if (filters.from) q.from = filters.from;
     if (filters.to) q.to = filters.to;
     return q;
-  }, [segment, page, filters, debounced]);
+  }, [segment, page, pageSize, filters, debounced]);
 
   const loadLabels = useCallback(async () => {
     try {
@@ -367,6 +386,44 @@ const PeopleList = ({ segment }) => {
           <select value={filters.sort} onChange={setF('sort')} className={`${FIELD} sm:w-52 py-3`}>
             {SORTS.filter((s) => isCustomers || !['bookings', 'spent'].includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={PAGE_SIZE_OPTIONS.includes(pageSize) && !isCustomSize ? pageSize : 'custom'}
+              onChange={(e) => {
+                if (e.target.value === 'custom') {
+                  setIsCustomSize(true);
+                } else {
+                  setIsCustomSize(false);
+                  handlePageSizeChange(e.target.value);
+                }
+              }}
+              className={`${FIELD} sm:w-36 py-3 font-semibold cursor-pointer`}
+              title="Items per page"
+            >
+              <option value={20}>20 per page</option>
+              <option value={30}>30 per page</option>
+              <option value={40}>40 per page</option>
+              <option value={50}>50 per page</option>
+              <option value={100}>100 per page</option>
+              <option value={200}>200 per page</option>
+              <option value="custom">Custom qty...</option>
+            </select>
+            {isCustomSize && (
+              <input
+                type="number"
+                min="1"
+                max="200"
+                placeholder="Qty"
+                defaultValue={pageSize}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handlePageSizeChange(e.target.value);
+                }}
+                onBlur={(e) => handlePageSizeChange(e.target.value)}
+                className="w-20 px-2 py-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 text-center focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 shadow-sm"
+                title="Type number (1-200) and press Enter"
+              />
+            )}
+          </div>
           {showSupport && canSeePlan && (
             <Link to="/admin/users/call-plan" title="Who is still to be called today"
               className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold border transition-colors whitespace-nowrap bg-green-600 border-green-600 text-white hover:bg-green-700">
@@ -718,16 +775,56 @@ const PeopleList = ({ segment }) => {
         </div>
 
         {!loading && rows.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-t border-gray-100 bg-gray-50/60">
-            <p className="text-sm text-gray-600">
-              Showing <b className="text-gray-900">{(pagination.page - 1) * PAGE_SIZE + 1}–{(pagination.page - 1) * PAGE_SIZE + rows.length}</b> of <b className="text-gray-900">{pagination.total}</b>
-            </p>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-5 py-4 border-t border-gray-100 bg-gray-50/60">
+            <div className="flex items-center gap-3 flex-wrap">
+              <p className="text-sm text-gray-600">
+                Showing <b className="text-gray-900">{pagination.total === 0 ? 0 : (pagination.page - 1) * pageSize + 1}–{Math.min(pagination.total, (pagination.page - 1) * pageSize + rows.length)}</b> of <b className="text-gray-900">{pagination.total}</b>
+              </p>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-gray-500">Per page:</span>
+                <select
+                  value={PAGE_SIZE_OPTIONS.includes(pageSize) && !isCustomSize ? pageSize : 'custom'}
+                  onChange={(e) => {
+                    if (e.target.value === 'custom') {
+                      setIsCustomSize(true);
+                    } else {
+                      setIsCustomSize(false);
+                      handlePageSizeChange(e.target.value);
+                    }
+                  }}
+                  className="px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 cursor-pointer shadow-sm"
+                >
+                  <option value={20}>20</option>
+                  <option value={30}>30</option>
+                  <option value={40}>40</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                  <option value="custom">Custom...</option>
+                </select>
+                {isCustomSize && (
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    placeholder="1-200"
+                    defaultValue={pageSize}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handlePageSizeChange(e.target.value);
+                    }}
+                    onBlur={(e) => handlePageSizeChange(e.target.value)}
+                    className="w-16 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 text-center focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 shadow-sm"
+                    title="Type number (1-200) and press Enter"
+                  />
+                )}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
-                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Previous</button>
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50 shadow-sm transition-all">Previous</button>
               <span className="text-sm text-gray-600 px-2">Page <b className="text-gray-900">{pagination.page}</b> of {pagination.pages}</span>
               <button onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages}
-                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Next</button>
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50 shadow-sm transition-all">Next</button>
             </div>
           </div>
         )}

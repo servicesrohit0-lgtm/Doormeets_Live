@@ -112,6 +112,7 @@ exports.updateSettings = async (req, res, next) => {
       rescheduleResponseTimeoutMinutes,
       bookingReminderMinutes,
       isInstantBookingEnabled,
+      instantBookingZoneSettings,
       instantBookingMarkup,
       instantBookingWaitTime,
       showArrivalTime,
@@ -168,6 +169,33 @@ exports.updateSettings = async (req, res, next) => {
         return res.status(403).json({ success: false, message: 'You can only update slot settings for your assigned zones.' });
       }
       validatedZoneSlotBookingDays = [...uniqueRules.values()];
+    }
+
+    let validatedInstantBookingZoneSettings;
+    if (instantBookingZoneSettings !== undefined) {
+      if (!Array.isArray(instantBookingZoneSettings)) {
+        return res.status(400).json({ success: false, message: 'Instant booking zone settings must be a list.' });
+      }
+      const mongoose = require('mongoose');
+      const Zone = require('../../models/Zone');
+      const uniqueOverrides = new Map();
+      for (const row of instantBookingZoneSettings) {
+        const zoneId = String(row?.zoneId || '');
+        if (!mongoose.Types.ObjectId.isValid(zoneId) || typeof row?.isEnabled !== 'boolean') {
+          return res.status(400).json({ success: false, message: 'Each instant booking zone needs a valid zone and ON/OFF value.' });
+        }
+        uniqueOverrides.set(zoneId, { zoneId, isEnabled: row.isEnabled });
+      }
+      const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+      const zoneScope = await getZoneMatchFilter(req.user, '_id');
+      const requestedIds = [...uniqueOverrides.keys()];
+      const allowedZones = requestedIds.length
+        ? await Zone.find({ $and: [{ _id: { $in: requestedIds } }, zoneScope] }).select('_id').lean()
+        : [];
+      if (allowedZones.length !== requestedIds.length) {
+        return res.status(403).json({ success: false, message: 'You can only update instant booking for your assigned zones.' });
+      }
+      validatedInstantBookingZoneSettings = [...uniqueOverrides.values()];
     }
 
     if ((numberMaskingEnabled === true || numberMaskingEnabled === 'true') &&
@@ -240,6 +268,7 @@ exports.updateSettings = async (req, res, next) => {
         rescheduleResponseTimeoutMinutes: rescheduleResponseTimeoutMinutes !== undefined ? Number(rescheduleResponseTimeoutMinutes) : undefined,
         bookingReminderMinutes: bookingReminderMinutes !== undefined ? Number(bookingReminderMinutes) : undefined,
         isInstantBookingEnabled: isInstantBookingEnabled !== undefined ? isInstantBookingEnabled : true,
+        instantBookingZoneSettings: validatedInstantBookingZoneSettings || [],
         instantBookingMarkup: instantBookingMarkup !== undefined ? Number(instantBookingMarkup) : 99,
         instantBookingWaitTime: instantBookingWaitTime !== undefined ? Number(instantBookingWaitTime) : 45,
         showArrivalTime: showArrivalTime !== undefined ? showArrivalTime : true,
@@ -368,6 +397,12 @@ exports.updateSettings = async (req, res, next) => {
       if (rescheduleResponseTimeoutMinutes !== undefined) settings.rescheduleResponseTimeoutMinutes = Number(rescheduleResponseTimeoutMinutes);
       if (bookingReminderMinutes !== undefined) settings.bookingReminderMinutes = Number(bookingReminderMinutes);
       if (isInstantBookingEnabled !== undefined) settings.isInstantBookingEnabled = isInstantBookingEnabled;
+      if (validatedInstantBookingZoneSettings !== undefined) {
+        const updatedZoneIds = new Set(validatedInstantBookingZoneSettings.map((row) => String(row.zoneId)));
+        const untouchedOverrides = (settings.instantBookingZoneSettings || [])
+          .filter((row) => !updatedZoneIds.has(String(row.zoneId)));
+        settings.instantBookingZoneSettings = [...untouchedOverrides, ...validatedInstantBookingZoneSettings];
+      }
       if (instantBookingMarkup !== undefined) settings.instantBookingMarkup = Number(instantBookingMarkup);
       if (instantBookingWaitTime !== undefined) settings.instantBookingWaitTime = Number(instantBookingWaitTime);
       if (showArrivalTime !== undefined) settings.showArrivalTime = showArrivalTime;

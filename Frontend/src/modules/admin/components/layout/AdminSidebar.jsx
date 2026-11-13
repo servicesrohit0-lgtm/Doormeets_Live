@@ -79,6 +79,7 @@ const getChildRoute = (parentRoute, childName) => {
   const routeMap = {
     "/admin/users": {
       "All Users": "/admin/users/all",
+      "Search Details": "/admin/users/search-details",
       "All Customers": "/admin/users/customers",
       "Today's Calls": "/admin/users/call-plan",
       "Agent Numbers": "/admin/users/ivr",
@@ -284,6 +285,7 @@ const permissionMap = {
 const childPermissionMap = {
   // Users
   "All Users": "view_users_all",
+  "Search Details": "view_users_all",
   "All Customers": "view_users_customers",
   "Today's Calls": "view_call_plan",
   "Agent Numbers": "view_ivr_numbers",

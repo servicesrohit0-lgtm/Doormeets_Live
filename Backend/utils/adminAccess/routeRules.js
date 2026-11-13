@@ -80,6 +80,7 @@ const RULES = [
   // Customer-support lists (Admin > Users / Customers) — controllers/adminControllers/crm*.js
   ['GET', '/api/admin/crm/people', USER_VIEW, 'view'],
   ['GET', '/api/admin/crm/people/stats', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/search-details', [...USER_VIEW, ...VENDOR_LISTS], 'view'],
   ['GET', '/api/admin/crm/people/template', 'users_all', 'create'],
   ['GET', '/api/admin/crm/people/export', PEOPLE_EDIT, 'export'],
   ['POST', '/api/admin/crm/people/import', 'users_all', 'create'],

@@ -1,13 +1,19 @@
 const mongoose = require('mongoose');
 const User = require('../../models/User');
+const Vendor = require('../../models/Vendor');
+const Booking = require('../../models/Booking');
+const CallPlan = require('../../models/CallPlan');
 const Zone = require('../../models/Zone');
 const Category = require('../../models/Category');
 const SubCategory = require('../../models/SubCategory');
 const CrmTag = require('../../models/CrmTag');
-const { getCityOnlyFilter, addScope, getAdminZoneScope } = require('../../utils/adminFilterHelper');
+const { getCityOnlyFilter, getVendorQueryFilter, addScope, getAdminZoneScope } = require('../../utils/adminFilterHelper');
 const crmHistory = require('../../utils/crmHistory');
 const { closeOpenCalls } = require('../../utils/callPlanSync');
 const CrmActivity = require('../../models/CrmActivity');
+
+const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+const callDayKey = (date) => date ? IST_DAY.format(new Date(date)) : '';
 
 /**
  * Customer-support lists (Admin > User Management > All Users / All Customers).
@@ -460,6 +466,21 @@ const updatePerson = async (req, res) => {
     }
     await User.updateOne({ _id: id }, { $set: crm });
 
+    // A scheduled CRM follow-up must also appear in Today's Calls on its selected calendar day.
+    // Keep completed/imported history intact; only replace pending manual follow-up rows.
+    if (req.body.followUpDate !== undefined) {
+      const followUpDate = crm['crm.followUpDate'];
+      const dayKey = callDayKey(followUpDate);
+      await CallPlan.deleteMany({ subjectType: 'user', subjectId: user._id, source: 'manual', status: 'pending', ...(dayKey ? { dayKey: { $ne: dayKey } } : {}) });
+      if (dayKey) {
+        await CallPlan.updateOne(
+          { subjectType: 'user', subjectId: user._id, dayKey },
+          { $set: { callDate: new Date(`${dayKey}T00:00:00+05:30`), source: 'manual', status: 'pending', doneAt: null, doneBy: null }, $setOnInsert: { createdBy: req.user?._id || req.user?.id || null, zoneId: crm['crm.zoneId'] || null } },
+          { upsert: true }
+        );
+      }
+    }
+
     // the $set keys are flat paths ("crm.note"), so shape them back into a record to compare
     const after = {};
     Object.entries(crm).forEach(([path, value]) => {
@@ -563,6 +584,61 @@ const personHistory = async (req, res) => {
   } catch (error) {
     console.error('[CRM] personHistory error:', error);
     res.status(500).json({ success: false, message: 'Failed to load the history' });
+  }
+};
+
+/** GET /api/admin/crm/search-details?phone= — platform profile, bookings and CRM/call history. */
+const searchDetails = async (req, res) => {
+  try {
+    const phone = normalizePhone(req.query.phone);
+    if (!phone) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit mobile number.' });
+    const bookingsOffset = Math.max(0, parseInt(req.query.bookingsOffset, 10) || 0);
+    const logsOffset = Math.max(0, parseInt(req.query.logsOffset, 10) || 0);
+    const pageSize = 100;
+    const variants = phoneVariants(phone);
+    const phonePattern = new RegExp(phone.split('').join('\\D*'));
+    const userScope = await getCityOnlyFilter(req.user);
+    const vendorScope = await getVendorQueryFilter(req.user);
+    const [user, vendor] = await Promise.all([
+      User.findOne({ $and: [{ isDeleted: { $ne: true }, role: { $ne: 'admin' } }, { $or: [{ phone: { $in: variants } }, { 'crm.altPhone': { $in: variants } }, { phone: phonePattern }, { 'crm.altPhone': phonePattern }] }, userScope] })
+        .select('name phone email isActive createdAt addresses crm loyaltyPoints wallet referralCode').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('crm.leadSource', 'name').populate('crm.zoneId', 'name').populate('crm.serviceRequirements', 'title').populate('crm.subServiceRequirements', 'title').lean(),
+      Vendor.findOne({ $and: [{ isDeleted: { $ne: true } }, { $or: [{ phone: { $in: variants } }, { alternatePhone: { $in: variants } }, { phone: phonePattern }, { alternatePhone: phonePattern }] }, vendorScope] })
+        .select('name businessName phone alternatePhone email isActive approvalStatus createdAt address zoneId zoneIds categories crm').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('zoneIds', 'name').populate('categories', 'title').lean()
+    ]);
+    const records = [];
+    if (user) records.push({ type: 'user', id: user._id, doc: user });
+    if (vendor) records.push({ type: 'vendor', id: vendor._id, doc: vendor });
+    if (!records.length) return res.json({ success: true, data: [] });
+
+    const data = await Promise.all(records.map(async ({ type, id, doc }) => {
+      const bookingFilter = type === 'user' ? { userId: id } : { vendorId: id };
+      const activityFilter = type === 'user' ? { userId: id } : { vendorId: id };
+      const [bookingCount, statusCounts, bookings, logs, callCount, logCount] = await Promise.all([
+        Booking.countDocuments(bookingFilter),
+        Booking.aggregate([{ $match: bookingFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+        Booking.find(bookingFilter).select('bookingNumber shortReference status paymentStatus serviceName serviceCategory totalAmount finalAmount scheduledDate createdAt vendorId userId').sort({ createdAt: -1 }).skip(bookingsOffset).limit(pageSize).lean(),
+        CrmActivity.find(activityFilter).sort({ createdAt: -1 }).skip(logsOffset).limit(pageSize).lean(),
+        CrmActivity.countDocuments({ ...activityFilter, kind: 'call' }),
+        CrmActivity.countDocuments(activityFilter)
+      ]);
+      return {
+        type,
+        profile: doc,
+        bookingCount,
+        bookingsOffset,
+        bookingStatusCounts: Object.fromEntries(statusCounts.map((x) => [x._id || 'unknown', x.count])),
+        bookings,
+        bookingsTotal: bookingCount,
+        callCount,
+        logsOffset,
+        logsTotal: logCount,
+        logs: logs.map((x) => ({ _id: x._id, at: x.createdAt, kind: x.kind, calledAt: x.calledAt, by: x.adminName || 'Admin', changes: x.changes || [] }))
+      };
+    }));
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[CRM] searchDetails error:', error);
+    res.status(500).json({ success: false, message: 'Could not load the platform details.' });
   }
 };
 
@@ -694,6 +770,7 @@ const crmLogAdmins = async (req, res) => {
 module.exports = {
   listPeople,
   personHistory,
+  searchDetails,
   crmLogs,
   crmLogAdmins,
   peopleStats,

@@ -254,7 +254,7 @@ const getBookingById = async (req, res) => {
     const [booking, existingBid] = await Promise.all([
       Booking.findOne(query)
         .populate('userId', 'name phone email profilePhoto')
-        .populate('vendorId', 'name businessName phone email gstin')
+        .populate('vendorId', 'name businessName phone email gstin paymentQrCode')
         .populate('serviceId', 'title description iconUrl images serviceType')
         .populate('categoryId', 'title slug')
         .populate('workerId', 'name phone rating totalJobs completedJobs')

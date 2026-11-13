@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiSearch, FiDownload, FiTrendingUp, FiTrendingDown, FiAlertCircle, FiCheckCircle, FiClock, FiXCircle, FiPercent, FiX, FiCreditCard, FiChevronDown, FiUsers, FiLayers } from 'react-icons/fi';
+import { FiSearch, FiDownload, FiTrendingUp, FiTrendingDown, FiAlertCircle, FiCheckCircle, FiClock, FiXCircle, FiPercent, FiX, FiCreditCard, FiChevronDown, FiUsers, FiLayers, FiUser, FiCheck } from 'react-icons/fi';
 import { adminTransactionService } from '../../../../services/adminTransactionService';
 import api from '../../../../services/api';
 import toast from 'react-hot-toast';
@@ -188,6 +188,254 @@ const SectionPicker = ({ value, onChange }) => {
   );
 };
 
+const TAX_TYPE_OPTIONS = [
+  { value: 'all', label: 'All Taxes' },
+  { value: 'gst', label: 'Platform GST' },
+  { value: 'cgst', label: 'Vendor CGST' },
+  { value: 'sgst', label: 'Vendor SGST' },
+];
+
+const TaxTypePicker = ({ value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const current = TAX_TYPE_OPTIONS.find(o => o.value === value) || TAX_TYPE_OPTIONS[0];
+
+  return (
+    <div className="relative w-full sm:w-44" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 border rounded-lg text-sm text-left transition-all cursor-pointer ${
+          open
+            ? 'border-blue-500 ring-2 ring-blue-500/20 bg-white'
+            : 'border-gray-200 hover:border-gray-300'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="h-6 w-6 rounded-md bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <FiPercent className="w-3.5 h-3.5" />
+          </span>
+          <span className="truncate text-sm font-semibold text-gray-800">{current.label}</span>
+        </span>
+        <FiChevronDown className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 z-30 mt-1 w-full bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden py-1">
+          {TAX_TYPE_OPTIONS.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 text-left text-xs cursor-pointer hover:bg-blue-50/60 transition-colors ${
+                  isSelected ? 'bg-blue-50 font-semibold text-blue-700' : 'text-gray-700'
+                }`}
+              >
+                <span>{opt.label}</span>
+                {isSelected && <FiCheck className="w-3.5 h-3.5 text-blue-600" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Searchable Vendor Picker with modern styled dropdown
+const VendorPicker = ({ vendors = [], value, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const ref = useRef(null);
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) {
+      setSearch('');
+      return undefined;
+    }
+    const t = setTimeout(() => searchInputRef.current?.focus(), 50);
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [open]);
+
+  const selectedVendor = value && value !== 'all'
+    ? vendors.find(v => {
+        const id = v._id || v.vendorId?._id || v.vendorId;
+        return String(id) === String(value);
+      })
+    : null;
+
+  const displayName = selectedVendor
+    ? (selectedVendor.businessName || selectedVendor.name || selectedVendor.vendorId?.businessName || selectedVendor.vendorId?.name || 'Unknown Vendor')
+    : 'All Vendors';
+
+  const filtered = vendors.filter(v => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    const bName = (v.businessName || v.vendorId?.businessName || '').toLowerCase();
+    const pName = (v.name || v.vendorId?.name || '').toLowerCase();
+    const phone = (v.phone || v.vendorId?.phone || '').toLowerCase();
+    return bName.includes(q) || pName.includes(q) || phone.includes(q);
+  });
+
+  return (
+    <div className="relative w-full sm:w-64" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2 bg-gray-50 border rounded-lg text-sm text-left transition-all cursor-pointer ${
+          open
+            ? 'border-blue-500 ring-2 ring-blue-500/20 bg-white'
+            : 'border-gray-200 hover:border-gray-300'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className={`h-6 w-6 rounded-md flex items-center justify-center shrink-0 ${
+            selectedVendor ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-500'
+          }`}>
+            <FiUser className="w-3.5 h-3.5" />
+          </span>
+          <span className={`truncate text-sm ${selectedVendor ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>
+            {displayName}
+          </span>
+        </span>
+
+        <span className="flex items-center gap-1 shrink-0">
+          {selectedVendor && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange('all');
+              }}
+              className="p-1 hover:bg-gray-200 rounded text-gray-400 hover:text-gray-600 transition cursor-pointer"
+              title="Clear vendor filter"
+            >
+              <FiX className="w-3 h-3" />
+            </span>
+          )}
+          <FiChevronDown className={`w-4 h-4 text-gray-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-full min-w-[280px] sm:min-w-[320px] bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden py-1">
+          {/* Search bar inside dropdown */}
+          <div className="p-2 border-b border-gray-100 bg-gray-50/70">
+            <div className="relative">
+              <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 w-3.5 h-3.5" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                placeholder="Search vendor by name, phone..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          {/* Vendors list */}
+          <div className="max-h-64 overflow-y-auto divide-y divide-gray-50">
+            {/* All Vendors option */}
+            <button
+              type="button"
+              onClick={() => {
+                onChange('all');
+                setOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3 py-2.5 text-left hover:bg-blue-50/60 cursor-pointer transition-colors ${
+                value === 'all' || !value ? 'bg-blue-50 font-semibold text-blue-700' : 'text-gray-700'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <span className="h-6 w-6 rounded-md bg-gray-100 flex items-center justify-center text-gray-500 text-xs font-semibold">
+                  *
+                </span>
+                <span className="text-sm font-medium">All Vendors ({vendors.length})</span>
+              </span>
+              {(value === 'all' || !value) && <FiCheck className="w-4 h-4 text-blue-600" />}
+            </button>
+
+            {filtered.length === 0 ? (
+              <div className="py-6 text-center text-xs text-gray-400">
+                No vendors found matching "{search}"
+              </div>
+            ) : (
+              filtered.map(v => {
+                const vId = v._id || v.vendorId?._id || v.vendorId;
+                const bName = v.businessName || v.vendorId?.businessName;
+                const pName = v.name || v.vendorId?.name;
+                const phone = v.phone || v.vendorId?.phone;
+                const isSelected = String(vId) === String(value);
+
+                return (
+                  <button
+                    key={vId}
+                    type="button"
+                    onClick={() => {
+                      onChange(String(vId));
+                      setOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 text-left hover:bg-blue-50/60 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-blue-50' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                      <span className={`h-7 w-7 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${
+                        isSelected ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600'
+                      }`}>
+                        {(bName || pName || 'V').charAt(0).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <span className={`block text-xs font-semibold truncate ${
+                          isSelected ? 'text-blue-700' : 'text-gray-800'
+                        }`}>
+                          {bName || pName || 'Unknown Vendor'}
+                        </span>
+                        {((bName && pName && bName !== pName) || phone) && (
+                          <span className="block text-[10px] text-gray-400 truncate">
+                            {bName && pName && bName !== pName ? `${pName} • ` : ''}
+                            {phone || ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {isSelected && <FiCheck className="w-4 h-4 text-blue-600 shrink-0" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 
 const PaymentOverview = () => {
   const [stats, setStats] = useState({
@@ -312,7 +560,7 @@ const PaymentOverview = () => {
   useEffect(() => {
     const fetchVendors = async () => {
       try {
-        const res = await adminTransactionService.getVendorBalances();
+        const res = await adminTransactionService.getVendorBalances({ limit: 1000 });
         if (res.success) {
           setVendors(res.data || []);
         }
@@ -1268,22 +1516,11 @@ const PaymentOverview = () => {
             </div>
 
             <div className="flex gap-2 w-full sm:w-auto">
-              <select
+              <VendorPicker
+                vendors={vendors}
                 value={breakdownFilters.vendorId}
-                onChange={(e) => setBreakdownFilters(prev => ({ ...prev, vendorId: e.target.value }))}
-                className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 focus:outline-none focus:border-blue-500 w-full sm:w-56"
-              >
-                <option value="all">All Vendors</option>
-                {vendors.map(v => {
-                  const vId = v._id || v.vendorId?._id || v.vendorId;
-                  const vName = v.businessName || v.name || v.vendorId?.businessName || v.vendorId?.name || 'Unknown Vendor';
-                  return (
-                    <option key={vId} value={vId}>
-                      {vName}
-                    </option>
-                  );
-                })}
-              </select>
+                onChange={(val) => setBreakdownFilters(prev => ({ ...prev, vendorId: val }))}
+              />
 
               <button
                 onClick={() => {
@@ -1421,29 +1658,16 @@ const PaymentOverview = () => {
             </div>
 
             <div className="flex gap-2 w-full sm:w-auto">
-              <select
+              <TaxTypePicker
                 value={breakdownFilters.taxType}
-                onChange={(e) => setBreakdownFilters(prev => ({ ...prev, taxType: e.target.value }))}
-                className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 focus:outline-none focus:border-blue-500"
-              >
-                <option value="all">All Taxes</option>
-                <option value="gst">Platform GST</option>
-                <option value="cgst">Vendor CGST</option>
-                <option value="sgst">Vendor SGST</option>
-              </select>
+                onChange={(val) => setBreakdownFilters(prev => ({ ...prev, taxType: val }))}
+              />
 
-              <select
+              <VendorPicker
+                vendors={vendors}
                 value={breakdownFilters.vendorId}
-                onChange={(e) => setBreakdownFilters(prev => ({ ...prev, vendorId: e.target.value }))}
-                className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 focus:outline-none focus:border-blue-500 w-full sm:w-56"
-              >
-                <option value="all">All Vendors</option>
-                {vendors.map(v => (
-                  <option key={v.vendorId?._id || v.vendorId} value={v.vendorId?._id || v.vendorId}>
-                    {v.vendorId?.businessName || v.vendorId?.name || 'Unknown Vendor'}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setBreakdownFilters(prev => ({ ...prev, vendorId: val }))}
+              />
 
               <button
                 onClick={() => {

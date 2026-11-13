@@ -27,10 +27,21 @@ const getValidLatLng = (pos) => {
   return { lat, lng };
 };
 
+const getFallbackCenter = () => {
+  try {
+    const lat = parseFloat(localStorage.getItem('user_lat'));
+    const lng = parseFloat(localStorage.getItem('user_lng'));
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng };
+    }
+  } catch {}
+  return defaultCenter;
+};
+
 const LocationPicker = ({ onLocationSelect, initialPosition = null }) => {
   const [map, setMap] = useState(null);
   const validInitial = getValidLatLng(initialPosition);
-  const [marker, setMarker] = useState(validInitial || defaultCenter);
+  const [marker, setMarker] = useState(validInitial || getFallbackCenter());
   const [autocomplete, setAutocomplete] = useState(null);
   const [loading, setLoading] = useState(false);
   const loadingRef = React.useRef(false);

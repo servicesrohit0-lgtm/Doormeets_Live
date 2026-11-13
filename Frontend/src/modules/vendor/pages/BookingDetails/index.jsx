@@ -34,6 +34,7 @@ import adminBillService from '../../../../services/adminBillService';
 import VisitSchedulePanel from '../../../../components/common/VisitSchedulePanel';
 import { CashCollectionModal, ConfirmDialog, WorkerPaymentModal, OtpVerificationModal, ReachedPhotoModal } from '../../components/common';
 import VisitVerificationModal from '../../components/common/VisitVerificationModal';
+import VendorQrPaymentModal from '../../components/common/VendorQrPaymentModal';
 import MinuteTimerCard from '../../components/common/MinuteTimerCard';
 // Import shared WorkCompletionModal from worker directory or move to shared
 import WorkCompletionModal from '../../components/common/WorkCompletionModal';
@@ -197,6 +198,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
   const [isOtpModalOpen, setIsOtpModalOpen] = useState(false);
   const [otpAction, setOtpAction] = useState('cash');
   const [isCashModalOpen, setIsCashModalOpen] = useState(false);
+  const [isVendorQrModalOpen, setIsVendorQrModalOpen] = useState(false);
   const [isReachedModalOpen, setIsReachedModalOpen] = useState(false);
   const [reachedLoading, setReachedLoading] = useState(false);
   // Defense-in-depth alongside the backend fix (assignVendor/acceptBooking now pre-set
@@ -1652,6 +1654,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     if (booking?.cashCollected || booking?.paymentStatus === 'collected_by_vendor') {
       return false;
     }
+    if (booking?.vendorQrPayment?.status === 'pending') return false;
 
     // Cash can be collected when booking is completed/work_done and payment was cash/at home
     const isSelfJob = isSelfJobBooking(booking);
@@ -1678,7 +1681,8 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
     return (
       booking?.paymentMethod === 'cash' ||
       booking?.paymentMethod === 'pay_at_home' ||
-      booking?.paymentMethod === 'online'
+      booking?.paymentMethod === 'online' ||
+      (booking?.paymentMethod === 'vendor_qr' && booking?.vendorQrPayment?.status !== 'pending')
     );
   };
 
@@ -3153,6 +3157,11 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                             {/* STAGE 7: Payment Collected → Cash Collection & Payment Summary */}
                             {stage.id === 7 && ['work_done', 'completed', 'payment_collected'].includes(booking.status?.toLowerCase()) && (
                               <div className="mt-2 space-y-2">
+                                {booking.vendorQrPayment?.status === 'pending' && (
+                                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                                    Vendor QR payment ({booking.vendorQrPayment.utr}) is waiting for admin verification. Do not collect payment again.
+                                  </div>
+                                )}
                                 {/* Cash Collection Section inside Stage 7 */}
                                 {canRunBookingActions && canCollectCash(booking) && (
                                   <div className="bg-red-50/40 rounded-lg p-2.5 border border-red-100 space-y-2">
@@ -3217,6 +3226,14 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                                               : 'Collect Cash'}
                                         </span>
                                       </button>
+                                      {!adminMode && booking.vendorId?.paymentQrCode && booking.bookingKind !== 'revisit' && (
+                                        <button
+                                          onClick={() => setIsVendorQrModalOpen(true)}
+                                          className="w-full py-1.5 px-2 rounded-lg font-semibold text-[10px] sm:text-xs text-emerald-800 bg-white border border-emerald-300 flex items-center justify-center gap-1 hover:bg-emerald-50"
+                                        >
+                                          <FiCreditCard className="w-3 h-3" /> Pay by Vendor QR
+                                        </button>
+                                      )}
                                     </div>
                                   </div>
                                 )}
@@ -3677,7 +3694,7 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
                     <FiCheckCircle className="w-6 h-6" />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-gray-900 leading-tight">Paid Online</h3>
+                    <h3 className="text-lg font-bold text-gray-900 leading-tight">{booking?.paymentMethod === 'vendor_qr' ? 'Vendor QR Payment' : 'Paid Online'}</h3>
                     <p className="text-xs text-green-600 font-bold uppercase tracking-wider">Payment Verified</p>
                   </div>
                 </div>
@@ -3789,6 +3806,13 @@ export default function BookingDetails({ adminMode: adminModeProp = false, admin
           return await cashService.initiateCashCollection(id, amt, items);
         }}
         loading={loading}
+      />
+
+      <VendorQrPaymentModal
+        isOpen={isVendorQrModalOpen}
+        bookingId={id}
+        onClose={() => setIsVendorQrModalOpen(false)}
+        onSubmitted={() => loadBooking(false)}
       />
 
       <OtpVerificationModal

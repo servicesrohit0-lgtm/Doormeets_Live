@@ -38,6 +38,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
     serviceRequirements: [],
     subServiceRequirements: [],
     tags: [],
+    cities: [],
     priority: '',
     leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
     followUpDate: '',
@@ -136,7 +137,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
         ...who,
         serviceRequirements: form.serviceRequirements,
         subServiceRequirements: form.subServiceRequirements,
-        tags: form.tags,
+        tags: [...form.tags, ...form.cities],
         priority: form.priority || null,
         leadSource: form.leadSource || null,
         followUpDate: form.followUpDate ? new Date(form.followUpDate).toISOString() : null,
@@ -305,6 +306,9 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             <ChipPicker title="Tags" items={labels.tags} value={form.tags} multi canCreate={canManageLabels}
               onChange={(v) => setForm((f) => ({ ...f, tags: v }))} onCreate={createLabel('tag')}
               creating={creatingLabel === 'tag'} emptyHint="No tag yet — create one" />
+            <ChipPicker title="City" items={labels.cities || []} value={form.cities} multi canCreate={canManageLabels}
+              onChange={(v) => setForm((f) => ({ ...f, cities: v }))} onCreate={createLabel('city')}
+              creating={creatingLabel === 'city'} emptyHint="No city yet — add one" />
           </section>
 
           <section>

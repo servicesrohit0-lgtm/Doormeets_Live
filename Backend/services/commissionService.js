@@ -975,7 +975,9 @@ async function processBookingCompletion(bookingId) {
 
     // 4. Map paymentMethod and set status values
     const originalMethod = (booking.paymentMethod || '').toLowerCase();
-    const isCash = ['cash', 'pay_at_home', 'cash collected', 'hand_to_hand'].includes(originalMethod);
+    // A vendor-owned static QR is paid directly to the vendor, like COD. It must create vendor
+    // cash due/admin collection (not platform online revenue) when the completed booking settles.
+    const isCash = ['cash', 'pay_at_home', 'cash collected', 'hand_to_hand', 'vendor_qr'].includes(originalMethod);
 
     if (isCash) {
       booking.paymentMethod = 'cash';

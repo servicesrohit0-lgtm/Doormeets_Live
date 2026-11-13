@@ -118,6 +118,7 @@ const TagManagerModal = ({ labels, onChanged, onClose, canDelete = true }) => (
         <Section title="Sources" hint="Where the person came from. One per person." kind="source" items={labels.sources || []} onChanged={onChanged} canDelete={canDelete} />
         <Section title="Priorities" hint="How urgent the call is. One per person." kind="priority" items={labels.priorities} onChanged={onChanged} canDelete={canDelete} />
         <Section title="Tags" hint="Free labels. A person can have many." kind="tag" items={labels.tags} onChanged={onChanged} canDelete={canDelete} />
+        <Section title="Cities" hint="City labels for people." kind="city" items={labels.cities || []} onChanged={onChanged} canDelete={canDelete} />
       </div>
       <div className="flex justify-end px-5 py-4 border-t border-gray-100">
         <button type="button" onClick={onClose} className="flex items-center gap-1.5 px-5 py-2 bg-gray-900 text-white text-sm font-semibold rounded-lg hover:bg-gray-800">

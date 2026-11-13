@@ -8,7 +8,8 @@ import { useAdminCreateBookingDraft } from '../../../../hooks/useAdminCreateBook
 import { adminSelfBookingService } from '../../../../services/adminSelfBookingService';
 import { adminBookingService } from '../../../../services/adminBookingService';
 import { adminUserService } from '../../../../services/adminUserService';
-import { categoryService } from '../../../../services/catalogService';
+import { categoryService, zoneService } from '../../../../services/catalogService';
+import { isInstantBookingEnabledForZone } from '../../../../utils/instantBookingAvailability';
 import { getSettings } from '../../services/settingsService';
 import api from '../../../../services/api';
 import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
@@ -54,6 +55,7 @@ export default function AdminCreateSelfCheckout() {
   const [searchingVendors, setSearchingVendors] = useState(false);
 
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
+  const [instantBookingConfig, setInstantBookingConfig] = useState(null);
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
   const [showArrivalTime, setShowArrivalTime] = useState(true);
@@ -206,13 +208,41 @@ export default function AdminCreateSelfCheckout() {
   const payableTotal = total + instantSurcharge + minCartTotalCharge + customerPenalty;
 
   useEffect(() => {
+    if (!instantBookingConfig) return undefined;
+    let alive = true;
+    const resolveZone = async () => {
+      const lat = coerceCoord(draft.addressDetails?.lat);
+      const lng = coerceCoord(draft.addressDetails?.lng);
+      const city = draft.addressDetails?.city || '';
+      let zoneId = '';
+      if (lat != null && lng != null) {
+        try {
+          const result = await zoneService.resolveByCoordinates(lat, lng, city);
+          if (result?.success && result.zone?.id) zoneId = String(result.zone.id);
+        } catch { /* the server remains authoritative if the address cannot be resolved here */ }
+      } else if (city) {
+        try {
+          const result = await zoneService.resolveByCity(city);
+          if (result?.success && result.zone?.id) zoneId = String(result.zone.id);
+        } catch {}
+      }
+      if (!alive) return;
+      const enabled = isInstantBookingEnabledForZone(instantBookingConfig, zoneId, city);
+      setIsInstantBookingEnabled(enabled);
+      if (!enabled && draft.bookingType === 'instant') patchDraft({ bookingType: 'scheduled' });
+    };
+    resolveZone();
+    return () => { alive = false; };
+  }, [instantBookingConfig, draft.addressDetails?.lat, draft.addressDetails?.lng, draft.bookingType, patchDraft]);
+
+  useEffect(() => {
     let mounted = true;
     (async () => {
       try {
         const res = await getSettings();
         if (!mounted || !res?.success || !res.settings) return;
         const s = res.settings;
-        setIsInstantBookingEnabled(s.isInstantBookingEnabled !== false);
+        setInstantBookingConfig(s);
         setInstantBookingMarkup(s.instantBookingMarkup ?? 99);
         setInstantBookingWindowHours(s.instantBookingWindowHours ?? 4);
         setShowArrivalTime(s.showArrivalTime !== false);
@@ -220,9 +250,6 @@ export default function AdminCreateSelfCheckout() {
         setSlotsEndTime(s.slotsEndTime || '09:00 PM');
         setSlotIntervalGap(s.slotIntervalGap || 60);
         setMaxSearchTimeMinutes(Math.max(1, Math.round((s.waveDuration || 60) / 60)));
-        if (s.isInstantBookingEnabled === false && draft.bookingType === 'instant') {
-          patchDraft({ bookingType: 'scheduled' });
-        }
       } catch (err) {
         console.error('[AdminCreateSelfCheckout] Failed to load slot settings:', err);
       }

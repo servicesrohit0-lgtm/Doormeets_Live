@@ -338,6 +338,12 @@ const settingsSchema = new mongoose.Schema({
     type: [mongoose.Schema.Types.ObjectId],
     default: []
   },
+  // Explicit per-zone overrides. If a zone has no override, legacy instantBookingZoneIds
+  // allow-list behavior applies (and an empty legacy list means enabled everywhere).
+  instantBookingZoneSettings: [{
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
+    isEnabled: { type: Boolean, required: true }
+  }],
   policeVerificationDays: {
     type: Number,
     default: 7, // Vendors have 7 days to complete verification by default

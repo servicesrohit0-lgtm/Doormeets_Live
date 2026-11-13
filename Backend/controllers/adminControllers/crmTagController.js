@@ -9,7 +9,7 @@ const User = require('../../models/User');
  */
 
 const clean = (v, max = 40) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const KINDS = ['tag', 'priority', 'source'];
+const KINDS = ['tag', 'priority', 'source', 'city'];
 const readKind = (v) => (KINDS.includes(String(v)) ? String(v) : null);
 const readColor = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : null);
 
@@ -23,7 +23,8 @@ const listTags = async (req, res) => {
       data: {
         tags: all.filter((t) => t.kind === 'tag').map(strip),
         priorities: all.filter((t) => t.kind === 'priority').map(strip),
-        sources: all.filter((t) => t.kind === 'source').map(strip)
+        sources: all.filter((t) => t.kind === 'source').map(strip),
+        cities: all.filter((t) => t.kind === 'city').map(strip)
       }
     });
   } catch (error) {

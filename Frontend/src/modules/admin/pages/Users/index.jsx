@@ -1,7 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate, useLocation, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiUsers, FiUserCheck, FiShoppingBag, FiActivity, FiPhoneCall, FiPhone } from 'react-icons/fi';
+import { FiUsers, FiUserCheck, FiShoppingBag, FiActivity, FiPhoneCall, FiPhone, FiSearch } from 'react-icons/fi';
 import { FaRupeeSign } from 'react-icons/fa';
 
 // Import sub-components
@@ -13,6 +13,7 @@ import IvrNumbers from './IvrNumbers';
 import UserBookings from './UserBookings';
 import UserAnalytics from './UserAnalytics';
 import ReferralSettings from './ReferralSettings';
+import SearchDetails from './SearchDetails';
 import useAdminRole from '../../hooks/useAdminRole';
 
 // Same fix as Vendors/index.jsx — each tab/route needs its own child permission checked;
@@ -20,6 +21,7 @@ import useAdminRole from '../../hooks/useAdminRole';
 // hit must be blocked too, not just the tab link hidden.
 const ALL_TABS = [
   { name: 'All Users', path: '/admin/users/all', icon: FiUsers, perm: 'view_users_all' },
+  { name: 'Search Details', path: '/admin/users/search-details', icon: FiSearch, perm: 'view_users_all' },
   { name: 'All Customers', path: '/admin/users/customers', icon: FiUserCheck, perm: 'view_users_customers' },
   { name: "Today's Calls", path: '/admin/users/call-plan', icon: FiPhoneCall, perm: 'view_call_plan' },
   { name: 'Agent Numbers', path: '/admin/users/ivr', icon: FiPhone, perm: 'view_ivr_numbers' },
@@ -53,6 +55,7 @@ const Users = () => {
         <Routes>
           <Route path="/" element={<Navigate to={firstAllowedPath.replace('/admin/users/', '')} replace />} />
           <Route path="all" element={allowed('view_users_all') ? <AllUsers /> : <Navigate to={firstAllowedPath} replace />} />
+          <Route path="search-details" element={allowed('view_users_all') ? <SearchDetails /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="customers" element={allowed('view_users_customers') ? <AllCustomers /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="call-plan" element={allowed('view_call_plan') ? <CallPlan /> : <Navigate to={firstAllowedPath} replace />} />
           <Route path="ivr" element={allowed('view_ivr_numbers') ? <IvrNumbers /> : <Navigate to={firstAllowedPath} replace />} />

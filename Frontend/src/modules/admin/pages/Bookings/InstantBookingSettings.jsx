@@ -3,6 +3,7 @@ import useAdminRole from '../../hooks/useAdminRole';
 import { motion } from 'framer-motion';
 import { FiSave, FiSettings, FiClock, FiAlertTriangle } from 'react-icons/fi';
 import { getSettings, updateSettings } from '../../services/settingsService';
+import { zoneService } from '../../../../services/catalogService';
 import { toast } from 'react-hot-toast';
 
 const InstantBookingSettings = () => {
@@ -12,6 +13,9 @@ const InstantBookingSettings = () => {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState({});
+  const [zones, setZones] = useState([]);
+  const [zoneEnabled, setZoneEnabled] = useState({});
+  const [zoneSaving, setZoneSaving] = useState({});
   const [config, setConfig] = useState({
     isInstantBookingEnabled: true,
     instantBookingMarkup: 99,
@@ -22,8 +26,19 @@ const InstantBookingSettings = () => {
   useEffect(() => {
     const loadSettings = async () => {
       try {
-        const res = await getSettings();
+        const [res, zoneRes] = await Promise.all([getSettings(), zoneService.getAll()]);
+        const zoneList = Array.isArray(zoneRes?.zones) ? zoneRes.zones : [];
+        setZones(zoneList);
         if (res.success && res.settings) {
+          const overrides = res.settings.instantBookingZoneSettings || [];
+          const legacyAllowList = (res.settings.instantBookingZoneIds || []).map(String);
+          const perZone = {};
+          zoneList.forEach((zone) => {
+            const override = overrides.find((row) => String(row.zoneId?._id || row.zoneId) === String(zone._id));
+            perZone[String(zone._id)] = override ? override.isEnabled === true
+              : legacyAllowList.length === 0 || legacyAllowList.includes(String(zone._id));
+          });
+          setZoneEnabled(perZone);
           setConfig({
             isInstantBookingEnabled: res.settings.isInstantBookingEnabled !== undefined ? res.settings.isInstantBookingEnabled : true,
             instantBookingMarkup: res.settings.instantBookingMarkup !== undefined ? res.settings.instantBookingMarkup : 99,
@@ -65,6 +80,22 @@ const InstantBookingSettings = () => {
     await handleSave(field, newVal);
   };
 
+  const handleZoneToggle = async (zoneId) => {
+    const next = !zoneEnabled[zoneId];
+    setZoneSaving((prev) => ({ ...prev, [zoneId]: true }));
+    try {
+      const zoneSettings = zones.map((zone) => ({ zoneId: String(zone._id), isEnabled: String(zone._id) === zoneId ? next : Boolean(zoneEnabled[String(zone._id)]) }));
+      const res = await updateSettings({ instantBookingZoneSettings: zoneSettings });
+      if (!res.success) throw new Error(res.message || 'Could not save zone settings.');
+      setZoneEnabled((prev) => ({ ...prev, [zoneId]: next }));
+      toast.success(`${zones.find((zone) => String(zone._id) === zoneId)?.name || 'Zone'} instant booking turned ${next ? 'ON' : 'OFF'}.`);
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error.message || 'Could not save zone setting.');
+    } finally {
+      setZoneSaving((prev) => ({ ...prev, [zoneId]: false }));
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -102,6 +133,33 @@ const InstantBookingSettings = () => {
           >
             <div className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow-sm transition-transform duration-300 ${config.isInstantBookingEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
           </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <h3 className="font-semibold text-gray-800">Instant Booking by Zone</h3>
+            <p className="mt-1 text-xs text-gray-500">Choose which zones can accept instant bookings. The global switch above remains the master switch.</p>
+          </div>
+          {zones.length === 0 ? <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">No zones found.</p> : (
+            <div className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+              {zones.map((zone) => {
+                const id = String(zone._id);
+                const effective = config.isInstantBookingEnabled && zoneEnabled[id];
+                return <div key={id} className="flex items-center justify-between gap-4 px-4 py-3">
+                  <div>
+                    <p className="font-medium text-gray-800">{zone.name}</p>
+                    <p className={`mt-0.5 text-xs font-semibold ${effective ? 'text-green-700' : 'text-gray-500'}`}>{effective ? 'ON' : config.isInstantBookingEnabled ? 'OFF' : 'OFF — global switch is off'}</p>
+                  </div>
+                  <button type="button" role="switch" aria-checked={Boolean(zoneEnabled[id])} aria-label={`Instant booking for ${zone.name}`}
+                    data-perm-locked={!(mayConfigure) || undefined} onClick={() => handleZoneToggle(id)}
+                    disabled={!(mayConfigure) || zoneSaving[id]}
+                    className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${zoneEnabled[id] ? 'bg-green-600' : 'bg-gray-200'} disabled:cursor-not-allowed disabled:opacity-60`}>
+                    <span className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${zoneEnabled[id] ? 'translate-x-5' : ''}`} />
+                  </button>
+                </div>;
+              })}
+            </div>
+          )}
         </div>
 
         {config.isInstantBookingEnabled && (

@@ -43,6 +43,7 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
       { path: '/admin/website/seo', title: 'SEO & Configurations', description: 'Configure search tags, title, logo and support contacts' },
       { path: '/admin/dashboard', title: 'Dashboard', description: "Welcome back! Here's your business overview." },
       { path: '/admin/users/all', title: 'All Users', description: 'People support still has to win over — no completed job yet' },
+      { path: '/admin/users/search-details', title: 'Search Details', description: 'Find a user or vendor by phone and review bookings and support logs' },
       { path: '/admin/users/customers', title: 'All Customers', description: 'People who have had at least one job completed' },
       { path: '/admin/users/call-plan', title: "Today's Calls", description: 'Who to ring today, and what is planned for other days' },
       { path: '/admin/users/ivr', title: 'Agent Numbers', description: 'The agents, their phone numbers and the people pointed at each one' },

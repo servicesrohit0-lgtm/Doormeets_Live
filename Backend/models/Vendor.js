@@ -86,6 +86,11 @@ const vendorSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  // Admin-managed static UPI QR shown to the customer at Work Done.
+  paymentQrCode: {
+    type: String,
+    default: null
+  },
   experience: {
     type: Number,
     default: 0

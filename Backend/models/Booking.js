@@ -585,6 +585,15 @@ const bookingSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  vendorQrPayment: {
+    status: { type: String, enum: ['pending', 'verified', 'rejected'], default: null },
+    utr: { type: String, default: null },
+    amount: { type: Number, default: null },
+    submittedAt: { type: Date, default: null },
+    reviewedAt: { type: Date, default: null },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    rejectionReason: { type: String, default: '' }
+  },
   // Cash Collection Details
   cashCollected: {
     type: Boolean,

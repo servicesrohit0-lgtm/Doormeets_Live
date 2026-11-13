@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { fileToDataUrl } from '../../../../utils/imageCompression';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock, FiAlertTriangle } from 'react-icons/fi';
+import { FiCheck, FiX, FiEye, FiSearch, FiFilter, FiDownload, FiLoader, FiPower, FiTrash2, FiAward, FiEdit, FiStar, FiPlus, FiZap, FiExternalLink, FiFileText, FiClock, FiAlertTriangle, FiUploadCloud } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import CardShell from '../UserCategories/components/CardShell';
 import Modal from '../UserCategories/components/Modal';
@@ -261,6 +261,7 @@ const AllVendors = () => {
             : (typeof vendor.zoneId === 'object' ? vendor.zoneId?.name : (vendor.zoneName || null)),
           approvalStatus: vendor.approvalStatus,
           profilePhoto: vendor.profilePhoto || null,
+          paymentQrCode: vendor.paymentQrCode || null,
           aadhar: typeof vendor.aadhar === 'object' ? (vendor.aadhar?.number || '') : (vendor.aadhar || ''),
           aadharName: (typeof vendor.aadhar === 'object' ? vendor.aadhar?.name : vendor.aadharName) || '',
           pan: typeof vendor.pan === 'object' ? (vendor.pan?.number || '') : (vendor.pan || ''),
@@ -705,6 +706,7 @@ const AllVendors = () => {
     // handleViewDetails does for the View modal's document section.
     setDocEditForm({
       profilePhoto: vendor.profilePhoto || vendor.documents?.profilePhoto || '',
+      paymentQrCode: vendor.paymentQrCode || '',
       aadharName: vendor.aadharName || '',
       aadharNumber: vendor.aadhar || '',
       panNumber: vendor.pan || '',
@@ -873,6 +875,7 @@ const AllVendors = () => {
             ? {
               ...v,
               profilePhoto: docEditForm.profilePhoto || v.profilePhoto,
+              paymentQrCode: docEditForm.paymentQrCode || v.paymentQrCode,
               isActive: editFormData.isActive,
               service: editFormData.service,
               subCategories: editFormData.subCategories,
@@ -2229,6 +2232,26 @@ const AllVendors = () => {
 
           {/* Verification Documents — locked on the vendor's own side once approved, so this is
               the only place left to fix a typo'd Aadhar/PAN number or replace a blurry scan. */}
+          <div className="pt-4 border-t border-gray-200">
+            <label className="block text-sm font-semibold text-gray-700 mb-1">Vendor Payment QR</label>
+            <p className="text-[10px] text-gray-400 mb-3">Customers scan this QR to pay the vendor at Work Done. UTR is required and admin verifies the payment.</p>
+            <div className="flex items-center gap-4 mb-4">
+              {docEditForm.paymentQrCode ? (
+                <img src={docEditForm.paymentQrCode} alt="Vendor payment QR" className="w-32 h-32 object-contain rounded-lg border border-gray-200 bg-white p-2" />
+              ) : (
+                <div className="w-32 h-32 rounded-lg border-2 border-dashed border-gray-200 flex items-center justify-center text-xs text-gray-400">No QR uploaded</div>
+              )}
+              <div className="flex flex-col gap-2">
+                <label className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:text-blue-700 cursor-pointer">
+                  <FiUploadCloud className="w-3.5 h-3.5" /> {docEditForm.paymentQrCode ? 'Replace QR' : 'Upload QR'}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => handleDocFileChange(e, 'paymentQrCode')} />
+                </label>
+                {docEditForm.paymentQrCode && <button type="button" onClick={() => setDocEditForm(prev => ({ ...prev, paymentQrCode: '' }))} className="text-left text-xs font-semibold text-red-600">Remove QR</button>}
+                <span className="text-[10px] text-gray-400">PNG, JPG or WEBP, up to 15 MB</span>
+              </div>
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-gray-200">
             <label className="block text-sm font-semibold text-gray-700 mb-1">Verification Documents</label>
             <p className="text-[10px] text-gray-400 mb-3">Locked for the vendor once approved — editable here at any time.</p>

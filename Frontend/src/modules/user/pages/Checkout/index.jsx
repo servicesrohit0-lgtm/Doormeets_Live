@@ -19,6 +19,7 @@ import { cartService } from '../../../../services/cartService';
 import { configService } from '../../../../services/configService';
 import { getPlans } from '../../services/planService';
 import { userAuthService } from '../../../../services/authService';
+import { zoneService } from '../../../../services/catalogService';
 import { promoService } from '../../../../services/promoService';
 import { voucherService } from '../../../../services/voucherService';
 import { useCart } from '../../../../context/CartContext';
@@ -26,6 +27,8 @@ import { useSocket } from '../../../../context/SocketContext';
 import useOnlinePaymentDisabled from '../../../../hooks/useOnlinePaymentDisabled';
 import LiveBookingCard from '../../components/booking/LiveBookingCard';
 import { generateDynamicSlots, filterSlotsByNotice } from '../../../../utils/timeSlotUtils';
+import { isInstantBookingEnabledForZone } from '../../../../utils/instantBookingAvailability';
+import { useCity } from '../../../../context/CityContext';
 
 const toAssetUrl = (url) => {
   if (!url) return '';
@@ -61,6 +64,7 @@ const Checkout = () => {
   // category. Arriving with a category (or a plan) keeps the original single-booking flow intact.
   const isGroupMode = !category && !plan;
   const { fetchCart: fetchCartGlobal, clearCart: clearCartGlobal, removeCategoryItems: removeCategoryGlobal } = useCart();
+  const { currentCity } = useCity();
   const socket = useSocket();
 
   const [cartItems, setCartItems] = useState([]);
@@ -148,6 +152,8 @@ const Checkout = () => {
   const [walletInputVal, setWalletInputVal] = useState('');
   const [maxWalletUsagePercentage, setMaxWalletUsagePercentage] = useState(30);
   const [isInstantBookingEnabled, setIsInstantBookingEnabled] = useState(true);
+  const [instantBookingConfig, setInstantBookingConfig] = useState(null);
+  const [selectedZoneId, setSelectedZoneId] = useState('');
   const [instantBookingMarkup, setInstantBookingMarkup] = useState(99);
   const [instantBookingWindowHours, setInstantBookingWindowHours] = useState(4);
   const [showArrivalTime, setShowArrivalTime] = useState(true);
@@ -156,6 +162,53 @@ const Checkout = () => {
   const [slotsStartTime, setSlotsStartTime] = useState('09:00 AM');
   const [slotsEndTime, setSlotsEndTime] = useState('09:00 PM');
   const [slotIntervalGap, setSlotIntervalGap] = useState(60);
+
+  useEffect(() => {
+    if (!instantBookingConfig) return;
+    const effectiveZoneId = selectedZoneId || localStorage.getItem('user_zone_id') || '';
+    const currentCityName = addressDetails?.city || currentCity?.name || localStorage.getItem('user_zone_name') || '';
+    const enabled = isInstantBookingEnabledForZone(instantBookingConfig, effectiveZoneId, currentCityName);
+    setIsInstantBookingEnabled(enabled);
+    if (!enabled && effectiveZoneId) setBookingType('scheduled');
+  }, [instantBookingConfig, selectedZoneId, addressDetails?.city, currentCity?.name]);
+
+  useEffect(() => {
+    const handleZoneChanged = (e) => {
+      const newZone = e.detail;
+      if (newZone?.id) {
+        setSelectedZoneId(newZone.id);
+      }
+    };
+    window.addEventListener('zoneChanged', handleZoneChanged);
+    return () => window.removeEventListener('zoneChanged', handleZoneChanged);
+  }, []);
+
+  useEffect(() => {
+    const lat = Number(addressDetails?.lat);
+    const lng = Number(addressDetails?.lng);
+    const currentCityName = addressDetails?.city || currentCity?.name || localStorage.getItem('user_zone_name') || '';
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      if (currentCityName) {
+        zoneService.resolveByCity(currentCityName)
+          .then((result) => {
+            if (result?.success && result.zone?.id) {
+              setSelectedZoneId(String(result.zone.id));
+            }
+          })
+          .catch(() => {});
+      }
+      return undefined;
+    }
+    let alive = true;
+    zoneService.resolveByCoordinates(lat, lng, currentCityName)
+      .then((result) => {
+        if (alive && result?.success && result.zone?.id) {
+          setSelectedZoneId(String(result.zone.id));
+        }
+      })
+      .catch(() => { /* the booking API resolves the address zone independently */ });
+    return () => { alive = false; };
+  }, [addressDetails?.lat, addressDetails?.lng, addressDetails?.city, currentCity?.name]);
   // Accepts an optional codeOverride so the "Coupons and Offers" list modal can apply a code
   // directly (tap-to-apply) without a round-trip through the promoCode input state first.
   const handleApplyPromo = async (codeOverride) => {
@@ -364,16 +417,10 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
-            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
             let myZone = null;
             try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
-            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
-              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
-            setIsInstantBookingEnabled(instantEnabled);
-            if (!instantEnabled) {
-              setBookingType('scheduled');
-            }
+            setInstantBookingConfig(response.settings || {});
+            setSelectedZoneId(myZone || '');
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
             setShowArrivalTime(response.settings?.showArrivalTime ?? true);
@@ -394,6 +441,7 @@ const Checkout = () => {
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
               const pincodeMatch = savedAddrStr.match(/\b\d{6}\b/)?.[0] || '';
+              const savedCity = localStorage.getItem('currentCity') || localStorage.getItem('user_zone_name') || currentCity?.name || '';
               setAddress(savedAddrStr);
               setAddressDetails({
                 address: savedAddrStr,
@@ -401,12 +449,16 @@ const Checkout = () => {
                 lat: savedLat ? parseFloat(savedLat) : null,
                 lng: savedLng ? parseFloat(savedLng) : null,
                 type: 'home',
-                city: '',
+                city: savedCity,
                 state: '',
                 pincode: pincodeMatch
               });
             } else if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              const currentCityName = currentCity?.name || localStorage.getItem('user_zone_name') || '';
+              const cityMatch = currentCityName
+                ? response.user.addresses.find(a => a.city && new RegExp(currentCityName, 'i').test(a.city))
+                : null;
+              const defaultAddr = cityMatch || response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
               setAddress(defaultAddr.addressLine1);
               setHouseNumber(defaultAddr.addressLine2 || '');
               setAddressDetails({
@@ -435,16 +487,10 @@ const Checkout = () => {
             setPendingPenalty(Math.max(0, Number(response.user?.wallet?.penalty) || 0));
             setMaxWalletUsagePercentage(response.settings?.maxWalletUsagePercentage !== undefined ? response.settings.maxWalletUsagePercentage : 30);
             setLoyaltyRedemptionRate(response.settings?.loyaltyPointsRedemptionRate || 1);
-            // Instant can be limited to certain zones (Settings.instantBookingZoneIds; empty = all).
-            const instantZones = (response.settings?.instantBookingZoneIds || []).map(String);
             let myZone = null;
             try { myZone = localStorage.getItem('user_zone_id'); } catch { /* ignore */ }
-            const instantEnabled = (response.settings?.isInstantBookingEnabled ?? true)
-              && (instantZones.length === 0 || (!!myZone && instantZones.includes(String(myZone))));
-            setIsInstantBookingEnabled(instantEnabled);
-            if (!instantEnabled) {
-              setBookingType('scheduled');
-            }
+            setInstantBookingConfig(response.settings || {});
+            setSelectedZoneId(myZone || '');
             setInstantBookingMarkup(response.settings?.instantBookingMarkup ?? 99);
             setInstantBookingWindowHours(response.settings?.instantBookingWindowHours ?? 4);
             setShowArrivalTime(response.settings?.showArrivalTime ?? true);
@@ -465,6 +511,7 @@ const Checkout = () => {
               const savedLat = localStorage.getItem('user_lat');
               const savedLng = localStorage.getItem('user_lng');
               const pincodeMatch = savedAddrStr.match(/\b\d{6}\b/)?.[0] || '';
+              const savedCity = localStorage.getItem('currentCity') || localStorage.getItem('user_zone_name') || currentCity?.name || '';
               setAddress(savedAddrStr);
               setAddressDetails({
                 address: savedAddrStr,
@@ -472,12 +519,16 @@ const Checkout = () => {
                 lat: savedLat ? parseFloat(savedLat) : null,
                 lng: savedLng ? parseFloat(savedLng) : null,
                 type: 'home',
-                city: '',
+                city: savedCity,
                 state: '',
                 pincode: pincodeMatch
               });
             } else if (response.user?.addresses?.length > 0) {
-              const defaultAddr = response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
+              const currentCityName = currentCity?.name || localStorage.getItem('user_zone_name') || '';
+              const cityMatch = currentCityName
+                ? response.user.addresses.find(a => a.city && new RegExp(currentCityName, 'i').test(a.city))
+                : null;
+              const defaultAddr = cityMatch || response.user.addresses.find(a => a.isDefault) || response.user.addresses[0];
               setAddress(defaultAddr.addressLine1);
               setHouseNumber(defaultAddr.addressLine2 || '');
               setAddressDetails({
@@ -1588,6 +1639,7 @@ const Checkout = () => {
     if (locationObj) {
       setAddress(locationObj.address);
       setAddressDetails(locationObj);
+      setSelectedZoneId('');
 
       // This gets saved to the profile as the new default address below, but the home page's
       // "current location" (currentAddress/user_lat/user_lng/user_zone_id in localStorage) never
@@ -1596,20 +1648,34 @@ const Checkout = () => {
       // swapped the customer right back to wherever their device physically is (e.g. back to
       // Indore after booking service for a Kudwa/Gondia address). Keeping these in sync means
       // Home reflects the same place the customer just told the app they actually are.
+      const effectiveCity = locationObj.city || currentCity?.name || localStorage.getItem('user_zone_name') || '';
       if (locationObj.lat && locationObj.lng) {
         localStorage.setItem('currentAddress', locationObj.address);
         localStorage.setItem('user_lat', locationObj.lat);
         localStorage.setItem('user_lng', locationObj.lng);
         try {
           const { zoneService } = await import('../../../../services/catalogService');
-          const zRes = await zoneService.resolveByCoordinates(locationObj.lat, locationObj.lng);
+          const zRes = await zoneService.resolveByCoordinates(locationObj.lat, locationObj.lng, effectiveCity);
           if (zRes.success && zRes.zone && zRes.zone.id) {
             localStorage.setItem('user_zone_id', zRes.zone.id);
             localStorage.setItem('user_zone_name', zRes.zone.name);
             localStorage.removeItem('nearest_zone_info');
+            setSelectedZoneId(zRes.zone.id);
           }
         } catch (zoneErr) {
           console.error('Failed to resolve zone for saved checkout address:', zoneErr);
+        }
+      } else if (effectiveCity) {
+        try {
+          const { zoneService } = await import('../../../../services/catalogService');
+          const zRes = await zoneService.resolveByCity(effectiveCity);
+          if (zRes.success && zRes.zone && zRes.zone.id) {
+            localStorage.setItem('user_zone_id', zRes.zone.id);
+            localStorage.setItem('user_zone_name', zRes.zone.name);
+            setSelectedZoneId(zRes.zone.id);
+          }
+        } catch (zoneErr) {
+          console.error('Failed to resolve zone by city for saved checkout address:', zoneErr);
         }
       }
     }

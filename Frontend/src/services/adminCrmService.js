@@ -36,6 +36,11 @@ export const adminCrmService = {
     catch (e) { return fail(e, 'Failed to load the counts'); }
   },
 
+  searchDetails: async (phone, offsets = {}) => {
+    try { return unwrap(await api.get('/admin/crm/search-details', { params: { phone, ...offsets } })); }
+    catch (e) { return fail(e, 'Could not find platform details'); }
+  },
+
   create: async (payload) => {
     try { return unwrap(await api.post('/admin/crm/people', payload)); }
     catch (e) { return fail(e, 'Could not add this person'); }

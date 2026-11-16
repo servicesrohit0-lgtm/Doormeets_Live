@@ -80,16 +80,24 @@ const BottomNav = memo(() => {
       }
     };
 
+    const isEditableFocused = () => {
+      const active = document.activeElement;
+      return !!active && (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable
+      );
+    };
+
     const handleResize = () => {
-      if (window.visualViewport) {
-        const isKeyboard = window.visualViewport.height < window.innerHeight * 0.85;
-        if (isKeyboard) setIsKeyboardVisible(true);
-      }
+      const keyboardOpen = !!window.visualViewport
+        && window.visualViewport.height < window.innerHeight * 0.85
+        && isEditableFocused();
+      // Always recalculate in both directions. On iOS the keyboard can close while the
+      // viewport event arrives after focusout; leaving this true would keep the nav hidden.
+      setIsKeyboardVisible(keyboardOpen);
     };
 
     // Initial check in case focused on mount
-    const activeTag = document.activeElement ? document.activeElement.tagName : '';
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag)) {
+    if (isEditableFocused()) {
       setIsKeyboardVisible(true);
     }
 

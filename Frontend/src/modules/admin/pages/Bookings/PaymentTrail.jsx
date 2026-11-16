@@ -22,11 +22,12 @@ const EVENT_LABELS = {
 // 'debit' is reused for both a wallet-balance payment and a loyalty-points redemption —
 // paymentMethod/metadata is what tells them apart (see userBookingController.js).
 const isLoyaltyRow = (t) => t.type === 'debit' && t.metadata?.type === 'loyalty_points';
-const labelFor = (t) => {
+const labelFor = (t, vendorQr = false) => {
   if (t.type === 'debit') {
     if (isLoyaltyRow(t)) return 'Loyalty points redeemed by customer';
     if (t.paymentMethod === 'wallet') return 'Customer paid from wallet balance';
   }
+  if (t.type === 'cash_collection' && vendorQr) return 'Vendor QR payment recorded — admin share due';
   return EVENT_LABELS[t.type] || t.type;
 };
 // A loyalty row's `amount` is a point count, not ₹ — every other row's `amount` is ₹.
@@ -110,10 +111,11 @@ const PaymentTrail = ({ booking }) => {
   }, [txs]);
 
   const vendorName = booking.vendorId?.businessName || booking.vendorId?.name || 'Vendor';
+  const isVendorQr = String(booking.paymentMethod || '').toLowerCase() === 'vendor_qr' || booking.vendorQrPayment?.status === 'verified';
   const modeParts = [
     figures.onlinePaid > 0 && 'Online',
     figures.walletPaid > 0 && 'Wallet',
-    figures.cashCollected > 0 && 'Cash'
+    figures.cashCollected > 0 && (isVendorQr ? 'Vendor QR' : 'Cash')
   ].filter(Boolean);
   const mode = modeParts.length ? modeParts.join(' + ') : null;
   const settled = ['completed'].includes(String(booking.status).toLowerCase());
@@ -158,7 +160,7 @@ const PaymentTrail = ({ booking }) => {
             <div className="divide-y divide-gray-50">
               <Row label="Paid online" sub="Received by the platform (Razorpay)" value={formatCurrency(figures.onlinePaid)} tone={figures.onlinePaid ? 'text-blue-700' : 'text-gray-300'} />
               <Row label="Paid from wallet" sub="Deducted from customer's wallet balance" value={formatCurrency(figures.walletPaid)} tone={figures.walletPaid ? 'text-purple-700' : 'text-gray-300'} />
-              <Row label="Paid in cash" sub={`Handed to ${vendorName}`} value={formatCurrency(figures.cashCollected)} tone={figures.cashCollected ? 'text-amber-700' : 'text-gray-300'} />
+              <Row label={isVendorQr ? 'Paid via vendor QR' : 'Paid in cash'} sub={isVendorQr ? `Transferred directly to ${vendorName}; UTR verified by admin` : `Handed to ${vendorName}`} value={formatCurrency(figures.cashCollected)} tone={figures.cashCollected ? 'text-amber-700' : 'text-gray-300'} />
             </div>
             <div className="flex items-center justify-between mt-1 pt-2 border-t border-gray-200">
               <p className="text-xs font-bold text-gray-800">Total paid by customer</p>
@@ -180,7 +182,7 @@ const PaymentTrail = ({ booking }) => {
                 sub={figures.cashCollected > 0 ? "Kept from the cash in hand — not added to the vendor's wallet" : "Already added to the vendor's wallet"}
                 value={formatCurrency(figures.vendorEarned)} tone="text-emerald-700" strong />
               {figures.cashCollected > 0 && (
-                <Row label="Cash held by vendor" sub="Collected from the customer on the spot" value={formatCurrency(figures.cashCollected)} tone="text-amber-700" />
+                <Row label={isVendorQr ? 'Vendor QR amount received' : 'Cash held by vendor'} sub={isVendorQr ? 'Transferred by customer directly to vendor' : 'Collected from the customer on the spot'} value={formatCurrency(figures.cashCollected)} tone="text-amber-700" />
               )}
               {figures.leadFee > 0 && (
                 <Row label="Lead fee paid to admin" sub="Taken from the vendor's credits when they accepted" value={formatCurrency(figures.leadFee)} tone="text-gray-700" />
@@ -197,7 +199,7 @@ const PaymentTrail = ({ booking }) => {
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold text-amber-900">Admin to collect from vendor</p>
                 <p className="text-[11px] text-amber-800/80 leading-snug mt-0.5">
-                  {vendorName} took {formatCurrency(figures.cashCollected)} in cash and keeps their own earning; this is the platform&apos;s share of that cash. It is added to the vendor&apos;s COD dues.
+                  {vendorName} {isVendorQr ? 'received' : 'took'} {formatCurrency(figures.cashCollected)} {isVendorQr ? 'through their QR' : 'in cash'} and keeps their own earning; this is the platform&apos;s share and is added to the vendor&apos;s COD dues.
                 </p>
               </div>
               <p className="text-lg font-extrabold text-amber-900 tabular-nums shrink-0">{formatCurrency(figures.adminDue)}</p>
@@ -244,7 +246,7 @@ const PaymentTrail = ({ booking }) => {
                     <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-blue-400" />
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-gray-700">{labelFor(t)}</p>
+                        <p className="text-xs font-semibold text-gray-700">{labelFor(t, isVendorQr)}</p>
                         <p className="text-[10px] text-gray-400">{formatWhen(t.createdAt)}</p>
                       </div>
                       <p className="text-xs font-bold text-gray-800 tabular-nums shrink-0">{valueFor(t)}</p>

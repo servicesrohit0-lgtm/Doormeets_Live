@@ -3,6 +3,23 @@ const Vendor = require('../../models/Vendor');
 
 
 // Get Global Settings
+// A closure that has run out is back to 0 on its own: the admin page and the booking checks both see it that way.
+const withLiveSlotRules = (rules) => (rules || []).map((r) => (
+  r.blockedUntil && new Date(r.blockedUntil) <= new Date() ? { ...r, days: 0, blockedUntil: null } : r
+));
+
+// What gets stored: days = 0 clears it; the same still-running closure keeps its end time (so editing the
+// message does not restart the clock); a new or changed length starts now and ends days x 24 h from now.
+const stampBlockedUntil = (rules, existingRules) => {
+  const now = Date.now();
+  return rules.map((r) => {
+    if (!r.days) return { ...r, blockedUntil: null };
+    const ex = (existingRules || []).find((e) => String(e.zoneId) === String(r.zoneId));
+    const running = ex && ex.blockedUntil && new Date(ex.blockedUntil).getTime() > now && Number(ex.days) === r.days;
+    return { ...r, blockedUntil: running ? ex.blockedUntil : new Date(now + r.days * 24 * 60 * 60 * 1000) };
+  });
+};
+
 exports.getSettings = async (req, res, next) => {
   try {
     let settings = await Settings.findOne({ type: 'global' });
@@ -15,6 +32,7 @@ exports.getSettings = async (req, res, next) => {
     // Payment / storage secrets are for the Super Admin only.
     const isSuper = ['SUPER_ADMIN', 'super_admin'].includes(req.user?.role);
     const payload = settings.toObject ? settings.toObject() : { ...settings };
+    payload.zoneSlotBookingDays = withLiveSlotRules(payload.zoneSlotBookingDays);
     payload.numberMaskingProviderConfigured = require('../../services/callMaskingService').configured();
     if (!isSuper) {
       ['razorpayKeySecret', 'razorpayWebhookSecret', 'cloudinaryApiSecret', 'cloudinaryApiKey'].forEach((k) => delete payload[k]);
@@ -94,6 +112,7 @@ exports.updateSettings = async (req, res, next) => {
       rescheduleResponseTimeoutMinutes,
       bookingReminderMinutes,
       isInstantBookingEnabled,
+      instantBookingZoneSettings,
       instantBookingMarkup,
       instantBookingWaitTime,
       showArrivalTime,
@@ -112,8 +131,72 @@ exports.updateSettings = async (req, res, next) => {
       // Booking Slot Configuration
       slotsStartTime,
       slotsEndTime,
-      slotIntervalGap
+      slotIntervalGap,
+      zoneSlotBookingDays
     } = req.body;
+
+    let validatedZoneSlotBookingDays;
+    if (zoneSlotBookingDays !== undefined) {
+      if (!Array.isArray(zoneSlotBookingDays)) {
+        return res.status(400).json({ success: false, message: 'Zone slot settings must be a list.' });
+      }
+
+      const mongoose = require('mongoose');
+      const Zone = require('../../models/Zone');
+      const uniqueRules = new Map();
+      for (const rule of zoneSlotBookingDays) {
+        const zoneId = String(rule?.zoneId || '');
+        const days = Number(rule?.days);
+        if (!mongoose.Types.ObjectId.isValid(zoneId) || !Number.isInteger(days) || days < 0 || days > 90) {
+          return res.status(400).json({ success: false, message: 'Each zone must have a valid blackout duration from 0 to 90 days.' });
+        }
+        const message = String(rule?.message ?? '').trim();
+        if (message.length > 300) {
+          return res.status(400).json({ success: false, message: 'The message for customers can be at most 300 characters.' });
+        }
+        uniqueRules.set(zoneId, { zoneId, days, message });
+      }
+
+      // A zone admin may only change the zones returned by their own zone scope. Preserve
+      // settings for every other zone when a scoped admin saves this page.
+      const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+      const zoneScope = await getZoneMatchFilter(req.user, '_id');
+      const requestedIds = [...uniqueRules.keys()];
+      const allowedZones = requestedIds.length
+        ? await Zone.find({ $and: [{ _id: { $in: requestedIds } }, zoneScope] }).select('_id').lean()
+        : [];
+      if (allowedZones.length !== requestedIds.length) {
+        return res.status(403).json({ success: false, message: 'You can only update slot settings for your assigned zones.' });
+      }
+      validatedZoneSlotBookingDays = [...uniqueRules.values()];
+    }
+
+    let validatedInstantBookingZoneSettings;
+    if (instantBookingZoneSettings !== undefined) {
+      if (!Array.isArray(instantBookingZoneSettings)) {
+        return res.status(400).json({ success: false, message: 'Instant booking zone settings must be a list.' });
+      }
+      const mongoose = require('mongoose');
+      const Zone = require('../../models/Zone');
+      const uniqueOverrides = new Map();
+      for (const row of instantBookingZoneSettings) {
+        const zoneId = String(row?.zoneId || '');
+        if (!mongoose.Types.ObjectId.isValid(zoneId) || typeof row?.isEnabled !== 'boolean') {
+          return res.status(400).json({ success: false, message: 'Each instant booking zone needs a valid zone and ON/OFF value.' });
+        }
+        uniqueOverrides.set(zoneId, { zoneId, isEnabled: row.isEnabled });
+      }
+      const { getZoneMatchFilter } = require('../../utils/adminFilterHelper');
+      const zoneScope = await getZoneMatchFilter(req.user, '_id');
+      const requestedIds = [...uniqueOverrides.keys()];
+      const allowedZones = requestedIds.length
+        ? await Zone.find({ $and: [{ _id: { $in: requestedIds } }, zoneScope] }).select('_id').lean()
+        : [];
+      if (allowedZones.length !== requestedIds.length) {
+        return res.status(403).json({ success: false, message: 'You can only update instant booking for your assigned zones.' });
+      }
+      validatedInstantBookingZoneSettings = [...uniqueOverrides.values()];
+    }
 
     if ((numberMaskingEnabled === true || numberMaskingEnabled === 'true') &&
         !require('../../services/callMaskingService').configured()) {
@@ -185,6 +268,7 @@ exports.updateSettings = async (req, res, next) => {
         rescheduleResponseTimeoutMinutes: rescheduleResponseTimeoutMinutes !== undefined ? Number(rescheduleResponseTimeoutMinutes) : undefined,
         bookingReminderMinutes: bookingReminderMinutes !== undefined ? Number(bookingReminderMinutes) : undefined,
         isInstantBookingEnabled: isInstantBookingEnabled !== undefined ? isInstantBookingEnabled : true,
+        instantBookingZoneSettings: validatedInstantBookingZoneSettings || [],
         instantBookingMarkup: instantBookingMarkup !== undefined ? Number(instantBookingMarkup) : 99,
         instantBookingWaitTime: instantBookingWaitTime !== undefined ? Number(instantBookingWaitTime) : 45,
         showArrivalTime: showArrivalTime !== undefined ? showArrivalTime : true,
@@ -202,7 +286,8 @@ exports.updateSettings = async (req, res, next) => {
         userPlanPageConfig: userPlanPageConfig !== undefined ? userPlanPageConfig : undefined,
         vendorCgstPercentage: vendorCgstPercentage !== undefined ? Number(vendorCgstPercentage) : undefined,
         vendorSgstPercentage: vendorSgstPercentage !== undefined ? Number(vendorSgstPercentage) : undefined,
-        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined
+        vendorTaxRatesByType: vendorTaxRatesByType !== undefined ? vendorTaxRatesByType : undefined,
+        zoneSlotBookingDays: stampBlockedUntil(validatedZoneSlotBookingDays || [], [])
       });
     } else {
       // Update fields if provided
@@ -312,6 +397,12 @@ exports.updateSettings = async (req, res, next) => {
       if (rescheduleResponseTimeoutMinutes !== undefined) settings.rescheduleResponseTimeoutMinutes = Number(rescheduleResponseTimeoutMinutes);
       if (bookingReminderMinutes !== undefined) settings.bookingReminderMinutes = Number(bookingReminderMinutes);
       if (isInstantBookingEnabled !== undefined) settings.isInstantBookingEnabled = isInstantBookingEnabled;
+      if (validatedInstantBookingZoneSettings !== undefined) {
+        const updatedZoneIds = new Set(validatedInstantBookingZoneSettings.map((row) => String(row.zoneId)));
+        const untouchedOverrides = (settings.instantBookingZoneSettings || [])
+          .filter((row) => !updatedZoneIds.has(String(row.zoneId)));
+        settings.instantBookingZoneSettings = [...untouchedOverrides, ...validatedInstantBookingZoneSettings];
+      }
       if (instantBookingMarkup !== undefined) settings.instantBookingMarkup = Number(instantBookingMarkup);
       if (instantBookingWaitTime !== undefined) settings.instantBookingWaitTime = Number(instantBookingWaitTime);
       if (showArrivalTime !== undefined) settings.showArrivalTime = showArrivalTime;
@@ -332,6 +423,12 @@ exports.updateSettings = async (req, res, next) => {
       if (slotsStartTime !== undefined) settings.slotsStartTime = slotsStartTime;
       if (slotsEndTime !== undefined) settings.slotsEndTime = slotsEndTime;
       if (slotIntervalGap !== undefined) settings.slotIntervalGap = Number(slotIntervalGap);
+      if (validatedZoneSlotBookingDays !== undefined) {
+        const updatedZoneIds = new Set(validatedZoneSlotBookingDays.map((rule) => String(rule.zoneId)));
+        const untouchedRules = (settings.zoneSlotBookingDays || [])
+          .filter((rule) => !updatedZoneIds.has(String(rule.zoneId)));
+        settings.zoneSlotBookingDays = [...untouchedRules, ...stampBlockedUntil(validatedZoneSlotBookingDays, settings.zoneSlotBookingDays)];
+      }
 
       await settings.save();
 
@@ -386,10 +483,14 @@ exports.updateSettings = async (req, res, next) => {
       }
     }
 
+    const savedSettings = settings.toObject ? settings.toObject() : settings;
+    if (savedSettings && Array.isArray(savedSettings.zoneSlotBookingDays)) {
+      savedSettings.zoneSlotBookingDays = withLiveSlotRules(savedSettings.zoneSlotBookingDays);
+    }
     res.status(200).json({
       success: true,
       message: 'System settings updated successfully',
-      settings
+      settings: savedSettings
     });
   } catch (error) {
     console.error('Error updating settings:', error);

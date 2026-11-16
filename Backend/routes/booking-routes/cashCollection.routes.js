@@ -10,6 +10,7 @@ const {
   customerConfirmPayment,
   getCashCollectionStatus
 } = require('../../controllers/bookingControllers/cashCollectionController');
+const { getVendorPaymentQr, submitVendorQrPayment } = require('../../controllers/bookingControllers/vendorQrPaymentController');
 
 // All routes require authentication
 router.use(authenticate);
@@ -22,6 +23,8 @@ router.post('/:id/confirm', confirmCashCollection);
 // Explicit verification route
 router.post('/:id/verify-online', verifyOnlinePayment);
 router.post('/:id/confirm-manual-online', confirmManualOnlinePayment);
+router.get('/:id/vendor-qr', getVendorPaymentQr);
+router.post('/:id/vendor-qr/submit', submitVendorQrPayment);
 
 // Customer route
 router.post('/:id/customer-confirm', customerConfirmPayment);

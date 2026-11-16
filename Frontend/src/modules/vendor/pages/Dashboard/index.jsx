@@ -108,11 +108,13 @@ const Dashboard = memo(() => {
   const [vendorProfile, setVendorProfile] = useState({
     name: 'Vendor Name',
     businessName: 'Business Name',
+    phone: '',
     photo: null,
     service: []
   });
   const [recentJobs, setRecentJobs] = useState([]);
   const [pendingBookings, setPendingBookings] = useState([]);
+  const handledOpenBookingId = useRef(null);
   const [banners, setBanners] = useState([]);
   const [selectedVideo, setSelectedVideo] = useState(null); // For video preview modal
   const [playingVideoId, setPlayingVideoId] = useState(null); // For inline video playback
@@ -378,6 +380,7 @@ const Dashboard = memo(() => {
     setVendorProfile({
       name: profile.name || 'Vendor Name',
       businessName: profile.businessName || 'Business Name',
+      phone: profile.phone || profile.phoneNumber || profile.mobile || profile.mobileNumber || '',
       photo: profile.profilePhoto || null,
       service: profile.service || []
     });
@@ -458,8 +461,10 @@ const Dashboard = memo(() => {
   useEffect(() => {
     if (location.state?.openBookingId && pendingBookings.length > 0) {
       const bId = String(location.state.openBookingId);
+      if (handledOpenBookingId.current === bId) return;
       const booking = pendingBookings.find(b => String(b.id || b._id) === bId);
       if (booking) {
+        handledOpenBookingId.current = bId;
         // Same channel PendingBookings uses to raise an alert (see setActiveAlertBooking below).
         window.dispatchEvent(new CustomEvent('showDashboardBookingAlert', { detail: booking }));
         // Clear state to avoid reopening on refresh
@@ -1027,7 +1032,9 @@ const Dashboard = memo(() => {
 
         {/* Stats Cards - Optimized Component */}
         <Suspense fallback={<div className="h-32 bg-white/10 rounded-2xl mx-4 animate-pulse"></div>}>
-          <StatsCards stats={stats} />
+          <StatsCards stats={stats} hideSubscriptionCard={
+            !stats.isWorkerRole && String(vendorProfile.phone).replace(/\D/g, '').slice(-10) === '7879363299'
+          } />
         </Suspense>
 
         {/* Content Section (below gradient) */}

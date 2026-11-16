@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FiSettings, FiGrid, FiSave, FiUser, FiMail, FiTrash2, FiPlus, FiUsers, FiShield, FiFileText, FiMapPin, FiPhone, FiHeadphones, FiMessageCircle, FiEdit, FiLock, FiUnlock, FiX, FiVideo, FiUploadCloud, FiAward, FiEye, FiEyeOff, FiTwitter, FiInstagram, FiYoutube, FiLinkedin, FiLayers, FiClock } from 'react-icons/fi';
 import { getSettings, updateSettings, updateAdminProfile, getAdminProfile } from '../../services/settingsService';
+import ZoneBookedSlots from './ZoneBookedSlots';
 import { supportService } from '../../services/supportService';
 import CityManagement from '../Cities';
 import ImageUploader from '../../components/ImageUploader';
@@ -61,7 +62,7 @@ const AdminSettings = () => {
     reviewerKudwaZoneEnabled: false,
     numberMaskingEnabled: false,
     numberMaskingProviderConfigured: false,
-    numberMaskingIvrNumber: '7971900043',
+    numberMaskingIvrNumber: '',
     numberMaskingIvrId: '1479'
   });
 
@@ -302,7 +303,7 @@ const AdminSettings = () => {
             reviewerKudwaZoneEnabled: !!res.settings.reviewerKudwaZoneEnabled,
             numberMaskingEnabled: !!res.settings.numberMaskingEnabled,
             numberMaskingProviderConfigured: !!res.settings.numberMaskingProviderConfigured,
-            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '7971900043',
+            numberMaskingIvrNumber: res.settings.numberMaskingIvrNumber || '',
             numberMaskingIvrId: res.settings.numberMaskingIvrId || '1479',
             mcqTimeLimitMinutes: res.settings.mcqTimeLimitMinutes !== undefined ? res.settings.mcqTimeLimitMinutes : 30,
             loginReminderEnabled: res.settings.loginReminderEnabled !== false,
@@ -966,14 +967,16 @@ const AdminSettings = () => {
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="text-xs font-medium text-gray-600">
-                        Masked IVR Number
+                        BulkSMSPlans IVR / DID bridge number
                         <input
                           type="text"
                           inputMode="numeric"
                           value={financialSettings.numberMaskingIvrNumber || ''}
                           onChange={(e) => setFinancialSettings(prev => ({ ...prev, numberMaskingIvrNumber: e.target.value.replace(/\D/g, '') }))}
+                          placeholder="Enter the IVR/DID number from BulkSMSPlans"
                           className="mt-1 w-full px-3 py-2 text-sm border border-gray-200 rounded-lg outline-none focus:border-emerald-500 bg-white"
                         />
+                        <span className="block mt-1 text-[11px] text-gray-500">This provider bridge line is separate from agent contacts added under Agent Numbers.</span>
                       </label>
                       <label className="text-xs font-medium text-gray-600">
                         Provider IVR ID
@@ -1509,6 +1512,9 @@ const AdminSettings = () => {
                       <p className="text-[10px] text-gray-400 mt-1">Time duration difference in minutes between consecutive slots</p>
                     </div>
                   </div>
+
+                  <ZoneBookedSlots maySettings={maySettings} />
+
                   <div className="flex justify-end pt-4">
                     <button data-perm-locked={!(maySettings) || undefined} type="submit" disabled={!(maySettings) || (loading)}
                       className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 flex items-center gap-2 disabled:opacity-60 shadow-lg shadow-green-200">

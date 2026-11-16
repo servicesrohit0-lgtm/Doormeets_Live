@@ -1019,6 +1019,7 @@ const updateVendor = async (req, res) => {
       // (vendorProfileController.updateProfile's profileLockedForVendor), so this is the only
       // place any of it can be corrected from then on.
       name, phone, businessName, email, profilePhoto,
+      paymentQrCode,
       // KYC documents — vendor-submitted once, locked from further vendor edits after approval
       // (vendorProfileController.updateProfile), so this admin endpoint is the only place they
       // can be corrected from here on. Unrestricted for admin regardless of approval status.
@@ -1075,6 +1076,18 @@ const updateVendor = async (req, res) => {
         vendor.profilePhoto = uploadRes.success ? uploadRes.url : profilePhoto;
       } else {
         vendor.profilePhoto = profilePhoto;
+      }
+    }
+
+    if (paymentQrCode !== undefined) {
+      if (!paymentQrCode) {
+        vendor.paymentQrCode = null;
+      } else if (String(paymentQrCode).startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(paymentQrCode, { folder: 'vendors/payment-qrs' });
+        if (!uploadRes.success) return res.status(400).json({ success: false, message: 'Could not upload vendor payment QR' });
+        vendor.paymentQrCode = uploadRes.url;
+      } else {
+        vendor.paymentQrCode = String(paymentQrCode);
       }
     }
 

@@ -1,0 +1,241 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  FiPlus, FiEdit2, FiTrash2, FiPhone, FiMapPin, FiUsers, FiRefreshCw, FiX, FiCheck, FiSlash, FiPhoneCall
+} from 'react-icons/fi';
+import { toast } from 'react-hot-toast';
+import api from '../../../../services/api';
+import adminCrmService from '../../../../services/adminCrmService';
+import useAdminRole from '../../hooks/useAdminRole';
+
+/**
+ * Admin > User Management > IVR Numbers.
+ *
+ * An IVR number is only a line: a name, the number and the one zone it works in. Nobody signs in as
+ * one. Keep all of them here, then assign calls to them on Today's Calls: the zone admin of a number's
+ * zone sees the calls assigned to it, and nothing else.
+ */
+
+const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
+const LABEL = 'block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1.5';
+
+const AgentForm = ({ agent, zones, onClose, onSaved }) => {
+  const editing = !!agent;
+  const [form, setForm] = useState({
+    name: agent?.name || '',
+    number: agent?.number || '',
+    zoneId: agent?.zone?._id ? String(agent.zone._id) : '',
+    isActive: agent ? agent.isActive : true
+  });
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.name.trim()) return toast.error('Enter a name for this agent.');
+    const digits = form.number.replace(/\D/g, '');
+    const number = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
+    if (!/^\d{6,15}$/.test(number)) return toast.error('Enter a numeric agent contact number (6–15 digits).');
+    if (!form.zoneId) return toast.error('Pick the zone this number works in.');
+
+    try {
+      setSaving(true);
+      const payload = { name: form.name.trim(), number: form.number, zoneId: form.zoneId, isActive: form.isActive };
+      const res = editing
+        ? await adminCrmService.ivr.update(agent._id, payload)
+        : await adminCrmService.ivr.create(payload);
+      if (res.success) { toast.success(res.message || 'Saved'); onSaved(); }
+    } catch (err) {
+      toast.error(err.message || 'Could not save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
+      <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-lg my-6 shadow-2xl">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+          <div>
+            <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit call agent' : 'Add call agent'}</h3>
+            <p className="text-sm text-gray-500">
+              {editing ? `${agent.name} · ${agent.number}` : "Add the line, then assign calls to it on Today's Calls."}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <span className={LABEL}>Name *</span>
+              <input className={FIELD} value={form.name} onChange={set('name')} placeholder="Rohit (line 1)" maxLength={80} />
+            </div>
+            <div>
+              <span className={LABEL}>Provider agent contact number *</span>
+              <input className={FIELD} value={form.number} onChange={set('number')} placeholder="Agent number from provider panel" inputMode="numeric" maxLength={18} />
+              <span className="block text-xs text-gray-500 mt-1">Digits only, 6–15 digits. The provider IVR/DID bridge number is set separately in Settings.</span>
+            </div>
+          </div>
+
+          <div>
+            <span className={LABEL}>Zone *</span>
+            <select className={FIELD} value={form.zoneId} onChange={set('zoneId')}>
+              <option value="">Pick a zone</option>
+              {zones.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
+            </select>
+            <span className="block text-xs text-gray-500 mt-1">The admin of this zone will see the calls you assign to this number.</span>
+          </div>
+
+          <label className="flex items-center gap-2.5 text-sm text-gray-700 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4 accent-green-600" checked={form.isActive}
+              onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))} />
+            Switched on — calls can be assigned to it
+          </label>
+        </div>
+
+        <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">
+          <button type="button" onClick={onClose} className="px-4 py-2 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50">Cancel</button>
+          <button type="submit" disabled={saving} className="px-5 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 disabled:opacity-60">
+            {saving ? 'Saving…' : (editing ? 'Save' : 'Add number')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+const IvrNumbers = () => {
+  const { can, canDelete } = useAdminRole();
+  const canCreate = can('ivr_numbers', 'create');
+  const canEdit = can('ivr_numbers', 'edit');
+
+  const [agents, setAgents] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // {} = add
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      const res = await adminCrmService.ivr.list();
+      if (res.success) setAgents(res.data);
+    } catch (err) {
+      toast.error(err.message || 'Failed to load the agent numbers');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api.get('/admin/zones')
+      .then((r) => setZones([r.data?.zones, r.data?.data, r.data].find(Array.isArray) || []))
+      .catch(() => setZones([]));
+  }, []);
+
+  const remove = async (agent) => {
+    const on = (agent.assignedUsers || 0) + (agent.assignedVendors || 0);
+    const extra = on ? `\n\nThe ${on} person(s) with this as their default, and any calls assigned to it, go back to unassigned.` : '';
+    if (!window.confirm(`Remove ${agent.name} (${agent.number})?${extra}`)) return;
+    try {
+      const res = await adminCrmService.ivr.remove(agent._id);
+      if (res.success) { toast.success(res.message); load(); }
+    } catch (err) { toast.error(err.message || 'Could not remove it'); }
+  };
+
+  const toggle = async (agent) => {
+    try {
+      const res = await adminCrmService.ivr.update(agent._id, { isActive: !agent.isActive });
+      if (res.success) { toast.success(agent.isActive ? 'Switched off' : 'Switched on'); load(); }
+    } catch (err) { toast.error(err.message || 'Could not save'); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-gray-600">
+          Add the provider's agent contact numbers here and assign each to a zone. For click-to-call, assign an active agent to the call; the provider IVR/DID bridge is configured separately in Settings.
+        </p>
+        <div className="flex items-center gap-2">
+          {canCreate && (
+            <button type="button" onClick={() => setEditing({})}
+              className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
+              <FiPlus className="w-4 h-4" /> Add agent
+            </button>
+          )}
+          <button type="button" onClick={load} title="Refresh" aria-label="Refresh"
+            className="p-2.5 bg-white border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50">
+            <FiRefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="bg-white rounded-xl border border-gray-100 px-5 py-16 text-center text-sm text-gray-500">Loading…</p>
+      ) : agents.length === 0 ? (
+        <div className="bg-white rounded-xl border border-gray-100 px-5 py-16 text-center">
+          <FiPhone className="w-10 h-10 mx-auto text-gray-300" />
+          <p className="mt-3 text-base font-bold text-gray-700">No agent number yet.</p>
+          <p className="text-sm text-gray-500 mt-1">Add one, then assign Today's Calls to it.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {agents.map((a) => (
+            <div key={a._id} className={`bg-white rounded-xl border p-4 shadow-sm ${a.isActive ? 'border-gray-100' : 'border-red-200 bg-red-50/30'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-base font-bold text-gray-900 truncate">{a.name}</p>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-700 mt-0.5">
+                    <FiPhone className="w-3.5 h-3.5 text-gray-400" />{a.number}
+                  </p>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase ${a.isActive ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                  {a.isActive ? 'On' : 'Off'}
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-1.5 text-sm">
+                <p className="flex items-center gap-1.5 text-gray-600">
+                  <FiMapPin className="w-3.5 h-3.5 text-gray-400" />{a.zone?.name || <span className="italic text-gray-400">No zone</span>}
+                </p>
+                <p className="flex items-center gap-1.5 text-gray-600">
+                  <FiPhoneCall className="w-3.5 h-3.5 text-gray-400" />
+                  Today: <b>{a.callsToday?.pending || 0}</b> to call · <b>{a.callsToday?.done || 0}</b> called
+                </p>
+                <p className="flex items-center gap-1.5 text-xs text-gray-500">
+                  <FiUsers className="w-3.5 h-3.5 text-gray-400" />
+                  Default for {a.assignedUsers} {a.assignedUsers === 1 ? 'user' : 'users'} · {a.assignedVendors || 0} {(a.assignedVendors || 0) === 1 ? 'vendor' : 'vendors'}
+                </p>
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-gray-100 flex justify-end gap-1">
+                {canEdit && (
+                  <button type="button" onClick={() => toggle(a)} title={a.isActive ? 'Switch off' : 'Switch on'}
+                    className={`p-2 rounded-lg ${a.isActive ? 'text-red-500 hover:bg-red-50' : 'text-green-600 hover:bg-green-50'}`}>
+                    {a.isActive ? <FiSlash className="w-4 h-4" /> : <FiCheck className="w-4 h-4" />}
+                  </button>
+                )}
+                {canEdit && (
+                  <button type="button" onClick={() => setEditing(a)} title="Edit"
+                    className="p-2 rounded-lg text-blue-600 hover:bg-blue-50"><FiEdit2 className="w-4 h-4" /></button>
+                )}
+                {canDelete && (
+                  <button type="button" onClick={() => remove(a)} title="Remove"
+                    className="p-2 rounded-lg text-red-500 hover:bg-red-50"><FiTrash2 className="w-4 h-4" /></button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && (
+        <AgentForm agent={editing._id ? editing : null} zones={zones}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }} />
+      )}
+    </div>
+  );
+};
+
+export default IvrNumbers;

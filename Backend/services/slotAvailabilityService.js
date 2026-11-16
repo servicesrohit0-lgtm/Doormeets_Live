@@ -112,6 +112,80 @@ const getBusyBufferMs = async () => {
   return hours * 60 * 60 * 1000;
 };
 
+const dateKeyInIndia = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date);
+  const fields = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${fields.year}-${fields.month}-${fields.day}`;
+};
+
+/** 'YYYY-MM-DD' of the Indian calendar day `days` after today: the first day a blackout of that length lets bookings in. */
+const reopenKeyAfter = (days) => {
+  const todayKey = dateKeyInIndia(new Date());
+  return new Date(Date.parse(`${todayKey}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+};
+
+/** The instant a slot starts, read as Indian time: the day of `scheduledDate` plus a '14:30' / '2:30 PM' clock. */
+const slotStartInIndia = (scheduledDate, timeText) => {
+  const key = dateKeyInIndia(scheduledDate);
+  if (!key) return null;
+  const m = typeof timeText === 'string' ? timeText.trim().toUpperCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/) : null;
+  let h = 0;
+  let min = 0;
+  if (m) {
+    h = parseInt(m[1], 10);
+    min = m[2] ? parseInt(m[2], 10) : 0;
+    if (m[3] === 'PM' && h < 12) h += 12;
+    else if (m[3] === 'AM' && h === 12) h = 0;
+    if (h > 23 || min > 59) { h = 0; min = 0; }
+  }
+  return new Date(`${key}T${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+05:30`);
+};
+
+/**
+ * Is this slot closed by the zone's rule? Pure, so a whole day of slots can be checked against one rule.
+ *
+ * A rule with `blockedUntil` closes every slot that STARTS before that moment (set when the admin saved:
+ * save time + days x 24 h) and switches itself off after it. A rule saved before that field existed keeps
+ * the old behaviour: the next N Indian calendar days.
+ */
+const evaluateZoneSlotRule = (rule, scheduledDate, slotTime, now = new Date()) => {
+  const days = Math.max(0, Math.min(90, Math.floor(Number(rule?.days) || 0)));
+  const message = String(rule?.message || '').trim();
+  const off = { blocked: false, days: 0, message, reopensOn: null, reopensAt: null };
+  if (!days || !scheduledDate) return off;
+
+  if (rule.blockedUntil) {
+    const until = new Date(rule.blockedUntil);
+    if (Number.isNaN(until.getTime()) || until <= now) return off; // the time has passed: back to normal
+    const start = slotStartInIndia(scheduledDate, slotTime);
+    return { blocked: !!start && start < until, days, message, reopensOn: null, reopensAt: until.toISOString() };
+  }
+
+  const reopensOn = reopenKeyAfter(days);
+  const targetKey = dateKeyInIndia(scheduledDate);
+  const todayKey = dateKeyInIndia(now);
+  if (!targetKey || !todayKey) return { blocked: false, days, message, reopensOn, reopensAt: null };
+  const dayOffset = Math.floor((Date.parse(`${targetKey}T00:00:00Z`) - Date.parse(`${todayKey}T00:00:00Z`)) / 86400000);
+  return { blocked: dayOffset >= 0 && dayOffset < days, days, message, reopensOn, reopensAt: null };
+};
+
+const getZoneSlotRule = async (zoneId) => {
+  if (!zoneId) return null;
+  const Settings = mongoose.model('Settings');
+  const settings = await Settings.findOne({ type: 'global' }).select('zoneSlotBookingDays').lean();
+  return (settings?.zoneSlotBookingDays || []).find((item) => String(item.zoneId) === String(zoneId)) || null;
+};
+
+/** Admin-controlled zone-wide closure. `slotTime` ('14:30' or '2:30 PM') makes it exact to the minute. */
+const getZoneSlotBookingBlock = async (zoneId, scheduledDate, slotTime) => {
+  if (!zoneId || !scheduledDate) return { blocked: false, days: 0, message: '', reopensOn: null, reopensAt: null };
+  return evaluateZoneSlotRule(await getZoneSlotRule(zoneId), scheduledDate, slotTime);
+};
+
 /**
  * Load, in ONE round trip for the whole day, what each vendor's capacity and commitments are.
  * Callers then evaluate as many slots as they like against this snapshot in memory.
@@ -301,6 +375,9 @@ const getDaySlotAvailability = async (vendorIds, date, slots) => {
 
 module.exports = {
   ACTIVE_STATUSES,
+  getZoneSlotBookingBlock,
+  getZoneSlotRule,
+  evaluateZoneSlotRule,
   parseSlotTime,
   parseDurationMinutes,
   resolveWindow,

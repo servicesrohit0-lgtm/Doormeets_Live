@@ -1,4 +1,4 @@
-import React, { useEffect, useState, cloneElement } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 
 /**
@@ -7,24 +7,17 @@ import { useLocation } from 'react-router-dom';
  */
 const PageTransition = ({ children }) => {
   const location = useLocation();
-  const [displayLocation, setDisplayLocation] = useState(location);
   const [isTransitioning, setIsTransitioning] = useState(false);
 
   useEffect(() => {
-    if (location.pathname !== displayLocation.pathname) {
-      // Start transition immediately
-      setIsTransitioning(true);
+    setIsTransitioning(true);
+    const timeout = setTimeout(() => {
+      setIsTransitioning(false);
+      window.scrollTo(0, 0);
+    }, 100);
 
-      // Quick fade out then swap content
-      const timeout = setTimeout(() => {
-        setDisplayLocation(location);
-        setIsTransitioning(false);
-        window.scrollTo(0, 0);
-      }, 100); // Very quick transition (100ms)
-
-      return () => clearTimeout(timeout);
-    }
-  }, [location.pathname, displayLocation.pathname]);
+    return () => clearTimeout(timeout);
+  }, [location.pathname]);
 
   return (
     <div
@@ -34,7 +27,9 @@ const PageTransition = ({ children }) => {
         willChange: 'opacity',
       }}
     >
-      {cloneElement(children, { location: displayLocation })}
+      {/* Always render the router at the live location. Holding an old <Routes> location
+          during an animation can keep a redirect mounted and repeatedly replace history. */}
+      {children}
     </div>
   );
 };

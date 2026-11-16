@@ -53,6 +53,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
       { page: 'users_all', actions: ['view'] },
       { page: 'users_bookings', actions: ['view'] },
       { page: 'financial_info', actions: ['configure'] },
+      { page: 'bookings_instant', actions: ['configure'] },
       { page: 'bookings_all', actions: ['view', 'assign'] }
     ])
   });
@@ -76,6 +77,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
   ok(await call(T, 'GET', '/api/admin/some/unknown/thing') === 403, 'unmapped admin API refused (fail closed)');
   ok(await call(T, 'GET', '/api/admin/admins') === 200, 'Super-only route left to its own isSuperAdmin check');
   ok(await call(T, 'PUT', '/api/admin/settings', { serviceGstPercentage: 18 }) === 200, 'financial setting allowed with financial_info configure');
+  ok(await call(T, 'PUT', '/api/admin/settings', { instantBookingZoneSettings: [] }) === 200, 'zone-wise instant booking setting allowed with bookings_instant configure');
   ok(await call(T, 'PUT', '/api/admin/settings', { serviceGstPercentage: 18, razorpayKeySecret: 'x' }) === 403, 'other settings in the same request refused');
   ok(await call(T, 'GET', '/api/public/home') === 200, 'non-admin paths untouched');
   ok(await call(null, 'DELETE', '/api/admin/users/abc') === 200, 'no token: left to the route authenticate (401 there)');

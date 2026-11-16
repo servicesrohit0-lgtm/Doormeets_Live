@@ -18,6 +18,8 @@ const TimeSlotModal = ({
   instantBookingWindowHours = 4,
   loadingSlots = false,
   noVendorsInArea = false,
+  zoneSlotBlockDays = 0,
+  zoneSlotNotice = null,
   bookingType = 'scheduled',
   setBookingType,
   isInstantBookingEnabled = true,
@@ -232,10 +234,27 @@ const TimeSlotModal = ({
                 </div>
               )}
 
+              {/* Some slots on this date are closed by the zone's blocked-slot setting: say why and until when. */}
+              {!noVendorsInArea && !getTimeSlots().every(s => s.isUnavailable) && getTimeSlots().some(s => s.blockedByAdmin) && (
+                <div className="mb-3 p-3 rounded-md border text-xs" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
+                  {zoneSlotNotice?.message || 'Some time slots are not available right now.'}
+                  {zoneSlotNotice?.reopensAt ? ` Bookings open again on ${new Date(zoneSlotNotice.reopensAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}.` : ''}
+                </div>
+              )}
+
               {/* Slots exist for this date, but every one of them is fully booked. */}
               {!noVendorsInArea && getTimeSlots().length > 0 && getTimeSlots().every(s => s.isUnavailable) && (
                 <div className="mb-3 p-3 rounded-md border text-xs" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>
-                  All time slots are fully booked on this date. Please pick another day.
+                  {zoneSlotBlockDays > 0
+                    ? (() => {
+                      const opens = zoneSlotNotice?.reopensAt
+                        ? ` Bookings open again on ${new Date(zoneSlotNotice.reopensAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}.`
+                        : (zoneSlotNotice?.reopensOn ? ` Bookings open again from ${zoneSlotNotice.reopensOn.split('-').reverse().join('/')}.` : '');
+                      return zoneSlotNotice?.message
+                        ? `${zoneSlotNotice.message}${opens}`
+                        : `All time slots in this zone are marked booked for now.${opens} Please pick another day.`;
+                    })()
+                    : 'All time slots are fully booked on this date. Please pick another day.'}
                 </div>
               )}
 
@@ -291,7 +310,8 @@ const TimeSlotModal = ({
                                 }
                         }
                       >
-                        {slot.display}
+                        <span>{slot.display}</span>
+                        {isFull && <span className="absolute right-1 bottom-0.5 text-[8px] font-bold uppercase tracking-wide">Booked</span>}
                       </button>
                     );
                   })}

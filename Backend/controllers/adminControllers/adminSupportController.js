@@ -1,8 +1,10 @@
+const mongoose = require('mongoose');
 const Ticket = require('../../models/Ticket');
 const cloudinaryService = require('../../services/cloudinaryService');
 const Vendor = require('../../models/Vendor');
 const Worker = require('../../models/Worker');
 const User = require('../../models/User');
+const Admin = require('../../models/Admin');
 const Notification = require('../../models/Notification');
 const Booking = require('../../models/Booking');
 const { sendPushNotification } = require('../../services/firebaseAdmin');
@@ -89,43 +91,274 @@ const chunk = (items, size) => {
   return out;
 };
 
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /**
- * Get all tickets (with filters)
+ * Get dashboard KPIs, metrics, distributions, and analytics
  */
-const getAllTickets = async (req, res) => {
+const getDashboardStats = async (req, res) => {
   try {
-    const { status, role, page = 1, limit = 20 } = req.query;
-
+    const { timeRange = 'all', startDate, endDate, role } = req.query;
     const query = {};
-    if (status) query.status = status;
-    if (role) query.creatorRole = role;
 
-    // Zone scoping — this list had no zone filtering at all before.
+    if (role && role !== 'all') {
+      query.creatorRole = role;
+    }
+
+    // Time filter
+    const now = new Date();
+    if (timeRange === 'today') {
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      query.createdAt = { $gte: startOfDay };
+    } else if (timeRange === 'week') {
+      const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      query.createdAt = { $gte: lastWeek };
+    } else if (timeRange === 'month') {
+      const lastMonth = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      query.createdAt = { $gte: lastMonth };
+    } else if (startDate || endDate) {
+      query.createdAt = {};
+      if (startDate) query.createdAt.$gte = new Date(startDate);
+      if (endDate) {
+        const d = new Date(endDate);
+        if (String(endDate).length <= 10) d.setHours(23, 59, 59, 999);
+        query.createdAt.$lte = d;
+      }
+    }
+
+    // Zone scoping
     const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
     if (Object.keys(zoneFilter).length > 0) {
       Object.assign(query, zoneFilter.$or ? { $and: [zoneFilter] } : zoneFilter);
     }
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-
-    // Get tickets
-    let tickets = await Ticket.find(query)
-      .sort({ updatedAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
+    const tickets = await Ticket.find(query)
+      .select('status priority creatorRole origin assignedTo rating createdAt updatedAt category')
       .lean();
 
-    // Populate creator details manually since we use dynamic refPath
-    for (let ticket of tickets) {
+    const stats = {
+      totalTickets: tickets.length,
+      openTickets: 0,
+      inProgressTickets: 0,
+      waitingTickets: 0,
+      resolvedTickets: 0,
+      closedTickets: 0,
+      assignedTickets: 0,
+      unassignedTickets: 0,
+      urgentTickets: 0,
+      byRole: { user: 0, vendor: 0, worker: 0 },
+      byPriority: { urgent: 0, high: 0, medium: 0, low: 0 },
+      byOrigin: { app: 0, web: 0, admin: 0, phone: 0, booking: 0, email: 0, other: 0 },
+      byCategory: {},
+      ratingStats: {
+        totalRated: 0,
+        sumScore: 0,
+        average: 0,
+        distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
+      },
+      timestamp: new Date().toISOString()
+    };
+
+    for (const t of tickets) {
+      // Status
+      if (t.status === 'open') stats.openTickets++;
+      else if (t.status === 'in_progress') stats.inProgressTickets++;
+      else if (t.status === 'waiting_on_user') stats.waitingTickets++;
+      else if (t.status === 'resolved') stats.resolvedTickets++;
+      else if (t.status === 'closed') stats.closedTickets++;
+
+      // Assigned
+      if (t.assignedTo) stats.assignedTickets++;
+      else stats.unassignedTickets++;
+
+      // Priority
+      if (t.priority === 'urgent') {
+        stats.byPriority.urgent++;
+        if (t.status !== 'closed' && t.status !== 'resolved') stats.urgentTickets++;
+      } else if (t.priority === 'high') stats.byPriority.high++;
+      else if (t.priority === 'medium') stats.byPriority.medium++;
+      else if (t.priority === 'low') stats.byPriority.low++;
+
+      // Role
+      if (t.creatorRole === 'user') stats.byRole.user++;
+      else if (t.creatorRole === 'vendor') stats.byRole.vendor++;
+      else if (t.creatorRole === 'worker') stats.byRole.worker++;
+
+      // Origin
+      const orig = t.origin || 'app';
+      if (stats.byOrigin[orig] !== undefined) stats.byOrigin[orig]++;
+      else stats.byOrigin.other++;
+
+      // Category
+      const cat = t.category || 'general';
+      stats.byCategory[cat] = (stats.byCategory[cat] || 0) + 1;
+
+      // Rating
+      if (t.rating && t.rating.score) {
+        stats.ratingStats.totalRated++;
+        stats.ratingStats.sumScore += t.rating.score;
+        if (stats.ratingStats.distribution[t.rating.score] !== undefined) {
+          stats.ratingStats.distribution[t.rating.score]++;
+        }
+      }
+    }
+
+    if (stats.ratingStats.totalRated > 0) {
+      stats.ratingStats.average = Number((stats.ratingStats.sumScore / stats.ratingStats.totalRated).toFixed(1));
+    }
+    stats.ratingStats.avgRating = stats.ratingStats.average;
+
+    const resolvedOrClosed = stats.resolvedTickets + stats.closedTickets;
+    stats.resolutionRate = stats.totalTickets > 0 ? Math.round((resolvedOrClosed / stats.totalTickets) * 100) : 0;
+
+    stats.categoriesList = Object.entries(stats.byCategory)
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+
+    res.status(200).json({ success: true, stats });
+  } catch (error) {
+    console.error('Get dashboard stats error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch dashboard stats' });
+  }
+};
+
+/**
+ * Get all tickets (with rich filters, search, and pagination)
+ */
+const getAllTickets = async (req, res) => {
+  try {
+    const {
+      status,
+      role,
+      priority,
+      category,
+      origin,
+      assignedTo,
+      search,
+      startDate,
+      endDate,
+      timeRange,
+      page = 1,
+      limit = 20
+    } = req.query;
+
+    const query = {};
+
+    if (status && status !== 'all') query.status = status;
+    if (role && role !== 'all') query.creatorRole = role;
+    if (priority && priority !== 'all') query.priority = priority;
+    if (category && category !== 'all') query.category = category;
+    if (origin && origin !== 'all') query.origin = origin;
+
+    // Assignment filter
+    if (assignedTo === 'unassigned') {
+      query.assignedTo = null;
+    } else if (assignedTo === 'me') {
+      query.assignedTo = req.user.id;
+    } else if (assignedTo && assignedTo !== 'all') {
+      query.assignedTo = assignedTo;
+    }
+
+    // Time filter
+    const now = new Date();
+    if (timeRange === 'today') {
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      query.createdAt = { $gte: startOfDay };
+    } else if (timeRange === 'week') {
+      const lastWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      query.createdAt = { $gte: lastWeek };
+    } else if (timeRange === 'month') {
+      const lastMonth = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      query.createdAt = { $gte: lastMonth };
+    } else if (startDate || endDate) {
+      query.createdAt = {};
+      if (startDate) query.createdAt.$gte = new Date(startDate);
+      if (endDate) {
+        const d = new Date(endDate);
+        if (String(endDate).length <= 10) d.setHours(23, 59, 59, 999);
+        query.createdAt.$lte = d;
+      }
+    }
+
+    // Search filter
+    if (search && search.trim()) {
+      const s = search.trim();
+      const sRegex = new RegExp(escapeRegex(s), 'i');
+
+      const [matchedUsers, matchedVendors, matchedBookings] = await Promise.all([
+        User.find({ $or: [{ name: sRegex }, { phone: sRegex }, { email: sRegex }] }).select('_id').limit(50).lean(),
+        Vendor.find({ $or: [{ name: sRegex }, { businessName: sRegex }, { phone: sRegex }] }).select('_id').limit(50).lean(),
+        Booking.find({ $or: [{ bookingNumber: sRegex }, { shortReference: sRegex }] }).select('_id').limit(50).lean()
+      ]);
+
+      const userIds = matchedUsers.map(u => u._id);
+      const vendorIds = matchedVendors.map(v => v._id);
+      const bookingIds = matchedBookings.map(b => b._id);
+
+      const searchConditions = [
+        { ticketNumber: sRegex },
+        { subject: sRegex }
+      ];
+
+      if (userIds.length > 0) searchConditions.push({ creatorId: { $in: userIds } });
+      if (vendorIds.length > 0) searchConditions.push({ creatorId: { $in: vendorIds } });
+      if (bookingIds.length > 0) searchConditions.push({ relatedBookingId: { $in: bookingIds } });
+
+      query.$or = searchConditions;
+    }
+
+    // Zone scoping
+    const zoneFilter = await getZoneMatchFilter(req.user, 'zoneId');
+    if (Object.keys(zoneFilter).length > 0) {
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, zoneFilter.$or ? zoneFilter : { zoneId: zoneFilter.zoneId }];
+        delete query.$or;
+      } else {
+        Object.assign(query, zoneFilter.$or ? { $and: [zoneFilter] } : zoneFilter);
+      }
+    }
+
+    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+
+    let tickets = await Ticket.find(query)
+      .populate('assignedTo', 'name email role profilePhoto')
+      .populate('createdByAdmin', 'name email')
+      .populate('relatedBookingId', 'bookingNumber shortReference status totalAmount serviceName serviceDetails scheduledDate timeSlot')
+      .sort({ updatedAt: -1 })
+      .skip(skip)
+      .limit(parseInt(limit, 10))
+      .lean();
+
+    // Batch populate creator details manually since we use dynamic refPath
+    const userIds = [];
+    const vendorIds = [];
+    const workerIds = [];
+    for (const t of tickets) {
+      if (t.relatedBookingId) t.relatedBooking = t.relatedBookingId;
+      if (!t.creatorId) continue;
+      if (t.creatorRole === 'vendor') vendorIds.push(t.creatorId);
+      else if (t.creatorRole === 'worker') workerIds.push(t.creatorId);
+      else if (t.creatorRole === 'user') userIds.push(t.creatorId);
+    }
+
+    const [users, vendors, workers] = await Promise.all([
+      userIds.length > 0 ? User.find({ _id: { $in: userIds } }).select('name phone email profilePhoto addresses').lean() : [],
+      vendorIds.length > 0 ? Vendor.find({ _id: { $in: vendorIds } }).select('name businessName phone email profilePhoto').lean() : [],
+      workerIds.length > 0 ? Worker.find({ _id: { $in: workerIds } }).select('name phone email profilePhoto').lean() : []
+    ]);
+
+    const userMap = new Map(users.map(u => [String(u._id), u]));
+    const vendorMap = new Map(vendors.map(v => [String(v._id), v]));
+    const workerMap = new Map(workers.map(w => [String(w._id), w]));
+
+    for (const ticket of tickets) {
+      const cId = String(ticket.creatorId);
       if (ticket.creatorRole === 'vendor') {
-        const vendor = await Vendor.findById(ticket.creatorId).select('name businessName phone').lean();
-        ticket.creator = vendor || { name: 'Unknown Vendor' };
+        ticket.creator = vendorMap.get(cId) || { name: 'Unknown Vendor' };
       } else if (ticket.creatorRole === 'worker') {
-        const worker = await Worker.findById(ticket.creatorId).select('name phone').lean();
-        ticket.creator = worker || { name: 'Unknown Worker' };
-      } else if (ticket.creatorRole === 'user') {
-        const user = await User.findById(ticket.creatorId).select('name phone').lean();
-        ticket.creator = user || { name: 'Unknown User' };
+        ticket.creator = workerMap.get(cId) || { name: 'Unknown Worker' };
+      } else {
+        ticket.creator = userMap.get(cId) || { name: 'Unknown User' };
       }
     }
 
@@ -135,10 +368,10 @@ const getAllTickets = async (req, res) => {
       success: true,
       data: tickets,
       pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
+        page: parseInt(page, 10),
+        limit: parseInt(limit, 10),
         total,
-        pages: Math.ceil(total / parseInt(limit))
+        pages: Math.ceil(total / parseInt(limit, 10))
       }
     });
   } catch (error) {
@@ -148,27 +381,109 @@ const getAllTickets = async (req, res) => {
 };
 
 /**
- * Get ticket details
+ * Get ticket details with timeline, internal notes, linked booking, and rating
  */
 const getTicketDetails = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
 
-    const ticket = await Ticket.findById(id).lean();
+    const ticket = await Ticket.findById(id)
+      .populate('assignedTo', 'name email role profilePhoto')
+      .populate('createdByAdmin', 'name email')
+      .populate({
+        path: 'relatedBookingId',
+        select: 'bookingNumber shortReference status totalAmount serviceName serviceDetails scheduledDate timeSlot address city pricing userId vendorId',
+        populate: [
+          { path: 'userId', select: 'name phone email' },
+          { path: 'vendorId', select: 'name businessName phone' }
+        ]
+      })
+      .lean();
+
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
 
+    if (ticket.relatedBookingId) {
+      ticket.relatedBooking = ticket.relatedBookingId;
+    }
+
     // Populate creator
     if (ticket.creatorRole === 'vendor') {
-      const vendor = await Vendor.findById(ticket.creatorId).select('name businessName phone email').lean();
+      const vendor = await Vendor.findById(ticket.creatorId).select('name businessName phone email profilePhoto').lean();
       ticket.creator = vendor || { name: 'Unknown Vendor' };
     } else if (ticket.creatorRole === 'worker') {
-      const worker = await Worker.findById(ticket.creatorId).select('name phone email').lean();
+      const worker = await Worker.findById(ticket.creatorId).select('name phone email profilePhoto').lean();
       ticket.creator = worker || { name: 'Unknown Worker' };
     } else if (ticket.creatorRole === 'user') {
-      const user = await User.findById(ticket.creatorId).select('name phone email').lean();
+      const user = await User.findById(ticket.creatorId).select('name phone email profilePhoto addresses').lean();
       ticket.creator = user || { name: 'Unknown User' };
+    }
+
+    // Populate admin names on internal notes if missing
+    if (ticket.internalNotes && ticket.internalNotes.length > 0) {
+      for (const note of ticket.internalNotes) {
+        if (!note.adminName && note.adminId) {
+          const adm = await Admin.findById(note.adminId).select('name').lean();
+          if (adm) note.adminName = adm.name;
+        }
+      }
+    }
+
+    // Build fallback timeline if empty
+    if (!ticket.timeline || ticket.timeline.length === 0) {
+      const synTimeline = [];
+      const creatorName = ticket.creator?.businessName || ticket.creator?.name || 'Customer';
+
+      synTimeline.push({
+        action: 'created',
+        performedBy: ticket.createdByAdmin ? 'Admin (Outreach)' : creatorName,
+        details: `Ticket #${ticket.ticketNumber} opened with subject: "${ticket.subject}" via ${ticket.origin || 'app'}`,
+        createdAt: ticket.createdAt
+      });
+
+      if (ticket.assignedTo) {
+        synTimeline.push({
+          action: 'assigned',
+          performedBy: 'System / Admin',
+          details: `Assigned to ${ticket.assignedTo.name}`,
+          createdAt: ticket.assignedAt || ticket.createdAt
+        });
+      }
+
+      if (ticket.messages && ticket.messages.length > 0) {
+        ticket.messages.forEach(m => {
+          synTimeline.push({
+            action: m.sender === 'admin' ? 'reply_sent' : 'customer_message',
+            performedBy: m.sender === 'admin' ? 'Admin Support' : creatorName,
+            details: m.message.length > 80 ? m.message.substring(0, 80) + '...' : m.message,
+            createdAt: m.createdAt
+          });
+        });
+      }
+
+      if (ticket.rating && ticket.rating.score) {
+        synTimeline.push({
+          action: 'rating_given',
+          performedBy: creatorName,
+          details: `Rated ${ticket.rating.score} / 5 stars${ticket.rating.feedback ? `: "${ticket.rating.feedback}"` : ''}`,
+          createdAt: ticket.rating.ratedAt || ticket.updatedAt
+        });
+      }
+
+      if (ticket.status === 'resolved' || ticket.status === 'closed') {
+        synTimeline.push({
+          action: ticket.status,
+          performedBy: 'Admin Support',
+          details: `Ticket marked as ${ticket.status.replace(/_/g, ' ')}`,
+          createdAt: ticket.updatedAt
+        });
+      }
+
+      ticket.timeline = synTimeline.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
     }
 
     res.status(200).json({
@@ -187,11 +502,16 @@ const getTicketDetails = async (req, res) => {
 const replyToTicket = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
     const { message, attachment, status } = req.body;
     const adminId = req.user.id;
+    const adminName = req.user.name || 'Admin Support';
 
-    if (!message && !status) {
-      return res.status(400).json({ success: false, message: 'Message or status update is required' });
+    if (!message && !status && !attachment) {
+      return res.status(400).json({ success: false, message: 'Message, status update, or attachment is required' });
     }
 
     const ticket = await Ticket.findById(id);
@@ -200,46 +520,103 @@ const replyToTicket = async (req, res) => {
     }
 
     let attachmentUrl = null;
-    if (attachment && attachment.startsWith('data:')) {
-      const uploadRes = await cloudinaryService.uploadFile(attachment, { folder: 'support/tickets' });
-      if (uploadRes.success) {
-        attachmentUrl = uploadRes.url;
+    if (attachment && (attachment.startsWith('data:') || attachment.startsWith('http'))) {
+      if (attachment.startsWith('data:')) {
+        const uploadRes = await cloudinaryService.uploadFile(attachment, { folder: 'support/tickets' });
+        if (uploadRes.success) attachmentUrl = uploadRes.url;
+      } else {
+        attachmentUrl = attachment;
       }
     }
 
-    if (message) {
+    if (message || attachmentUrl) {
       ticket.messages.push({
         sender: 'admin',
         senderId: adminId,
         senderModel: 'Admin',
-        message: message,
-        attachment: attachmentUrl
+        message: message || (attachmentUrl ? 'Sent an attachment' : ''),
+        attachment: attachmentUrl,
+        createdAt: new Date()
+      });
+
+      ticket.timeline.push({
+        action: 'reply_sent',
+        performedBy: adminName,
+        performedById: adminId,
+        performedByModel: 'Admin',
+        details: message ? (message.length > 80 ? message.substring(0, 80) + '...' : message) : 'Sent an attachment',
+        createdAt: new Date()
       });
     }
 
     if (status) {
-      const STATUS_ORDER = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'];
-      const currentIndex = STATUS_ORDER.indexOf(ticket.status);
-      const newIndex = STATUS_ORDER.indexOf(status);
-
-      if (currentIndex !== -1 && newIndex !== -1 && newIndex < currentIndex) {
+      const validStatuses = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'];
+      if (!validStatuses.includes(status)) {
         return res.status(400).json({
           success: false,
-          message: `Ticket status cannot be reverted from "${ticket.status.replace(/_/g, ' ').toUpperCase()}" back to "${status.replace(/_/g, ' ').toUpperCase()}"`
+          message: `Invalid status: "${status}"`
         });
       }
-      ticket.status = status;
-    } else if (message && ticket.status === 'open') {
+
+      if (ticket.status !== status) {
+        ticket.timeline.push({
+          action: 'status_changed',
+          performedBy: adminName,
+          performedById: adminId,
+          performedByModel: 'Admin',
+          details: `Status updated from "${ticket.status.replace(/_/g, ' ')}" to "${status.replace(/_/g, ' ')}"`,
+          createdAt: new Date()
+        });
+        ticket.status = status;
+      }
+    } else if (ticket.status === 'open') {
       ticket.status = 'in_progress';
+      ticket.timeline.push({
+        action: 'status_changed',
+        performedBy: adminName,
+        performedById: adminId,
+        performedByModel: 'Admin',
+        details: 'Status updated to in progress',
+        createdAt: new Date()
+      });
     }
 
     ticket.updatedAt = new Date();
     await ticket.save();
 
+    const updated = await Ticket.findById(id)
+      .populate('assignedTo', 'name email role profilePhoto')
+      .populate('createdByAdmin', 'name email')
+      .populate({
+        path: 'relatedBookingId',
+        select: 'bookingNumber shortReference status totalAmount serviceName serviceDetails scheduledDate timeSlot'
+      })
+      .lean();
+
+    if (updated && updated.relatedBookingId) {
+      updated.relatedBooking = updated.relatedBookingId;
+    }
+
+    // Socket notification
+    try {
+      const { getIO } = require('../../sockets');
+      const io = getIO();
+      if (io && ticket.creatorId) {
+        const room = `${ticket.creatorRole || 'user'}_${ticket.creatorId.toString()}`;
+        io.to(room).emit('ticket_reply', {
+          ticketId: ticket._id,
+          ticketNumber: ticket.ticketNumber,
+          message: message || 'New reply from support'
+        });
+      }
+    } catch (sockErr) {
+      console.log('[AdminSupport] Socket notification error:', sockErr.message);
+    }
+
     res.status(200).json({
       success: true,
-      message: 'Ticket updated successfully',
-      ticket
+      message: 'Reply sent successfully',
+      ticket: updated
     });
   } catch (error) {
     console.error('Reply to ticket error:', error);
@@ -253,7 +630,12 @@ const replyToTicket = async (req, res) => {
 const updateTicketStatus = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
     const { status } = req.body;
+    const adminName = req.user?.name || 'Admin';
 
     if (!status) {
       return res.status(400).json({ success: false, message: 'Status is required' });
@@ -264,18 +646,25 @@ const updateTicketStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
 
-    const STATUS_ORDER = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'];
-    const currentIndex = STATUS_ORDER.indexOf(ticket.status);
-    const newIndex = STATUS_ORDER.indexOf(status);
-
-    if (currentIndex !== -1 && newIndex !== -1 && newIndex < currentIndex) {
+    const validStatuses = ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'];
+    if (!validStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: `Ticket status cannot be reverted from "${ticket.status.replace(/_/g, ' ').toUpperCase()}" back to "${status.replace(/_/g, ' ').toUpperCase()}"`
+        message: `Invalid status: "${status}"`
       });
     }
 
+    const oldStatus = ticket.status;
     ticket.status = status;
+    ticket.timeline.push({
+      action: 'status_changed',
+      performedBy: adminName,
+      performedById: req.user?.id,
+      performedByModel: 'Admin',
+      details: `Status changed from "${oldStatus.replace(/_/g, ' ')}" to "${status.replace(/_/g, ' ')}"`,
+      createdAt: new Date()
+    });
+
     ticket.updatedAt = new Date();
     await ticket.save();
 
@@ -287,6 +676,363 @@ const updateTicketStatus = async (req, res) => {
   } catch (error) {
     console.error('Update ticket status error:', error);
     res.status(500).json({ success: false, message: 'Failed to update status' });
+  }
+};
+
+/**
+ * Update ticket priority
+ */
+const updateTicketPriority = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
+    const { priority } = req.body;
+    const adminName = req.user?.name || 'Admin';
+
+    if (!priority || !TICKET_PRIORITIES.includes(priority)) {
+      return res.status(400).json({ success: false, message: `Priority must be one of: ${TICKET_PRIORITIES.join(', ')}` });
+    }
+
+    const ticket = await Ticket.findById(id);
+    if (!ticket) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    const oldPriority = ticket.priority;
+    ticket.priority = priority;
+    ticket.timeline.push({
+      action: 'priority_changed',
+      performedBy: adminName,
+      performedById: req.user?.id,
+      performedByModel: 'Admin',
+      details: `Priority changed from ${oldPriority} to ${priority}`,
+      createdAt: new Date()
+    });
+
+    ticket.updatedAt = new Date();
+    await ticket.save();
+
+    res.status(200).json({ success: true, message: `Priority updated to ${priority}`, ticket });
+  } catch (error) {
+    console.error('Update priority error:', error);
+    res.status(500).json({ success: false, message: 'Failed to update priority' });
+  }
+};
+
+/**
+ * Assign ticket to admin agent
+ */
+const assignTicket = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
+    const { adminId } = req.body;
+    const adminName = req.user?.name || 'Admin';
+
+    const ticket = await Ticket.findById(id);
+    if (!ticket) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    let agentName = 'Unassigned';
+    const isAssigning = adminId && adminId !== 'unassign' && adminId !== 'null' && mongoose.Types.ObjectId.isValid(adminId);
+    if (isAssigning) {
+      const agent = await Admin.findById(adminId).select('name email role');
+      if (!agent) {
+        return res.status(404).json({ success: false, message: 'Selected agent not found' });
+      }
+      ticket.assignedTo = agent._id;
+      ticket.assignedAt = new Date();
+      agentName = agent.name;
+    } else {
+      ticket.assignedTo = null;
+      ticket.assignedAt = null;
+    }
+
+    ticket.timeline.push({
+      action: isAssigning ? 'assigned' : 'unassigned',
+      performedBy: adminName,
+      performedById: req.user?.id,
+      performedByModel: 'Admin',
+      details: isAssigning ? `Assigned to ${agentName}` : 'Ticket marked as unassigned',
+      createdAt: new Date()
+    });
+
+    ticket.updatedAt = new Date();
+    await ticket.save();
+
+    const populated = await Ticket.findById(id)
+      .populate('assignedTo', 'name email role profilePhoto')
+      .lean();
+
+    res.status(200).json({
+      success: true,
+      message: isAssigning ? `Assigned to ${agentName}` : 'Ticket unassigned',
+      ticket: populated
+    });
+  } catch (error) {
+    console.error('Assign ticket error:', error);
+    res.status(500).json({ success: false, message: 'Failed to assign ticket' });
+  }
+};
+
+/**
+ * Add internal personal note
+ */
+const addInternalNote = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
+    const { note } = req.body;
+    const adminName = req.user?.name || 'Admin';
+
+    if (!note || !note.trim()) {
+      return res.status(400).json({ success: false, message: 'Note text is required' });
+    }
+
+    const ticket = await Ticket.findById(id);
+    if (!ticket) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    ticket.internalNotes.push({
+      adminId: req.user.id,
+      adminName,
+      note: note.trim(),
+      createdAt: new Date()
+    });
+
+    ticket.timeline.push({
+      action: 'note_added',
+      performedBy: adminName,
+      performedById: req.user.id,
+      performedByModel: 'Admin',
+      details: 'Added a personal internal note',
+      createdAt: new Date()
+    });
+
+    ticket.updatedAt = new Date();
+    await ticket.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'Internal note added successfully',
+      internalNotes: ticket.internalNotes,
+      timeline: ticket.timeline
+    });
+  } catch (error) {
+    console.error('Add internal note error:', error);
+    res.status(500).json({ success: false, message: 'Failed to add internal note' });
+  }
+};
+
+/**
+ * Link or unlink booking with ticket
+ */
+const linkBooking = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
+    const { bookingId, bookingNumber } = req.body;
+    const adminName = req.user?.name || 'Admin';
+
+    const ticket = await Ticket.findById(id);
+    if (!ticket) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    if (!bookingId && !bookingNumber) {
+      ticket.relatedBookingId = null;
+      ticket.timeline.push({
+        action: 'booking_unlinked',
+        performedBy: adminName,
+        performedById: req.user?.id,
+        performedByModel: 'Admin',
+        details: 'Unlinked from booking',
+        createdAt: new Date()
+      });
+      ticket.updatedAt = new Date();
+      await ticket.save();
+      return res.status(200).json({ success: true, message: 'Booking unlinked', ticket });
+    }
+
+    let query;
+    if (bookingId && mongoose.Types.ObjectId.isValid(bookingId)) {
+      query = { _id: bookingId };
+    } else {
+      const bRef = bookingNumber || bookingId;
+      query = { $or: [{ bookingNumber: bRef }, { shortReference: bRef }] };
+    }
+
+    const booking = await Booking.findOne(query).select('bookingNumber shortReference status totalAmount serviceName serviceDetails scheduledDate timeSlot address city pricing');
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found' });
+    }
+
+    ticket.relatedBookingId = booking._id;
+    ticket.timeline.push({
+      action: 'booking_linked',
+      performedBy: adminName,
+      performedById: req.user?.id,
+      performedByModel: 'Admin',
+      details: `Linked with booking #${booking.bookingNumber || booking.shortReference}`,
+      createdAt: new Date()
+    });
+
+    ticket.updatedAt = new Date();
+    await ticket.save();
+
+    const ticketObj = ticket.toObject ? ticket.toObject() : ticket;
+    ticketObj.relatedBooking = booking;
+
+    res.status(200).json({
+      success: true,
+      message: `Linked with booking #${booking.bookingNumber || booking.shortReference}`,
+      booking,
+      ticket: ticketObj
+    });
+  } catch (error) {
+    console.error('Link booking error:', error);
+    res.status(500).json({ success: false, message: 'Failed to link booking' });
+  }
+};
+
+/**
+ * Rate ticket (score 1-5 and optional feedback)
+ */
+const rateTicket = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket ID' });
+    }
+
+    const { score, feedback } = req.body;
+    const adminName = req.user?.name || 'Customer / Admin';
+
+    const numScore = parseInt(score, 10);
+    if (!numScore || numScore < 1 || numScore > 5) {
+      return res.status(400).json({ success: false, message: 'Score must be between 1 and 5' });
+    }
+
+    const ticket = await Ticket.findById(id);
+    if (!ticket) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    ticket.rating = {
+      score: numScore,
+      feedback: feedback ? feedback.trim() : null,
+      ratedAt: new Date()
+    };
+
+    ticket.timeline.push({
+      action: 'rating_given',
+      performedBy: adminName,
+      performedById: req.user?.id,
+      performedByModel: 'Admin',
+      details: `Rated ${numScore} / 5 stars${feedback ? `: "${feedback}"` : ''}`,
+      createdAt: new Date()
+    });
+
+    ticket.updatedAt = new Date();
+    await ticket.save();
+
+    res.status(200).json({ success: true, message: 'Ticket rating recorded', rating: ticket.rating });
+  } catch (error) {
+    console.error('Rate ticket error:', error);
+    res.status(500).json({ success: false, message: 'Failed to record rating' });
+  }
+};
+
+/**
+ * Get available admin agents for ticket assignment
+ */
+const getAvailableAgents = async (req, res) => {
+  try {
+    const agents = await Admin.find({ isActive: { $ne: false } })
+      .select('_id name email role profilePhoto phone')
+      .sort({ name: 1 })
+      .lean();
+
+    res.status(200).json({ success: true, agents });
+  } catch (error) {
+    console.error('Get available agents error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch agents' });
+  }
+};
+
+/**
+ * Search bookings by booking number or phone/name for easy ticket linkage
+ */
+const searchBookingsForTicket = async (req, res) => {
+  try {
+    const { q } = req.query;
+    if (!q || !q.trim()) {
+      return res.status(200).json({ success: true, bookings: [] });
+    }
+
+    const term = q.trim();
+    const regex = new RegExp(escapeRegex(term), 'i');
+
+    const [matchedUsers, matchedVendors] = await Promise.all([
+      User.find({ $or: [{ name: regex }, { phone: regex }] }).select('_id').limit(20).lean(),
+      Vendor.find({ $or: [{ name: regex }, { businessName: regex }, { phone: regex }] }).select('_id').limit(20).lean()
+    ]);
+
+    const orConditions = [
+      { bookingNumber: regex },
+      { shortReference: regex }
+    ];
+    if (matchedUsers.length > 0) orConditions.push({ userId: { $in: matchedUsers.map(u => u._id) } });
+    if (matchedVendors.length > 0) orConditions.push({ vendorId: { $in: matchedVendors.map(v => v._id) } });
+
+    const bookings = await Booking.find({ $or: orConditions })
+      .select('bookingNumber shortReference status totalAmount serviceName serviceDetails scheduledDate timeSlot userId vendorId address city')
+      .populate('userId', 'name phone')
+      .populate('vendorId', 'name businessName phone')
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+
+    res.status(200).json({ success: true, bookings });
+  } catch (error) {
+    console.error('Search bookings error:', error);
+    res.status(500).json({ success: false, message: 'Failed to search bookings' });
+  }
+};
+
+/**
+ * Upload file/image attachment to Cloudinary
+ */
+const uploadAttachment = async (req, res) => {
+  try {
+    const { file, folder = 'support/tickets' } = req.body;
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'File is required' });
+    }
+
+    const uploadRes = await cloudinaryService.uploadFile(file, { folder });
+    if (!uploadRes.success) {
+      return res.status(500).json({ success: false, message: uploadRes.message || 'Upload failed' });
+    }
+
+    res.status(200).json({ success: true, url: uploadRes.url });
+  } catch (error) {
+    console.error('Upload attachment error:', error);
+    res.status(500).json({ success: false, message: 'Failed to upload attachment' });
   }
 };
 
@@ -305,7 +1051,7 @@ const searchTicketRecipients = async (req, res) => {
 
     const query = { isActive: true, isDeleted: { $ne: true }, ...scope };
     if (q && q.trim()) {
-      const term = q.trim();
+      const term = escapeRegex(q.trim());
       query.$or = [
         { name: { $regex: term, $options: 'i' } },
         { phone: { $regex: term, $options: 'i' } },
@@ -532,10 +1278,19 @@ const createTicketForUser = async (req, res) => {
 };
 
 module.exports = {
+  getDashboardStats,
   getAllTickets,
   getTicketDetails,
   replyToTicket,
   updateTicketStatus,
+  updateTicketPriority,
+  assignTicket,
+  addInternalNote,
+  linkBooking,
+  rateTicket,
+  getAvailableAgents,
+  searchBookingsForTicket,
+  uploadAttachment,
   searchTicketRecipients,
   createTicketForUser
 };

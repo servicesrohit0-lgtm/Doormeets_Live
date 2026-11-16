@@ -572,8 +572,20 @@ export const zoneService = {
     const response = await api.get('/admin/zones');
     return response.data;
   },
-  resolveByCoordinates: async (lat, lng) => {
-    const response = await api.get(`/public/zones/resolve?lat=${lat}&lng=${lng}`);
+  resolveByCoordinates: async (lat, lng, city = '') => {
+    const params = [];
+    if (lat !== undefined && lat !== null && lng !== undefined && lng !== null) {
+      params.push(`lat=${lat}&lng=${lng}`);
+    }
+    if (city) {
+      params.push(`city=${encodeURIComponent(city)}`);
+    }
+    const response = await api.get(`/public/zones/resolve?${params.join('&')}`);
+    return response.data;
+  },
+  resolveByCity: async (cityName) => {
+    if (!cityName) return { success: false };
+    const response = await api.get(`/public/zones/resolve?city=${encodeURIComponent(cityName)}`);
     return response.data;
   }
 };

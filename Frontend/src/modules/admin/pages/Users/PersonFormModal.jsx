@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FiX, FiPlus, FiCheck, FiLoader } from 'react-icons/fi';
 import { toast } from 'react-hot-toast';
 import adminCrmService from '../../../../services/adminCrmService';
+import ChipPicker from './ChipPicker';
 
 /**
  * Add a person to the support list, or edit the support details of someone already on it.
@@ -12,8 +13,6 @@ const label = 'block text-xs font-bold text-gray-500 uppercase tracking-wider mb
 const input = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
 
 const pad = (n) => String(n).padStart(2, '0');
-const todayISO = () => new Date().toISOString().slice(0, 10);
-const asDateInput = (v) => (v ? new Date(v).toISOString().slice(0, 10) : '');
 /** A Date as the browser's datetime-local value, in the admin's own time, not UTC. */
 const asDateTimeInput = (v) => {
   if (!v) return '';
@@ -23,75 +22,31 @@ const asDateTimeInput = (v) => {
 };
 const nowInput = () => asDateTimeInput(new Date());
 
-/** A chip row where one or many labels can be picked, with a "+ New" box at the end. */
-const ChipPicker = ({ title, items, value, multi, onChange, onCreate, creating, canCreate, emptyHint }) => {
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
-  const picked = multi ? (value || []) : (value ? [value] : []);
-  const isOn = (id) => picked.includes(String(id));
-
-  const toggle = (id) => {
-    const key = String(id);
-    if (!multi) return onChange(isOn(key) ? '' : key);
-    onChange(isOn(key) ? picked.filter((x) => x !== key) : [...picked, key]);
-  };
-
-  const submitNew = async () => {
-    const clean = name.trim();
-    if (!clean) return;
-    const created = await onCreate(clean);
-    if (created) { toggle(created._id); setName(''); setAdding(false); }
-  };
-
-  return (
-    <div>
-      <span className={label}>{title}</span>
-      <div className="flex flex-wrap gap-1.5">
-        {items.map((t) => (
-          <button key={t._id} type="button" onClick={() => toggle(t._id)}
-            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-sm font-semibold border transition-colors ${isOn(t._id) ? 'text-white border-transparent' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}
-            style={isOn(t._id) ? { backgroundColor: t.color || '#2563eb' } : undefined}>
-            {isOn(t._id) && <FiCheck className="w-3 h-3" />}{t.name}
-          </button>
-        ))}
-        {items.length === 0 && !adding && <span className="text-sm text-gray-400 italic py-1">{emptyHint}</span>}
-        {canCreate && (adding ? (
-          <span className="inline-flex items-center gap-1">
-            <input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitNew(); } if (e.key === 'Escape') { setAdding(false); setName(''); } }}
-              placeholder="New name" className="px-2.5 py-1.5 border border-green-400 rounded-full text-sm w-32 focus:outline-none" />
-            <button type="button" onClick={submitNew} disabled={creating} className="p-1 text-green-600 hover:bg-green-50 rounded-full disabled:opacity-50">
-              {creating ? <FiLoader className="w-3.5 h-3.5 animate-spin" /> : <FiCheck className="w-3.5 h-3.5" />}
-            </button>
-          </span>
-        ) : (
-          <button type="button" onClick={() => setAdding(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-sm font-semibold border border-dashed border-gray-300 text-gray-500 hover:border-green-400 hover:text-green-600">
-            <FiPlus className="w-3 h-3" /> New
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
-
-const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, onClose, onSaved }) => {
+// callMode = opened from Today's Calls: only the call part of the form (Call done and below), nothing about who they are
+const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabels = true, callMode = false, callStartedAt = null, onClose, onSaved }) => {
   const zoneList = Array.isArray(zones) ? zones : [];
   const editing = !!person;
+  // Opening this form is "write down this round of contact", so the support fields start empty every
+  // time — what was there before is in the History at the bottom. Who they are (name, numbers, email)
+  // is not a per-call detail, so it stays filled in.
   const [form, setForm] = useState(() => ({
     name: person?.name || '',
     phone: person?.phone || '',
     altPhone: person?.crm?.altPhone || '',
     email: person?.email || '',
-    zoneId: person?.crm?.zone?._id ? String(person.crm.zone._id) : '',
-    serviceRequirements: (person?.crm?.serviceRequirements || []).map((s) => String(s._id)),
-    subServiceRequirements: (person?.crm?.subServiceRequirements || []).map((s) => String(s._id)),
-    tags: (person?.crm?.tags || []).map((t) => String(t._id)),
-    priority: person?.crm?.priority?._id ? String(person.crm.priority._id) : '',
-    followUpDate: asDateInput(person?.crm?.followUpDate),
-    callDone: !!person?.crm?.lastContactedAt,
-    contactedAt: asDateTimeInput(person?.crm?.lastContactedAt),
-    note: person?.crm?.note || ''
+    zoneId: '',
+    serviceRequirements: [],
+    subServiceRequirements: [],
+    tags: [],
+    cities: [],
+    priority: '',
+    leadSource: person?.crm?.leadSource?._id || (typeof person?.crm?.leadSource === 'string' ? person.crm.leadSource : ''), // who they are, not a per-call detail: stays filled in
+    followUpDate: '',
+    // Starting an IVR call does not prove the parties connected; the admin records completion explicitly.
+    // opened right after a call was started from Today's Calls: the call time is the moment the number was tapped
+    callDone: !!(callMode && callStartedAt),
+    contactedAt: callMode && callStartedAt ? asDateTimeInput(callStartedAt) : '',
+    note: ''
   }));
   const [services, setServices] = useState([]);
   const [loadingServices, setLoadingServices] = useState(false);
@@ -170,22 +125,22 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return toast.error('Enter the name.');
+    if (!callMode && !form.name.trim()) return toast.error('Enter the name.');
     if (!editing && !/^[6-9]\d{9}$/.test(phoneDigits)) return toast.error('Enter a valid 10-digit mobile number.');
     if (form.callDone && !form.contactedAt) return toast.error('Pick the date and time of the call.');
     if (form.callDone && new Date(form.contactedAt) > new Date()) return toast.error('The call cannot be in the future.');
     try {
       setSaving(true);
+      // from Today's Calls only the call details are sent; who they are (name, numbers, zone) is left as it is
+      const who = callMode ? {} : { name: form.name.trim(), altPhone: form.altPhone.trim(), email: form.email.trim(), zoneId: form.zoneId || null };
       const payload = {
-        name: form.name.trim(),
-        altPhone: form.altPhone.trim(),
-        email: form.email.trim(),
-        zoneId: form.zoneId || null,
+        ...who,
         serviceRequirements: form.serviceRequirements,
         subServiceRequirements: form.subServiceRequirements,
-        tags: form.tags,
+        tags: [...form.tags, ...form.cities],
         priority: form.priority || null,
-        followUpDate: form.followUpDate || null,
+        leadSource: form.leadSource || null,
+        followUpDate: form.followUpDate ? new Date(form.followUpDate).toISOString() : null,
         lastContactedAt: form.callDone ? form.contactedAt : null,
         note: form.note.trim()
       };
@@ -194,7 +149,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
         : await adminCrmService.create({ ...payload, phone: phoneDigits });
       if (res.success) {
         toast.success(res.message || 'Saved');
-        onSaved();
+        onSaved({ callDone: form.callDone });
       }
     } catch (err) {
       toast.error(err.message || 'Could not save');
@@ -205,10 +160,10 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-3 bg-black/50">
-      <form onSubmit={submit} className="bg-white rounded-2xl w-full max-w-2xl my-6 shadow-2xl">
+      <form onSubmit={submit} className={`bg-white rounded-2xl w-full ${callMode ? 'max-w-5xl' : 'max-w-2xl'} my-6 shadow-2xl`}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">{editing ? 'Edit support details' : 'Add user'}</h3>
+            <h3 className="text-lg font-bold text-gray-900">{callMode ? 'Call details' : editing ? 'Edit support details' : 'Add user'}</h3>
             <p className="text-sm text-gray-500">
               {editing ? `${person.name} · ${person.phone}` : 'Someone support should call. They move to Customers once their first job is done.'}
             </p>
@@ -216,7 +171,14 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500"><FiX className="w-4 h-4" /></button>
         </div>
 
-        <div className="p-5 space-y-5">
+        <div className={`p-5 ${callMode ? 'grid grid-cols-1 gap-4 lg:grid-cols-2' : 'space-y-5'}`}>
+          {editing && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              <b>This form starts empty each time.</b> Fill in what came out of this call and save.
+              Anything you leave empty is cleared on their record — what was there before is kept in CRM Logs.
+            </p>
+          )}
+          {!callMode && (
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <span className={label}>Name *</span>
@@ -238,7 +200,10 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             </div>
           </section>
 
+          )}
+
           <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {!callMode && (
             <div>
               <span className={label}>Zone</span>
               <select className={input} value={form.zoneId} onChange={set('zoneId')}>
@@ -246,13 +211,20 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
                 {zoneList.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
               </select>
             </div>
+            )}
             <div>
               <span className={label}>Next call on</span>
-              <input type="date" className={input} value={form.followUpDate} min={editing ? undefined : todayISO()} onChange={set('followUpDate')} />
-              <span className="block text-xs text-gray-500 mt-1">A reminder: the day support should ring them again.</span>
+              <input type="datetime-local" className={input} value={form.followUpDate} onChange={set('followUpDate')} />
+              <span className="block text-xs text-gray-500 mt-1">A reminder: the day and time support should ring them again.</span>
             </div>
           </section>
 
+          {callMode && callStartedAt ? (
+            <section className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+              <b>Call time recorded:</b> {new Date(callStartedAt).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              <span className="block text-xs text-green-700 mt-0.5">Saved automatically from the moment the number was tapped.</span>
+            </section>
+          ) : (
           <section className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
             <label className="flex items-center gap-2.5 cursor-pointer w-fit">
               <input type="checkbox" className="w-4 h-4 accent-green-600" checked={form.callDone}
@@ -279,6 +251,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
               </div>
             )}
           </section>
+          )}
 
           <section>
             <span className={label}>
@@ -327,9 +300,15 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             <ChipPicker title="Priority" items={labels.priorities} value={form.priority} canCreate={canManageLabels}
               onChange={(v) => setForm((f) => ({ ...f, priority: v }))} onCreate={createLabel('priority')}
               creating={creatingLabel === 'priority'} emptyHint="No priority yet — create one" />
+            <ChipPicker title="Source" items={labels.sources || []} value={form.leadSource} canCreate={canManageLabels}
+              onChange={(v) => setForm((f) => ({ ...f, leadSource: v }))} onCreate={createLabel('source')}
+              creating={creatingLabel === 'source'} emptyHint="No source yet — create one (Instagram, Referral…)" />
             <ChipPicker title="Tags" items={labels.tags} value={form.tags} multi canCreate={canManageLabels}
               onChange={(v) => setForm((f) => ({ ...f, tags: v }))} onCreate={createLabel('tag')}
               creating={creatingLabel === 'tag'} emptyHint="No tag yet — create one" />
+            <ChipPicker title="City" items={labels.cities || []} value={form.cities} multi canCreate={canManageLabels}
+              onChange={(v) => setForm((f) => ({ ...f, cities: v }))} onCreate={createLabel('city')}
+              creating={creatingLabel === 'city'} emptyHint="No city yet — add one" />
           </section>
 
           <section>
@@ -337,6 +316,7 @@ const PersonFormModal = ({ person, zones, labels, onLabelsChanged, canManageLabe
             <textarea rows={3} maxLength={2000} className={input} value={form.note} onChange={set('note')}
               placeholder="What they asked for, when to call, anything useful before dialling." />
           </section>
+
         </div>
 
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">

@@ -18,6 +18,7 @@ const BOOKING_ASSIGN = ['bookings_all', 'vendors_manual', 'bookings_reassign', '
 const VENDOR_VIEW = ['vendors_all', 'vendors_manual', 'vendors_bookings', 'vendors_analytics', 'vendors_police', 'vendors_incentives', 'vendors_wallets', 'vendor_leaderboard', 'settlements_dues', 'training', 'bookings_all', 'bookings_reassign', 'vendor_subscriptions'];
 const USER_VIEW = ['users_all', 'users_bookings', 'users_analytics', 'users_customers'];
 const PEOPLE_EDIT = ['users_all', 'users_customers'];
+const VENDOR_LISTS = ['vendor_signups', 'vendor_active'];
 const WORKER_VIEW = ['workers_all', 'workers_jobs', 'workers_analytics', 'workers_payments', 'bookings_all'];
 const PAYMENT_VIEW = ['payments_overview', 'payments_taxes', 'payments_gst', 'payments_users', 'payments_workers', 'payments_vendors', 'payments_revenue', 'payments_reports'];
 const REPORT_VIEW = ['reports_revenue', 'reports_bookings', 'payments_reports'];
@@ -79,12 +80,39 @@ const RULES = [
   // Customer-support lists (Admin > Users / Customers) — controllers/adminControllers/crm*.js
   ['GET', '/api/admin/crm/people', USER_VIEW, 'view'],
   ['GET', '/api/admin/crm/people/stats', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/search-details', [...USER_VIEW, ...VENDOR_LISTS], 'view'],
   ['GET', '/api/admin/crm/people/template', 'users_all', 'create'],
   ['GET', '/api/admin/crm/people/export', PEOPLE_EDIT, 'export'],
   ['POST', '/api/admin/crm/people/import', 'users_all', 'create'],
   ['POST', '/api/admin/crm/people', 'users_all', 'create'],
   ['PUT', '/api/admin/crm/people/:id', PEOPLE_EDIT, 'edit'],
   ['POST', '/api/admin/crm/people/:id/contacted', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/people/:id/history', USER_VIEW, 'view'],
+  ['GET', '/api/admin/crm/ivr', ['ivr_numbers', 'users_all'], 'view'],
+  ['POST', '/api/admin/crm/ivr', 'ivr_numbers', 'create'],
+  ['PUT', '/api/admin/crm/ivr/:id', 'ivr_numbers', 'edit'],
+  ['DELETE', '/api/admin/crm/ivr/:id', 'ivr_numbers', 'delete'],
+  ['POST', '/api/admin/crm/people/assign-ivr', ['ivr_numbers', 'users_all'], 'edit'],
+  ['POST', '/api/admin/crm/vendors/assign-ivr', ['ivr_numbers', ...VENDOR_LISTS], 'edit'],
+
+  ['GET', '/api/admin/crm/vendors', VENDOR_LISTS, 'view'],
+  ['GET', '/api/admin/crm/vendors/stats', VENDOR_LISTS, 'view'],
+  ['GET', '/api/admin/crm/vendors/export', VENDOR_LISTS, 'export'],
+  ['PUT', '/api/admin/crm/vendors/:id', VENDOR_LISTS, 'edit'],
+  ['POST', '/api/admin/crm/vendors/:id/contacted', VENDOR_LISTS, 'view'],
+  ['GET', '/api/admin/crm/vendors/:id/history', VENDOR_LISTS, 'view'],
+
+  ['GET', '/api/admin/crm/call-plan', 'call_plan', 'view'],
+  ['GET', '/api/admin/crm/call-plan/days', 'call_plan', 'view'],
+  ['GET', '/api/admin/crm/call-plan/summary', ['call_plan', 'users_all', ...VENDOR_LISTS], 'view'],
+  ['GET', '/api/admin/crm/call-plan/template', 'call_plan', 'create'],
+  ['POST', '/api/admin/crm/call-plan/import', 'call_plan', 'create'],
+  ['POST', '/api/admin/crm/call-plan/assign', 'call_plan', 'edit'],
+  ['POST', '/api/admin/crm/call-plan/:id/call', 'call_plan', 'edit'],
+  ['PUT', '/api/admin/crm/call-plan/:id', 'call_plan', 'view'],
+
+  ['GET', '/api/admin/crm/logs', 'crm_logs', 'view'],
+  ['GET', '/api/admin/crm/logs/admins', 'crm_logs', 'view'],
   ['GET', '/api/admin/crm/zone-services', SHARED, 'view'],
   ['GET', '/api/admin/crm/tags', SHARED, 'view'],
   ['POST', '/api/admin/crm/tags', PEOPLE_EDIT, 'edit'],
@@ -395,12 +423,21 @@ const RULES = [
   ['GET', '/api/admin/reviews', 'reviews', 'view'],
   ['GET', '/api/admin/reviews/stats', 'reviews', 'view'],
   ['PATCH', '/api/admin/reviews/:id/status', 'reviews', 'edit'],
+  ['GET', '/api/admin/support/dashboard-stats', SUPPORT, 'view'],
+  ['GET', '/api/admin/support/agents', SUPPORT, 'view'],
+  ['GET', '/api/admin/support/bookings/search', SUPPORT, 'view'],
+  ['POST', '/api/admin/support/upload', SUPPORT, 'create'],
   ['GET', '/api/admin/support/tickets', SUPPORT, 'view'],
   ['GET', '/api/admin/support/users/search', SUPPORT, 'create'],
   ['POST', '/api/admin/support/tickets', SUPPORT, 'create'],
   ['GET', '/api/admin/support/tickets/:id', SUPPORT, 'view'],
   ['POST', '/api/admin/support/tickets/:id/reply', SUPPORT, 'edit'],
   ['PUT', '/api/admin/support/tickets/:id/status', SUPPORT, 'edit'],
+  ['PUT', '/api/admin/support/tickets/:id/priority', SUPPORT, 'edit'],
+  ['PUT', '/api/admin/support/tickets/:id/assign', SUPPORT, 'edit'],
+  ['POST', '/api/admin/support/tickets/:id/internal-notes', SUPPORT, 'edit'],
+  ['PUT', '/api/admin/support/tickets/:id/link-booking', SUPPORT, 'edit'],
+  ['POST', '/api/admin/support/tickets/:id/rate', SUPPORT, 'edit'],
   ['GET', '/api/admin/help-categories', ['help_categories', ...SUPPORT], 'view'],
   ['POST', '/api/admin/help-categories', 'help_categories', 'create'],
   ['PUT', '/api/admin/help-categories/:id', 'help_categories', 'edit'],

@@ -30,6 +30,54 @@ const messageSchema = new mongoose.Schema({
   }
 });
 
+const internalNoteSchema = new mongoose.Schema({
+  adminId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin',
+    required: true
+  },
+  adminName: {
+    type: String,
+    default: 'Admin'
+  },
+  note: {
+    type: String,
+    required: true
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+const timelineEventSchema = new mongoose.Schema({
+  action: {
+    type: String,
+    required: true
+  },
+  performedBy: {
+    type: String,
+    required: true
+  },
+  performedById: {
+    type: mongoose.Schema.Types.ObjectId,
+    default: null
+  },
+  performedByModel: {
+    type: String,
+    enum: ['Admin', 'User', 'Vendor', 'Worker', 'System'],
+    default: 'Admin'
+  },
+  details: {
+    type: String,
+    default: ''
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now
+  }
+});
+
 const ticketSchema = new mongoose.Schema({
   ticketNumber: {
     type: String,
@@ -85,7 +133,41 @@ const ticketSchema = new mongoose.Schema({
     enum: ['open', 'in_progress', 'waiting_on_user', 'resolved', 'closed'],
     default: 'open'
   },
+  origin: {
+    type: String,
+    enum: ['app', 'web', 'admin', 'phone', 'booking', 'email', 'other'],
+    default: 'app',
+    index: true
+  },
+  assignedTo: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin',
+    default: null,
+    index: true
+  },
+  assignedAt: {
+    type: Date,
+    default: null
+  },
+  rating: {
+    score: {
+      type: Number,
+      min: 1,
+      max: 5,
+      default: null
+    },
+    feedback: {
+      type: String,
+      default: null
+    },
+    ratedAt: {
+      type: Date,
+      default: null
+    }
+  },
   messages: [messageSchema],
+  internalNotes: [internalNoteSchema],
+  timeline: [timelineEventSchema],
   relatedBookingId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Booking',
@@ -133,6 +215,20 @@ ticketSchema.pre('save', async function (next) {
       this.ticketNumber = `TKT-${prefix}-${dateStr}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
     }
   }
+
+  // Ensure initial timeline entry exists
+  if (this.isNew && (!this.timeline || this.timeline.length === 0)) {
+    const creatorLabel = this.creatorRole === 'vendor' ? 'Vendor' : this.creatorRole === 'worker' ? 'Worker' : 'Customer';
+    this.timeline = [{
+      action: 'created',
+      performedBy: this.createdByAdmin ? 'Admin (Outreach)' : creatorLabel,
+      performedById: this.createdByAdmin || this.creatorId,
+      performedByModel: this.createdByAdmin ? 'Admin' : this.creatorModel,
+      details: `Ticket opened with subject: "${this.subject}" via ${this.origin || 'app'}`,
+      createdAt: this.createdAt || new Date()
+    }];
+  }
+
   next();
 });
 

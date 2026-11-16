@@ -6,6 +6,7 @@ import { toast } from 'react-hot-toast';
 import { playNotificationSound, isSoundEnabled, playAlertRing } from '../utils/notificationSound';
 import { registerFCMToken } from '../services/pushNotificationService';
 import api from '../services/api';
+import { firstNameOnly } from '../utils/customerName';
 
 const SwipeableNotification = ({ t, data, onClick }) => {
   const x = useMotionValue(0);
@@ -297,7 +298,7 @@ export const SocketProvider = ({ children }) => {
         const newJob = {
           id: data.bookingId,
           serviceType: data.serviceName,
-          customerName: data.customerName,
+          customerName: firstNameOnly(data.customerName),
           customerPhone: data.customerPhone,
           location: {
             address: data.address?.addressLine1 || 'Location shared',

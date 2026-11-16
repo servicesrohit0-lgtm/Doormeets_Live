@@ -137,6 +137,8 @@ async function registerFCMToken(userType = 'user', forceUpdate = false) {
     let endpoint;
     let authTokenKey;
     switch (userType) {
+      case 'admin':
+        return null;
       case 'vendor':
         endpoint = '/vendors/fcm-tokens/save';
         authTokenKey = 'vendorAccessToken';
@@ -206,6 +208,8 @@ async function removeFCMToken(userType = 'user') {
     let endpoint;
     let authTokenKey;
     switch (userType) {
+      case 'admin':
+        return;
       case 'vendor':
         endpoint = '/vendors/fcm-tokens/remove';
         authTokenKey = 'vendorAccessToken';

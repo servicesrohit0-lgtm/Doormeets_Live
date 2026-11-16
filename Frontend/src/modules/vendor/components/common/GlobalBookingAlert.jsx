@@ -478,7 +478,7 @@ export default function GlobalBookingAlert() {
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-400 font-medium">Customer</span>
-                <span className="font-bold text-gray-800">{job.customerName}</span>
+                <span className="font-bold text-gray-800">{firstNameOnly(job.customerName)}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-400 font-medium">Address</span>

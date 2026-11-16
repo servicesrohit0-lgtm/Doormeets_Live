@@ -2,7 +2,7 @@ const axios = require('axios');
 
 // BulkSMSPlans IVR "Make a call" Web API (two-party bridge). Documented in the panel under
 // IVR Portal > Web API Document. Auth is api_id + api_password inside the JSON body.
-const DEFAULT_MAKE_A_CALL_URL = 'https://bulksmsplans.com/api/ivr/makeACall';
+const DEFAULT_MAKE_A_CALL_URL = 'https://web.bulksmsplans.com/bsp/api/ivr/makeACall';
 
 const cleanPhone = (value) => {
   const digits = String(value || '').replace(/\D/g, '');
@@ -29,12 +29,15 @@ const initiateMaskedCall = async ({ settings, customerPhone, professionalPhone, 
 
   const receiverNumber = cleanPhone(customerPhone);
   const agentNumber = cleanPhone(professionalPhone);
-  if (receiverNumber.length !== 10 || agentNumber.length !== 10) {
-    throw failure('MASKING_PHONE_INVALID', 'A valid customer and professional mobile number is required for masked calling.');
+  if (!/^[6-9]\d{9}$/.test(receiverNumber)) {
+    throw failure('MASKING_PHONE_INVALID', 'The receiver must have a valid 10-digit Indian mobile number.');
+  }
+  if (!/^\d{6,15}$/.test(agentNumber)) {
+    throw failure('MASKING_AGENT_NUMBER_INVALID', 'The assigned agent must have a numeric contact number (6–15 digits).');
   }
 
   const ivrNumber = cleanPhone(settings?.numberMaskingIvrNumber || process.env.BULKSMSPLANS_IVR_NUMBER);
-  if (!ivrNumber) {
+  if (!/^\d{6,15}$/.test(ivrNumber)) {
     throw failure('MASKING_IVR_NOT_CONFIGURED', 'IVR number configuration is incomplete.');
   }
 

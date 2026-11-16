@@ -183,6 +183,8 @@ const userSchema = new mongoose.Schema({
     followUpDate: { type: Date, default: null },
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag' }],
     priority: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
+    // where this person came from (Instagram, Referral, ...): one of the admin's own list of sources
+    leadSource: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
     // which zone this person belongs to, as picked by the admin (app users are matched by address)
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null, index: true },
     // what they asked for: categories of the chosen zone...
@@ -193,7 +195,9 @@ const userSchema = new mongoose.Schema({
     source: { type: String, enum: ['app', 'admin', 'import'], default: 'app', index: true },
     addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
     lastContactedAt: { type: Date, default: null },
-    lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null }
+    lastContactedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    // the IVR number new calls of this person are given by default (a call can still be moved to another)
+    ivrAgentId: { type: mongoose.Schema.Types.ObjectId, ref: 'IvrNumber', default: null, index: true }
   }
 }, {
   timestamps: true

@@ -564,6 +564,7 @@ const BookingDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [booking, setBooking] = useState(null);
+  const [reviewingVendorQr, setReviewingVendorQr] = useState(false);
   const [loading, setLoading] = useState(true);
   const [paintingWorkPlan, setPaintingWorkPlan] = useState({ estimatedWorkDays: '', numberOfPainters: '' });
   const [savingPaintingWorkPlan, setSavingPaintingWorkPlan] = useState(false);
@@ -1050,6 +1051,21 @@ const BookingDetails = () => {
       toast.error(error.message || 'Error fetching booking details');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const reviewVendorQrPayment = async (action) => {
+    const reason = action === 'reject' ? (window.prompt('Reason for rejecting this payment?') || '') : '';
+    if (action === 'reject' && !reason.trim()) return;
+    try {
+      setReviewingVendorQr(true);
+      const result = await adminBookingService.reviewVendorQrPayment(id, action, reason);
+      toast.success(result.message || 'Payment updated');
+      await fetchBookingDetails();
+    } catch (error) {
+      toast.error(error?.message || 'Could not review vendor QR payment');
+    } finally {
+      setReviewingVendorQr(false);
     }
   };
 
@@ -2131,7 +2147,7 @@ const BookingDetails = () => {
                     <span className="font-semibold">-{formatCurrency(booking.walletAmountApplied)}</span>
                   </div>
                   <div className="flex justify-between text-xs text-blue-600 font-medium">
-                    <span>{booking.paymentMethod === 'cash' || booking.paymentMethod === 'cash collected' ? 'Paid in Cash:' : 'Paid Online:'}</span>
+                    <span>{booking.paymentMethod === 'vendor_qr' || booking.vendorQrPayment?.status === 'verified' ? 'Paid to Vendor via QR:' : ['cash', 'cash collected'].includes(String(booking.paymentMethod || '').toLowerCase()) ? 'Paid in Cash:' : 'Paid Online:'}</span>
                     <span className="font-semibold">{formatCurrency(booking.finalAmount || 0)}</span>
                   </div>
                 </div>
@@ -2163,6 +2179,22 @@ const BookingDetails = () => {
                 <p className="font-semibold text-gray-700 capitalize mt-0.5">{booking.paymentStatus || 'PENDING'}</p>
               </div>
             </div>
+            {booking.vendorQrPayment?.status && (
+              <div className={`mt-3 rounded-lg border p-3 ${booking.vendorQrPayment.status === 'pending' ? 'bg-amber-50 border-amber-200' : booking.vendorQrPayment.status === 'verified' ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-gray-800">Vendor QR payment · {booking.vendorQrPayment.status}</p>
+                  <p className="text-sm font-black">{money(booking.vendorQrPayment.amount)}</p>
+                </div>
+                <p className="mt-1 text-xs text-gray-600">UTR / reference: <span className="font-mono font-bold text-gray-900">{booking.vendorQrPayment.utr}</span></p>
+                {booking.vendorQrPayment.status === 'pending' && canManage && (
+                  <div className="flex gap-2 mt-3">
+                    <button type="button" disabled={reviewingVendorQr} onClick={() => reviewVendorQrPayment('verify')} className="px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-bold disabled:opacity-50">{reviewingVendorQr ? 'Saving…' : 'Verify payment'}</button>
+                    <button type="button" disabled={reviewingVendorQr} onClick={() => reviewVendorQrPayment('reject')} className="px-3 py-1.5 rounded-md bg-white border border-red-300 text-red-700 text-xs font-bold disabled:opacity-50">Reject</button>
+                  </div>
+                )}
+                {booking.vendorQrPayment.rejectionReason && <p className="mt-2 text-xs text-red-700">Reason: {booking.vendorQrPayment.rejectionReason}</p>}
+              </div>
+            )}
           </div>
 
           {/* Where the money actually went — online vs cash, what the vendor received, what admin

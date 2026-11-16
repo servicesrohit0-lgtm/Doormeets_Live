@@ -306,7 +306,12 @@ export const handleLogout = (role = null) => {
     sessionStorage.removeItem('pendingVendorId');
     localStorage.removeItem('role');
     const path = window.location.pathname;
-    if (path !== '/vendor/login' && path !== '/vendor/signup') {
+    // Public vendor pages (support, policies) must stay open for logged-out visitors: global components
+    // (booking alert, cash-limit modal, ...) call authenticated APIs on every /vendor page, and their 401
+    // used to throw the visitor onto the login screen.
+    const isPublicVendorPage = ['/vendor/login', '/vendor/signup', '/vendor/contact-support', '/vendor/privacy-policy', '/vendor/terms-and-conditions']
+      .some((p) => path === p || path === `${p}/`);
+    if (!isPublicVendorPage) {
       window.location.href = '/vendor/login';
     }
   } else if (role === 'worker') {

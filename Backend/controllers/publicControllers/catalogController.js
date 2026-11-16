@@ -2387,12 +2387,44 @@ const resolveZoneByCoordinates = async (req, res) => {
       });
     }
 
-    const { lat, lng } = req.query;
+    const { lat, lng, city } = req.query;
+    const Zone = require('../../models/Zone');
+    const { calculatePolygonCentroid } = require('../../services/zoneService');
+
+    const resolveByCityName = async (name) => {
+      if (!name || typeof name !== 'string') return null;
+      const clean = name.trim();
+      if (!clean) return null;
+      return Zone.findOne({
+        $or: [{ isActive: true }, { isComingSoon: true }],
+        name: new RegExp(`^${clean}`, 'i')
+      }).select('_id name isActive isComingSoon coordinates').lean();
+    };
+
     if (!lat || !lng) {
-      return res.status(400).json({ success: false, message: 'lat and lng coordinates are required' });
+      if (city) {
+        const cityZone = await resolveByCityName(city);
+        if (cityZone) {
+          const centroid = cityZone.coordinates?.coordinates?.[0]
+            ? calculatePolygonCentroid(cityZone.coordinates.coordinates)
+            : null;
+          return res.status(200).json({
+            success: true,
+            matched: true,
+            isComingSoon: !!cityZone.isComingSoon,
+            zone: {
+              id: cityZone._id.toString(),
+              name: cityZone.name,
+              isActive: cityZone.isActive,
+              isComingSoon: !!cityZone.isComingSoon,
+              coordinates: centroid
+            }
+          });
+        }
+      }
+      return res.status(400).json({ success: false, message: 'lat and lng coordinates (or city) are required' });
     }
 
-    const Zone = require('../../models/Zone');
     const parsedLng = parseFloat(lng);
     const parsedLat = parseFloat(lat);
 
@@ -2435,6 +2467,11 @@ const resolveZoneByCoordinates = async (req, res) => {
           }
         }
       }
+    }
+
+    // 3. Fallback to city name match if coordinates did not fall in any polygon
+    if (!zone && city) {
+      zone = await resolveByCityName(city);
     }
 
     if (!zone) {

@@ -1,13 +1,25 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const multer = require('multer');
 const router = express.Router();
 
 const { authenticate } = require('../../middleware/authMiddleware');
 const { isAdmin, canZoneEdit, canZoneDelete } = require('../../middleware/roleMiddleware');
-const { customerInScope } = require('../../middleware/recordScope');
+const { customerInScope, vendorInScope } = require('../../middleware/recordScope');
 const people = require('../../controllers/adminControllers/crmPeopleController');
 const tags = require('../../controllers/adminControllers/crmTagController');
 const imports = require('../../controllers/adminControllers/crmImportController');
+const vendorsCrm = require('../../controllers/adminControllers/crmVendorController');
+const ivr = require('../../controllers/adminControllers/ivrController');
+const callPlan = require('../../controllers/adminControllers/callPlanController');
+
+const callPlanCallLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many call attempts. Please wait a minute.' }
+});
 
 /**
  * Customer-support lists: Admin > User Management > All Users / All Customers.
@@ -36,10 +48,42 @@ router.get('/people', people.listPeople);
 router.get('/people/stats', people.peopleStats);
 router.get('/people/template', imports.downloadTemplate);
 router.get('/people/export', imports.exportPeople);
+router.get('/search-details', people.searchDetails);
 router.post('/people/import', canZoneEdit, readSheetFile, imports.importPeople);
 router.post('/people', canZoneEdit, people.createPerson);
 router.put('/people/:id', customerInScope, canZoneEdit, people.updatePerson);
 router.post('/people/:id/contacted', customerInScope, people.markContacted);
+router.get('/people/:id/history', customerInScope, people.personHistory);
+
+// ── IVR numbers, and who is pointed at them ──
+router.get('/ivr', ivr.listAgents);
+router.post('/ivr', canZoneEdit, ivr.createAgent);
+router.put('/ivr/:id', canZoneEdit, ivr.updateAgent);
+router.delete('/ivr/:id', canZoneDelete, ivr.deleteAgent);
+router.post('/people/assign-ivr', canZoneEdit, ivr.assignPeople);
+router.post('/vendors/assign-ivr', canZoneEdit, ivr.assignVendors);
+
+// ── the vendor lists: Signup Vendors / Active Vendors ──
+router.get('/vendors', vendorsCrm.listVendors);
+router.get('/vendors/stats', vendorsCrm.vendorStats);
+router.get('/vendors/export', vendorsCrm.exportVendors);
+router.put('/vendors/:id', vendorInScope, canZoneEdit, vendorsCrm.updateVendor);
+router.post('/vendors/:id/contacted', vendorInScope, vendorsCrm.vendorContacted);
+router.get('/vendors/:id/history', vendorInScope, vendorsCrm.vendorHistory);
+
+// ── the calling plan ──
+router.get('/call-plan', callPlan.listPlan);
+router.get('/call-plan/days', callPlan.planDays);
+router.get('/call-plan/summary', callPlan.planSummary);
+router.get('/call-plan/template', callPlan.downloadTemplate);
+router.post('/call-plan/import', canZoneEdit, readSheetFile, callPlan.importPlan);
+router.post('/call-plan/assign', canZoneEdit, callPlan.assignCalls);
+router.post('/call-plan/:id/call', callPlanCallLimiter, callPlan.initiatePlanCall);
+router.put('/call-plan/:id', callPlan.updateEntry);
+
+// ── the CRM Logs page ──
+router.get('/logs', people.crmLogs);
+router.get('/logs/admins', people.crmLogAdmins);
 
 // ── helpers the forms need ──
 router.get('/zone-services', people.zoneServices);

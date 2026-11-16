@@ -59,6 +59,16 @@ const vendorWalletService = {
     return response.data;
   },
 
+  getVendorPaymentQr: async (bookingId) => {
+    const response = await api.get(`/bookings/cash/${bookingId}/vendor-qr`);
+    return response.data;
+  },
+
+  submitVendorQrPayment: async (bookingId, utr) => {
+    const response = await api.post(`/bookings/cash/${bookingId}/vendor-qr/submit`, { utr });
+    return response.data;
+  },
+
   /**
    * Verify online collection (QR) and finalize
    */

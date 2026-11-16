@@ -60,6 +60,10 @@ export const LanguageProvider = ({ children }) => {
 
     const fetchUserLang = async () => {
       try {
+        const path = typeof window !== 'undefined' ? window.location.pathname : '';
+        if (path.startsWith('/admin') || path.startsWith('/vendor') || path.startsWith('/worker')) {
+          return;
+        }
         if (localStorage.getItem('accessToken')) {
           const profile = await userAuthService.getProfile();
           if (profile?.success && profile.user?.settings?.language) {
@@ -118,7 +122,8 @@ export const LanguageProvider = ({ children }) => {
         localStorage.setItem('vendorSettings', JSON.stringify({ ...vs, language: langCode }));
       } catch (e) {}
 
-      if (localStorage.getItem('accessToken')) {
+      const path = typeof window !== 'undefined' ? window.location.pathname : '';
+      if (!path.startsWith('/admin') && !path.startsWith('/vendor') && !path.startsWith('/worker') && localStorage.getItem('accessToken')) {
         userAuthService.updateProfile({ settings: { language: langCode } }).catch(() => {});
       }
 

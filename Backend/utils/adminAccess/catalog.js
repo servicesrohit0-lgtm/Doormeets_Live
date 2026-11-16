@@ -29,8 +29,11 @@ const PAGES = [
   { id: 'dashboard', group: 'Main', parent: 'Dashboard', child: null, routes: ['/admin/dashboard'], actions: ['view'], legacyKeys: ['view_dashboard'] },
 
   // USER MANAGEMENT
-  { id: 'users_all', group: 'User Management', parent: 'Users', child: 'All Users', routes: ['/admin/users/all'], actions: ['view', 'create', 'edit', 'delete', 'suspend', 'process', 'export'], hints: { process: 'Adjust customer wallet', create: 'Add a user / bulk upload' }, legacyKeys: ['view_users', 'view_users_all'] },
+  { id: 'users_all', group: 'User Management', parent: 'Users', child: 'All Users', routes: ['/admin/users/all', '/admin/users/search-details'], actions: ['view', 'create', 'edit', 'delete', 'suspend', 'process', 'export'], hints: { process: 'Adjust customer wallet', create: 'Add a user / bulk upload' }, legacyKeys: ['view_users', 'view_users_all'] },
   { id: 'users_customers', group: 'User Management', parent: 'Users', child: 'All Customers', routes: ['/admin/users/customers'], actions: ['view', 'edit', 'delete', 'suspend', 'process', 'export'], hints: { process: 'Adjust customer wallet', edit: 'Edit profile' }, legacyKeys: ['view_users', 'view_users_customers'] },
+  { id: 'call_plan', group: 'User Management', parent: 'Users', child: "Today's Calls", routes: ['/admin/users/call-plan'], actions: ['view', 'create', 'edit'], hints: { create: 'Upload a plan / add calls', edit: 'Mark calls done' }, legacyKeys: ['view_call_plan'] },
+  { id: 'ivr_numbers', group: 'User Management', parent: 'Users', child: 'Agent Numbers', routes: ['/admin/users/ivr'], actions: ['view', 'create', 'edit', 'delete'], hints: { edit: 'Assign people to a number' }, legacyKeys: ['view_ivr_numbers'] },
+  { id: 'crm_logs', group: 'System Management', parent: 'CRM Logs', child: null, routes: ['/admin/settings/crm-logs'], actions: ['view', 'export'], hints: { view: 'Calls and changes, for the zones this role manages' }, legacyKeys: ['view_crm_logs'] },
   { id: 'users_bookings', group: 'User Management', parent: 'Users', child: 'User Bookings', routes: ['/admin/users/bookings'], actions: ['view'], legacyKeys: ['view_users', 'view_users_bookings'] },
   { id: 'users_analytics', group: 'User Management', parent: 'Users', child: 'User Analytics', routes: ['/admin/users/analytics'], actions: ['view'], legacyKeys: ['view_users', 'view_users_analytics'] },
   { id: 'users_referrals', group: 'User Management', parent: 'Users', child: 'Referral Settings', routes: ['/admin/users/referrals'], actions: ['view', 'configure'], legacyKeys: ['view_users', 'view_users_referrals'] },
@@ -41,6 +44,8 @@ const PAGES = [
 
   // VENDOR MANAGEMENT
   { id: 'vendors_all', group: 'Vendor Management', parent: 'Vendors', child: 'All Vendors', routes: ['/admin/vendors/all'], actions: ['view', 'create', 'edit', 'delete', 'approve', 'suspend', 'assign'], legacyKeys: ['view_vendors', 'view_vendors_all'] },
+  { id: 'vendor_signups', group: 'Vendor Management', parent: 'Vendors', child: 'Signup Vendors', routes: ['/admin/vendors/signups'], actions: ['view', 'edit', 'export'], hints: { edit: 'Edit support details / assign to an IVR number' }, legacyKeys: ['view_vendor_signups'] },
+  { id: 'vendor_active', group: 'Vendor Management', parent: 'Vendors', child: 'Active Vendors', routes: ['/admin/vendors/active'], actions: ['view', 'edit', 'export'], hints: { edit: 'Edit support details / assign to an IVR number' }, legacyKeys: ['view_vendor_active'] },
   { id: 'vendors_manual', group: 'Vendor Management', parent: 'Vendors', child: 'Manual Assignment', routes: ['/admin/vendors/manual'], actions: ['view', 'assign'], legacyKeys: ['view_vendors', 'view_vendors_manual'] },
   { id: 'vendors_bookings', group: 'Vendor Management', parent: 'Vendors', child: 'Vendor Bookings', routes: ['/admin/vendors/bookings'], actions: ['view'], legacyKeys: ['view_vendors', 'view_vendors_bookings'] },
   { id: 'vendors_analytics', group: 'Vendor Management', parent: 'Vendors', child: 'Vendor Analytics', routes: ['/admin/vendors/analytics'], actions: ['view'], legacyKeys: ['view_vendors', 'view_vendors_analytics'] },

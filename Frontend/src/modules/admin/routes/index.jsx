@@ -20,6 +20,7 @@ const FinancialInfo = lazy(() => import('../pages/Settings/FinancialInfo'));
 const CreditPackagesPage = lazy(() => import('../pages/Settings/CreditPackagesPage'));
 const LevelSettings = lazy(() => import('../pages/Settings/LevelSettings'));
 const UserTicketsSettings = lazy(() => import('../pages/Settings/UserTicketsSettings'));
+const CrmLogs = lazy(() => import('../pages/Users/CrmLogs'));
 const DeletedAccountsPage = lazy(() => import('../pages/Settings/DeletedAccountsPage'));
 const AboutPageSettings = lazy(() => import('../pages/Settings/AboutPageSettings'));
 const CancellationPolicySettings = lazy(() => import('../pages/Settings/CancellationPolicySettings'));
@@ -128,6 +129,7 @@ const AdminRoutes = () => {
           <Route path="settings/credits" element={<SuperAdminRoute permissionKey="view_credit_packages"><CreditPackagesPage /></SuperAdminRoute>} />
           <Route path="settings/levels" element={<SuperAdminRoute permissionKey="view_level_settings"><LevelSettings /></SuperAdminRoute>} />
           <Route path="settings/user-tickets" element={<SuperAdminRoute permissionKey="view_user_tickets"><UserTicketsSettings /></SuperAdminRoute>} />
+          <Route path="settings/crm-logs" element={<SuperAdminRoute permissionKey="view_crm_logs"><CrmLogs /></SuperAdminRoute>} />
           <Route path="settings/deleted-accounts" element={<SuperAdminRoute permissionKey="view_deleted_accounts"><DeletedAccountsPage /></SuperAdminRoute>} />
           <Route path="settings/about" element={<SuperAdminRoute permissionKey="manage_about_page"><AboutPageSettings /></SuperAdminRoute>} />
           <Route path="settings/cancellation-policy" element={<SuperAdminRoute permissionKey="manage_cancellation_policy"><CancellationPolicySettings /></SuperAdminRoute>} />

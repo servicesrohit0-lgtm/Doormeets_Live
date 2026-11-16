@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   FiSearch, FiPhone, FiPhoneCall, FiMail, FiMapPin, FiPlus, FiUploadCloud, FiDownload, FiTag,
   FiEdit2, FiTrash2, FiSlash, FiCheck, FiCreditCard, FiRefreshCw, FiFilter, FiX, FiUser,
-  FiChevronDown, FiUsers, FiUserCheck
+  FiChevronDown, FiUsers, FiUserCheck, FiHeadphones
 } from 'react-icons/fi';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
@@ -15,6 +15,7 @@ import AdjustUserWalletModal from './AdjustUserWalletModal';
 import PersonFormModal from './PersonFormModal';
 import BulkImportModal from './BulkImportModal';
 import TagManagerModal from './TagManagerModal';
+import DmyDateInput from './DmyDateInput';
 
 /**
  * The customer-support list, used by both Admin > Users and Admin > Customers.
@@ -25,7 +26,8 @@ import TagManagerModal from './TagManagerModal';
  * The two pages are the same table with a different segment, so support learns one screen.
  */
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE_OPTIONS = [20, 30, 40, 50, 100, 200];
+const DEFAULT_PAGE_SIZE = 20;
 const SOURCE = {
   app: { label: 'Signed up', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
   admin: { label: 'Added by admin', cls: 'bg-purple-50 text-purple-700 border-purple-200' },
@@ -49,9 +51,16 @@ const FOLLOW_UPS = [
   { id: 'none', label: 'No date set' }
 ];
 
+const CALLED = [
+  { id: '', label: 'Called any time' },
+  { id: 'today', label: "Called today" },
+  { id: 'week', label: 'Called in the last 7 days' },
+  { id: 'never', label: 'Never called' }
+];
+
 const EMPTY_FILTERS = {
-  search: '', zoneId: '', priority: '', tags: [], service: '', followUp: '',
-  isActive: '', source: '', neverContacted: false, from: '', to: '', sort: 'recent'
+  search: '', zoneId: '', priority: '', leadSource: '', tags: [], service: '', followUp: '',
+  isActive: '', source: '', called: '', from: '', to: '', sort: 'recent'
 };
 
 const FIELD = 'w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500';
@@ -59,6 +68,13 @@ const FILTER_LABEL = 'block text-xs font-bold text-gray-500 uppercase tracking-w
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 const shortDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '');
+// a next call with no time (older ones, and sheet uploads) is stored at midnight UTC: show the day only
+const followText = (d) => {
+  if (!d) return '';
+  const x = new Date(d);
+  const dayOnly = x.getUTCHours() === 0 && x.getUTCMinutes() === 0;
+  return dayOnly ? shortDate(d) : `${shortDate(d)}, ${x.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
+};
 const dialHref = (phone) => `tel:+91${String(phone || '').replace(/\D/g, '').slice(-10)}`;
 
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
@@ -97,19 +113,42 @@ const PeopleList = ({ segment }) => {
   const canSuspend = can(permPage, 'suspend');
   const canWallet = can(permPage, 'process');
   const canExport = can(permPage, 'export');
+  const canSeePlan = can('call_plan', 'view');
 
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, total: 0, pages: 1 });
   const [counts, setCounts] = useState({ users: 0, customers: 0 });
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(() => {
+    try {
+      const saved = parseInt(localStorage.getItem('admin_crm_page_size'), 10);
+      if (saved && saved >= 1 && saved <= 200) return saved;
+    } catch {}
+    return DEFAULT_PAGE_SIZE;
+  });
+  const [isCustomSize, setIsCustomSize] = useState(() => !PAGE_SIZE_OPTIONS.includes(pageSize));
+
+  const handlePageSizeChange = (newSize) => {
+    const val = Math.min(200, Math.max(1, parseInt(newSize, 10) || DEFAULT_PAGE_SIZE));
+    setPageSize(val);
+    setPage(1);
+    try {
+      localStorage.setItem('admin_crm_page_size', String(val));
+    } catch {}
+  };
+
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [debounced, setDebounced] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [zones, setZones] = useState([]);
   const [services, setServices] = useState([]);
-  const [labels, setLabels] = useState({ tags: [], priorities: [] });
+  const [labels, setLabels] = useState({ tags: [], priorities: [], sources: [] });
   const [expanded, setExpanded] = useState(null);
+  const [picked, setPicked] = useState([]);       // people ticked for a bulk action
+  const [ivrAgents, setIvrAgents] = useState([]);
+  const [assigning, setAssigning] = useState(false);
+  const [todayLeft, setTodayLeft] = useState(null); // users still to ring today
 
   // modals
   const [formPerson, setFormPerson] = useState(null); // {} = add, person = edit
@@ -126,20 +165,21 @@ const PeopleList = ({ segment }) => {
   }, [filters.search]);
 
   const query = useMemo(() => {
-    const q = { segment, page, limit: PAGE_SIZE, sort: filters.sort };
+    const q = { segment, page, limit: pageSize, sort: filters.sort };
     if (debounced.trim()) q.search = debounced.trim();
     if (filters.zoneId) q.zoneId = filters.zoneId;
     if (filters.priority) q.priority = filters.priority;
+    if (filters.leadSource) q.leadSource = filters.leadSource;
     if (filters.tags.length) q.tags = filters.tags.join(',');
     if (filters.service) q.service = filters.service;
     if (filters.followUp) q.followUp = filters.followUp;
     if (filters.isActive) q.isActive = filters.isActive;
     if (filters.source) q.source = filters.source;
-    if (filters.neverContacted) q.neverContacted = 'true';
+    if (filters.called) q.called = filters.called;
     if (filters.from) q.from = filters.from;
     if (filters.to) q.to = filters.to;
     return q;
-  }, [segment, page, filters, debounced]);
+  }, [segment, page, pageSize, filters, debounced]);
 
   const loadLabels = useCallback(async () => {
     try {
@@ -179,12 +219,43 @@ const PeopleList = ({ segment }) => {
       .then((r) => setZones([r.data?.zones, r.data?.data, r.data].find(Array.isArray) || []))
       .catch(() => setZones([]));
     adminCrmService.zoneServices().then((r) => setServices(r.data || [])).catch(() => setServices([]));
+    adminCrmService.ivr.list().then((r) => setIvrAgents(r.data || [])).catch(() => setIvrAgents([]));
   }, []);
+
+  // how many users are still to ring today, for the Today's calls button
+  useEffect(() => {
+    if (!canSeePlan || !showSupport) return;
+    adminCrmService.callPlan.summary().then((r) => setTodayLeft(r.data?.user ?? 0)).catch(() => setTodayLeft(null));
+  }, [canSeePlan, showSupport, rows]);
+
+  // a new page or a new search means the old ticks no longer point at what is on screen
+  useEffect(() => { setPicked([]); }, [query]);
+
+  const togglePick = (id) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const allOnPagePicked = rows.length > 0 && rows.every((r) => picked.includes(String(r._id)));
+  const togglePage = () => setPicked(allOnPagePicked ? [] : rows.map((r) => String(r._id)));
+
+  /** Point everyone ticked at one IVR number, or clear the number from them. */
+  const assignToIvr = async (agentId) => {
+    if (!picked.length) return;
+    const agent = ivrAgents.find((a) => String(a._id) === String(agentId));
+    const what = agent ? `${agent.name} (${agent.number})` : 'nobody';
+    if (!window.confirm(`Point ${picked.length} person(s) at ${what}?`)) return;
+    try {
+      setAssigning(true);
+      const res = await adminCrmService.ivr.assign(picked, agentId || null);
+      if (res.success) { toast.success(res.message); setPicked([]); load(); }
+    } catch (err) {
+      toast.error(err.message || 'Could not assign them');
+    } finally {
+      setAssigning(false);
+    }
+  };
 
   const activeFilterCount = useMemo(() => {
     const f = filters;
-    return [f.zoneId, f.priority, f.service, f.followUp, f.isActive, f.source, f.from, f.to].filter(Boolean).length
-      + (f.tags.length ? 1 : 0) + (f.neverContacted ? 1 : 0);
+    return [f.zoneId, f.priority, f.leadSource, f.service, f.followUp, f.isActive, f.source, f.called, f.from, f.to].filter(Boolean).length
+      + (f.tags.length ? 1 : 0);
   }, [filters]);
 
   const setF = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); };
@@ -256,7 +327,7 @@ const PeopleList = ({ segment }) => {
     );
   };
 
-  const colCount = isCustomers ? 5 : 7;
+  const colCount = (isCustomers ? 5 : 7) + (showSupport && canEdit ? 1 : 0);
 
   return (
     <div className="space-y-4">
@@ -315,6 +386,51 @@ const PeopleList = ({ segment }) => {
           <select value={filters.sort} onChange={setF('sort')} className={`${FIELD} sm:w-52 py-3`}>
             {SORTS.filter((s) => isCustomers || !['bookings', 'spent'].includes(s.id)).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
+          <div className="flex items-center gap-1.5">
+            <select
+              value={PAGE_SIZE_OPTIONS.includes(pageSize) && !isCustomSize ? pageSize : 'custom'}
+              onChange={(e) => {
+                if (e.target.value === 'custom') {
+                  setIsCustomSize(true);
+                } else {
+                  setIsCustomSize(false);
+                  handlePageSizeChange(e.target.value);
+                }
+              }}
+              className={`${FIELD} sm:w-36 py-3 font-semibold cursor-pointer`}
+              title="Items per page"
+            >
+              <option value={20}>20 per page</option>
+              <option value={30}>30 per page</option>
+              <option value={40}>40 per page</option>
+              <option value={50}>50 per page</option>
+              <option value={100}>100 per page</option>
+              <option value={200}>200 per page</option>
+              <option value="custom">Custom qty...</option>
+            </select>
+            {isCustomSize && (
+              <input
+                type="number"
+                min="1"
+                max="200"
+                placeholder="Qty"
+                defaultValue={pageSize}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handlePageSizeChange(e.target.value);
+                }}
+                onBlur={(e) => handlePageSizeChange(e.target.value)}
+                className="w-20 px-2 py-3 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 text-center focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 shadow-sm"
+                title="Type number (1-200) and press Enter"
+              />
+            )}
+          </div>
+          {showSupport && canSeePlan && (
+            <Link to="/admin/users/call-plan" title="Who is still to be called today"
+              className="flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold border transition-colors whitespace-nowrap bg-green-600 border-green-600 text-white hover:bg-green-700">
+              <FiPhoneCall className="w-4 h-4" /> Today&apos;s calls
+              {todayLeft !== null && <span className="px-1.5 py-0.5 rounded-full bg-white text-green-700 text-xs">{todayLeft}</span>}
+            </Link>
+          )}
           <button type="button" onClick={() => setShowFilters((v) => !v)}
             className={`flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-bold border transition-colors ${activeFilterCount ? 'bg-green-50 border-green-400 text-green-700' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
             <FiFilter className="w-4 h-4" /> Filters
@@ -339,6 +455,13 @@ const PeopleList = ({ segment }) => {
                     <select value={filters.priority} onChange={setF('priority')} className={FIELD}>
                       <option value="">Any priority</option>
                       {labels.priorities.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <span className={FILTER_LABEL}>Source</span>
+                    <select value={filters.leadSource} onChange={setF('leadSource')} className={FIELD}>
+                      <option value="">Any source</option>
+                      {(labels.sources || []).map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
                     </select>
                   </div>
                   <div>
@@ -385,17 +508,16 @@ const PeopleList = ({ segment }) => {
               <div>
                 <span className={FILTER_LABEL}>Added between</span>
                 <div className="flex items-center gap-2">
-                  <input type="date" value={filters.from} onChange={setF('from')} title="From" className={FIELD} />
-                  <input type="date" value={filters.to} onChange={setF('to')} title="To" className={FIELD} />
+                  <DmyDateInput value={filters.from} onChange={setF('from')} title="From" className={FIELD} />
+                  <DmyDateInput value={filters.to} onChange={setF('to')} title="To" className={FIELD} />
                 </div>
               </div>
               {showSupport && (
-                <div className="flex items-end">
-                  <label className="flex items-center gap-2.5 w-full px-3 py-2.5 bg-white border border-gray-200 rounded-lg text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
-                    <input type="checkbox" className="w-4 h-4 accent-green-600" checked={filters.neverContacted}
-                      onChange={(e) => patchFilters((f) => ({ ...f, neverContacted: e.target.checked }))} />
-                    Never called yet
-                  </label>
+                <div>
+                  <span className={FILTER_LABEL}>Calls made</span>
+                  <select value={filters.called} onChange={setF('called')} className={FIELD}>
+                    {CALLED.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                  </select>
                 </div>
               )}
             </div>
@@ -427,12 +549,37 @@ const PeopleList = ({ segment }) => {
         )}
       </div>
 
+      {showSupport && picked.length > 0 && canEdit && (
+        <div className="bg-green-600 text-white rounded-xl px-4 py-3 shadow-sm flex flex-wrap items-center gap-3">
+          <span className="text-sm font-bold">{picked.length} selected</span>
+          <span className="inline-flex items-center gap-2 text-sm">
+            <FiHeadphones className="w-4 h-4" /> Point them at:
+          </span>
+          <select defaultValue="" disabled={assigning}
+            onChange={(e) => { const v = e.target.value; e.target.value = ''; if (v) assignToIvr(v === 'none' ? '' : v); }}
+            className="px-3 py-2 rounded-lg text-sm text-gray-800 font-semibold focus:outline-none">
+            <option value="">Choose an agent number…</option>
+            {ivrAgents.filter((a) => a.isActive).map((a) => (
+              <option key={a._id} value={a._id}>{a.name} ({a.number}){a.zone?.name ? ` · ${a.zone.name}` : ''}</option>
+            ))}
+          </select>
+          {ivrAgents.length === 0 && <span className="text-sm opacity-90">Add an agent number first.</span>}
+          <button type="button" onClick={() => setPicked([])} className="ml-auto text-sm font-bold underline">Clear</button>
+        </div>
+      )}
+
       {/* the list */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1120px] text-left border-collapse">
             <thead>
               <tr className="border-b-2 border-gray-100 bg-gray-50 text-xs font-bold text-gray-600 uppercase tracking-wide">
+                {showSupport && canEdit && (
+                  <th className="px-5 py-4 w-10">
+                    <input type="checkbox" className="w-4 h-4 accent-green-600" checked={allOnPagePicked}
+                      onChange={togglePage} aria-label="Select everyone on this page" />
+                  </th>
+                )}
                 <th className="px-5 py-4">Person</th>
                 <th className="px-5 py-4">Phone</th>
                 {showSupport && <th className="px-5 py-4">Zone &amp; requirement</th>}
@@ -467,7 +614,13 @@ const PeopleList = ({ segment }) => {
                 const open = expanded === p._id;
                 return (
                   <React.Fragment key={p._id}>
-                    <tr className="hover:bg-green-50/40 transition-colors align-top">
+                    <tr className={`transition-colors align-top ${picked.includes(String(p._id)) ? 'bg-green-50' : 'hover:bg-green-50/40'}`}>
+                      {showSupport && canEdit && (
+                        <td className="px-5 py-4">
+                          <input type="checkbox" className="w-4 h-4 accent-green-600" checked={picked.includes(String(p._id))}
+                            onChange={() => togglePick(String(p._id))} aria-label={`Select ${p.name}`} />
+                        </td>
+                      )}
                       <td className="px-5 py-4">
                         <div className="flex items-start gap-3">
                           <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-extrabold shrink-0 ${avatarColor(p._id)}`}>
@@ -504,6 +657,20 @@ const PeopleList = ({ segment }) => {
                                 ? `Called ${new Date(p.crm.lastContactedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}`
                                 : 'Never called'}
                             </p>
+                            {p.crm.ivr ? (
+                              <p className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-700"
+                                title={p.crm.ivr.kind === 'call' ? "The agent number their next call is assigned to" : 'Default agent number: used when their call is planned'}>
+                                <FiHeadphones className="w-3 h-3" />
+                                {p.crm.ivr.name} ({p.crm.ivr.number})
+                                <span className="font-normal text-blue-500">
+                                  {p.crm.ivr.kind === 'call' && p.crm.ivr.date
+                                    ? `· call ${new Date(`${p.crm.ivr.date}T12:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })}`
+                                    : '· default'}
+                                </span>
+                              </p>
+                            ) : (
+                              <p className="mt-1.5 text-xs text-gray-400 italic">No agent number</p>
+                            )}
                           </>
                         ) : (
                           <a href={dialHref(p.phone)} className="flex items-center gap-2 text-sm font-semibold text-gray-800 hover:text-green-700">
@@ -546,8 +713,9 @@ const PeopleList = ({ segment }) => {
                       <td className="px-5 py-4 max-w-[190px]">
                         <div className="flex flex-wrap gap-1.5">
                           {p.crm.priority && <Chip color={p.crm.priority.color}>{p.crm.priority.name}</Chip>}
+                          {p.crm.leadSource && <Chip color={p.crm.leadSource.color}>Source: {p.crm.leadSource.name}</Chip>}
                           {p.crm.tags.map((t) => <Chip key={t._id} color={t.color}>{t.name}</Chip>)}
-                          {!p.crm.priority && p.crm.tags.length === 0 && <span className="text-sm text-gray-400 italic">—</span>}
+                          {!p.crm.priority && !p.crm.leadSource && p.crm.tags.length === 0 && <span className="text-sm text-gray-400 italic">—</span>}
                         </div>
                       </td>
                       )}
@@ -557,7 +725,7 @@ const PeopleList = ({ segment }) => {
                         {due ? (
                           <>
                             <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold border ${due.cls}`}>{due.text}</span>
-                            <p className="text-xs text-gray-500 mt-1">{shortDate(p.crm.followUpDate)}</p>
+                            <p className="text-xs text-gray-500 mt-1">{followText(p.crm.followUpDate)}</p>
                           </>
                         ) : (
                           <span className="text-sm text-gray-400 italic">Not set</span>
@@ -607,16 +775,56 @@ const PeopleList = ({ segment }) => {
         </div>
 
         {!loading && rows.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-4 border-t border-gray-100 bg-gray-50/60">
-            <p className="text-sm text-gray-600">
-              Showing <b className="text-gray-900">{(pagination.page - 1) * PAGE_SIZE + 1}–{(pagination.page - 1) * PAGE_SIZE + rows.length}</b> of <b className="text-gray-900">{pagination.total}</b>
-            </p>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-5 py-4 border-t border-gray-100 bg-gray-50/60">
+            <div className="flex items-center gap-3 flex-wrap">
+              <p className="text-sm text-gray-600">
+                Showing <b className="text-gray-900">{pagination.total === 0 ? 0 : (pagination.page - 1) * pageSize + 1}–{Math.min(pagination.total, (pagination.page - 1) * pageSize + rows.length)}</b> of <b className="text-gray-900">{pagination.total}</b>
+              </p>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-gray-500">Per page:</span>
+                <select
+                  value={PAGE_SIZE_OPTIONS.includes(pageSize) && !isCustomSize ? pageSize : 'custom'}
+                  onChange={(e) => {
+                    if (e.target.value === 'custom') {
+                      setIsCustomSize(true);
+                    } else {
+                      setIsCustomSize(false);
+                      handlePageSizeChange(e.target.value);
+                    }
+                  }}
+                  className="px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 cursor-pointer shadow-sm"
+                >
+                  <option value={20}>20</option>
+                  <option value={30}>30</option>
+                  <option value={40}>40</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                  <option value="custom">Custom...</option>
+                </select>
+                {isCustomSize && (
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    placeholder="1-200"
+                    defaultValue={pageSize}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handlePageSizeChange(e.target.value);
+                    }}
+                    onBlur={(e) => handlePageSizeChange(e.target.value)}
+                    className="w-16 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 text-center focus:outline-none focus:ring-2 focus:ring-green-500/25 focus:border-green-500 shadow-sm"
+                    title="Type number (1-200) and press Enter"
+                  />
+                )}
+              </div>
+            </div>
             <div className="flex items-center gap-2">
               <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
-                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Previous</button>
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50 shadow-sm transition-all">Previous</button>
               <span className="text-sm text-gray-600 px-2">Page <b className="text-gray-900">{pagination.page}</b> of {pagination.pages}</span>
               <button onClick={() => setPage((p) => Math.min(pagination.pages, p + 1))} disabled={page >= pagination.pages}
-                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50">Next</button>
+                className="px-4 py-2 border border-gray-200 bg-white rounded-lg text-sm font-bold text-gray-700 disabled:opacity-40 hover:bg-gray-50 shadow-sm transition-all">Next</button>
             </div>
           </div>
         )}

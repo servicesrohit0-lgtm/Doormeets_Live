@@ -123,6 +123,17 @@ const settingsSchema = new mongoose.Schema({
     type: Number,
     default: 30
   },
+  // Per-zone booking blackout: every scheduled time slot is shown as booked for the next N
+  // calendar days. A missing entry or 0 keeps the zone's normal availability.
+  zoneSlotBookingDays: [{
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
+    days: { type: Number, min: 0, max: 90, default: 0 },
+    // The exact moment the closure ends: the moment the admin saved + days x 24 h. After it the zone is
+    // back to normal on its own. Empty on rules saved before this existed (those keep the old day-count rule).
+    blockedUntil: { type: Date, default: null },
+    // what the customer reads when this zone's slots are closed; empty = the default wording
+    message: { type: String, default: '', maxlength: 300, trim: true }
+  }],
   // Razorpay Settings
   razorpayKeyId: {
     type: String,
@@ -284,7 +295,7 @@ const settingsSchema = new mongoose.Schema({
   },
   numberMaskingIvrNumber: {
     type: String,
-    default: '7971900043'
+    default: ''
   },
   numberMaskingIvrId: {
     type: String,
@@ -327,6 +338,12 @@ const settingsSchema = new mongoose.Schema({
     type: [mongoose.Schema.Types.ObjectId],
     default: []
   },
+  // Explicit per-zone overrides. If a zone has no override, legacy instantBookingZoneIds
+  // allow-list behavior applies (and an empty legacy list means enabled everywhere).
+  instantBookingZoneSettings: [{
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', required: true },
+    isEnabled: { type: Boolean, required: true }
+  }],
   policeVerificationDays: {
     type: Number,
     default: 7, // Vendors have 7 days to complete verification by default

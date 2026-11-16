@@ -1,10 +1,19 @@
 const mongoose = require('mongoose');
 const User = require('../../models/User');
+const Vendor = require('../../models/Vendor');
+const Booking = require('../../models/Booking');
+const CallPlan = require('../../models/CallPlan');
 const Zone = require('../../models/Zone');
 const Category = require('../../models/Category');
 const SubCategory = require('../../models/SubCategory');
 const CrmTag = require('../../models/CrmTag');
-const { getCityOnlyFilter, addScope } = require('../../utils/adminFilterHelper');
+const { getCityOnlyFilter, getVendorQueryFilter, addScope, getAdminZoneScope } = require('../../utils/adminFilterHelper');
+const crmHistory = require('../../utils/crmHistory');
+const { closeOpenCalls } = require('../../utils/callPlanSync');
+const CrmActivity = require('../../models/CrmActivity');
+
+const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+const callDayKey = (date) => date ? IST_DAY.format(new Date(date)) : '';
 
 /**
  * Customer-support lists (Admin > User Management > All Users / All Customers).
@@ -83,6 +92,7 @@ const buildMatch = async (req) => {
   if (q.source && ['app', 'admin', 'import'].includes(q.source)) match['crm.source'] = q.source;
   if (OID(q.zoneId)) match['crm.zoneId'] = OID(q.zoneId);
   if (OID(q.priority)) match['crm.priority'] = OID(q.priority);
+  if (OID(q.leadSource)) match['crm.leadSource'] = OID(q.leadSource);
   if (q.tags) {
     const tags = oidList(q.tags);
     if (tags.length) match['crm.tags'] = { $in: tags };
@@ -107,7 +117,13 @@ const buildMatch = async (req) => {
     match['crm.followUpDate'] = { $gte: new Date(now.toDateString()), $lte: week };
   }
   if (q.followUp === 'none') match['crm.followUpDate'] = null;
-  if (q.neverContacted === 'true') match['crm.lastContactedAt'] = null;
+  if (q.neverContacted === 'true' || q.called === 'never') match['crm.lastContactedAt'] = null;
+  if (q.called === 'today') match['crm.lastContactedAt'] = { $gte: new Date(now.toDateString()), $lte: endOfToday };
+  if (q.called === 'week') {
+    const weekAgo = new Date(now.toDateString());
+    weekAgo.setDate(weekAgo.getDate() - 6);
+    match['crm.lastContactedAt'] = { $gte: weekAgo, $lte: endOfToday };
+  }
 
   // joined / added on
   const from = parseDate(q.from);
@@ -155,15 +171,32 @@ const STATS_STAGES = [
 const LABEL_STAGES = [
   { $lookup: { from: 'crmtags', localField: 'crm.tags', foreignField: '_id', as: 'tagDocs' } },
   { $lookup: { from: 'crmtags', localField: 'crm.priority', foreignField: '_id', as: 'priorityDoc' } },
+  { $lookup: { from: 'crmtags', localField: 'crm.leadSource', foreignField: '_id', as: 'sourceDoc' } },
   { $lookup: { from: 'zones', localField: 'crm.zoneId', foreignField: '_id', as: 'zoneDoc' } },
   { $lookup: { from: 'categories', localField: 'crm.serviceRequirements', foreignField: '_id', as: 'serviceDocs' } },
   { $lookup: { from: 'subcategories', localField: 'crm.subServiceRequirements', foreignField: '_id', as: 'subServiceDocs' } },
+  // the next call still to make for this person, and the IVR number it was assigned to
+  {
+    $lookup: {
+      from: 'callplans', let: { id: '$_id' }, as: 'nextCall',
+      pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ['$subjectId', '$$id'] }, { $eq: ['$subjectType', 'user'] }, { $eq: ['$status', 'pending'] }] } } },
+        { $sort: { dayKey: 1 } }, { $limit: 1 },
+        { $project: { dayKey: 1, ivrAgentId: 1 } }
+      ]
+    }
+  },
+  { $addFields: { callIvrId: { $arrayElemAt: ['$nextCall.ivrAgentId', 0] } } },
+  { $lookup: { from: 'ivrnumbers', localField: 'callIvrId', foreignField: '_id', as: 'callIvr' } },
+  { $lookup: { from: 'ivrnumbers', localField: 'crm.ivrAgentId', foreignField: '_id', as: 'defaultIvr' } },
   {
     $project: {
+      nextCall: { dayKey: 1 }, callIvr: { _id: 1, name: 1, number: 1 }, defaultIvr: { _id: 1, name: 1, number: 1 },
       name: 1, phone: 1, email: 1, isActive: 1, createdAt: 1, loyaltyPoints: 1, addresses: 1, wallet: 1,
       crm: 1, stats: 1,
       tagDocs: { _id: 1, name: 1, color: 1 },
       priorityDoc: { _id: 1, name: 1, color: 1, order: 1 },
+      sourceDoc: { _id: 1, name: 1, color: 1 },
       zoneDoc: { _id: 1, name: 1 },
       serviceDocs: { _id: 1, title: 1 },
       subServiceDocs: { _id: 1, title: 1, categoryId: 1 }
@@ -189,7 +222,12 @@ const shapeRow = (r) => ({
     lastContactedAt: r.crm?.lastContactedAt || null,
     tags: r.tagDocs || [],
     priority: (r.priorityDoc || [])[0] || null,
+    leadSource: (r.sourceDoc || [])[0] || null,
     zone: (r.zoneDoc || [])[0] || null,
+    // the number the next pending call is assigned to (with its day), else the person's default number
+    ivr: (r.callIvr || [])[0]
+      ? { ...r.callIvr[0], date: r.nextCall?.[0]?.dayKey || null, kind: 'call' }
+      : ((r.defaultIvr || [])[0] ? { ...r.defaultIvr[0], date: null, kind: 'default' } : null),
     serviceRequirements: r.serviceDocs || [],
     subServiceRequirements: r.subServiceDocs || []
   },
@@ -290,6 +328,7 @@ const readCrmFields = async (body, adminId) => {
   if (body.followUpDate !== undefined) crm['crm.followUpDate'] = parseDate(body.followUpDate);
   if (body.zoneId !== undefined) crm['crm.zoneId'] = OID(body.zoneId);
   if (body.priority !== undefined) crm['crm.priority'] = OID(body.priority);
+  if (body.leadSource !== undefined) crm['crm.leadSource'] = OID(body.leadSource);
   if (body.tags !== undefined) crm['crm.tags'] = oidList(body.tags);
   if (body.serviceRequirements !== undefined) crm['crm.serviceRequirements'] = oidList(body.serviceRequirements);
   if (body.subServiceRequirements !== undefined) crm['crm.subServiceRequirements'] = oidList(body.subServiceRequirements);
@@ -377,12 +416,20 @@ const createPerson = async (req, res) => {
         followUpDate: crm['crm.followUpDate'] || null,
         zoneId: crm['crm.zoneId'] || null,
         priority: crm['crm.priority'] || null,
+        leadSource: crm['crm.leadSource'] || null,
         tags: crm['crm.tags'] || [],
         serviceRequirements: crm['crm.serviceRequirements'] || [],
         subServiceRequirements: crm['crm.subServiceRequirements'] || [],
         source: 'admin',
         addedBy: req.user?._id || req.user?.id || null
       }
+    });
+
+    await crmHistory.record({
+      userId: user._id,
+      admin: req.user,
+      kind: 'created',
+      changes: await crmHistory.diff({}, user.toObject())
     });
 
     res.status(201).json({ success: true, message: `${name} added.`, data: { _id: user._id } });
@@ -399,7 +446,7 @@ const createPerson = async (req, res) => {
 const updatePerson = async (req, res) => {
   try {
     const { id } = req.params;
-    const user = await User.findById(id).select('_id name phone');
+    const user = await User.findById(id).select('name phone crm').lean();
     if (!user) return res.status(404).json({ success: false, message: 'Person not found' });
 
     const crm = await readCrmFields(req.body, null);
@@ -418,6 +465,41 @@ const updatePerson = async (req, res) => {
       crm['crm.lastContactedBy'] = crm['crm.lastContactedAt'] ? (req.user?._id || req.user?.id || null) : null;
     }
     await User.updateOne({ _id: id }, { $set: crm });
+
+    // A scheduled CRM follow-up must also appear in Today's Calls on its selected calendar day.
+    // Keep completed/imported history intact; only replace pending manual follow-up rows.
+    if (req.body.followUpDate !== undefined) {
+      const followUpDate = crm['crm.followUpDate'];
+      const dayKey = callDayKey(followUpDate);
+      await CallPlan.deleteMany({ subjectType: 'user', subjectId: user._id, source: 'manual', status: 'pending', ...(dayKey ? { dayKey: { $ne: dayKey } } : {}) });
+      if (dayKey) {
+        await CallPlan.updateOne(
+          { subjectType: 'user', subjectId: user._id, dayKey },
+          { $set: { callDate: new Date(`${dayKey}T00:00:00+05:30`), source: 'manual', status: 'pending', doneAt: null, doneBy: null }, $setOnInsert: { createdBy: req.user?._id || req.user?.id || null, zoneId: crm['crm.zoneId'] || null } },
+          { upsert: true }
+        );
+      }
+    }
+
+    // the $set keys are flat paths ("crm.note"), so shape them back into a record to compare
+    const after = {};
+    Object.entries(crm).forEach(([path, value]) => {
+      const parts = path.split('.');
+      let node = after;
+      parts.slice(0, -1).forEach((k) => { node[k] = node[k] || {}; node = node[k]; });
+      node[parts[parts.length - 1]] = value;
+    });
+    const changes = await crmHistory.diff(user, after);
+    const calledNow = changes.find((c) => c.field === 'crm.lastContactedAt' && c.to);
+    await crmHistory.record({
+      userId: id,
+      admin: req.user,
+      kind: calledNow ? 'call' : 'updated',
+      calledAt: calledNow ? crm['crm.lastContactedAt'] : null,
+      changes
+    });
+    if (calledNow) await closeOpenCalls('user', user._id, req.user, crm['crm.lastContactedAt']);
+
     res.json({ success: true, message: 'Saved.' });
   } catch (error) {
     console.error('[CRM] updatePerson error:', error);
@@ -433,8 +515,22 @@ const markContacted = async (req, res) => {
     const note = clean(req.body?.note, 2000);
     if (note) set['crm.note'] = note;
     if (req.body?.followUpDate !== undefined) set['crm.followUpDate'] = parseDate(req.body.followUpDate);
-    const r = await User.updateOne({ _id: req.params.id }, { $set: set });
-    if (!r.matchedCount) return res.status(404).json({ success: false, message: 'Person not found' });
+    const before = await User.findById(req.params.id).select('crm.note crm.followUpDate').lean();
+    if (!before) return res.status(404).json({ success: false, message: 'Person not found' });
+    await User.updateOne({ _id: req.params.id }, { $set: set });
+
+    const after = { crm: {} };
+    Object.entries(set).forEach(([path, value]) => { after.crm[path.replace('crm.', '')] = value; });
+    delete after.crm.lastContactedBy;
+    await crmHistory.record({
+      userId: req.params.id,
+      admin: req.user,
+      kind: 'call',
+      calledAt: when,
+      changes: await crmHistory.diff(before, after)
+    });
+    await closeOpenCalls('user', req.params.id, req.user, when);
+
     res.json({ success: true, data: { lastContactedAt: when } });
   } catch (error) {
     console.error('[CRM] markContacted error:', error);
@@ -468,8 +564,215 @@ const zoneServices = async (req, res) => {
   }
 };
 
+/** GET /api/admin/crm/people/:id/history — every call and change on this person, newest first */
+const personHistory = async (req, res) => {
+  try {
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+    const rows = await CrmActivity.find({ userId: req.params.id })
+      .sort({ createdAt: -1 }).limit(limit).lean();
+    res.json({
+      success: true,
+      data: rows.map((r) => ({
+        _id: r._id,
+        at: r.createdAt,
+        kind: r.kind,
+        calledAt: r.calledAt,
+        by: r.adminName || 'Admin',
+        changes: r.changes || []
+      }))
+    });
+  } catch (error) {
+    console.error('[CRM] personHistory error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the history' });
+  }
+};
+
+/** GET /api/admin/crm/search-details?phone= — platform profile, bookings and CRM/call history. */
+const searchDetails = async (req, res) => {
+  try {
+    const phone = normalizePhone(req.query.phone);
+    if (!phone) return res.status(400).json({ success: false, message: 'Enter a valid 10-digit mobile number.' });
+    const bookingsOffset = Math.max(0, parseInt(req.query.bookingsOffset, 10) || 0);
+    const logsOffset = Math.max(0, parseInt(req.query.logsOffset, 10) || 0);
+    const pageSize = 100;
+    const variants = phoneVariants(phone);
+    const phonePattern = new RegExp(phone.split('').join('\\D*'));
+    const userScope = await getCityOnlyFilter(req.user);
+    const vendorScope = await getVendorQueryFilter(req.user);
+    const [user, vendor] = await Promise.all([
+      User.findOne({ $and: [{ isDeleted: { $ne: true }, role: { $ne: 'admin' } }, { $or: [{ phone: { $in: variants } }, { 'crm.altPhone': { $in: variants } }, { phone: phonePattern }, { 'crm.altPhone': phonePattern }] }, userScope] })
+        .select('name phone email isActive createdAt addresses crm loyaltyPoints wallet referralCode').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('crm.leadSource', 'name').populate('crm.zoneId', 'name').populate('crm.serviceRequirements', 'title').populate('crm.subServiceRequirements', 'title').lean(),
+      Vendor.findOne({ $and: [{ isDeleted: { $ne: true } }, { $or: [{ phone: { $in: variants } }, { alternatePhone: { $in: variants } }, { phone: phonePattern }, { alternatePhone: phonePattern }] }, vendorScope] })
+        .select('name businessName phone alternatePhone email isActive approvalStatus createdAt address zoneId zoneIds categories crm').populate('crm.tags', 'name color').populate('crm.priority', 'name color').populate('zoneIds', 'name').populate('categories', 'title').lean()
+    ]);
+    const records = [];
+    if (user) records.push({ type: 'user', id: user._id, doc: user });
+    if (vendor) records.push({ type: 'vendor', id: vendor._id, doc: vendor });
+    if (!records.length) return res.json({ success: true, data: [] });
+
+    const data = await Promise.all(records.map(async ({ type, id, doc }) => {
+      const bookingFilter = type === 'user' ? { userId: id } : { vendorId: id };
+      const activityFilter = type === 'user' ? { userId: id } : { vendorId: id };
+      const [bookingCount, statusCounts, bookings, logs, callCount, logCount] = await Promise.all([
+        Booking.countDocuments(bookingFilter),
+        Booking.aggregate([{ $match: bookingFilter }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+        Booking.find(bookingFilter).select('bookingNumber shortReference status paymentStatus serviceName serviceCategory totalAmount finalAmount scheduledDate createdAt vendorId userId').sort({ createdAt: -1 }).skip(bookingsOffset).limit(pageSize).lean(),
+        CrmActivity.find(activityFilter).sort({ createdAt: -1 }).skip(logsOffset).limit(pageSize).lean(),
+        CrmActivity.countDocuments({ ...activityFilter, kind: 'call' }),
+        CrmActivity.countDocuments(activityFilter)
+      ]);
+      return {
+        type,
+        profile: doc,
+        bookingCount,
+        bookingsOffset,
+        bookingStatusCounts: Object.fromEntries(statusCounts.map((x) => [x._id || 'unknown', x.count])),
+        bookings,
+        bookingsTotal: bookingCount,
+        callCount,
+        logsOffset,
+        logsTotal: logCount,
+        logs: logs.map((x) => ({ _id: x._id, at: x.createdAt, kind: x.kind, calledAt: x.calledAt, by: x.adminName || 'Admin', changes: x.changes || [] }))
+      };
+    }));
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('[CRM] searchDetails error:', error);
+    res.status(500).json({ success: false, message: 'Could not load the platform details.' });
+  }
+};
+
+/**
+ * The CRM Logs page: every call and change, for every person, in one place.
+ *
+ * Who an admin may read is decided by the zone the person is in **right now**, not the zone they were
+ * in when the line was written. Move someone from Indore to Bhopal and their whole history moves with
+ * them: the Indore admin stops seeing it, the Bhopal admin starts. A person with no zone set belongs
+ * to nobody, so only the Super Admin sees them.
+ */
+const crmLogs = async (req, res) => {
+  try {
+    const q = req.query;
+    const page = Math.max(1, parseInt(q.page, 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(q.limit, 10) || 25));
+
+    const match = {};
+    if (['created', 'updated', 'call', 'imported'].includes(q.kind)) match.kind = q.kind;
+    if (OID(q.adminId)) match.adminId = OID(q.adminId);
+    if (q.type === 'user') match.userId = { $ne: null };
+    if (q.type === 'vendor') match.vendorId = { $ne: null };
+    const from = parseDate(q.from);
+    const to = parseDate(q.to);
+    if (from || to) {
+      match.createdAt = {};
+      if (from) match.createdAt.$gte = from;
+      if (to) { const end = new Date(to); end.setHours(23, 59, 59, 999); match.createdAt.$lte = end; }
+    }
+
+    // who this admin is allowed to read, by the person's zone today
+    const scope = await getAdminZoneScope(req.user);
+    const personMatch = {};
+    if (!scope.isSuperAdmin) {
+      const mine = (scope.zoneIds || []).map((z) => new mongoose.Types.ObjectId(String(z)));
+      if (!mine.length) return res.json({ success: true, data: [], pagination: { page, limit, total: 0, pages: 1 } });
+      personMatch.zoneIds = { $in: mine };
+    }
+    if (OID(q.zoneId)) personMatch.zoneIds = OID(q.zoneId);
+    const search = clean(q.search, 80);
+    if (search) {
+      const re = new RegExp(escapeRegex(search), 'i');
+      const digits = search.replace(/\D/g, '');
+      const phoneRe = digits.length >= 3 ? new RegExp(escapeRegex(digits.length > 10 ? digits.slice(-10) : digits)) : re;
+      personMatch.$or = [{ 'person.name': re }, { 'person.businessName': re }, { 'person.phone': phoneRe }, { adminName: re }, { 'changes.to': re }, { 'changes.from': re }];
+    }
+
+    const rows = await CrmActivity.aggregate([
+      { $match: match },
+      { $sort: { createdAt: -1 } },
+      { $lookup: { from: 'users', localField: 'userId', foreignField: '_id', as: 'u' } },
+      { $lookup: { from: 'vendors', localField: 'vendorId', foreignField: '_id', as: 'v' } },
+      {
+        $addFields: {
+          type: { $cond: [{ $ifNull: ['$vendorId', false] }, 'vendor', 'user'] },
+          person: { $ifNull: [{ $arrayElemAt: ['$v', 0] }, { $arrayElemAt: ['$u', 0] }] }
+        }
+      },
+      { $match: { person: { $ne: null } } },
+      {
+        $addFields: {
+          // a vendor serves the zones on their record; a user belongs to the zone an admin gave them
+          zoneIds: {
+            $cond: [
+              { $eq: ['$type', 'vendor'] },
+              { $setDifference: [{ $setUnion: [{ $ifNull: ['$person.zoneIds', []] }, ['$person.zoneId']] }, [null]] },
+              { $setDifference: [['$person.crm.zoneId'], [null]] }
+            ]
+          }
+        }
+      },
+      ...(Object.keys(personMatch).length ? [{ $match: personMatch }] : []),
+      {
+        $facet: {
+          rows: [
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+            { $lookup: { from: 'zones', localField: 'zoneIds', foreignField: '_id', as: 'zone' } },
+            {
+              $project: {
+                createdAt: 1, kind: 1, type: 1, calledAt: 1, adminName: 1, changes: 1,
+                person: { _id: 1, name: 1, businessName: 1, phone: 1 },
+                zone: { $map: { input: '$zone', as: 'z', in: '$$z.name' } }
+              }
+            }
+          ],
+          total: [{ $count: 'n' }]
+        }
+      }
+    ]).allowDiskUse(true);
+
+    const total = rows[0]?.total?.[0]?.n || 0;
+    res.json({
+      success: true,
+      data: (rows[0]?.rows || []).map((r) => ({
+        _id: r._id,
+        at: r.createdAt,
+        kind: r.kind,
+        type: r.type,
+        calledAt: r.calledAt,
+        by: r.adminName || 'Admin',
+        zone: (r.zone || []).join(', '),
+        person: { _id: r.person._id, name: r.person.businessName || r.person.name, phone: r.person.phone },
+        changes: r.changes || []
+      })),
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) }
+    });
+  } catch (error) {
+    console.error('[CRM] crmLogs error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the CRM logs' });
+  }
+};
+
+/** GET /api/admin/crm/logs/admins — the people who appear in the logs, for the filter */
+const crmLogAdmins = async (req, res) => {
+  try {
+    const rows = await CrmActivity.aggregate([
+      { $group: { _id: '$adminId', name: { $last: '$adminName' } } },
+      { $sort: { name: 1 } },
+      { $limit: 200 }
+    ]);
+    res.json({ success: true, data: rows.filter((r) => r._id).map((r) => ({ _id: r._id, name: r.name || 'Admin' })) });
+  } catch (error) {
+    console.error('[CRM] crmLogAdmins error:', error);
+    res.status(500).json({ success: false, message: 'Failed to load the admin list' });
+  }
+};
+
 module.exports = {
   listPeople,
+  personHistory,
+  searchDetails,
+  crmLogs,
+  crmLogAdmins,
   peopleStats,
   createPerson,
   updatePerson,

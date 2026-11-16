@@ -21,6 +21,11 @@ export const adminBookingService = {
     }
   },
 
+  reviewVendorQrPayment: async (id, action, reason = '') => {
+    const response = await api.post(`/admin/bookings/${id}/vendor-qr-payment/review`, { action, reason });
+    return response.data;
+  },
+
   // Get booking analytics
   getAnalytics: async (filters = {}) => {
     try {

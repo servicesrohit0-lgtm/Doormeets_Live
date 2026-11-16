@@ -60,6 +60,7 @@ const iconMap = {
   "Level Settings": FiAward,
   "User Tickets": FiMessageSquare,
   "Deleted Accounts": FiTrash2,
+  "CRM Logs": FiFileText,
   "About Page Content": FiInfo,
   "Cancellation Policy": FiFileText,
   "Privacy & Data": FiShield,
@@ -78,7 +79,10 @@ const getChildRoute = (parentRoute, childName) => {
   const routeMap = {
     "/admin/users": {
       "All Users": "/admin/users/all",
+      "Search Details": "/admin/users/search-details",
       "All Customers": "/admin/users/customers",
+      "Today's Calls": "/admin/users/call-plan",
+      "Agent Numbers": "/admin/users/ivr",
       "User Bookings": "/admin/users/bookings",
       "Transactions": "/admin/users/transactions",
       "User Analytics": "/admin/users/analytics",
@@ -86,6 +90,8 @@ const getChildRoute = (parentRoute, childName) => {
     },
     "/admin/vendors": {
       "All Vendors": "/admin/vendors/all",
+      "Signup Vendors": "/admin/vendors/signups",
+      "Active Vendors": "/admin/vendors/active",
       "Vendor's Zone": "/admin/zone",
       "Manual Assignment": "/admin/vendors/manual",
       "Vendor Bookings": "/admin/vendors/bookings",
@@ -257,7 +263,6 @@ const permissionMap = {
   "Support": "manage_support",
   "Help Categories": "view_help_categories",
   "SOS Alerts": "view_sos_alerts",
-  "User Tickets": "view_user_tickets",
 
   // SYSTEM MANAGEMENT
   "Reports": "view_reports",
@@ -279,12 +284,18 @@ const permissionMap = {
 const childPermissionMap = {
   // Users
   "All Users": "view_users_all",
+  "Search Details": "view_users_all",
   "All Customers": "view_users_customers",
+  "Today's Calls": "view_call_plan",
+  "Agent Numbers": "view_ivr_numbers",
+  "CRM Logs": "view_crm_logs",
   "User Bookings": "view_users_bookings",
   "User Analytics": "view_users_analytics",
   "Referral Settings": "view_users_referrals",
   // Vendors
   "All Vendors": "view_vendors_all",
+  "Signup Vendors": "view_vendor_signups",
+  "Active Vendors": "view_vendor_active",
   "Vendor's Zone": "view_vendors_zone",
   "Manual Assignment": "view_vendors_manual",
   "Vendor Bookings": "view_vendors_bookings",

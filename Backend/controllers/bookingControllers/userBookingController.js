@@ -13,6 +13,7 @@ const { BOOKING_STATUS, PAYMENT_STATUS } = require('../../utils/constants');
 const { createNotification } = require('../notificationControllers/notificationController');
 const { sendNotificationToUser, sendNotificationToVendor, sendNotificationToWorker } = require('../../services/firebaseAdmin');
 const { sanitizeCustomerNameForVendor } = require('../../utils/customerPrivacy');
+const { isInstantBookingEnabledForZone } = require('../../utils/instantBookingAvailability');
 
 /**
  * Create a new booking
@@ -237,10 +238,39 @@ const createBooking = async (req, res) => {
     if (bookingLocation && typeof bookingLocation.lat === 'number' && typeof bookingLocation.lng === 'number') {
       resolvedBookingZone = await findZoneByLocation(bookingLocation.lat, bookingLocation.lng);
     }
+    // Fallback: If coordinates failed to resolve a zone, match by city name
+    if (!resolvedBookingZone && (address?.city || req.body?.cityName)) {
+      const searchCity = (address?.city || req.body?.cityName || '').trim();
+      if (searchCity) {
+        const Zone = require('../../models/Zone');
+        resolvedBookingZone = await Zone.findOne({
+          isActive: true,
+          name: new RegExp(`^${searchCity}`, 'i')
+        });
+        if (resolvedBookingZone) {
+          console.log(`[CreateBooking] Resolved booking zone via city fallback: ${resolvedBookingZone.name} (${resolvedBookingZone._id})`);
+        }
+      }
+    }
     if (resolvedBookingZone) {
       console.log(`[CreateBooking] Resolved booking zone: ${resolvedBookingZone.name} (${resolvedBookingZone._id})`);
     } else {
       console.warn('[CreateBooking] Could not resolve a zone for this booking address. Booking will require manual admin assignment.');
+    }
+
+    let instantBookingSettings = null;
+    if (bookingType === 'instant') {
+      const Settings = require('../../models/Settings');
+      instantBookingSettings = await Settings.findOne({ type: 'global' })
+        .select('isInstantBookingEnabled instantBookingZoneIds instantBookingZoneSettings')
+        .populate('instantBookingZoneSettings.zoneId', 'name isActive').lean();
+      if (!isInstantBookingEnabledForZone(instantBookingSettings, resolvedBookingZone?._id, address?.city || resolvedBookingZone?.name)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INSTANT_BOOKING_DISABLED_FOR_ZONE',
+          message: `Instant booking is currently unavailable in ${resolvedBookingZone?.name || address?.city || 'this area'}. Please choose a scheduled time.`
+        });
+      }
     }
 
     // Zone consistency validation — "Customer Zone, Category Zone, Price Matrix Zone, Vendor
@@ -267,6 +297,22 @@ const createBooking = async (req, res) => {
           message: resolvedBookingZone.pausedMessage
             || `Orders in ${resolvedBookingZone.name} are temporarily paused. Please try again later.`
         });
+      }
+
+      // Enforce the zone blackout on the server as well as in the picker. Instant bookings
+      // are unaffected; this only closes scheduled slots for the configured calendar days.
+      if (bookingType !== 'instant' && scheduledDate) {
+        const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
+        const zoneBlock = await getZoneSlotBookingBlock(resolvedBookingZone._id, scheduledDate, timeSlot?.start || scheduledTime);
+        if (zoneBlock.blocked) {
+          return res.status(409).json({
+            success: false,
+            code: 'ZONE_SLOT_BLOCKED',
+            message: zoneBlock.message || `Scheduled slots in ${resolvedBookingZone.name} are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`,
+            reopensOn: zoneBlock.reopensOn,
+            reopensAt: zoneBlock.reopensAt
+          });
+        }
       }
 
       // Zone-wise "Coming Soon": the category is Active elsewhere but not open in this zone yet
@@ -856,11 +902,8 @@ const createBooking = async (req, res) => {
     let instantMarkupCharged = 0;
     if (bookingType === 'instant' && paymentMethod !== 'plan_benefit' && !skipInstantMarkup) {
       const Settings = require('../../models/Settings');
-      const globalSettings = await Settings.findOne({ type: 'global' }).lean();
-      const instantZones = (globalSettings?.instantBookingZoneIds || []).map(String);
-      const zoneAllowsInstant = instantZones.length === 0 ||
-        (resolvedBookingZone && instantZones.includes(String(resolvedBookingZone._id)));
-      if (globalSettings?.isInstantBookingEnabled !== false && zoneAllowsInstant) {
+      const globalSettings = instantBookingSettings || await Settings.findOne({ type: 'global' }).lean();
+      if (isInstantBookingEnabledForZone(globalSettings, resolvedBookingZone?._id, address?.city || resolvedBookingZone?.name)) {
         instantMarkupCharged = globalSettings?.instantBookingMarkup !== undefined ? globalSettings.instantBookingMarkup : 99;
         finalAmount = parseFloat((finalAmount + instantMarkupCharged).toFixed(2));
       }
@@ -1695,7 +1738,8 @@ const getBookingById = async (req, res) => {
     const showVendorNameToUser = globalSettings ? globalSettings.showVendorNameToUser !== false : true;
     const showVendorPhoneToUser = globalSettings ? globalSettings.showVendorPhoneToUser !== false : true;
 
-    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'final_settlement', 'completed'];
+    // Hide both parties' real numbers after the booking is completed, even when number masking is off.
+    const phoneRevealedStatuses = ['journey_started', 'visited', 'in_progress', 'work_done', 'work_done_submitted', 'awaiting_next_visit', 'final_settlement'];
     // With masking enabled, the opposite party's real number must never be serialized to the
     // browser, even after journey start. Calls are bridged server-side instead.
     const canSeePhone = !globalSettings?.numberMaskingEnabled && phoneRevealedStatuses.includes(booking.status) && showVendorPhoneToUser;
@@ -2225,6 +2269,20 @@ const rescheduleBooking = async (req, res) => {
         success: false,
         message: 'Cannot reschedule cancelled booking'
       });
+    }
+
+    if (booking.bookingType === 'scheduled' && booking.zoneId && scheduledDate) {
+      const { getZoneSlotBookingBlock } = require('../../services/slotAvailabilityService');
+      const zoneBlock = await getZoneSlotBookingBlock(booking.zoneId, scheduledDate, timeSlot?.start || scheduledTime);
+      if (zoneBlock.blocked) {
+        return res.status(409).json({
+          success: false,
+          code: 'ZONE_SLOT_BLOCKED',
+          message: zoneBlock.message || `Scheduled slots in this zone are unavailable for the next ${zoneBlock.days} day(s). Please choose another date.`,
+          reopensOn: zoneBlock.reopensOn,
+          reopensAt: zoneBlock.reopensAt
+        });
+      }
     }
 
     if (booking.bookingType === 'scheduled' && booking.vendorId) {
@@ -2823,9 +2881,38 @@ const getSlotAvailability = async (req, res) => {
 
     // Resolve the zone from coordinates, exactly as createBooking does.
     let zone = null;
+    let zoneClosedStarts = new Set();
+    let zoneClosedInfo = null;
     if (typeof lat === 'number' && typeof lng === 'number') {
       const { findZoneByLocation } = require('../../services/zoneService');
       zone = await findZoneByLocation(lat, lng);
+    }
+
+    const isAdminRequest = ['admin', 'super_admin', 'zone_admin', 'city_admin'].includes(String(req.user?.role || '').toLowerCase());
+    if (zone && !isAdminRequest) {
+      const { getZoneSlotRule, evaluateZoneSlotRule } = require('../../services/slotAvailabilityService');
+      const slotRule = await getZoneSlotRule(zone._id);
+      const rulePerSlot = slots.map((slot) => evaluateZoneSlotRule(slotRule, date, slot.start));
+      const closedStarts = new Set(slots.filter((_, i) => rulePerSlot[i].blocked).map((slot) => slot.start));
+      const zoneBlock = rulePerSlot.find((r) => r.blocked) || rulePerSlot[0] || { days: 0 };
+      if (closedStarts.size > 0 && closedStarts.size === slots.length) {
+        return res.status(200).json({
+          success: true,
+          data: {
+            zoneResolved: true,
+            hasEligibleVendors: false,
+            zoneSlotBlocked: true,
+            zoneSlotBlockDays: zoneBlock.days,
+            zoneSlotMessage: zoneBlock.message || '',
+            zoneSlotReopensOn: zoneBlock.reopensOn,
+            zoneSlotReopensAt: zoneBlock.reopensAt,
+            slots: slots.map((slot) => ({ ...slot, available: false, freeVendorCount: 0, blockedByAdmin: true }))
+          }
+        });
+      }
+      // only the early part of the day is closed (the closure ends in the middle of it): those slots show as booked
+      zoneClosedStarts = closedStarts;
+      zoneClosedInfo = zoneBlock;
     }
 
     // Without a zone there is no vendor set to search; createBooking routes such a booking to
@@ -2867,16 +2954,24 @@ const getSlotAvailability = async (req, res) => {
     const availability = eligibleVendorIds.length === 0
       ? slots.map((s) => ({ ...s, available: true, freeVendorCount: 0 }))
       : await getDaySlotAvailability(eligibleVendorIds, date, slots);
+    const finalSlots = zoneClosedStarts.size
+      ? availability.map((s) => (zoneClosedStarts.has(s.start) ? { ...s, available: false, freeVendorCount: 0, blockedByAdmin: true } : s))
+      : availability;
 
     res.status(200).json({
       success: true,
       data: {
         zoneResolved: true,
+        // some (not all) of this day's slots are closed by the zone's blocked-slot setting
+        zoneSlotClosedSome: zoneClosedStarts.size > 0,
+        zoneSlotMessage: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.message || '') : '',
+        zoneSlotReopensAt: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.reopensAt || null) : null,
+        zoneSlotReopensOn: zoneClosedStarts.size > 0 ? (zoneClosedInfo?.reopensOn || null) : null,
         // false here means nobody serves this service in this zone at all — a different time
         // won't help, which is a different message than "this slot is full".
         hasEligibleVendors: eligibleVendorIds.length > 0,
         totalVendors: eligibleVendorIds.length,
-        slots: availability
+        slots: finalSlots
       }
     });
   } catch (error) {

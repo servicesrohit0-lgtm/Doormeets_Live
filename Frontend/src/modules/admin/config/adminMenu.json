@@ -20,7 +20,10 @@
     ],
     "children": [
       "All Users",
+      "Search Details",
       "All Customers",
+      "Today's Calls",
+      "Agent Numbers",
       "User Bookings",
       "User Analytics",
       "Referral Settings"
@@ -59,6 +62,8 @@
     ],
     "children": [
       "All Vendors",
+      "Signup Vendors",
+      "Active Vendors",
       "Manual Assignment",
       "Vendor Bookings",
       "Vendor Analytics",
@@ -402,15 +407,6 @@
     "children": []
   },
   {
-    "title": "User Tickets",
-    "route": "/admin/settings/user-tickets",
-    "section": "SUPPORT & REVIEWS",
-    "allowedRoles": [
-      "super_admin"
-    ],
-    "children": []
-  },
-  {
     "title": "Reports",
     "route": "/admin/reports",
     "section": "SYSTEM MANAGEMENT",
@@ -474,6 +470,16 @@
     "section": "SYSTEM MANAGEMENT",
     "allowedRoles": [
       "super_admin"
+    ],
+    "children": []
+  },
+  {
+    "title": "CRM Logs",
+    "route": "/admin/settings/crm-logs",
+    "section": "SYSTEM MANAGEMENT",
+    "allowedRoles": [
+      "super_admin",
+      "admin"
     ],
     "children": []
   },

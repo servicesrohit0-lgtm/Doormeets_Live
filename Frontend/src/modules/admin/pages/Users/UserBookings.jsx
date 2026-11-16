@@ -149,8 +149,8 @@ const UserBookings = () => {
                     </div>
                     <div className="flex flex-col items-end gap-2">
                       <div className="text-lg font-bold text-gray-900">₹{booking.finalAmount}</div>
-                      <button 
-                        onClick={() => navigate(`/admin/bookings/${booking._id}`)} 
+                      <button
+                        onClick={() => navigate(`/admin/bookings/${booking._id}`)}
                         className="text-sm text-blue-600 font-semibold hover:underline"
                       >
                         View Details
@@ -171,8 +171,8 @@ const UserBookings = () => {
                 key={i}
                 onClick={() => loadBookings(i + 1)}
                 className={`w-10 h-10 rounded-lg font-semibold transition-all ${pagination.page === i + 1
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                   }`}
               >
                 {i + 1}

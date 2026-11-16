@@ -72,7 +72,7 @@ const AdminHeader = ({ onMenuClick, isCollapsed, panelMode, onTogglePanelMode })
       { path: '/admin/payments', title: 'Payments & Settlements', description: 'Monitor transactions and revenue' },
       { path: '/admin/reports', title: 'Reports', description: 'Analyze platform performance with data insights' },
       { path: '/admin/notifications', title: 'Notifications', description: 'Stay updated with platform activities' },
-      { path: '/admin/settings/user-tickets', title: 'User Tickets', description: 'Manage user support tickets and inquiries' },
+      { path: '/admin/support', title: 'Support & Helpdesk', description: 'Centralized ticket tracking and live helpdesk for customers and vendors' },
       { path: '/admin/settings/deleted-accounts', title: 'Deleted Accounts', description: 'Review and manage deleted account requests' },
       { path: '/admin/settings/financial', title: 'Financial Info', description: 'Platform financial and tax configurations' },
       { path: '/admin/settings/credits', title: 'Credit Packages', description: 'Manage platform credit packages' },

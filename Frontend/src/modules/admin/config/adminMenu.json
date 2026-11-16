@@ -407,15 +407,6 @@
     "children": []
   },
   {
-    "title": "User Tickets",
-    "route": "/admin/settings/user-tickets",
-    "section": "SUPPORT & REVIEWS",
-    "allowedRoles": [
-      "super_admin"
-    ],
-    "children": []
-  },
-  {
     "title": "Reports",
     "route": "/admin/reports",
     "section": "SYSTEM MANAGEMENT",

@@ -263,7 +263,6 @@ const permissionMap = {
   "Support": "manage_support",
   "Help Categories": "view_help_categories",
   "SOS Alerts": "view_sos_alerts",
-  "User Tickets": "view_user_tickets",
 
   // SYSTEM MANAGEMENT
   "Reports": "view_reports",

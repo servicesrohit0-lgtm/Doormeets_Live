@@ -122,9 +122,16 @@ ticketSchema.pre('save', async function (next) {
   if (!this.ticketNumber) {
     const date = new Date();
     const dateStr = `${date.getFullYear()}${(date.getMonth() + 1).toString().padStart(2, '0')}${date.getDate().toString().padStart(2, '0')}`;
-    const random = Math.floor(1000 + Math.random() * 9000);
     const prefix = this.creatorRole === 'vendor' ? 'V' : this.creatorRole === 'worker' ? 'W' : 'U';
-    this.ticketNumber = `TKT-${prefix}-${dateStr}-${random}`;
+    // Retry on collision — the 4-digit suffix only has 9000 values per day per prefix.
+    for (let attempt = 0; attempt < 10 && !this.ticketNumber; attempt++) {
+      const candidate = `TKT-${prefix}-${dateStr}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const taken = await this.constructor.exists({ ticketNumber: candidate });
+      if (!taken) this.ticketNumber = candidate;
+    }
+    if (!this.ticketNumber) {
+      this.ticketNumber = `TKT-${prefix}-${dateStr}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    }
   }
   next();
 });

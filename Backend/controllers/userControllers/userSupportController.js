@@ -1,5 +1,21 @@
+const mongoose = require('mongoose');
 const Ticket = require('../../models/Ticket');
 const cloudinaryService = require('../../services/cloudinaryService');
+
+const CATEGORIES = Ticket.schema.path('category').enumValues;
+const PRIORITIES = Ticket.schema.path('priority').enumValues;
+const MAX_SUBJECT = 150;
+const MAX_MESSAGE = 3000;
+
+const cleanText = (value) => (typeof value === 'string' ? value.trim() : '');
+
+const uploadAttachment = async (attachment) => {
+  if (typeof attachment === 'string' && attachment.startsWith('data:')) {
+    const uploadRes = await cloudinaryService.uploadFile(attachment, { folder: 'support/tickets' });
+    if (uploadRes.success) return uploadRes.url;
+  }
+  return null;
+};
 
 /**
  * Create a new support ticket by a user
@@ -9,17 +25,29 @@ const createTicket = async (req, res) => {
     const { subject, category, priority, message, attachment, relatedBookingId } = req.body;
     const userId = req.user.id;
 
-    if (!subject || !message) {
+    const cleanSubject = cleanText(subject);
+    const cleanMessage = cleanText(message);
+
+    if (!cleanSubject || !cleanMessage) {
       return res.status(400).json({ success: false, message: 'Subject and message are required' });
     }
-
-    let attachmentUrl = null;
-    if (attachment && attachment.startsWith('data:')) {
-      const uploadRes = await cloudinaryService.uploadFile(attachment, { folder: 'support/tickets' });
-      if (uploadRes.success) {
-        attachmentUrl = uploadRes.url;
-      }
+    if (cleanSubject.length > MAX_SUBJECT) {
+      return res.status(400).json({ success: false, message: `Subject must be at most ${MAX_SUBJECT} characters` });
     }
+    if (cleanMessage.length > MAX_MESSAGE) {
+      return res.status(400).json({ success: false, message: `Message must be at most ${MAX_MESSAGE} characters` });
+    }
+    if (category && !CATEGORIES.includes(category)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket category' });
+    }
+    if (priority && !PRIORITIES.includes(priority)) {
+      return res.status(400).json({ success: false, message: 'Invalid ticket priority' });
+    }
+    if (relatedBookingId && !mongoose.Types.ObjectId.isValid(relatedBookingId)) {
+      return res.status(400).json({ success: false, message: 'Invalid booking reference' });
+    }
+
+    const attachmentUrl = await uploadAttachment(attachment);
 
     // Best-effort zone: derive from the related booking when this ticket is about one.
     let ticketZoneId = null;
@@ -34,7 +62,7 @@ const createTicket = async (req, res) => {
       creatorId: userId,
       creatorModel: 'User',
       zoneId: ticketZoneId,
-      subject,
+      subject: cleanSubject,
       category: category || 'general',
       priority: priority || 'medium',
       relatedBookingId: relatedBookingId || null,
@@ -42,7 +70,7 @@ const createTicket = async (req, res) => {
         sender: 'user',
         senderId: userId,
         senderModel: 'User',
-        message: message,
+        message: cleanMessage,
         attachment: attachmentUrl
       }]
     });
@@ -66,28 +94,28 @@ const createTicket = async (req, res) => {
 const getMyTickets = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { status, page = 1, limit = 10 } = req.query;
+    const { status, page = 1, limit = 50 } = req.query;
 
     const query = { creatorId: userId, creatorRole: 'user' };
     if (status) query.status = status;
 
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const pageNum = Math.max(parseInt(page, 10) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const skip = (pageNum - 1) * limitNum;
 
-    const tickets = await Ticket.find(query)
-      .sort({ updatedAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await Ticket.countDocuments(query);
+    const [tickets, total] = await Promise.all([
+      Ticket.find(query).sort({ updatedAt: -1 }).skip(skip).limit(limitNum),
+      Ticket.countDocuments(query)
+    ]);
 
     res.status(200).json({
       success: true,
       data: tickets,
       pagination: {
-        page: parseInt(page),
-        limit: parseInt(limit),
+        page: pageNum,
+        limit: limitNum,
         total,
-        pages: Math.ceil(total / parseInt(limit))
+        pages: Math.ceil(total / limitNum)
       }
     });
   } catch (error) {
@@ -104,8 +132,12 @@ const getTicketDetails = async (req, res) => {
     const { id } = req.params;
     const userId = req.user.id;
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: userId });
-    
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
+
+    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user' });
+
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
@@ -129,11 +161,18 @@ const replyToTicket = async (req, res) => {
     const { message, attachment } = req.body;
     const userId = req.user.id;
 
-    if (!message) {
+    const cleanMessage = cleanText(message);
+    if (!cleanMessage) {
       return res.status(400).json({ success: false, message: 'Message is required' });
     }
+    if (cleanMessage.length > MAX_MESSAGE) {
+      return res.status(400).json({ success: false, message: `Message must be at most ${MAX_MESSAGE} characters` });
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'Ticket not found' });
+    }
 
-    const ticket = await Ticket.findOne({ _id: id, creatorId: userId });
+    const ticket = await Ticket.findOne({ _id: id, creatorId: userId, creatorRole: 'user' });
     if (!ticket) {
       return res.status(404).json({ success: false, message: 'Ticket not found' });
     }
@@ -142,24 +181,17 @@ const replyToTicket = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cannot reply to a closed ticket' });
     }
 
-    let attachmentUrl = null;
-    if (attachment && attachment.startsWith('data:')) {
-      const uploadRes = await cloudinaryService.uploadFile(attachment, { folder: 'support/tickets' });
-      if (uploadRes.success) {
-        attachmentUrl = uploadRes.url;
-      }
-    }
+    const attachmentUrl = await uploadAttachment(attachment);
 
-    // Add message
     ticket.messages.push({
       sender: 'user',
       senderId: userId,
       senderModel: 'User',
-      message: message,
+      message: cleanMessage,
       attachment: attachmentUrl
     });
 
-    // Update status if it was waiting on user or resolved, make it open/in_progress again
+    // A user reply on a ticket that was waiting on them (or already resolved) reopens it.
     if (ticket.status === 'waiting_on_user' || ticket.status === 'resolved') {
       ticket.status = 'open';
     }

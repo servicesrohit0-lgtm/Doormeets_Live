@@ -16,6 +16,23 @@ const configured = () => Boolean(
   process.env.BULKSMSPLANS_API_PASSWORD
 );
 
+/**
+ * Maps who we want rung first ('agent' | 'receiver') to the provider's `dial` value.
+ *
+ * On the live line the provider rings the party NOT named in `dial` first and connects the named
+ * one after that leg is answered: sending `dial: 'Agent'` rang the customer first. So by default
+ * we name the party that should be rung second.
+ *
+ * BULKSMSPLANS_DIAL_MODE=named switches back to "`dial` is the party rung first", in case the
+ * provider account behaves that way, without a code change.
+ */
+const providerDialFor = (firstDial) => {
+  const namesFirstLeg = String(process.env.BULKSMSPLANS_DIAL_MODE || '').trim().toLowerCase() === 'named';
+  const firstIsReceiver = firstDial === 'receiver';
+  if (namesFirstLeg) return firstIsReceiver ? 'Customer' : 'Agent';
+  return firstIsReceiver ? 'Agent' : 'Customer';
+};
+
 const failure = (code, message) => {
   const error = new Error(message);
   error.code = code;
@@ -41,13 +58,14 @@ const initiateMaskedCall = async ({ settings, customerPhone, professionalPhone, 
     throw failure('MASKING_IVR_NOT_CONFIGURED', 'IVR number configuration is incomplete.');
   }
 
-  // `dial` is who the IVR rings first: the person who tapped Call. The provider's values are
-  // "Customer" (receiver_number) and "Agent" (agent_number).
+  // firstDial is who should ring first: the person who tapped Call ('agent' for admin calls).
+  // The provider's values are "Customer" (receiver_number) and "Agent" (agent_number); see
+  // providerDialFor for how they map.
   const payload = {
     api_id: process.env.BULKSMSPLANS_API_ID,
     api_password: process.env.BULKSMSPLANS_API_PASSWORD,
     ivr_number: ivrNumber,
-    dial: firstDial === 'receiver' ? 'Customer' : 'Agent',
+    dial: providerDialFor(firstDial),
     receiver_number: receiverNumber,
     agent_number: agentNumber,
     ai_connect: false
@@ -76,4 +94,4 @@ const initiateMaskedCall = async ({ settings, customerPhone, professionalPhone, 
   };
 };
 
-module.exports = { cleanPhone, configured, initiateMaskedCall, DEFAULT_MAKE_A_CALL_URL };
+module.exports = { cleanPhone, configured, initiateMaskedCall, providerDialFor, DEFAULT_MAKE_A_CALL_URL };

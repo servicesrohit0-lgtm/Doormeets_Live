@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
-const { cleanPhone, configured, initiateMaskedCall, DEFAULT_MAKE_A_CALL_URL } = require('../services/callMaskingService');
+const { cleanPhone, configured, initiateMaskedCall, providerDialFor, DEFAULT_MAKE_A_CALL_URL } = require('../services/callMaskingService');
 
 const withEnv = async (vars, fn) => {
   const old = {};
@@ -46,7 +46,7 @@ test('sends the documented makeACall payload and treats code 200 as success', as
     return { data: { code: 200, message: 'Initiate call successfully.', data: [] } };
   };
   try {
-    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_CLICK_TO_CALL_URL: undefined }, async () => {
+    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_CLICK_TO_CALL_URL: undefined, BULKSMSPLANS_DIAL_MODE: undefined }, async () => {
       const result = await initiateMaskedCall({
         settings: { numberMaskingIvrNumber: '7971900043' },
         customerPhone: '+91 90000-00001',
@@ -59,7 +59,8 @@ test('sends the documented makeACall payload and treats code 200 as success', as
         api_id: 'id',
         api_password: 'pw',
         ivr_number: '7971900043',
-        dial: 'Customer',
+        // the receiver tapped Call, so they ring first and the agent is named as the second leg
+        dial: 'Agent',
         receiver_number: '9000000001',
         agent_number: '9000000002',
         ai_connect: false
@@ -85,6 +86,42 @@ test('a non-200 provider code is reported as a rejection', async () => {
         }),
         (error) => error.code === 'MASKING_PROVIDER_REJECTED' && /Insufficient balance/.test(error.message)
       );
+    });
+  } finally {
+    axios.post = realPost;
+  }
+});
+
+test('admin calls ring the agent first: provider is told to connect the customer second', async () => {
+  await withEnv({ BULKSMSPLANS_DIAL_MODE: undefined }, () => {
+    assert.equal(providerDialFor('agent'), 'Customer');
+    assert.equal(providerDialFor('receiver'), 'Agent');
+  });
+});
+
+test('BULKSMSPLANS_DIAL_MODE=named treats dial as the party rung first', async () => {
+  await withEnv({ BULKSMSPLANS_DIAL_MODE: 'named' }, () => {
+    assert.equal(providerDialFor('agent'), 'Agent');
+    assert.equal(providerDialFor('receiver'), 'Customer');
+  });
+});
+
+test('an admin call sends dial=Customer so the agent leg rings first', async () => {
+  const realPost = axios.post;
+  let seen;
+  axios.post = async (url, body) => { seen = body; return { data: { code: 200, data: { call_id: 'c1' } } }; };
+  try {
+    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_DIAL_MODE: undefined }, async () => {
+      const result = await initiateMaskedCall({
+        settings: { numberMaskingIvrNumber: '7971900043' },
+        customerPhone: '9000000001',
+        professionalPhone: '9000000002',
+        firstDial: 'agent'
+      });
+      assert.equal(seen.dial, 'Customer');
+      assert.equal(seen.agent_number, '9000000002');
+      assert.equal(seen.receiver_number, '9000000001');
+      assert.equal(result.providerCallId, 'c1');
     });
   } finally {
     axios.post = realPost;

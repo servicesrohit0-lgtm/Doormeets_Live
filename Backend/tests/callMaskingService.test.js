@@ -118,8 +118,9 @@ test('an admin call asks for the agent leg first', async () => {
         firstDial: 'agent'
       });
       assert.equal(seen.dial, 'Agent');
-      assert.equal(seen.agent_number, '9000000002');
-      assert.equal(seen.receiver_number, '9000000001');
+      // the provider always rings receiver_number first, so the agent goes there for agent-first calls
+      assert.equal(seen.receiver_number, '9000000002');
+      assert.equal(seen.agent_number, '9000000001');
       assert.equal(result.providerCallId, 'c1');
     });
   } finally {

@@ -23,11 +23,15 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
   const [form, setForm] = useState({
     name: agent?.name || '',
     number: agent?.number || '',
-    zoneId: agent?.zone?._id ? String(agent.zone._id) : '',
+    zoneIds: (agent?.zones?.length ? agent.zones : (agent?.zone ? [agent.zone] : [])).map((z) => String(z._id)),
     isActive: agent ? agent.isActive : true
   });
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const toggleZone = (id) => setForm((f) => ({
+    ...f,
+    zoneIds: f.zoneIds.includes(id) ? f.zoneIds.filter((z) => z !== id) : [...f.zoneIds, id]
+  }));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -35,11 +39,11 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
     const digits = form.number.replace(/\D/g, '');
     const number = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits.length === 11 && digits.startsWith('0') ? digits.slice(1) : digits;
     if (!/^\d{6,15}$/.test(number)) return toast.error('Enter a numeric agent contact number (6–15 digits).');
-    if (!form.zoneId) return toast.error('Pick the zone this number works in.');
+    if (!form.zoneIds.length) return toast.error('Pick at least one zone this number works in.');
 
     try {
       setSaving(true);
-      const payload = { name: form.name.trim(), number: form.number, zoneId: form.zoneId, isActive: form.isActive };
+      const payload = { name: form.name.trim(), number: form.number, zoneIds: form.zoneIds, isActive: form.isActive };
       const res = editing
         ? await adminCrmService.ivr.update(agent._id, payload)
         : await adminCrmService.ivr.create(payload);
@@ -78,12 +82,21 @@ const AgentForm = ({ agent, zones, onClose, onSaved }) => {
           </div>
 
           <div>
-            <span className={LABEL}>Zone *</span>
-            <select className={FIELD} value={form.zoneId} onChange={set('zoneId')}>
-              <option value="">Pick a zone</option>
-              {zones.map((z) => <option key={z._id} value={z._id}>{z.name}</option>)}
-            </select>
-            <span className="block text-xs text-gray-500 mt-1">The admin of this zone will see the calls you assign to this number.</span>
+            <span className={LABEL}>Zones * <span className="normal-case font-medium text-gray-400">(pick one or more)</span></span>
+            <div className="max-h-44 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+              {zones.length === 0 && <p className="px-3 py-2.5 text-sm text-gray-400">No zones found.</p>}
+              {zones.map((z) => (
+                <label key={z._id} className="flex items-center gap-2.5 px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50">
+                  <input type="checkbox" className="w-4 h-4 accent-green-600"
+                    checked={form.zoneIds.includes(String(z._id))} onChange={() => toggleZone(String(z._id))} />
+                  {z.name}
+                </label>
+              ))}
+            </div>
+            <span className="block text-xs text-gray-500 mt-1">
+              {form.zoneIds.length ? `${form.zoneIds.length} zone${form.zoneIds.length === 1 ? '' : 's'} selected. ` : ''}
+              The admin of every selected zone will see the calls you assign to this number.
+            </span>
           </div>
 
           <label className="flex items-center gap-2.5 text-sm text-gray-700 cursor-pointer">
@@ -154,7 +167,7 @@ const IvrNumbers = () => {
     <div className="space-y-4">
       <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">
-          Add the provider's agent contact numbers here and assign each to a zone. For click-to-call, assign an active agent to the call; the provider IVR/DID bridge is configured separately in Settings.
+          Add the provider's agent contact numbers here and assign each to one or more zones. For click-to-call, assign an active agent to the call; the provider IVR/DID bridge is configured separately in Settings.
         </p>
         <div className="flex items-center gap-2">
           {canCreate && (
@@ -196,7 +209,7 @@ const IvrNumbers = () => {
 
               <div className="mt-3 space-y-1.5 text-sm">
                 <p className="flex items-center gap-1.5 text-gray-600">
-                  <FiMapPin className="w-3.5 h-3.5 text-gray-400" />{a.zone?.name || <span className="italic text-gray-400">No zone</span>}
+                  <FiMapPin className="w-3.5 h-3.5 text-gray-400" />{(a.zones?.length ? a.zones : (a.zone ? [a.zone] : [])).map((z) => z.name).join(', ') || <span className="italic text-gray-400">No zone</span>}
                 </p>
                 <p className="flex items-center gap-1.5 text-gray-600">
                   <FiPhoneCall className="w-3.5 h-3.5 text-gray-400" />

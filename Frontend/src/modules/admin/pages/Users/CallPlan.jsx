@@ -597,7 +597,7 @@ const CallPlan = () => {
           <p className="text-sm font-bold text-green-900">{ticked.size} call{ticked.size === 1 ? '' : 's'} ticked</p>
           <select value={target} onChange={(e) => setTarget(e.target.value)} className={`${FIELD} sm:w-64`} aria-label="Agent number to assign to">
             <option value="">Pick an agent number…</option>
-            {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number}){a.zone ? ` · ${a.zone.name}` : ''}</option>)}
+            {agents.map((a) => <option key={a._id} value={a._id}>{a.name} ({a.number}){(a.zones?.length || a.zone) ? ` · ${(a.zones?.length ? a.zones : [a.zone]).map((z) => z.name).join(', ')}` : ''}</option>)}
           </select>
           <button type="button" disabled={!target || assigning} onClick={() => assign(target)}
             className="flex items-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 disabled:opacity-50">

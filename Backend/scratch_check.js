@@ -4,7 +4,7 @@ const Booking = require('./models/Booking');
 
 async function checkLatestBooking() {
   await mongoose.connect(process.env.MONGODB_URI, { useNewUrlParser: true, useUnifiedTopology: true });
-  
+
   const latestBooking = await Booking.findOne().sort({ createdAt: -1 }).lean();
   if (latestBooking) {
     console.log("Latest Booking ID:", latestBooking._id);

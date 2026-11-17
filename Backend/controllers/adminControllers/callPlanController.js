@@ -110,7 +110,11 @@ const personStages = (type) => {
       }
     },
     { $lookup: { from: 'ivrnumbers', localField: 'agentId', foreignField: '_id', as: 'agentDoc' } },
-    { $addFields: { ivrZoneId: { $arrayElemAt: ['$agentDoc.zoneId', 0] } } },
+    // a number can work in several zones: its zoneIds, plus the legacy single zoneId
+    { $addFields: { ivrZoneIds: { $let: {
+      vars: { a: { $arrayElemAt: ['$agentDoc', 0] } },
+      in: { $setUnion: [{ $ifNull: ['$$a.zoneIds', []] }, [{ $ifNull: ['$$a.zoneId', null] }]] }
+    } } } },
     { $project: { u: 0, v: 0 } }
   ];
 };
@@ -125,7 +129,7 @@ const scopeStages = async (req) => {
   if (scope.isSuperAdmin) return [];
   const mine = (scope.zoneIds || []).map((z) => new mongoose.Types.ObjectId(String(z)));
   if (!mine.length) return [{ $match: { _id: null } }];
-  return [{ $match: { $or: [{ ivrZoneId: { $in: mine } }, { zoneId: { $in: mine } }] } }];
+  return [{ $match: { $or: [{ ivrZoneIds: { $in: mine } }, { zoneId: { $in: mine } }] } }];
 };
 
 /** The planned call, but only if this account may see it. */
@@ -200,7 +204,7 @@ const rowStages = [
       },
       zoneDocs: { _id: 1, name: 1 },
       serviceDocs: { _id: 1, title: 1 },
-      agentDoc: { _id: 1, name: 1, number: 1, zoneId: 1 }
+      agentDoc: { _id: 1, name: 1, number: 1, zoneId: 1, zoneIds: 1 }
     }
   }
 ];
@@ -215,7 +219,7 @@ const shapeEntry = (r) => ({
     lastCall: (r.lastCallActivity || [])[0] || null,
   callCount: (r.callCountDocs || [])[0]?.n || 0,
   zones: (r.zoneDocs || []).map((z) => z.name),
-  agent: (r.agentDoc || [])[0] ? { _id: r.agentDoc[0]._id, name: r.agentDoc[0].name, number: r.agentDoc[0].number, zoneId: r.agentDoc[0].zoneId } : null,
+  agent: (r.agentDoc || [])[0] ? { _id: r.agentDoc[0]._id, name: r.agentDoc[0].name, number: r.agentDoc[0].number, zoneId: r.agentDoc[0].zoneId, zoneIds: r.agentDoc[0].zoneIds } : null,
   person: {
     _id: r.person._id,
     name: r.person.name,
@@ -601,8 +605,9 @@ const planSheet = async (req, sheet, options) => {
 
   const [zones, agents] = await Promise.all([
     Zone.find().select('name').lean(),
-    IvrNumber.find({ isActive: { $ne: false } }).select('name number zoneId').lean()
+    IvrNumber.find({ isActive: { $ne: false } }).select('name number zoneId zoneIds').lean()
   ]);
+  const agentZones = (a) => [...new Set([...(a.zoneIds || []), a.zoneId].filter(Boolean).map(String))];
   const zoneByName = new Map(zones.map((z) => [lower(z.name), z]));
   const agentByNumber = new Map(agents.map((a) => [a.number, a]));
   const agentByName = new Map(agents.map((a) => [lower(a.name), a]));
@@ -708,12 +713,12 @@ const planSheet = async (req, sheet, options) => {
     if (row.ivr) {
       const agent = agentByNumber.get(normalizePhone(row.ivr)) || agentByName.get(lower(row.ivr)) || null;
       if (!agent) problems.push(`no agent number called "${row.ivr}"`);
-      else if (mine && !mine.has(String(agent.zoneId))) problems.push(`you do not manage the zone of "${row.ivr}"`);
+      else if (mine && !agentZones(agent).some((z) => mine.has(z))) problems.push(`you do not manage the zone of "${row.ivr}"`);
       else { plan.agent = agent; plan.sheetAgent = agent; }
     } else if (plan.subject?.crm?.ivrAgentId) {
       // the person's default number is copied onto the call when it is planned
       const def = agents.find((a) => String(a._id) === String(plan.subject.crm.ivrAgentId)) || null;
-      if (def && (!mine || mine.has(String(def.zoneId)))) { plan.agent = def; plan.sheetAgent = def; }
+      if (def && (!mine || agentZones(def).some((z) => mine.has(z)))) { plan.agent = def; plan.sheetAgent = def; }
     }
 
     return { ...plan, action: problems.length ? 'skip' : 'plan' };

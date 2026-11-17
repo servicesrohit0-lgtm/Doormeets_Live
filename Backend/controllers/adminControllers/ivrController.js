@@ -40,11 +40,23 @@ const moveOpenCalls = (subjectType, ids, ivrId) => CallPlan.updateMany(
   { $set: { ivrAgentId: ivrId } }
 );
 
-/** Only zones this admin manages may be used (the Super Admin may use any). */
-const zoneAllowed = async (req, zoneId) => {
+/** Every zone a number works in (zoneIds, or the older single zoneId). */
+const zonesOf = (n) => [...new Set([...(n.zoneIds || []), n.zoneId].filter(Boolean).map((z) => String(z._id || z)))];
+const OID_LIST = (v) => [...new Set((Array.isArray(v) ? v : [v]).map(OID).filter(Boolean).map(String))].map(OID);
+
+/** The admin manages at least one of the zones (to see / edit / use an existing number). */
+const anyZoneAllowed = async (req, zoneIds) => {
   const scope = await getAdminZoneScope(req.user);
   if (scope.isSuperAdmin) return true;
-  return (scope.zoneIds || []).map(String).includes(String(zoneId));
+  const mine = new Set((scope.zoneIds || []).map(String));
+  return zoneIds.some((z) => mine.has(String(z)));
+};
+/** Every picked zone must be one the admin manages (the Super Admin may use any). */
+const allZonesAllowed = async (req, zoneIds) => {
+  const scope = await getAdminZoneScope(req.user);
+  if (scope.isSuperAdmin) return true;
+  const mine = new Set((scope.zoneIds || []).map(String));
+  return zoneIds.every((z) => mine.has(String(z)));
 };
 
 /** GET /api/admin/crm/ivr — the numbers, with what is on each one */
@@ -54,11 +66,14 @@ const listAgents = async (req, res) => {
     const query = {};
     if (!scope.isSuperAdmin) {
       if (!(scope.zoneIds || []).length) return res.json({ success: true, data: [] });
-      query.zoneId = { $in: scope.zoneIds };
+      query.$and = [{ $or: [{ zoneIds: { $in: scope.zoneIds } }, { zoneId: { $in: scope.zoneIds } }] }];
     }
-    if (OID(req.query.zoneId)) query.zoneId = OID(req.query.zoneId);
+    if (OID(req.query.zoneId)) {
+      const z = OID(req.query.zoneId);
+      query.$and = [...(query.$and || []), { $or: [{ zoneIds: z }, { zoneId: z }] }];
+    }
 
-    const numbers = await IvrNumber.find(query).populate('zoneId', 'name').sort({ name: 1 }).lean();
+    const numbers = await IvrNumber.find(query).populate('zoneId', 'name').populate('zoneIds', 'name').sort({ name: 1 }).lean();
     const ids = numbers.map((n) => n._id);
     const today = IST_DAY.format(new Date());
 
@@ -89,6 +104,9 @@ const listAgents = async (req, res) => {
         name: n.name,
         number: n.number,
         zone: n.zoneId ? { _id: n.zoneId._id, name: n.zoneId.name } : null,
+        // every zone it works in (falls back to the single zone for numbers saved before multi-zone)
+        zones: ((n.zoneIds || []).length ? n.zoneIds : (n.zoneId ? [n.zoneId] : []))
+          .filter((z) => z && z.name).map((z) => ({ _id: z._id, name: z.name })),
         isActive: n.isActive !== false,
         assignedUsers: byUser.get(String(n._id)) || 0,
         assignedVendors: byVendor.get(String(n._id)) || 0,
@@ -107,16 +125,16 @@ const createAgent = async (req, res) => {
   try {
     const name = clean(req.body.name);
     const number = phoneOf(req.body.number);
-    const zoneId = OID(req.body.zoneId);
+    const zoneIds = OID_LIST(req.body.zoneIds !== undefined ? req.body.zoneIds : req.body.zoneId);
 
     if (!name) return res.status(400).json({ success: false, message: 'Enter a name for this number.' });
     if (!number) return res.status(400).json({ success: false, message: 'Enter a numeric agent contact number (6–15 digits).' });
-    if (!zoneId) return res.status(400).json({ success: false, message: 'Pick the zone this number works in.' });
-    if (!(await Zone.exists({ _id: zoneId }))) return res.status(400).json({ success: false, message: 'That zone no longer exists.' });
-    if (!(await zoneAllowed(req, zoneId))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
+    if (!zoneIds.length) return res.status(400).json({ success: false, message: 'Pick at least one zone this number works in.' });
+    if ((await Zone.countDocuments({ _id: { $in: zoneIds } })) !== zoneIds.length) return res.status(400).json({ success: false, message: 'One of those zones no longer exists.' });
+    if (!(await allZonesAllowed(req, zoneIds))) return res.status(403).json({ success: false, message: 'You do not manage one of those zones.' });
     if (await IvrNumber.exists({ number })) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
 
-    const made = await IvrNumber.create({ name, number, zoneId, createdBy: req.user?._id || req.user?.id || null });
+    const made = await IvrNumber.create({ name, number, zoneId: zoneIds[0], zoneIds, createdBy: req.user?._id || req.user?.id || null });
     res.status(201).json({ success: true, message: `${name} (${number}) added.`, data: { _id: made._id } });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
@@ -130,7 +148,7 @@ const updateAgent = async (req, res) => {
   try {
     const ivr = await IvrNumber.findById(req.params.id);
     if (!ivr) return res.status(404).json({ success: false, message: 'Not found' });
-    if (!(await zoneAllowed(req, ivr.zoneId))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
+    if (!(await anyZoneAllowed(req, zonesOf(ivr)))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
 
     if (req.body.name !== undefined) {
       const name = clean(req.body.name);
@@ -143,11 +161,13 @@ const updateAgent = async (req, res) => {
       if (await IvrNumber.exists({ number, _id: { $ne: ivr._id } })) return res.status(409).json({ success: false, message: 'That IVR number is already added.' });
       ivr.number = number;
     }
-    if (req.body.zoneId !== undefined) {
-      const zoneId = OID(req.body.zoneId);
-      if (!zoneId) return res.status(400).json({ success: false, message: 'Pick the zone this number works in.' });
-      if (!(await zoneAllowed(req, zoneId))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
-      ivr.zoneId = zoneId; // calls already assigned to it move to that zone's admin with it
+    if (req.body.zoneIds !== undefined || req.body.zoneId !== undefined) {
+      const zoneIds = OID_LIST(req.body.zoneIds !== undefined ? req.body.zoneIds : req.body.zoneId);
+      if (!zoneIds.length) return res.status(400).json({ success: false, message: 'Pick at least one zone this number works in.' });
+      if ((await Zone.countDocuments({ _id: { $in: zoneIds } })) !== zoneIds.length) return res.status(400).json({ success: false, message: 'One of those zones no longer exists.' });
+      if (!(await allZonesAllowed(req, zoneIds))) return res.status(403).json({ success: false, message: 'You do not manage one of those zones.' });
+      ivr.zoneId = zoneIds[0];
+      ivr.zoneIds = zoneIds; // calls already assigned to it are seen by the admin of every one of these zones
     }
     if (req.body.isActive !== undefined) ivr.isActive = req.body.isActive !== false;
 
@@ -164,7 +184,7 @@ const deleteAgent = async (req, res) => {
   try {
     const ivr = await IvrNumber.findById(req.params.id).lean();
     if (!ivr) return res.status(404).json({ success: false, message: 'Not found' });
-    if (!(await zoneAllowed(req, ivr.zoneId))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
+    if (!(await anyZoneAllowed(req, zonesOf(ivr)))) return res.status(403).json({ success: false, message: 'You do not manage that zone.' });
 
     const [users, vendors, calls] = await Promise.all([
       User.updateMany({ 'crm.ivrAgentId': ivr._id }, { $set: { 'crm.ivrAgentId': null } }),
@@ -186,10 +206,10 @@ const deleteAgent = async (req, res) => {
 
 /** An active number this admin may use, or the reason it cannot be used. */
 const usableNumber = async (req, id) => {
-  const ivr = await IvrNumber.findById(id).select('name zoneId isActive').lean();
+  const ivr = await IvrNumber.findById(id).select('name zoneId zoneIds isActive').lean();
   if (!ivr) return { error: [404, 'That IVR number no longer exists.'] };
   if (ivr.isActive === false) return { error: [400, 'That IVR number is switched off.'] };
-  if (!(await zoneAllowed(req, ivr.zoneId))) return { error: [403, 'You do not manage that zone.'] };
+  if (!(await anyZoneAllowed(req, zonesOf(ivr)))) return { error: [403, 'You do not manage that zone.'] };
   return { ivr };
 };
 

@@ -51,7 +51,8 @@ exports.callBookingParty = async (req, res) => {
       return res.status(409).json({ success: false, maskingEnabled: true, message: 'Both parties must be assigned before calling.' });
     }
 
-    const firstDial = isCustomer ? 'receiver' : 'agent';
+    // Always ring the professional (agent) first, then connect the customer — regardless of who taps Call.
+    const firstDial = 'agent';
     const result = await initiateMaskedCall({
       settings,
       customerPhone: booking.userId.phone,
@@ -89,7 +90,7 @@ exports.callBookingParty = async (req, res) => {
           initiatorId,
           professionalType: booking.workerId ? 'Worker' : 'Vendor',
           professionalId: professional._id,
-          firstDial: role === 'USER' ? 'receiver' : 'agent',
+          firstDial: 'agent',
           status: 'failed',
           errorMessage: String(error.message || 'Provider error').slice(0, 500)
         });

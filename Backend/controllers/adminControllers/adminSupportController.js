@@ -133,7 +133,7 @@ const getDashboardStats = async (req, res) => {
     }
 
     const tickets = await Ticket.find(query)
-      .select('status priority creatorRole origin assignedTo rating createdAt updatedAt category')
+      .select('status priority creatorRole origin assignedTo rating createdAt updatedAt category createdByAdmin')
       .lean();
 
     const stats = {
@@ -149,6 +149,7 @@ const getDashboardStats = async (req, res) => {
       byRole: { user: 0, vendor: 0, worker: 0 },
       byPriority: { urgent: 0, high: 0, medium: 0, low: 0 },
       byOrigin: { app: 0, web: 0, admin: 0, phone: 0, booking: 0, email: 0, other: 0 },
+      bySource: { userRaised: 0, adminOutreach: 0 },
       byCategory: {},
       ratingStats: {
         totalRated: 0,
@@ -183,6 +184,10 @@ const getDashboardStats = async (req, res) => {
       if (t.creatorRole === 'user') stats.byRole.user++;
       else if (t.creatorRole === 'vendor') stats.byRole.vendor++;
       else if (t.creatorRole === 'worker') stats.byRole.worker++;
+
+      // Source: user-raised vs admin-outreach
+      if (t.createdByAdmin) stats.bySource.adminOutreach++;
+      else stats.bySource.userRaised++;
 
       // Origin
       const orig = t.origin || 'app';
@@ -239,7 +244,8 @@ const getAllTickets = async (req, res) => {
       endDate,
       timeRange,
       page = 1,
-      limit = 20
+      limit = 20,
+      source
     } = req.query;
 
     const query = {};
@@ -249,6 +255,13 @@ const getAllTickets = async (req, res) => {
     if (priority && priority !== 'all') query.priority = priority;
     if (category && category !== 'all') query.category = category;
     if (origin && origin !== 'all') query.origin = origin;
+
+    // Source filter: user_raised = createdByAdmin is null; admin_outreach = createdByAdmin is set
+    if (source === 'user_raised') {
+      query.createdByAdmin = null;
+    } else if (source === 'admin_outreach') {
+      query.createdByAdmin = { $ne: null };
+    }
 
     // Assignment filter
     if (assignedTo === 'unassigned') {

@@ -62,6 +62,9 @@ router.put('/ivr/:id', canZoneEdit, ivr.updateAgent);
 router.delete('/ivr/:id', canZoneDelete, ivr.deleteAgent);
 router.post('/people/assign-ivr', canZoneEdit, ivr.assignPeople);
 router.post('/vendors/assign-ivr', canZoneEdit, ivr.assignVendors);
+// click-to-call from the lists: ring the IVR agent first, then the customer/vendor
+router.post('/people/:id/call', customerInScope, callPlanCallLimiter, ivr.callPerson);
+router.post('/vendors/:id/call', vendorInScope, callPlanCallLimiter, ivr.callVendor);
 
 // ── the vendor lists: Signup Vendors / Active Vendors ──
 router.get('/vendors', vendorsCrm.listVendors);

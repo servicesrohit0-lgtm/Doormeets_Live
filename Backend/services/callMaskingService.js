@@ -17,21 +17,22 @@ const configured = () => Boolean(
 );
 
 /**
- * Maps who we want rung first ('agent' | 'receiver') to the provider's `dial` value.
+ * Maps who should ring first ('agent' | 'receiver') to the provider's `dial` value.
  *
- * On the live line the provider rings the party NOT named in `dial` first and connects the named
- * one after that leg is answered: sending `dial: 'Agent'` rang the customer first. So by default
- * we name the party that should be rung second.
- *
- * BULKSMSPLANS_DIAL_MODE=named switches back to "`dial` is the party rung first", in case the
- * provider account behaves that way, without a code change.
+ * Per the provider panel ("First Dial: Agent / Receiver") `dial` names the party rung first.
+ * The exact strings the API accepts are only in the panel's Web API Document, so they can be
+ * overridden without a code change:
+ *   BULKSMSPLANS_DIAL_AGENT     (default "Agent")
+ *   BULKSMSPLANS_DIAL_RECEIVER  (default "Customer")
  */
 const providerDialFor = (firstDial) => {
-  const namesFirstLeg = String(process.env.BULKSMSPLANS_DIAL_MODE || '').trim().toLowerCase() === 'named';
-  const firstIsReceiver = firstDial === 'receiver';
-  if (namesFirstLeg) return firstIsReceiver ? 'Customer' : 'Agent';
-  return firstIsReceiver ? 'Agent' : 'Customer';
+  const agentValue = String(process.env.BULKSMSPLANS_DIAL_AGENT || '').trim() || 'Agent';
+  const receiverValue = String(process.env.BULKSMSPLANS_DIAL_RECEIVER || '').trim() || 'Customer';
+  return firstDial === 'receiver' ? receiverValue : agentValue;
 };
+
+/** The request as logged: everything except the password. */
+const loggable = (payload) => ({ ...payload, api_password: payload.api_password ? '***' : '' });
 
 const failure = (code, message) => {
   const error = new Error(message);
@@ -59,8 +60,6 @@ const initiateMaskedCall = async ({ settings, customerPhone, professionalPhone, 
   }
 
   // firstDial is who should ring first: the person who tapped Call ('agent' for admin calls).
-  // The provider's values are "Customer" (receiver_number) and "Agent" (agent_number); see
-  // providerDialFor for how they map.
   const payload = {
     api_id: process.env.BULKSMSPLANS_API_ID,
     api_password: process.env.BULKSMSPLANS_API_PASSWORD,
@@ -78,11 +77,14 @@ const initiateMaskedCall = async ({ settings, customerPhone, professionalPhone, 
       timeout: Number(process.env.BULKSMSPLANS_TIMEOUT_MS || 15000)
     });
   } catch (requestError) {
+    console.error('[CallMasking] provider request failed', JSON.stringify({ request: loggable(payload), status: requestError.response?.status, response: requestError.response?.data }));
     const providerMessage = requestError.response?.data?.message || requestError.message;
     throw failure('MASKING_PROVIDER_ERROR', `Masked call could not be initiated: ${providerMessage}`);
   }
 
   const data = response.data || {};
+  // Kept on purpose: the provider's docs are private, so this is how the live call order is diagnosed.
+  console.log('[CallMasking] makeACall', JSON.stringify({ firstDial, request: loggable(payload), response: data }));
   if (Number(data.code) !== 200) {
     throw failure('MASKING_PROVIDER_REJECTED', data.message || 'Masked call provider rejected the request.');
   }

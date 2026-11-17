@@ -46,7 +46,7 @@ test('sends the documented makeACall payload and treats code 200 as success', as
     return { data: { code: 200, message: 'Initiate call successfully.', data: [] } };
   };
   try {
-    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_CLICK_TO_CALL_URL: undefined, BULKSMSPLANS_DIAL_MODE: undefined }, async () => {
+    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_CLICK_TO_CALL_URL: undefined, BULKSMSPLANS_DIAL_AGENT: undefined, BULKSMSPLANS_DIAL_RECEIVER: undefined }, async () => {
       const result = await initiateMaskedCall({
         settings: { numberMaskingIvrNumber: '7971900043' },
         customerPhone: '+91 90000-00001',
@@ -59,8 +59,7 @@ test('sends the documented makeACall payload and treats code 200 as success', as
         api_id: 'id',
         api_password: 'pw',
         ivr_number: '7971900043',
-        // the receiver tapped Call, so they ring first and the agent is named as the second leg
-        dial: 'Agent',
+        dial: 'Customer',
         receiver_number: '9000000001',
         agent_number: '9000000002',
         ai_connect: false
@@ -92,33 +91,33 @@ test('a non-200 provider code is reported as a rejection', async () => {
   }
 });
 
-test('admin calls ring the agent first: provider is told to connect the customer second', async () => {
-  await withEnv({ BULKSMSPLANS_DIAL_MODE: undefined }, () => {
-    assert.equal(providerDialFor('agent'), 'Customer');
-    assert.equal(providerDialFor('receiver'), 'Agent');
-  });
-});
-
-test('BULKSMSPLANS_DIAL_MODE=named treats dial as the party rung first', async () => {
-  await withEnv({ BULKSMSPLANS_DIAL_MODE: 'named' }, () => {
+test('dial names the party rung first, with the documented defaults', async () => {
+  await withEnv({ BULKSMSPLANS_DIAL_AGENT: undefined, BULKSMSPLANS_DIAL_RECEIVER: undefined }, () => {
     assert.equal(providerDialFor('agent'), 'Agent');
     assert.equal(providerDialFor('receiver'), 'Customer');
   });
 });
 
-test('an admin call sends dial=Customer so the agent leg rings first', async () => {
+test('dial values can be overridden from the environment', async () => {
+  await withEnv({ BULKSMSPLANS_DIAL_AGENT: 'agent', BULKSMSPLANS_DIAL_RECEIVER: 'Receiver' }, () => {
+    assert.equal(providerDialFor('agent'), 'agent');
+    assert.equal(providerDialFor('receiver'), 'Receiver');
+  });
+});
+
+test('an admin call asks for the agent leg first', async () => {
   const realPost = axios.post;
   let seen;
   axios.post = async (url, body) => { seen = body; return { data: { code: 200, data: { call_id: 'c1' } } }; };
   try {
-    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_DIAL_MODE: undefined }, async () => {
+    await withEnv({ BULKSMSPLANS_API_ID: 'id', BULKSMSPLANS_API_PASSWORD: 'pw', BULKSMSPLANS_DIAL_AGENT: undefined }, async () => {
       const result = await initiateMaskedCall({
         settings: { numberMaskingIvrNumber: '7971900043' },
         customerPhone: '9000000001',
         professionalPhone: '9000000002',
         firstDial: 'agent'
       });
-      assert.equal(seen.dial, 'Customer');
+      assert.equal(seen.dial, 'Agent');
       assert.equal(seen.agent_number, '9000000002');
       assert.equal(seen.receiver_number, '9000000001');
       assert.equal(result.providerCallId, 'c1');

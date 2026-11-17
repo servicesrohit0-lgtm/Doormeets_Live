@@ -4,6 +4,8 @@ const CallPlan = require('../../models/CallPlan');
 const Zone = require('../../models/Zone');
 const User = require('../../models/User');
 const Vendor = require('../../models/Vendor');
+const Settings = require('../../models/Settings');
+const { configured: callProviderConfigured, initiateMaskedCall } = require('../../services/callMaskingService');
 const { getAdminZoneScope, getCityOnlyFilter, getVendorQueryFilter, addScope } = require('../../utils/adminFilterHelper');
 
 /**
@@ -259,4 +261,55 @@ const assignVendors = async (req, res) => {
   }
 };
 
-module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber };
+/**
+ * Ring an IVR agent first, then connect the customer/vendor (BulkSMSPlans makeACall, dial = Agent).
+ *
+ * The agent is the IVR number passed in the body (Today's Calls hands over the call's own number),
+ * else the person's default IVR number. Scope of the person is already checked by the route's
+ * customerInScope / vendorInScope; usableNumber checks the admin may use that IVR number.
+ */
+const callViaIvr = (subjectType) => async (req, res) => {
+  try {
+    const Subject = subjectType === 'vendor' ? Vendor : User;
+    const who = subjectType === 'vendor' ? 'vendor' : 'person';
+    if (!callProviderConfigured()) return res.status(503).json({ success: false, message: 'IVR calling is not configured on the server.' });
+
+    const subject = await Subject.findById(req.params.id).select('phone crm.ivrAgentId').lean();
+    if (!subject) return res.status(404).json({ success: false, message: `This ${who} was not found.` });
+    if (!subject.phone) return res.status(409).json({ success: false, message: `This ${who} does not have a phone number.` });
+
+    const ivrId = OID(req.body?.ivrAgentId) || subject.crm?.ivrAgentId || null;
+    if (!ivrId) return res.status(409).json({ success: false, code: 'NO_IVR_AGENT', message: `Assign an IVR number to this ${who} first, so the agent is rung before the customer.` });
+
+    const { error } = await usableNumber(req, ivrId);
+    if (error) return res.status(error[0]).json({ success: false, message: error[1] });
+
+    const [agent, settings] = await Promise.all([
+      IvrNumber.findById(ivrId).select('name number').lean(),
+      Settings.findOne({ type: 'global' }).select('numberMaskingIvrNumber').lean()
+    ]);
+
+    const result = await initiateMaskedCall({
+      settings,
+      customerPhone: subject.phone,
+      professionalPhone: agent.number,
+      firstDial: 'agent'
+    });
+    res.json({
+      success: true,
+      initiated: true,
+      message: `Call started. ${agent.name} (${agent.number}) rings first; the ${subjectType === 'vendor' ? 'vendor' : 'customer'} is connected after that.`,
+      agent: { _id: agent._id, name: agent.name, number: agent.number },
+      providerCallId: result.providerCallId
+    });
+  } catch (error) {
+    console.error('[IVR] callViaIvr error:', error.message);
+    const status = error.code === 'MASKING_NOT_CONFIGURED' || error.code === 'MASKING_IVR_NOT_CONFIGURED' ? 503 : 502;
+    res.status(status).json({ success: false, code: error.code || 'CALL_PROVIDER_ERROR', message: error.message || 'Could not start the call.' });
+  }
+};
+
+const callPerson = callViaIvr('user');
+const callVendor = callViaIvr('vendor');
+
+module.exports = { listAgents, createAgent, updateAgent, deleteAgent, assignPeople, assignVendors, usableNumber, callPerson, callVendor };

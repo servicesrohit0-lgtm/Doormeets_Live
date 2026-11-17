@@ -399,9 +399,21 @@ const CallPlan = () => {
 
 
   const callPlannedPerson = async (entry) => {
+    // a call already marked Called/Skipped can be rung again, still agent first, through the IVR
     if (entry.status !== 'pending') {
-      if (IS_PHONE) window.location.href = dialHref(entry.person.phone);
-      else copyNumber(entry.person.phone);
+      if (callingId) return;
+      try {
+        setCallingId(entry._id);
+        const res = entry.type === 'vendor'
+          ? await adminCrmService.vendors.call(entry.person._id, entry.agent?._id)
+          : await adminCrmService.callPerson(entry.person._id, entry.agent?._id);
+        if (!res.success) throw new Error(res.message || 'Could not start the call');
+        toast.success(res.message || 'Call started. Answer on the agent phone first.');
+      } catch (err) {
+        toast.error(err.message || 'Could not start the call');
+      } finally {
+        setCallingId('');
+      }
       return;
     }
 

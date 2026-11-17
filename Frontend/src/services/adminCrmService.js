@@ -99,6 +99,11 @@ export const adminCrmService = {
       try { return unwrap(await api.post(`/admin/crm/vendors/${id}/contacted`, payload)); }
       catch (e) { return fail(e, 'Could not save the call'); }
     },
+    /** IVR click-to-call: ring the agent (ivrAgentId, else the vendor's default) first, then the vendor. */
+    call: async (id, ivrAgentId) => {
+      try { return unwrap(await api.post(`/admin/crm/vendors/${id}/call`, ivrAgentId ? { ivrAgentId } : {})); }
+      catch (e) { return fail(e, 'Could not start the call'); }
+    },
     history: async (id) => {
       try { return unwrap(await api.get(`/admin/crm/vendors/${id}/history`)); }
       catch (e) { return fail(e, 'Failed to load the history'); }
@@ -173,6 +178,12 @@ export const adminCrmService = {
   history: async (id) => {
     try { return unwrap(await api.get(`/admin/crm/people/${id}/history`)); }
     catch (e) { return fail(e, 'Failed to load the history'); }
+  },
+
+  /** IVR click-to-call: ring the agent (ivrAgentId, else the person's default) first, then the customer. */
+  callPerson: async (id, ivrAgentId) => {
+    try { return unwrap(await api.post(`/admin/crm/people/${id}/call`, ivrAgentId ? { ivrAgentId } : {})); }
+    catch (e) { return fail(e, 'Could not start the call'); }
   },
 
   /** Support pressed Call: remember when, and optionally the note / next call date. */

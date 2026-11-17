@@ -261,8 +261,21 @@ const PeopleList = ({ segment }) => {
   const setF = (key) => (e) => { setFilters((f) => ({ ...f, [key]: e.target.value })); setPage(1); };
   const patchFilters = (fn) => { setFilters(fn); setPage(1); };
 
+  // Calls go through the IVR: the assigned agent's phone rings first, then the customer is connected.
+  const [callingId, setCallingId] = useState('');
   const call = async (person) => {
-    window.location.href = dialHref(person.phone);
+    if (callingId) return;
+    setCallingId(person._id);
+    try {
+      const res = await adminCrmService.callPerson(person._id);
+      if (!res.success) throw new Error(res.message || 'Could not start the call');
+      toast.success(res.message || 'Call started. Answer on the agent phone first.');
+    } catch (err) {
+      toast.error(err.message || 'Could not start the call');
+      return;
+    } finally {
+      setCallingId('');
+    }
     try {
       await adminCrmService.markContacted(person._id);
       setRows((list) => list.map((r) => (r._id === person._id ? { ...r, crm: { ...r.crm, lastContactedAt: new Date().toISOString() } } : r)));
@@ -642,8 +655,8 @@ const PeopleList = ({ segment }) => {
                       <td className="px-5 py-4">
                         {showSupport ? (
                           <>
-                            <button type="button" onClick={() => call(p)}
-                              className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm">
+                            <button type="button" onClick={() => call(p)} disabled={callingId === p._id}
+                              className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm disabled:opacity-60 disabled:cursor-wait">
                               <FiPhoneCall className="w-4 h-4" /> {p.phone}
                             </button>
                             {p.crm.altPhone && (

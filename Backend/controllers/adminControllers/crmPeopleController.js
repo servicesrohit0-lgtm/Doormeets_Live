@@ -326,6 +326,9 @@ const readCrmFields = async (body, adminId) => {
   if (body.altPhone !== undefined) crm['crm.altPhone'] = normalizePhone(body.altPhone) || clean(body.altPhone, 20);
   if (body.note !== undefined) crm['crm.note'] = clean(body.note, 2000);
   if (body.followUpDate !== undefined) crm['crm.followUpDate'] = parseDate(body.followUpDate);
+  if (body.callOutcome !== undefined) crm['crm.callOutcome'] = clean(body.callOutcome, 40);
+  if (body.nextAction !== undefined) crm['crm.nextAction'] = String(body.nextAction ?? '').trim().slice(0, 500);
+  if (body.otherService !== undefined) crm['crm.otherService'] = clean(body.otherService, 120);
   if (body.zoneId !== undefined) crm['crm.zoneId'] = OID(body.zoneId);
   if (body.priority !== undefined) crm['crm.priority'] = OID(body.priority);
   if (body.leadSource !== undefined) crm['crm.leadSource'] = OID(body.leadSource);

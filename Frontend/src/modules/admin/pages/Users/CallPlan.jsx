@@ -7,7 +7,7 @@ import {
 import { toast } from 'react-hot-toast';
 import adminCrmService from '../../../../services/adminCrmService';
 import useAdminRole from '../../hooks/useAdminRole';
-import PersonFormModal from './PersonFormModal';
+import CustomerFollowUpModal from './CustomerFollowUpModal';
 import VendorSupportForm from '../Vendors/VendorSupportForm';
 import DmyDateInput from './DmyDateInput';
 
@@ -682,6 +682,12 @@ const CallPlan = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {/* tick to open the follow-up / call details form for this person, without placing a call */}
+                      <label title="Tick to add call details and the next follow-up" className="flex items-center cursor-pointer p-1">
+                        <input type="checkbox" className="w-4 h-4 accent-green-600 cursor-pointer" checked={false}
+                          onChange={() => setFormFor({ ...r, callStartedAt: new Date().toISOString() })}
+                          aria-label={`Add follow-up for ${label(r)}`} />
+                      </label>
                       <button type="button" disabled={callingId === r._id} onClick={() => callPlannedPerson(r)}
                         title={r.status === 'pending' && r.agent ? 'Start a call through this assigned agent' : 'Call or copy the number'}
                         className="flex items-center gap-2 px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-bold hover:bg-green-700 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-wait">
@@ -786,8 +792,8 @@ const CallPlan = () => {
       )}
 
       {formFor && formFor.type === 'user' && (
-        <PersonFormModal callMode callStartedAt={formFor.callStartedAt} person={formFor.person} zones={[]} labels={labels} onLabelsChanged={loadLabels}
-          canManageLabels={can('users_all', 'edit')} onClose={() => setFormFor(null)} onSaved={formSaved} />
+        <CustomerFollowUpModal callStartedAt={formFor.callStartedAt} person={formFor.person} zoneNames={formFor.zones || []} labels={labels}
+          onClose={() => setFormFor(null)} onSaved={formSaved} />
       )}
       {formFor && formFor.type === 'vendor' && (
         <VendorSupportForm callMode callStartedAt={formFor.callStartedAt} vendor={formFor.person} labels={labels} canManageLabels={can('vendor_signups', 'edit') || can('vendor_active', 'edit')}

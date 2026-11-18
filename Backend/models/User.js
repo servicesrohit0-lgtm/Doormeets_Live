@@ -181,6 +181,11 @@ const userSchema = new mongoose.Schema({
     note: { type: String, trim: true, maxlength: 2000, default: '' },
     // when support should call next
     followUpDate: { type: Date, default: null },
+    // Customer Follow-up form: how the last call went, what the agent should do next, and a service
+    // the customer asked for that is not in the list
+    callOutcome: { type: String, trim: true, maxlength: 40, default: '' },
+    nextAction: { type: String, trim: true, maxlength: 500, default: '' },
+    otherService: { type: String, trim: true, maxlength: 120, default: '' },
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag' }],
     priority: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmTag', default: null },
     // where this person came from (Instagram, Referral, ...): one of the admin's own list of sources
